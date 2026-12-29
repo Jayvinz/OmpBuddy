@@ -2688,6 +2688,16 @@ code,
   display: flex;
   flex-direction: column;
   gap: 2px;
+  overflow-y: auto;
+}
+
+.settings-nav-divider {
+  flex: none;
+  margin: 10px 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #8b998e;
+  letter-spacing: 0.02em;
 }
 
 .settings-nav-title {
@@ -2703,6 +2713,7 @@ code,
 .settings-nav-item {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 8px;
   height: 34px;
   padding: 0 9px;
@@ -2754,10 +2765,17 @@ code,
 .settings-foot {
   flex: none;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px;
   border-top: 1px solid var(--wb-border-subtle);
+}
+
+.settings-foot-note {
+  margin-right: auto;
+  font-size: 12px;
+  color: #8b998e;
 }
 
 .settings-group {
@@ -2979,6 +2997,246 @@ code,
   font-size: 12px;
   line-height: 18px;
   color: #5f7065;
+}
+
+.omp-panel {
+  padding-top: 2px;
+}
+
+.omp-note {
+  font-size: 11.5px;
+  line-height: 17px;
+  color: #8b998e;
+  margin-bottom: 8px;
+}
+
+.omp-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.omp-search-row > svg {
+  color: #8b998e;
+  flex: none;
+}
+
+.omp-search-row .settings-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.omp-count {
+  flex: none;
+  font-size: 11.5px;
+  color: #8b998e;
+}
+
+.omp-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.omp-group-title {
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5d6f62;
+}
+
+.omp-tab-heading {
+  margin: 14px 0 2px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1c2a20;
+}
+
+.omp-setting {
+  padding: 10px 0;
+  border-bottom: 1px solid #f1f5f2;
+}
+
+.omp-setting-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.omp-setting-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.omp-setting-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #28352c;
+}
+
+.omp-setting-id {
+  font-size: 11px;
+  color: #9aa89d;
+  font-family: var(--wb-font-code-family);
+}
+
+.omp-warning {
+  font-size: 11.5px;
+  line-height: 17px;
+  margin-top: 2px;
+  color: #b7791f;
+}
+
+.omp-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.omp-badge {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f5f2;
+  color: #5d6f62;
+}
+
+.omp-badge.is-env {
+  background: #fdf3e1;
+  color: #9c6b17;
+}
+
+.omp-badge.is-project {
+  background: #eef2fb;
+  color: #4b5f97;
+}
+
+.omp-badge.is-pending {
+  background: #e8f7ee;
+  color: #1f7a46;
+}
+
+.omp-setting-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 200px;
+  max-width: 300px;
+}
+
+.omp-row-action {
+  align-self: flex-end;
+}
+
+.omp-inline-input,
+.omp-setting-side .settings-select {
+  width: 220px;
+  min-width: 0;
+}
+
+.omp-option-desc {
+  font-size: 11px;
+  line-height: 15px;
+  color: #8b998e;
+  text-align: right;
+}
+
+.omp-setting-block {
+  margin-top: 8px;
+}
+
+.omp-json-input {
+  width: 100%;
+  font-family: var(--wb-font-code-family);
+}
+
+.omp-multi {
+  border: 1px solid #e6efe8;
+  border-radius: 8px;
+  padding: 6px 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  background: #fcfdfc;
+}
+
+.omp-multi-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 12.5px;
+  color: #28352c;
+}
+
+.omp-multi-item label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.omp-multi-pos {
+  font-size: 10.5px;
+  color: #8b998e;
+  min-width: 14px;
+}
+
+.omp-multi-move {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.omp-multi-move .icon-plain {
+  padding: 2px;
+}
+
+.omp-multi-move .icon-plain:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.omp-switch {
+  position: relative;
+  flex: none;
+  width: 38px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: #d9e6db;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.omp-switch.is-on {
+  background: var(--wb-brand);
+}
+
+.omp-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+  transition: transform 0.15s;
+}
+
+.omp-switch.is-on .omp-switch-knob {
+  transform: translateX(16px);
 }
 
 .about-group {

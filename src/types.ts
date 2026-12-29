@@ -161,6 +161,47 @@ export interface Settings {
   theme: "light" | "dark";
 }
 
+export interface OmpSettingOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+export interface OmpSettingEntry {
+  id: string;
+  tab: string;
+  group?: string;
+  label: string;
+  description: string;
+  warning?: string;
+  valueType: string;
+  control: "boolean" | "select" | "text" | "number" | "json" | "multiselect";
+  options?: OmpSettingOption[];
+  ordered?: boolean;
+  secret: boolean;
+  defaultValue: unknown;
+  value: unknown;
+  effective: unknown;
+  isSet: boolean;
+  hasGlobal: boolean;
+  globalValue: unknown;
+  provenance: string;
+  envName?: string;
+}
+
+export interface OmpSettingsSnapshot {
+  configPath: string;
+  tabs: string[];
+  entries: OmpSettingEntry[];
+}
+
+export interface OmpSettingChange {
+  key: string;
+  reset?: boolean;
+  text?: string;
+  value?: unknown;
+}
+
 export interface PickedImage {
   name: string;
   mimeType: string;

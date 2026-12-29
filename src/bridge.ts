@@ -4,6 +4,8 @@ import type {
   GitDirtyAction,
   GitDirtyInfo,
   GitInfo,
+  OmpSettingChange,
+  OmpSettingsSnapshot,
   PickedFileItem,
   PickedImage,
   SessionInfo,
@@ -32,6 +34,11 @@ export interface PiBuddyApi {
   appInfo(): Promise<IpcResult<AppInfo>>;
   getSettings(): Promise<IpcResult<Settings>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
+  listOmpSettings(workspace: string): Promise<IpcResult<OmpSettingsSnapshot>>;
+  applyOmpSettings(
+    workspace: string,
+    changes: OmpSettingChange[],
+  ): Promise<IpcResult<{ snapshot: OmpSettingsSnapshot; settings: Settings }>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
   renameSession(file: string, title: string): Promise<IpcResult<string>>;
   deleteSession(file: string): Promise<IpcResult<null>>;

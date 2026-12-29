@@ -52,7 +52,7 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 | 内核交互 | `extension_ui_request`：select / confirm / input / editor / ask / notify；审批弹窗随权限模式触发 |
 | 模型 | `get_model_picker` 搜索选择、思考强度切换（`set_thinking_level`）、自定义模型服务写 `models.yml`、环境变量注入、默认模型 |
 | 权限 | 映射 omp `--approval-mode`：允许完全访问(`yolo`) / 默认权限(`write`) / 写入与执行前询问(`always-ask`) / 记住授权的确认(`always-ask-cached`) |
-| 界面 | 自定义标题栏菜单、可折叠侧栏、会话搜索、会话信息面板、设置弹窗（通用/模型与密钥/权限/数据目录/关于）、Toast、斜杠指令菜单、空状态建议 |
+| 界面 | 自定义标题栏菜单、可折叠侧栏、会话搜索、会话信息面板、设置弹窗（通用/模型与密钥/权限/数据目录/关于 + omp 设置 11 个分类，覆盖 omp 全部 730 项设置）、Toast、斜杠指令菜单、空状态建议 |
 | 辅助页 | 助理（子代理与任务清单）、技能与连接器（斜杠指令 + MCP 路径）、定时任务（omp loop/goal 状态与入口）、资料库、发现 |
 | 导出 | `export_html` 导出并在系统浏览器打开 |
 
@@ -61,6 +61,7 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 - **自定义模型服务**：设置 → 模型与密钥 → 添加服务（`id` / Base URL / API 类型 / API Key / 模型列表）。保存后写入 `<agentDir>/models.yml` 并重启内核。
 - **内置服务商**：在同一页“环境变量”里填 `KEY=VALUE`（如 `DEEPSEEK_API_KEY=...`），注入内核进程。
 - **默认模型**：`provider/model`，保存后内核以 `--model` 重启。
+- **omp 设置**：设置弹窗的“omp 设置”分组（外观/模型/交互/上下文/记忆/文件/终端/工具/任务/服务商/高级键）直接读写 `<agentDir>/config.yml`，覆盖 `omp config list/get/set/reset` 支持的全部键，支持搜索、重置与校验；保存后内核会即时重载。审批模式与 `tools.approvalMode` 自动双向同步。
 - **MCP**：把 `mcp.json` 放进 `<agentDir>`（设置 → 数据与目录可打开），重启内核加载。
 
 ## 验证记录
@@ -69,6 +70,7 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 - 打包态：`release/PiBuddy-win32-x64/PiBuddy.exe` 独立启动，资源目录自带 `bun.exe` + `oh-my-pi`，空状态正确显示模型 `deepseek-v4.1-flash-1214`（说明内核与 `models.yml` 生效）。
 - 侧栏与 Git 高级流程（mock IPC + 真实 Git 夹具）：置顶/取消置顶、置顶拖拽排序、分组更新时间/手动排序与拖拽、任务菜单与拖拽跨分组移动/移出、批量置顶/移动/删除、脏工作区切换分支的 commit/stash/discard（含身份缺失与残留变更拦截）、Worktree 清理预览与执行（含使用中/未提交/未推送/锁定/缺失/未达天数跳过）。
 - `npm run typecheck` 与 `npm run build` 通过。
+- omp 设置面板：730 项设置按 11 个分类渲染；搜索、开关保存、单键重置、非法值校验（返回 `键: 错误` 并保留草稿）与 `tools.approvalMode` 双向同步在开发态窗口实测通过。
 
 ## 已知边界
 

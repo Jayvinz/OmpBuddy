@@ -1,19 +1,57 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Cpu, ExternalLink, FolderOpen, Info, Plus, Settings2, ShieldCheck, Trash2, X } from "lucide-react";
-import { api } from "../bridge";
-import type { AppInfo, ApprovalMode, CustomProvider, Settings, Toast } from "../types";
+import {
+  Brain,
+  Braces,
+  Cpu,
+  ExternalLink,
+  FileText,
+  FolderOpen,
+  Info,
+  Layers,
+  ListChecks,
+  MessageSquare,
+  Palette,
+  Plus,
+  Server,
+  Settings2,
+  ShieldCheck,
+  Terminal,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
+import { api, unwrap } from "../bridge";
+import type {
+  AppInfo,
+  ApprovalMode,
+  CustomProvider,
+  OmpSettingChange,
+  OmpSettingsSnapshot,
+  Settings,
+  Toast,
+} from "../types";
 import { Logo } from "./Logo";
+import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 
-export type SettingsSection = "general" | "models" | "permissions" | "data" | "about";
+const BASE_SECTIONS = ["general", "models", "permissions", "data", "about"] as const;
+
+export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
+
+export function isSettingsSection(value: string): value is SettingsSection {
+  if ((BASE_SECTIONS as readonly string[]).includes(value)) return true;
+  return value.startsWith("omp:") && (OMP_TABS as readonly string[]).includes(value.slice(4));
+}
 
 interface SettingsModalProps {
   open: boolean;
   section: SettingsSection;
+  workspace: string;
   settings: Settings | null;
   appInfo: AppInfo | null;
   onSelectSection: (section: SettingsSection) => void;
   onClose: () => void;
   onSave: (next: Settings) => Promise<void>;
+  onSaveOmp: (changes: OmpSettingChange[]) => Promise<OmpSettingsSnapshot>;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onOpenPath: (target: string) => void;
 }
@@ -43,6 +81,20 @@ const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode 
   { id: "permissions", label: "工具与权限", icon: <ShieldCheck size={15} /> },
   { id: "data", label: "数据与目录", icon: <FolderOpen size={15} /> },
   { id: "about", label: "关于", icon: <Info size={15} /> },
+];
+
+const OMP_SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
+  { id: "omp:appearance", label: "外观", icon: <Palette size={15} /> },
+  { id: "omp:model", label: "模型", icon: <Cpu size={15} /> },
+  { id: "omp:interaction", label: "交互", icon: <MessageSquare size={15} /> },
+  { id: "omp:context", label: "上下文", icon: <Layers size={15} /> },
+  { id: "omp:memory", label: "记忆", icon: <Brain size={15} /> },
+  { id: "omp:files", label: "文件", icon: <FileText size={15} /> },
+  { id: "omp:shell", label: "终端", icon: <Terminal size={15} /> },
+  { id: "omp:tools", label: "工具", icon: <Wrench size={15} /> },
+  { id: "omp:tasks", label: "任务", icon: <ListChecks size={15} /> },
+  { id: "omp:providers", label: "服务商", icon: <Server size={15} /> },
+  { id: "omp:advanced", label: "高级键", icon: <Braces size={15} /> },
 ];
 
 function envToText(env: Record<string, string>): string {
@@ -123,11 +175,13 @@ function draftsToProviders(drafts: ProviderDraft[]): CustomProvider[] {
 export function SettingsModal({
   open,
   section,
+  workspace,
   settings,
   appInfo,
   onSelectSection,
   onClose,
   onSave,
+  onSaveOmp,
   onToast,
   onOpenPath,
 }: SettingsModalProps) {
@@ -135,6 +189,12 @@ export function SettingsModal({
   const [envText, setEnvText] = useState("");
   const [providerDrafts, setProviderDrafts] = useState<ProviderDraft[]>([]);
   const [saving, setSaving] = useState(false);
+  const [ompSnapshot, setOmpSnapshot] = useState<OmpSettingsSnapshot | null>(null);
+  const [ompLoading, setOmpLoading] = useState(false);
+  const [ompError, setOmpError] = useState("");
+  const [ompChanges, setOmpChanges] = useState<Record<string, OmpSettingChange>>({});
+  const [ompReload, setOmpReload] = useState(0);
+  const isOmpSection = section.startsWith("omp:");
 
   useEffect(() => {
     if (!open || !settings) return;
@@ -142,6 +202,31 @@ export function SettingsModal({
     setEnvText(envToText(settings.env));
     setProviderDrafts(providersToDrafts(settings.providers));
   }, [open, settings]);
+
+  useEffect(() => {
+    if (!open) {
+      setOmpChanges({});
+      setOmpError("");
+      return;
+    }
+    if (!isOmpSection) return;
+    let canceled = false;
+    setOmpLoading(true);
+    setOmpError("");
+    unwrap(api.listOmpSettings(workspace))
+      .then((snapshot) => {
+        if (!canceled) setOmpSnapshot(snapshot);
+      })
+      .catch((err) => {
+        if (!canceled) setOmpError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!canceled) setOmpLoading(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [open, isOmpSection, workspace, ompReload]);
 
   const workspaces = useMemo(() => draft?.workspaces ?? [], [draft]);
 
@@ -156,7 +241,19 @@ export function SettingsModal({
 
   if (!open || !draft) return null;
 
+  const sectionTitle =
+    SECTION_LIST.find((s) => s.id === section)?.label ??
+    OMP_SECTION_LIST.find((s) => s.id === section)?.label ??
+    "";
+  const ompPendingCount = Object.keys(ompChanges).length;
   const patchDraft = (patch: Partial<Settings>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+  const setOmpChange = (key: string, change: OmpSettingChange | null) =>
+    setOmpChanges((prev) => {
+      const next = { ...prev };
+      if (change) next[key] = change;
+      else delete next[key];
+      return next;
+    });
 
   const save = async () => {
     setSaving(true);
@@ -167,6 +264,12 @@ export function SettingsModal({
         providers: draftsToProviders(providerDrafts),
       };
       await onSave(next);
+      const pending = Object.values(ompChanges);
+      if (pending.length > 0) {
+        const snapshot = await onSaveOmp(pending);
+        setOmpSnapshot(snapshot);
+        setOmpChanges({});
+      }
       onToast("success", "设置已保存");
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err));
@@ -205,17 +308,41 @@ export function SettingsModal({
               <span>{item.label}</span>
             </button>
           ))}
+          <div className="settings-nav-divider">omp 设置</div>
+          {OMP_SECTION_LIST.map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              className={`settings-nav-item ${section === item.id ? "is-active" : ""}`}
+              onClick={() => onSelectSection(item.id)}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
         </aside>
 
         <div className="settings-content">
           <div className="settings-head">
-            <div className="settings-title">{SECTION_LIST.find((s) => s.id === section)?.label}</div>
+            <div className="settings-title">{sectionTitle}</div>
             <button type="button" className="icon-plain" onClick={onClose}>
               <X size={18} />
             </button>
           </div>
 
           <div className="settings-body">
+            {isOmpSection ? (
+              <OmpSettingsPanel
+                tab={section.slice(4)}
+                snapshot={ompSnapshot}
+                loading={ompLoading}
+                error={ompError}
+                changes={ompChanges}
+                onDraft={setOmpChange}
+                onRetry={() => setOmpReload((n) => n + 1)}
+              />
+            ) : (
+              <>
             {section === "general" && (
               <>
                 <div className="settings-group">
@@ -499,10 +626,13 @@ export function SettingsModal({
                 </div>
               </div>
             )}
+              </>
+            )}
           </div>
 
           {section !== "about" && (
             <div className="settings-foot">
+              {ompPendingCount > 0 && <span className="settings-foot-note">omp 设置：{ompPendingCount} 项待保存</span>}
               <button type="button" className="ghost-btn" onClick={onClose}>
                 取消
               </button>

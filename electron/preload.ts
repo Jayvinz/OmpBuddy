@@ -4,6 +4,9 @@ contextBridge.exposeInMainWorld("pibuddy", {
   appInfo: () => ipcRenderer.invoke("pibuddy:app-info"),
   getSettings: () => ipcRenderer.invoke("pibuddy:settings:get"),
   saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:save", patch),
+  listOmpSettings: (workspace: string) => ipcRenderer.invoke("pibuddy:omp-settings:list", workspace),
+  applyOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
+    ipcRenderer.invoke("pibuddy:omp-settings:apply", workspace, changes),
   listSessions: () => ipcRenderer.invoke("pibuddy:sessions:list"),
   renameSession: (file: string, title: string) => ipcRenderer.invoke("pibuddy:sessions:rename", file, title),
   deleteSession: (file: string) => ipcRenderer.invoke("pibuddy:sessions:delete", file),
