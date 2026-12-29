@@ -8,6 +8,23 @@ contextBridge.exposeInMainWorld("pibuddy", {
   applyOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
     ipcRenderer.invoke("pibuddy:omp-settings:apply", workspace, changes),
   listSessions: () => ipcRenderer.invoke("pibuddy:sessions:list"),
+  renameSession: (file: string, title: string) => ipcRenderer.invoke("pibuddy:sessions:rename", file, title),
+  deleteSession: (file: string) => ipcRenderer.invoke("pibuddy:sessions:delete", file),
+  setSessionWorktree: (meta: Record<string, unknown>) =>
+    ipcRenderer.invoke("pibuddy:sessions:set-worktree", meta),
+  setSessionGroup: (sessionId: string, groupCwd: string | null) =>
+    ipcRenderer.invoke("pibuddy:sessions:set-group", sessionId, groupCwd),
+  gitInfo: (workspace: string) => ipcRenderer.invoke("pibuddy:git:info", workspace),
+  gitFetchBranches: (workspace: string) => ipcRenderer.invoke("pibuddy:git:fetch", workspace),
+  gitDirtyInfo: (workspace: string) => ipcRenderer.invoke("pibuddy:git:dirty-info", workspace),
+  gitCheckout: (workspace: string, branchName: string, branchType: "local" | "remote", action?: unknown) =>
+    ipcRenderer.invoke("pibuddy:git:checkout", workspace, branchName, branchType, action),
+  gitCreateWorktree: (workspace: string, baseRef: string) =>
+    ipcRenderer.invoke("pibuddy:git:create-worktree", workspace, baseRef),
+  gitPreviewWorktreeCleanup: (workspace: string, criteria: unknown) =>
+    ipcRenderer.invoke("pibuddy:git:preview-worktree-cleanup", workspace, criteria),
+  gitCleanupWorktrees: (workspace: string, criteria: unknown, selectedPaths: string[]) =>
+    ipcRenderer.invoke("pibuddy:git:cleanup-worktrees", workspace, criteria, selectedPaths),
   addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("pibuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),

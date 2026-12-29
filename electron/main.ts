@@ -3,9 +3,28 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import {
+  checkoutGitBranch,
+  cleanupWorktrees,
+  createWorktree,
+  fetchGitInfo,
+  getGitDirtyInfo,
+  getGitInfo,
+  previewWorktreeCleanup,
+  type GitDirtyAction,
+  type WorktreeCleanupCriteria,
+} from "./git";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
-import { listSessions } from "./sessions";
+import {
+  deleteSession,
+  listSessions,
+  readSessionMeta,
+  renameSession,
+  setSessionGroup,
+  setSessionWorktree,
+  type SessionWorktreeMeta,
+} from "./sessions";
 import { SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
 
 const APP_ROOT = path.resolve(__dirname, "..");
@@ -31,6 +50,27 @@ const fail = (err: unknown): IpcResult<never> => ({
   ok: false,
   error: err instanceof Error ? err.message : String(err),
 });
+
+function worktreeRootDir(): string {
+  return path.join(store.userDataDir, "worktrees");
+}
+
+function activeKernelPaths(): string[] {
+  return Array.from(kernels.entries())
+    .filter(([, kernel]) => kernel.isAlive)
+    .map(([key]) => key);
+}
+
+async function worktreeBaseRefs(): Promise<Map<string, string>> {
+  const meta = await readSessionMeta(store.userDataDir);
+  const map = new Map<string, string>();
+  for (const entry of Object.values(meta)) {
+    if (!entry.worktree) continue;
+    const key = path.resolve(entry.worktree.path).replace(/\\/g, "/").toLowerCase();
+    map.set(key, entry.worktree.baseRef || entry.worktree.baseBranch);
+  }
+  return map;
+}
 
 function firstExisting(candidates: string[]): string {
   for (const candidate of candidates) {
@@ -244,12 +284,161 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:sessions:list", async () => {
     try {
-      const sessions = await listSessions(store.agentDir);
+      const sessions = await listSessions(store.agentDir, store.userDataDir);
       return ok(sessions);
     } catch (err) {
       return fail(err);
     }
   });
+
+  ipcMain.handle("pibuddy:sessions:rename", async (_event, file: string, title: string) => {
+    try {
+      return ok(await renameSession(store.agentDir, file, title));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:sessions:delete", async (_event, file: string) => {
+    try {
+      await deleteSession(store.agentDir, file, store.userDataDir);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:sessions:set-worktree", async (_event, raw: SessionWorktreeMeta) => {
+    try {
+      if (!raw || typeof raw !== "object") return fail("无效的 Worktree 会话信息");
+      const meta: SessionWorktreeMeta = {
+        sessionId: String(raw.sessionId ?? "").trim(),
+        groupCwd: path.resolve(String(raw.groupCwd ?? "")),
+        path: path.resolve(String(raw.path ?? "")),
+        branch: String(raw.branch ?? "").trim(),
+        baseBranch: String(raw.baseBranch ?? "").trim(),
+        repoCwd: path.resolve(String(raw.repoCwd ?? "")),
+        ...(typeof raw.baseRef === "string" && raw.baseRef.trim() ? { baseRef: raw.baseRef.trim() } : {}),
+        createdAt: Date.now(),
+      };
+      if (!meta.sessionId || !meta.branch || !raw.groupCwd || !raw.path || !raw.repoCwd) {
+        return fail("无效的 Worktree 会话信息");
+      }
+      await setSessionWorktree(store.userDataDir, meta);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:sessions:set-group", async (_event, sessionId: string, groupCwd: string | null) => {
+    try {
+      await setSessionGroup(store.userDataDir, String(sessionId ?? ""), groupCwd ? path.resolve(groupCwd) : null);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:info", async (_event, workspace: string) => {
+    try {
+      if (!workspace) return ok({ isGit: false, branches: [] });
+      return ok(await getGitInfo(workspace, worktreeRootDir()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:fetch", async (_event, workspace: string) => {
+    try {
+      return ok(await fetchGitInfo(workspace, worktreeRootDir()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:dirty-info", async (_event, workspace: string) => {
+    try {
+      if (!workspace) return ok({ isGit: false, files: [] });
+      return ok(await getGitDirtyInfo(workspace));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle(
+    "pibuddy:git:checkout",
+    async (
+      _event,
+      workspace: string,
+      branchName: string,
+      branchType: "local" | "remote",
+      action?: GitDirtyAction,
+    ) => {
+      try {
+        if (branchType !== "local" && branchType !== "remote") return fail("不支持的分支类型");
+        return ok(await checkoutGitBranch(workspace, branchName, branchType, action ?? { policy: "abort" }, worktreeRootDir()));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  ipcMain.handle("pibuddy:git:create-worktree", async (_event, workspace: string, baseRef: string) => {
+    try {
+      store.ensureDirs();
+      return ok(await createWorktree(workspace, baseRef, worktreeRootDir()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle(
+    "pibuddy:git:preview-worktree-cleanup",
+    async (_event, workspace: string, criteria: WorktreeCleanupCriteria) => {
+      try {
+        return ok(
+          await previewWorktreeCleanup(
+            workspace,
+            criteria,
+            worktreeRootDir(),
+            activeKernelPaths(),
+            await worktreeBaseRefs(),
+          ),
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  ipcMain.handle(
+    "pibuddy:git:cleanup-worktrees",
+    async (_event, workspace: string, criteria: WorktreeCleanupCriteria, selectedPaths: string[]) => {
+      try {
+        const result = await cleanupWorktrees(
+          workspace,
+          criteria,
+          Array.isArray(selectedPaths) ? selectedPaths.map(String) : [],
+          worktreeRootDir(),
+          activeKernelPaths(),
+          await worktreeBaseRefs(),
+        );
+        const cleanedSet = new Set(result.cleanedPaths.map((item) => path.resolve(item).toLowerCase()));
+        const sessionList = await listSessions(store.agentDir, store.userDataDir);
+        const deletedSessionIds: string[] = [];
+        for (const session of sessionList) {
+          if (!session.worktree) continue;
+          if (!cleanedSet.has(path.resolve(session.worktree.path).toLowerCase())) continue;
+          await deleteSession(store.agentDir, session.file, store.userDataDir);
+          deletedSessionIds.push(session.id);
+        }
+        return ok({ ...result, deletedSessionIds });
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
 
   ipcMain.handle("pibuddy:workspaces:add", async () => {
     try {
@@ -283,8 +472,13 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:workspaces:create", (_event, rawName: string) => {
     try {
-      const name = String(rawName ?? "").trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\.+$/, "");
-      if (!name || name === "." || name === "..") return fail("请输入有效的分组名称");
+      const name = String(rawName ?? "").trim();
+      if (!name) return fail("分组名称不能为空");
+      if (/[\\/:*?"<>|]/.test(name)) return fail('名称不能包含 \\ / : * ? " < > |');
+      if ([...name].length > 255) return fail("名称不能超过 255 个字符");
+      if (name === "." || name === ".." || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) {
+        return fail("该名称为系统保留名，请换一个");
+      }
       const base = path.join(app.getPath("documents"), "PiBuddyWorkspaces");
       const folder = path.resolve(base, name);
       if (!folder.startsWith(path.resolve(base))) return fail("无效的分组路径");
