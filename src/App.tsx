@@ -3,6 +3,7 @@ import { api, unwrap } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
 import { ExtensionDialog } from "./components/ExtensionDialog";
+import { GroupDialog } from "./components/GroupDialog";
 import { NewTaskView } from "./components/NewTaskView";
 import { SettingsModal, type SettingsSection } from "./components/SettingsModal";
 import { Sidebar, type ViewMode } from "./components/Sidebar";
@@ -10,6 +11,7 @@ import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { AssistantView, AutomationsView, DiscoverView, LibraryView, SkillsView } from "./components/Views";
 import { deriveTitle, isRecord, normalizeRawMessage, toUiMessage } from "./lib/messages";
+import { groupLabel, groupLabels, samePath, validateGroupName } from "./lib/workspaces";
 import type {
   AgentAssets,
   AppInfo,
@@ -19,10 +21,12 @@ import type {
   KernelModel,
   KernelState,
   ModelPickerResult,
+  NewTaskGitOptions,
   NewTaskTextFile,
   PickerRow,
   RawMessage,
   SessionInfo,
+  SessionWorktreeInfo,
   Settings,
   SlashCommand,
   Toast,
@@ -32,12 +36,11 @@ import type {
 
 type KernelStatus = "idle" | "starting" | "ready" | "error";
 
-function normalizePath(p: string | undefined): string {
-  return (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-}
-
-function samePath(a: string | undefined, b: string | undefined): boolean {
-  return !!a && !!b && normalizePath(a) === normalizePath(b);
+interface GroupDialogState {
+  mode: "create" | "rename";
+  workspace?: string;
+  initialName: string;
+  selectAfterCreate: boolean;
 }
 
 function errorText(err: unknown): string {
@@ -130,9 +133,11 @@ function parseUiRequest(frame: Record<string, unknown>): ExtensionUiRequest | nu
 
 interface CurrentSession {
   workspace: string;
+  groupWorkspace: string;
   file?: string;
   id?: string;
   title: string;
+  worktree?: SessionWorktreeInfo;
 }
 
 export default function App() {
@@ -141,7 +146,7 @@ export default function App() {
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState("");
   const [view, setView] = useState<ViewMode>("chat");
-  const [current, setCurrent] = useState<CurrentSession>({ workspace: "", title: "" });
+  const [current, setCurrent] = useState<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [kernelState, setKernelState] = useState<KernelState | null>(null);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
@@ -166,10 +171,13 @@ export default function App() {
   const [newTaskAsk, setNewTaskAsk] = useState(false);
   const [assets, setAssets] = useState<AgentAssets | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
+  const [groupBusy, setGroupBusy] = useState(false);
 
   const activeWorkspaceRef = useRef("");
-  const currentRef = useRef<CurrentSession>({ workspace: "", title: "" });
+  const currentRef = useRef<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
   const settingsRef = useRef<Settings | null>(null);
+  const prefSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const kernelStateRef = useRef<KernelState | null>(null);
   const messagesRef = useRef<UiMessage[]>([]);
   const kernelStatusRef = useRef<KernelStatus>("idle");
@@ -358,18 +366,21 @@ export default function App() {
     setKernelState(null);
     kernelStateRef.current = null;
     setKernelError("");
-    const blank: CurrentSession = { workspace: ws, title: "" };
+    const blank: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
     setCurrent(blank);
     currentRef.current = blank;
-    setNewTaskWorkspace(null);
-    newTaskWorkspaceRef.current = null;
+    setNewTaskWorkspace(ws);
+    newTaskWorkspaceRef.current = ws;
   }, []);
 
   const openSession = useCallback(
     async (info: SessionInfo) => {
+      const groupCwd = info.groupCwd || info.cwd;
+      const s = settingsRef.current;
+      const groupWorkspace = s?.workspaces.find((ws) => samePath(ws, groupCwd)) ?? s?.defaultWorkspace ?? groupCwd;
       setView("chat");
-      setActiveWorkspace(info.cwd);
-      activeWorkspaceRef.current = info.cwd;
+      setActiveWorkspace(groupWorkspace);
+      activeWorkspaceRef.current = groupWorkspace;
       setLoadingSession(true);
       setMessages([]);
       messagesRef.current = [];
@@ -383,7 +394,14 @@ export default function App() {
       setCommands([]);
       setPendingUi([]);
       setKernelError("");
-      const target: CurrentSession = { workspace: info.cwd, file: info.file, id: info.id, title: info.title };
+      const target: CurrentSession = {
+        workspace: info.cwd,
+        groupWorkspace: groupCwd,
+        file: info.file,
+        id: info.id,
+        title: info.title,
+        worktree: info.worktree,
+      };
       setCurrent(target);
       currentRef.current = target;
       setKernelStatus((prev) => (prev === "ready" ? "ready" : "idle"));
@@ -668,7 +686,9 @@ export default function App() {
         const ws = loadedSettings.defaultWorkspace || loadedSettings.workspaces[0] || "";
         setActiveWorkspace(ws);
         activeWorkspaceRef.current = ws;
-        const blank: CurrentSession = { workspace: ws, title: "" };
+        setNewTaskWorkspace(ws);
+        newTaskWorkspaceRef.current = ws;
+        const blank: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
         setCurrent(blank);
         currentRef.current = blank;
         if (ws && loadedSettings.defaultModel) {
@@ -756,15 +776,21 @@ export default function App() {
   );
 
   const handleNewTaskSend = useCallback(
-    async (text: string, images: ImageContentInput[], files: NewTaskTextFile[]): Promise<boolean> => {
+    async (
+      text: string,
+      images: ImageContentInput[],
+      files: NewTaskTextFile[],
+      gitOptions?: NewTaskGitOptions,
+    ): Promise<boolean> => {
       const s = settingsRef.current;
-      const ws =
+      const groupWs =
         newTaskWorkspaceRef.current ||
+        currentRef.current.groupWorkspace ||
         currentRef.current.workspace ||
         activeWorkspaceRef.current ||
         s?.defaultWorkspace ||
         "";
-      if (!ws) return false;
+      if (!groupWs) return false;
       const hasModel = !!s?.defaultModel || !!kernelStateRef.current?.model;
       if (!hasModel) {
         setSettingsSection("models");
@@ -772,32 +798,79 @@ export default function App() {
         pushToast("warning", "请先在设置中配置模型服务");
         return false;
       }
-      setActiveWorkspace(ws);
-      activeWorkspaceRef.current = ws;
-      const ready = await ensureKernel(ws);
+
+      let runWs = groupWs;
+      let worktree: SessionWorktreeInfo | undefined;
+      if (gitOptions?.useWorktree) {
+        if (!gitOptions.baseBranch) {
+          pushToast("warning", "请选择 Worktree 的基础分支");
+          return false;
+        }
+        try {
+          const created = await unwrap(api.gitCreateWorktree(groupWs, gitOptions.baseBranch));
+          runWs = created.worktreePath;
+          worktree = {
+            path: created.worktreePath,
+            branch: created.taskBranch,
+            baseBranch: created.baseBranch,
+            repoCwd: created.repoCwd,
+            ...(created.baseRef ? { baseRef: created.baseRef } : {}),
+          };
+        } catch (err) {
+          pushToast("error", errorText(err), "无法创建 Worktree");
+          return false;
+        }
+      }
+
+      setActiveWorkspace(groupWs);
+      activeWorkspaceRef.current = groupWs;
+      const ready = await ensureKernel(runWs);
       if (!ready) return false;
-      const emptySession: CurrentSession = { workspace: ws, title: "" };
+      const emptySession: CurrentSession = {
+        workspace: runWs,
+        groupWorkspace: groupWs,
+        title: "",
+        worktree,
+      };
       setCurrent(emptySession);
       currentRef.current = emptySession;
       setMessages([]);
       messagesRef.current = [];
       setToolStates({});
       try {
-        await cmd(ws, { type: "new_session" });
-        const st = await refreshState(ws);
-        const next: CurrentSession = { workspace: ws, file: st?.sessionFile, id: st?.sessionId, title: "" };
+        await cmd(runWs, { type: "new_session" });
+        const st = await refreshState(runWs);
+        if (!st?.sessionId) throw new Error("内核未返回会话 ID");
+        const next: CurrentSession = {
+          workspace: runWs,
+          groupWorkspace: groupWs,
+          file: st.sessionFile,
+          id: st.sessionId,
+          title: "",
+          worktree,
+        };
         setCurrent(next);
         currentRef.current = next;
-        await applyThinkingDefault(ws);
+        if (worktree) {
+          await unwrap(
+            api.setSessionWorktree({
+              sessionId: st.sessionId,
+              groupCwd: groupWs,
+              ...worktree,
+              createdAt: Date.now(),
+            }),
+          );
+        }
+        await applyThinkingDefault(runWs);
         if (newTaskAskRef.current) {
           try {
-            await cmd(ws, { type: "prompt", message: "/plan on" });
+            await cmd(runWs, { type: "prompt", message: "/plan on" });
           } catch {
             /* plan mode is best-effort */
           }
         }
       } catch (err) {
-        pushToast("error", errorText(err), "创建会话失败");
+        pushToast("error", errorText(err), worktree ? "创建 Worktree 会话失败" : "创建会话失败");
         return false;
       }
       setNewTaskInput("");
@@ -805,7 +878,7 @@ export default function App() {
         ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
         : "";
       const message = `${text}${fileBlock}`.trim();
-      await sendPromptTo(ws, message || "请阅读附带的文件并说明内容。", images);
+      await sendPromptTo(runWs, message || "请阅读附带的文件并说明内容。", images);
       return true;
     },
     [applyThinkingDefault, cmd, ensureKernel, pushToast, refreshState, sendPromptTo],
@@ -823,7 +896,7 @@ export default function App() {
         setActiveWorkspace(folder);
         activeWorkspaceRef.current = folder;
         setCurrent((prev) => {
-          const next = { ...prev, workspace: folder };
+          const next = { ...prev, workspace: folder, groupWorkspace: folder };
           currentRef.current = next;
           return next;
         });
@@ -833,23 +906,69 @@ export default function App() {
     }
   }, [pushToast]);
 
-  const handleNewTaskCreateGroup = useCallback(
+  const openCreateGroup = useCallback((selectAfterCreate: boolean) => {
+    setGroupDialog({ mode: "create", initialName: "", selectAfterCreate });
+  }, []);
+
+  const openRenameGroup = useCallback((workspace: string) => {
+    const s = settingsRef.current;
+    setGroupDialog({
+      mode: "rename",
+      workspace,
+      initialName: s ? groupLabel(s, workspace) : "",
+      selectAfterCreate: false,
+    });
+  }, []);
+
+  const submitGroupDialog = useCallback(
     async (name: string) => {
-      const res = await unwrap(api.createWorkspace(name));
-      setSettings(res.settings);
-      settingsRef.current = res.settings;
-      setNewTaskWorkspace(res.folder);
-      newTaskWorkspaceRef.current = res.folder;
-      setActiveWorkspace(res.folder);
-      activeWorkspaceRef.current = res.folder;
-      setCurrent((prev) => {
-        const next = { ...prev, workspace: res.folder };
-        currentRef.current = next;
-        return next;
-      });
-      pushToast("success", `已新建分组「${name}」`);
+      if (!groupDialog || groupBusy) return;
+      setGroupBusy(true);
+      try {
+        if (groupDialog.mode === "create") {
+          const s = settingsRef.current;
+          const invalid = validateGroupName(name, groupLabels(s));
+          if (invalid) throw new Error(invalid);
+          const res = await unwrap(api.createWorkspace(name));
+          setSettings(res.settings);
+          settingsRef.current = res.settings;
+          if (groupDialog.selectAfterCreate) {
+            setNewTaskWorkspace(res.folder);
+            newTaskWorkspaceRef.current = res.folder;
+            setActiveWorkspace(res.folder);
+            activeWorkspaceRef.current = res.folder;
+            setCurrent((prev) => {
+              const next = { ...prev, workspace: res.folder, groupWorkspace: res.folder };
+              currentRef.current = next;
+              return next;
+            });
+          }
+          pushToast("success", `已新建分组「${name}」`);
+        } else {
+          const ws = groupDialog.workspace;
+          const s = settingsRef.current;
+          if (!s) throw new Error("设置尚未加载");
+          if (!ws) throw new Error("未找到要重命名的分组");
+          const invalid = validateGroupName(name, groupLabels(s, ws));
+          if (invalid) throw new Error(invalid);
+          const workspaceNames = { ...(s.workspaceNames ?? {}) };
+          for (const key of Object.keys(workspaceNames)) {
+            if (samePath(key, ws)) delete workspaceNames[key];
+          }
+          workspaceNames[ws] = name;
+          const saved = await unwrap(api.saveSettings({ ...s, workspaceNames }));
+          setSettings(saved);
+          settingsRef.current = saved;
+          pushToast("success", "分组已重命名");
+        }
+        setGroupDialog(null);
+      } catch (err) {
+        pushToast("error", errorText(err), groupDialog.mode === "create" ? "新建分组失败" : "重命名分组失败");
+      } finally {
+        setGroupBusy(false);
+      }
     },
-    [pushToast],
+    [groupBusy, groupDialog, pushToast],
   );
 
   const handleSelectNewTaskWorkspace = useCallback((ws: string | null) => {
@@ -862,7 +981,7 @@ export default function App() {
     }
     if (target) {
       setCurrent((prev) => {
-        const next = { ...prev, workspace: target };
+        const next = { ...prev, workspace: target, groupWorkspace: target };
         currentRef.current = next;
         return next;
       });
@@ -1015,8 +1134,10 @@ export default function App() {
         setActiveWorkspace(folder);
         activeWorkspaceRef.current = folder;
         if (!currentRef.current.file && messagesRef.current.length === 0) {
+          setNewTaskWorkspace(folder);
+          newTaskWorkspaceRef.current = folder;
           setCurrent((prev) => {
-            const next = { ...prev, workspace: folder };
+            const next = { ...prev, workspace: folder, groupWorkspace: folder };
             currentRef.current = next;
             return next;
           });
@@ -1031,13 +1152,156 @@ export default function App() {
     setActiveWorkspace(ws);
     activeWorkspaceRef.current = ws;
     if (!currentRef.current.file && messagesRef.current.length === 0) {
+      setNewTaskWorkspace(ws);
+      newTaskWorkspaceRef.current = ws;
       setCurrent((prev) => {
-        const next = { ...prev, workspace: ws };
+        const next = { ...prev, workspace: ws, groupWorkspace: ws };
         currentRef.current = next;
         return next;
       });
     }
   }, []);
+
+  const handleRemoveWorkspace = useCallback(
+    async (workspace: string) => {
+      const s = settingsRef.current;
+      if (!s) throw new Error("设置尚未加载");
+      if (s.workspaces.length <= 1) throw new Error("至少保留一个分组");
+      const label = groupLabel(s, workspace);
+      try {
+        const saved = await unwrap(api.removeWorkspace(workspace));
+        setSettings(saved);
+        settingsRef.current = saved;
+        const fallback = saved.defaultWorkspace || saved.workspaces[0] || "";
+        if (samePath(activeWorkspaceRef.current, workspace)) {
+          setActiveWorkspace(fallback);
+          activeWorkspaceRef.current = fallback;
+        }
+        if (newTaskWorkspaceRef.current && samePath(newTaskWorkspaceRef.current, workspace)) {
+          setNewTaskWorkspace(fallback);
+          newTaskWorkspaceRef.current = fallback;
+        }
+        const cur = currentRef.current;
+        if (!cur.file && messagesRef.current.length === 0) {
+          const next = { ...cur, workspace: fallback, groupWorkspace: fallback };
+          setCurrent(next);
+          currentRef.current = next;
+        }
+        pushToast("success", `已移除分组「${label}」`);
+      } catch (err) {
+        pushToast("error", errorText(err), "移除分组失败");
+        throw err;
+      }
+    },
+    [pushToast],
+  );
+
+  const handleRenameSession = useCallback(
+    async (session: SessionInfo, rawTitle: string) => {
+      const title = rawTitle.trim();
+      if (!title) throw new Error("会话名称不能为空");
+      if (title === session.title) return;
+      try {
+        let renamedByKernel = false;
+        if (samePath(currentRef.current.file, session.file)) {
+          try {
+            await cmd(session.cwd, { type: "set_session_name", name: title });
+            renamedByKernel = true;
+          } catch {
+            /* fall back to rewriting the session file */
+          }
+        }
+        if (!renamedByKernel) await unwrap(api.renameSession(session.file, title));
+        setSessions((prev) => prev.map((s) => (samePath(s.file, session.file) ? { ...s, title } : s)));
+        setCurrent((prev) => {
+          if (!samePath(prev.file, session.file)) return prev;
+          const next = { ...prev, title };
+          currentRef.current = next;
+          return next;
+        });
+      } catch (err) {
+        pushToast("error", errorText(err), "重命名失败");
+        throw err;
+      }
+    },
+    [cmd, pushToast],
+  );
+
+  const handleDeleteSessions = useCallback(
+    async (targets: SessionInfo[]) => {
+      if (targets.length === 0) return;
+      const activeTarget = targets.find((session) => samePath(currentRef.current.file, session.file));
+      const deleted: SessionInfo[] = [];
+      try {
+        if (activeTarget && running) {
+          try {
+            await cmd(activeTarget.cwd, { type: "abort" });
+          } catch {
+            /* deleting below still stops the UI session */
+          }
+          finishTurn();
+        }
+        for (const target of targets) {
+          await unwrap(api.deleteSession(target.file));
+          deleted.push(target);
+          setSessions((prev) => prev.filter((s) => !samePath(s.file, target.file)));
+        }
+        if (activeTarget) {
+          const groupWs =
+            currentRef.current.groupWorkspace || currentRef.current.workspace || activeWorkspaceRef.current;
+          startNewTask(groupWs);
+        }
+        if (targets.length === 1) {
+          pushToast("success", `已删除任务「${targets[0].title || "新会话"}」`);
+        } else {
+          pushToast("success", `已删除 ${targets.length} 项任务`);
+        }
+      } catch (err) {
+        if (deleted.length > 0) await refreshSessions();
+        pushToast("error", errorText(err), "删除失败");
+        throw err;
+      }
+    },
+    [cmd, finishTurn, pushToast, refreshSessions, running, startNewTask],
+  );
+
+  const handleMoveSession = useCallback(
+    async (session: SessionInfo, groupCwd: string | null) => {
+      try {
+        await unwrap(api.setSessionGroup(session.id, groupCwd));
+        const nextGroup = groupCwd ?? "";
+        setSessions((prev) => prev.map((s) => (s.id === session.id ? { ...s, groupCwd: nextGroup } : s)));
+        if (groupCwd) pushToast("success", `已移动到「${groupLabel(settingsRef.current, groupCwd)}」`);
+        else pushToast("success", "已移出分组");
+      } catch (err) {
+        pushToast("error", errorText(err), "移动任务失败");
+        throw err;
+      }
+    },
+    [pushToast],
+  );
+
+  const savePreferences = useCallback(
+    (patch: Partial<Settings>): Promise<void> => {
+      const task = prefSaveQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          const prev = settingsRef.current;
+          if (!prev) return;
+          try {
+            const saved = await unwrap(api.saveSettings({ ...prev, ...patch }));
+            setSettings(saved);
+            settingsRef.current = saved;
+          } catch (err) {
+            pushToast("error", errorText(err), "保存设置失败");
+            throw err;
+          }
+        });
+      prefSaveQueueRef.current = task.catch(() => undefined);
+      return task;
+    },
+    [pushToast],
+  );
 
   const handleExport = useCallback(async () => {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -1081,7 +1345,7 @@ export default function App() {
     if (!currentRef.current.workspace) {
       const ws = activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "";
       if (ws) {
-        const next: CurrentSession = { workspace: ws, title: "" };
+        const next: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
         setCurrent(next);
         currentRef.current = next;
       }
@@ -1109,6 +1373,10 @@ export default function App() {
         })()
       : undefined);
   const customProviderIds = settings?.providers.map((p) => p.id) ?? [];
+  const groupDialogExistingNames =
+    groupDialog && settings
+      ? groupLabels(settings, groupDialog.mode === "rename" ? groupDialog.workspace : undefined)
+      : [];
 
   return (
     <div className="app">
@@ -1129,6 +1397,7 @@ export default function App() {
             activeWorkspace={activeWorkspace}
             view={view}
             isNewTask={isNewTaskView}
+            running={running}
             unreadCount={unreadCount}
             searchOpen={sidebarSearch}
             onBell={() => {
@@ -1139,7 +1408,15 @@ export default function App() {
             onNewTask={(ws) => startNewTask(ws)}
             onOpenSession={(info) => void openSession(info)}
             onAddWorkspace={() => void handleAddWorkspace()}
+            onOpenCreateGroup={() => openCreateGroup(false)}
+            onOpenRenameGroup={openRenameGroup}
+            onRemoveWorkspace={handleRemoveWorkspace}
+            onRenameSession={handleRenameSession}
+            onDeleteSessions={handleDeleteSessions}
+            onMoveSession={handleMoveSession}
+            onSavePreferences={savePreferences}
             onSelectWorkspace={handleSelectWorkspace}
+            onToast={pushToast}
             onSetView={setView}
             onOpenSettings={openSettings}
             onOpenAbout={() => openSettings("about")}
@@ -1156,7 +1433,7 @@ export default function App() {
                 approvalMode={settings?.approvalMode ?? "yolo"}
                 currentModel={chatModel}
                 modelLabel={newTaskModelLabel}
-                workspace={newTaskWorkspace}
+                workspace={newTaskWorkspace || activeWorkspace || null}
                 selectedCategory={newTaskCategory}
                 input={newTaskInput}
                 askMode={newTaskAsk}
@@ -1166,7 +1443,7 @@ export default function App() {
                 onSelectCategory={setNewTaskCategory}
                 onSelectWorkspace={handleSelectNewTaskWorkspace}
                 onPickFolder={handleNewTaskPickFolder}
-                onCreateGroup={handleNewTaskCreateGroup}
+                onOpenCreateGroup={() => openCreateGroup(true)}
                 onToggleAsk={handleToggleAsk}
                 onChangeApproval={changeApproval}
                 onSend={handleNewTaskSend}
@@ -1180,6 +1457,7 @@ export default function App() {
                 }}
                 onToggleInspector={() => setShowInspector((v) => !v)}
                 onToast={pushToast}
+                onRefreshSessions={refreshSessions}
               />
             ) : (
               <ChatView
@@ -1195,7 +1473,14 @@ export default function App() {
                 kernelError={kernelError}
                 modelConfigured={modelConfigured}
                 showInspector={showInspector}
-                sessionMeta={{ workspace: current.workspace, file: current.file, id: current.id, title: current.title }}
+                sessionMeta={{
+                  workspace: current.workspace,
+                  groupWorkspace: current.groupWorkspace,
+                  file: current.file,
+                  id: current.id,
+                  title: current.title,
+                  worktree: current.worktree,
+                }}
                 onToggleInspector={() => setShowInspector((v) => !v)}
                 onExport={() => void handleExport()}
                 onOpenSearch={openSearch}
@@ -1273,6 +1558,20 @@ export default function App() {
           onSave={saveSettings}
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}
+        />
+      )}
+
+      {groupDialog && (
+        <GroupDialog
+          key={`${groupDialog.mode}:${groupDialog.workspace ?? ""}`}
+          mode={groupDialog.mode}
+          initialName={groupDialog.initialName}
+          existingNames={groupDialogExistingNames}
+          busy={groupBusy}
+          onClose={() => {
+            if (!groupBusy) setGroupDialog(null);
+          }}
+          onSubmit={(name) => void submitGroupDialog(name)}
         />
       )}
 

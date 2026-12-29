@@ -1,4 +1,19 @@
-import type { AgentAssets, AppInfo, PickedFileItem, PickedImage, SessionInfo, Settings } from "./types";
+import type {
+  AgentAssets,
+  AppInfo,
+  GitDirtyAction,
+  GitDirtyInfo,
+  GitInfo,
+  PickedFileItem,
+  PickedImage,
+  SessionInfo,
+  SessionWorktreeMeta,
+  Settings,
+  WorktreeCleanupCriteria,
+  WorktreeCleanupPreview,
+  WorktreeCleanupResult,
+  WorktreeCreateResult,
+} from "./types";
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -18,6 +33,29 @@ export interface PiBuddyApi {
   getSettings(): Promise<IpcResult<Settings>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
+  renameSession(file: string, title: string): Promise<IpcResult<string>>;
+  deleteSession(file: string): Promise<IpcResult<null>>;
+  setSessionWorktree(meta: SessionWorktreeMeta): Promise<IpcResult<null>>;
+  setSessionGroup(sessionId: string, groupCwd: string | null): Promise<IpcResult<null>>;
+  gitInfo(workspace: string): Promise<IpcResult<GitInfo>>;
+  gitFetchBranches(workspace: string): Promise<IpcResult<GitInfo>>;
+  gitDirtyInfo(workspace: string): Promise<IpcResult<GitDirtyInfo>>;
+  gitCheckout(
+    workspace: string,
+    branchName: string,
+    branchType: "local" | "remote",
+    action?: GitDirtyAction,
+  ): Promise<IpcResult<GitInfo>>;
+  gitCreateWorktree(workspace: string, baseRef: string): Promise<IpcResult<WorktreeCreateResult>>;
+  gitPreviewWorktreeCleanup(
+    workspace: string,
+    criteria: WorktreeCleanupCriteria,
+  ): Promise<IpcResult<WorktreeCleanupPreview>>;
+  gitCleanupWorktrees(
+    workspace: string,
+    criteria: WorktreeCleanupCriteria,
+    selectedPaths: string[],
+  ): Promise<IpcResult<WorktreeCleanupResult>>;
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;

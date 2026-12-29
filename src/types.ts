@@ -11,14 +11,119 @@ export interface AppInfo {
   electronVersion?: string;
 }
 
+export interface SessionWorktreeInfo {
+  path: string;
+  branch: string;
+  baseBranch: string;
+  repoCwd: string;
+  baseRef?: string;
+}
+
+export interface PinnedItem {
+  kind: "session" | "group";
+  id: string;
+}
+
 export interface SessionInfo {
   id: string;
   file: string;
   dir: string;
   cwd: string;
+  groupCwd: string;
   title: string;
   createdAt: number;
   updatedAt: number;
+  worktree?: SessionWorktreeInfo;
+}
+
+export interface GitBranchInfo {
+  name: string;
+  ref: string;
+  type: "local" | "remote";
+  isCurrent?: boolean;
+  inWorktree?: boolean;
+}
+
+export interface GitInfo {
+  isGit: boolean;
+  repoRoot?: string;
+  currentBranch?: string;
+  branches: GitBranchInfo[];
+  worktreeCount?: number;
+}
+
+export interface GitDirtyFile {
+  path: string;
+  status: string;
+  staged: boolean;
+  untracked: boolean;
+}
+
+export interface GitDirtyInfo {
+  isGit: boolean;
+  currentBranch?: string;
+  files: GitDirtyFile[];
+}
+
+export type GitDirtyAction =
+  | { policy: "abort" }
+  | { policy: "stash" }
+  | { policy: "discard" }
+  | { policy: "commit"; files: string[]; message: string };
+
+export interface WorktreeCreateResult {
+  repoCwd: string;
+  worktreePath: string;
+  taskBranch: string;
+  baseBranch: string;
+  baseRef?: string;
+}
+
+export interface WorktreeCleanupCriteria {
+  mode: "days" | "all";
+  olderThanDays?: number;
+}
+
+export interface WorktreeCleanupEntry {
+  path: string;
+  branch?: string;
+  modifiedAt?: number;
+  exists: boolean;
+  removable: boolean;
+  skipReason?: "in-use" | "locked" | "missing" | "uncommitted" | "unpushed" | "unknown" | "recent";
+}
+
+export interface WorktreeCleanupPreview {
+  repoCwd: string;
+  entries: WorktreeCleanupEntry[];
+  removableCount: number;
+}
+
+export interface WorktreeCleanupResultEntry {
+  path: string;
+  branch?: string;
+  outcome: "success" | "failed" | "skipped";
+  worktreeRemoved: boolean;
+  branchRemoved: boolean;
+  error?: string;
+  skipReason?: WorktreeCleanupEntry["skipReason"];
+}
+
+export interface WorktreeCleanupResult {
+  entries: WorktreeCleanupResultEntry[];
+  cleanedPaths: string[];
+  deletedSessionIds: string[];
+}
+
+export interface SessionWorktreeMeta extends SessionWorktreeInfo {
+  sessionId: string;
+  groupCwd: string;
+  createdAt: number;
+}
+
+export interface NewTaskGitOptions {
+  useWorktree?: boolean;
+  baseBranch?: string;
 }
 
 export interface CustomModelConfig {
@@ -43,6 +148,10 @@ export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached"
 export interface Settings {
   version: 1;
   workspaces: string[];
+  workspaceNames?: Record<string, string>;
+  pinnedItems?: PinnedItem[];
+  groupSortMode?: "updatedAt" | "manual";
+  groupOrder?: string[];
   defaultWorkspace?: string;
   defaultModel?: string;
   approvalMode: ApprovalMode;
@@ -273,7 +382,9 @@ export interface Toast {
 
 export interface SessionMeta {
   workspace: string;
+  groupWorkspace?: string;
   file?: string;
   id?: string;
   title: string;
+  worktree?: SessionWorktreeInfo;
 }
