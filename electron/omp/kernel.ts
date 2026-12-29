@@ -19,6 +19,37 @@ export interface KernelConfig {
   logDir?: string;
 }
 
+export interface KernelEnvConfig {
+  ompRoot: string;
+  agentDir: string;
+  env?: Record<string, string>;
+}
+
+/** Environment shared by the omp kernel and the settings helper, keeping config state inside PiBuddy. */
+export function buildKernelEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  // Never leak the host's shell/omp profile selection into the embedded kernel.
+  delete env.OMP_PROFILE;
+  delete env.PI_PROFILE;
+  delete env.PI_CONFIG_DIR;
+  delete env.PI_CODING_AGENT_DIR;
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.PI_DEBUG_STARTUP;
+  env.PI_CONFIG_ROOT = config.ompRoot;
+  env.PI_CODING_AGENT_DIR = config.agentDir;
+  env.PI_NO_PTY = "1";
+  env.NO_COLOR = "1";
+  env.FORCE_COLOR = "0";
+  for (const [key, value] of Object.entries(config.env ?? {})) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = value;
+  }
+  // Re-assert isolation after user env so no setting can redirect state to ~/.omp.
+  env.PI_CONFIG_ROOT = config.ompRoot;
+  env.PI_CODING_AGENT_DIR = config.agentDir;
+  env.PI_NO_PTY = "1";
+  return env;
+}
+
 function isFrame(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -111,26 +142,7 @@ export class OmpKernel extends EventEmitter {
     if (model) args.push("--model", model);
     if (approvalMode) args.push("--approval-mode", approvalMode);
 
-    const env: NodeJS.ProcessEnv = { ...process.env };
-    // Never leak the host's shell/omp profile selection into the embedded kernel.
-    delete env.OMP_PROFILE;
-    delete env.PI_PROFILE;
-    delete env.PI_CONFIG_DIR;
-    delete env.PI_CODING_AGENT_DIR;
-    delete env.ELECTRON_RUN_AS_NODE;
-    delete env.PI_DEBUG_STARTUP;
-    env.PI_CONFIG_ROOT = ompRoot;
-    env.PI_CODING_AGENT_DIR = agentDir;
-    env.PI_NO_PTY = "1";
-    env.NO_COLOR = "1";
-    env.FORCE_COLOR = "0";
-    for (const [key, value] of Object.entries(this.config.env ?? {})) {
-      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = value;
-    }
-    // Re-assert isolation after user env so no setting can redirect state to ~/.omp.
-    env.PI_CONFIG_ROOT = ompRoot;
-    env.PI_CODING_AGENT_DIR = agentDir;
-    env.PI_NO_PTY = "1";
+    const env = buildKernelEnv(this.config);
 
     if (this.config.logDir) {
       try {

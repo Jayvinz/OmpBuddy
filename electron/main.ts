@@ -4,8 +4,9 @@ import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
+import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
 import { listSessions } from "./sessions";
-import { SettingsStore, type PiBuddySettings } from "./store";
+import { SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
 
 const APP_ROOT = path.resolve(__dirname, "..");
 const IS_DEV = !app.isPackaged;
@@ -60,6 +61,20 @@ function kernelPaths(): KernelPaths {
       path.join(process.resourcesPath, "runtime", bunName),
     ]),
     cli: process.env.PIBUDDY_OMP_CLI || firstExisting(ompCliCandidates()),
+  };
+}
+
+function ompSettingsOptions(workspace?: string): OmpSettingsOptions {
+  store.ensureDirs();
+  const settings = store.get();
+  const candidate = workspace?.trim() ? path.resolve(workspace) : settings.defaultWorkspace;
+  const existing = [candidate, settings.defaultWorkspace].find((dir) => !!dir && fs.existsSync(dir));
+  return {
+    cwd: existing ?? store.userDataDir,
+    ompRoot: store.ompRoot,
+    agentDir: store.agentDir,
+    env: settings.env,
+    paths: kernelPaths(),
   };
 }
 
@@ -164,7 +179,7 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:settings:get", () => ok(store.get()));
 
-  ipcMain.handle("pibuddy:settings:save", (_event, patch: Partial<PiBuddySettings>) => {
+  ipcMain.handle("pibuddy:settings:save", async (_event, patch: Partial<PiBuddySettings>) => {
     try {
       const before = store.get();
       const next = store.save(patch);
@@ -173,8 +188,55 @@ function registerIpc(): void {
         before.approvalMode !== next.approvalMode ||
         JSON.stringify(before.providers) !== JSON.stringify(next.providers) ||
         JSON.stringify(before.env) !== JSON.stringify(next.env);
+      if (before.approvalMode !== next.approvalMode) {
+        try {
+          // Keep omp's own tools.approvalMode in sync; the --approval-mode flag still governs the kernel.
+          await applyOmpSettings(ompSettingsOptions(next.defaultWorkspace), [
+            { key: "tools.approvalMode", value: next.approvalMode },
+          ]);
+        } catch {
+          /* config.yml write failure must not block the PiBuddy permission setting */
+        }
+      }
       if (kernelAffecting) disposeKernel();
       return ok(next);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-settings:list", async (_event, workspace?: string) => {
+    try {
+      const opts = ompSettingsOptions(workspace);
+      let snapshot = await listOmpSettings(opts);
+      const desired = store.get().approvalMode;
+      const approval = snapshot.entries.find((entry) => entry.id === "tools.approvalMode");
+      if (approval && approval.globalValue !== desired) {
+        snapshot = await applyOmpSettings(opts, [{ key: "tools.approvalMode", value: desired }]);
+      }
+      return ok(snapshot);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-settings:apply", async (_event, workspace: string, changes: OmpSettingChange[]) => {
+    try {
+      if (!Array.isArray(changes) || changes.length === 0) return fail("没有需要保存的 omp 设置");
+      const opts = ompSettingsOptions(workspace);
+      const before = store.get();
+      const snapshot = await applyOmpSettings(opts, changes);
+      let settings = before;
+      if (changes.some((change) => change.key === "tools.approvalMode")) {
+        const approval = snapshot.entries.find((entry) => entry.id === "tools.approvalMode");
+        const modes: ApprovalMode[] = ["yolo", "write", "always-ask", "always-ask-cached"];
+        const nextMode = modes.find((mode) => mode === approval?.value);
+        if (nextMode && nextMode !== before.approvalMode) {
+          settings = store.save({ approvalMode: nextMode });
+          disposeKernel();
+        }
+      }
+      return ok({ snapshot, settings });
     } catch (err) {
       return fail(err);
     }

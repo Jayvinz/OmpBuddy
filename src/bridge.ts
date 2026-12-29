@@ -1,4 +1,13 @@
-import type { AgentAssets, AppInfo, PickedFileItem, PickedImage, SessionInfo, Settings } from "./types";
+import type {
+  AgentAssets,
+  AppInfo,
+  OmpSettingChange,
+  OmpSettingsSnapshot,
+  PickedFileItem,
+  PickedImage,
+  SessionInfo,
+  Settings,
+} from "./types";
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -17,6 +26,11 @@ export interface PiBuddyApi {
   appInfo(): Promise<IpcResult<AppInfo>>;
   getSettings(): Promise<IpcResult<Settings>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
+  listOmpSettings(workspace: string): Promise<IpcResult<OmpSettingsSnapshot>>;
+  applyOmpSettings(
+    workspace: string,
+    changes: OmpSettingChange[],
+  ): Promise<IpcResult<{ snapshot: OmpSettingsSnapshot; settings: Settings }>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;

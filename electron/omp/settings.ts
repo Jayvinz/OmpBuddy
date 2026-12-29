@@ -1,0 +1,136 @@
+import { spawn } from "node:child_process";
+import * as path from "node:path";
+import { buildKernelEnv, type KernelPaths } from "./kernel";
+
+export interface OmpSettingOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+export interface OmpSettingEntry {
+  id: string;
+  tab: string;
+  group?: string;
+  label: string;
+  description: string;
+  warning?: string;
+  valueType: string;
+  control: "boolean" | "select" | "text" | "number" | "json" | "multiselect";
+  options?: OmpSettingOption[];
+  ordered?: boolean;
+  secret: boolean;
+  defaultValue: unknown;
+  value: unknown;
+  effective: unknown;
+  isSet: boolean;
+  hasGlobal: boolean;
+  globalValue: unknown;
+  provenance: string;
+  envName?: string;
+}
+
+export interface OmpSettingsSnapshot {
+  configPath: string;
+  tabs: string[];
+  entries: OmpSettingEntry[];
+}
+
+export interface OmpSettingChange {
+  key: string;
+  reset?: boolean;
+  text?: string;
+  value?: unknown;
+}
+
+export interface OmpSettingsOptions {
+  cwd: string;
+  ompRoot: string;
+  agentDir: string;
+  env?: Record<string, string>;
+  paths: KernelPaths;
+}
+
+const MARKER = "__PIBUDDY_OMP_SETTINGS__";
+const HELPER = path.join(__dirname, "settings-helper.js");
+
+let queue: Promise<unknown> = Promise.resolve();
+
+/** Helper writes share config.yml with the kernel watcher and each other; run one at a time. */
+function serialize<T>(run: () => Promise<T>): Promise<T> {
+  const next = queue.then(run, run);
+  queue = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
+}
+
+function runHelper(opts: OmpSettingsOptions, request: Record<string, unknown>): Promise<OmpSettingsSnapshot> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(opts.paths.bun, [HELPER, opts.paths.cli], {
+      cwd: opts.cwd,
+      env: buildKernelEnv(opts),
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    let settled = false;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      fn();
+    };
+    const timer = setTimeout(() => {
+      child.kill();
+      finish(() => reject(new Error("omp settings helper timed out after 60s")));
+    }, 60_000);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      stderr = (stderr + chunk).slice(-4000);
+    });
+    child.on("error", (err) => finish(() => reject(new Error(`failed to run omp settings helper: ${err.message}`))));
+    child.on("close", (code) => {
+      finish(() => {
+        const line = stdout
+          .split(/\r?\n/)
+          .reverse()
+          .find((candidate) => candidate.startsWith(MARKER));
+        if (!line) {
+          reject(new Error(stderr.trim() || `omp settings helper exited (${code ?? "null"})`));
+          return;
+        }
+        try {
+          const payload = JSON.parse(line.slice(MARKER.length)) as {
+            ok?: boolean;
+            error?: string;
+            key?: string;
+            snapshot?: OmpSettingsSnapshot;
+          };
+          if (!payload.ok || !payload.snapshot) {
+            reject(new Error(payload.key ? `${payload.key}: ${payload.error ?? "invalid value"}` : (payload.error ?? "omp settings helper failed")));
+            return;
+          }
+          resolve(payload.snapshot);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      });
+    });
+    child.stdin.end(JSON.stringify(request));
+  });
+}
+
+export function listOmpSettings(opts: OmpSettingsOptions): Promise<OmpSettingsSnapshot> {
+  return serialize(() => runHelper(opts, { action: "list", cwd: opts.cwd, agentDir: opts.agentDir }));
+}
+
+export function applyOmpSettings(opts: OmpSettingsOptions, changes: OmpSettingChange[]): Promise<OmpSettingsSnapshot> {
+  return serialize(() => runHelper(opts, { action: "apply", cwd: opts.cwd, agentDir: opts.agentDir, changes }));
+}

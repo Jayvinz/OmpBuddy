@@ -4,7 +4,7 @@ import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
 import { ExtensionDialog } from "./components/ExtensionDialog";
 import { NewTaskView } from "./components/NewTaskView";
-import { SettingsModal, type SettingsSection } from "./components/SettingsModal";
+import { SettingsModal, isSettingsSection, type SettingsSection } from "./components/SettingsModal";
 import { Sidebar, type ViewMode } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
@@ -20,6 +20,8 @@ import type {
   KernelState,
   ModelPickerResult,
   NewTaskTextFile,
+  OmpSettingChange,
+  OmpSettingsSnapshot,
   PickerRow,
   RawMessage,
   SessionInfo,
@@ -991,6 +993,42 @@ export default function App() {
     [cmd, ensureKernel, refreshState, reopenCurrent],
   );
 
+  const applyOmpSettings = useCallback(
+    async (changes: OmpSettingChange[]): Promise<OmpSettingsSnapshot> => {
+      const prev = settingsRef.current;
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current || prev?.defaultWorkspace || "";
+      // Main disposes kernels before responding when tools.approvalMode changes; suppress the exit toast.
+      const syncsApproval = changes.some((change) => change.key === "tools.approvalMode");
+      if (syncsApproval) restartingRef.current = true;
+      try {
+        const res = await unwrap(api.applyOmpSettings(ws, changes));
+        setSettings(res.settings);
+        settingsRef.current = res.settings;
+        if (syncsApproval && prev && prev.approvalMode !== res.settings.approvalMode) {
+          setKernelStatus("idle");
+          kernelStatusRef.current = "idle";
+          setKernelState(null);
+          kernelStateRef.current = null;
+          if (!isNewTaskViewRef.current) {
+            const target = currentRef.current.workspace || activeWorkspaceRef.current;
+            if (target && res.settings.defaultModel) {
+              const ready = await ensureKernel(target);
+              if (ready) await reopenCurrent(target);
+            }
+          }
+        }
+        return res.snapshot;
+      } finally {
+        if (syncsApproval) {
+          window.setTimeout(() => {
+            restartingRef.current = false;
+          }, 600);
+        }
+      }
+    },
+    [ensureKernel, reopenCurrent],
+  );
+
   const changeApproval = useCallback(
     async (mode: ApprovalMode) => {
       const s = settingsRef.current;
@@ -1067,8 +1105,7 @@ export default function App() {
   }, [applyThinkingDefault, ensureKernel, reopenCurrent]);
 
   const openSettings = useCallback((section = "general") => {
-    const allowed: SettingsSection[] = ["general", "models", "permissions", "data", "about"];
-    setSettingsSection(allowed.includes(section as SettingsSection) ? (section as SettingsSection) : "general");
+    setSettingsSection(isSettingsSection(section) ? section : "general");
     setSettingsOpen(true);
   }, []);
 
@@ -1266,11 +1303,13 @@ export default function App() {
         <SettingsModal
           open={settingsOpen}
           section={settingsSection}
+          workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
           settings={settings}
           appInfo={appInfo}
           onSelectSection={setSettingsSection}
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettings}
+          onSaveOmp={applyOmpSettings}
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}
         />

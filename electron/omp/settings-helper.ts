@@ -1,0 +1,288 @@
+/**
+ * Runs under Bun next to the embedded omp sources (compiled to dist-electron/omp/settings-helper.js).
+ * Reads or edits PiBuddy's isolated omp config.yml through omp's own settings registry, so validation,
+ * normalization, YAML layout and redaction stay identical to `omp config list/get/set/reset`.
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const MARKER = "__PIBUDDY_OMP_SETTINGS__";
+
+interface HelperChange {
+  key: string;
+  reset?: boolean;
+  text?: string;
+  value?: unknown;
+}
+
+interface HelperRequest {
+  action: "list" | "apply";
+  cwd: string;
+  agentDir: string;
+  changes?: HelperChange[];
+}
+
+interface OmpUiMetadata {
+  tab?: string;
+  group?: string;
+  label?: string;
+  description?: string;
+  warning?: string;
+  options?: unknown;
+  editor?: string;
+  ordered?: boolean;
+}
+
+interface OmpSetting {
+  id: string;
+  type: string;
+  segments?: readonly string[];
+  default?: unknown;
+  enumValues?: readonly string[];
+  ui?: OmpUiMetadata;
+  isCredential?: boolean;
+  envName?: string;
+  layered(scope: OmpSettingsInstance): unknown;
+  get(scope: OmpSettingsInstance): unknown;
+  provenance(scope: OmpSettingsInstance): string;
+  set(scope: OmpSettingsInstance, value: unknown): void;
+  unset(scope: OmpSettingsInstance): void;
+  parse(text: string): unknown;
+}
+
+interface OmpSettingsInstance {
+  flush(): Promise<void>;
+  getGlobalSettings?(): unknown;
+}
+
+interface OmpSettingsModule {
+  Settings: {
+    loadReadOnly(options: { cwd: string; agentDir: string }): Promise<OmpSettingsInstance>;
+    loadIsolated(options: { cwd: string; agentDir: string }): Promise<OmpSettingsInstance>;
+  };
+}
+
+interface OmpMeta {
+  orderedSettings: () => OmpSetting[];
+  SETTING_TABS: readonly string[];
+  TAB_GROUPS: Record<string, readonly string[]>;
+}
+
+interface OmpSettingOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+interface OmpSettingEntry {
+  id: string;
+  tab: string;
+  group?: string;
+  label: string;
+  description: string;
+  warning?: string;
+  valueType: string;
+  control: "boolean" | "select" | "text" | "number" | "json" | "multiselect";
+  options?: OmpSettingOption[];
+  ordered?: boolean;
+  secret: boolean;
+  defaultValue: unknown;
+  value: unknown;
+  effective: unknown;
+  isSet: boolean;
+  hasGlobal: boolean;
+  globalValue: unknown;
+  provenance: string;
+  envName?: string;
+}
+
+function result(payload: unknown): void {
+  process.stdout.write(`\n${MARKER}${JSON.stringify(payload)}\n`);
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function optionOf(raw: unknown): OmpSettingOption | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const value = "value" in raw ? raw.value : undefined;
+  if (value === undefined || value === null) return undefined;
+  const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : String(value);
+  const description = "description" in raw && typeof raw.description === "string" ? raw.description : undefined;
+  return { value: String(value), label, ...(description ? { description } : {}) };
+}
+
+function optionsOf(uiOptions: unknown): OmpSettingOption[] | undefined {
+  if (!Array.isArray(uiOptions) || uiOptions.length === 0) return undefined;
+  const options: OmpSettingOption[] = [];
+  for (const raw of uiOptions) {
+    const option = optionOf(raw);
+    if (option) options.push(option);
+  }
+  return options.length > 0 ? options : undefined;
+}
+
+function controlOf(setting: OmpSetting): Pick<OmpSettingEntry, "control" | "options" | "ordered"> {
+  const ui = setting.ui;
+  const opts = optionsOf(ui?.options);
+  switch (setting.type) {
+    case "boolean":
+      return { control: "boolean" };
+    case "enum":
+      return {
+        control: "select",
+        options: opts ?? (setting.enumValues ?? []).map((value) => ({ value, label: value })),
+      };
+    case "string":
+      return opts ? { control: "select", options: opts } : { control: "text" };
+    case "number":
+      return opts ? { control: "select", options: opts } : { control: "number" };
+    case "array":
+      if (ui?.editor === "json") return { control: "json" };
+      if (opts) return { control: "multiselect", options: opts, ...(ui?.ordered === true ? { ordered: true } : {}) };
+      return { control: "json" };
+    default:
+      return { control: "json" };
+  }
+}
+
+function walkRaw(layer: unknown, segments: readonly string[]): unknown {
+  let current: unknown = layer;
+  for (const segment of segments) {
+    if (!current || typeof current !== "object") return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
+}
+
+function hasValue(value: unknown): boolean {
+  if (value === undefined || value === null || value === "") return false;
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "object") return Object.keys(value).length > 0;
+  return true;
+}
+
+function describe(instance: OmpSettingsInstance, meta: OmpMeta, agentDir: string) {
+  const { SETTING_TABS, TAB_GROUPS } = meta;
+  const globalLayer = typeof instance.getGlobalSettings === "function" ? instance.getGlobalSettings() : {};
+  const knownTabs = new Set(SETTING_TABS);
+  const rows = meta.orderedSettings().map((setting, index) => {
+    const ui = setting.ui;
+    const tab = ui?.tab && knownTabs.has(ui.tab) ? ui.tab : "advanced";
+    const segments = setting.segments ?? setting.id.split(".");
+    const layered = setting.layered(instance);
+    const effective = setting.get(instance);
+    const rawGlobal = walkRaw(globalLayer, segments);
+    const secret = setting.isCredential === true;
+    const { control, options, ordered } = controlOf(setting);
+    const entry: OmpSettingEntry = {
+      id: setting.id,
+      tab,
+      group: ui?.group ?? (tab === "advanced" ? (segments[0] ?? "other") : undefined),
+      label: ui?.label ?? setting.id,
+      description: ui?.description ?? "",
+      ...(ui?.warning ? { warning: ui.warning } : {}),
+      valueType: setting.type,
+      control,
+      ...(options ? { options } : {}),
+      ...(ordered ? { ordered: true } : {}),
+      secret,
+      defaultValue: secret ? null : (setting.default ?? null),
+      value: secret ? null : (layered ?? null),
+      effective: secret ? null : (effective ?? null),
+      isSet: hasValue(layered),
+      hasGlobal: rawGlobal !== undefined,
+      globalValue: secret ? null : (rawGlobal ?? null),
+      provenance: setting.provenance(instance),
+      ...(setting.envName ? { envName: setting.envName } : {}),
+    };
+    return { index, entry };
+  });
+
+  const tabOrder = new Map<string, number>(SETTING_TABS.map((tab, index) => [tab, index]));
+  const tabRank = (tab: string) => tabOrder.get(tab) ?? SETTING_TABS.length;
+  const groupRank = (tab: string, group?: string) => {
+    if (tab === "advanced" || !group) return tab === "advanced" ? 0 : -1;
+    const list = TAB_GROUPS[tab] ?? [];
+    const index = list.indexOf(group);
+    return index >= 0 ? index : list.length + 1;
+  };
+  rows.sort((a, b) => {
+    const tabDiff = tabRank(a.entry.tab) - tabRank(b.entry.tab);
+    if (tabDiff !== 0) return tabDiff;
+    const rankDiff = groupRank(a.entry.tab, a.entry.group) - groupRank(b.entry.tab, b.entry.group);
+    if (rankDiff !== 0) return rankDiff;
+    const groupDiff = (a.entry.group ?? "").localeCompare(b.entry.group ?? "");
+    if (groupDiff !== 0) return groupDiff;
+    return a.index - b.index;
+  });
+
+  const tabs = [...SETTING_TABS];
+  if (rows.some((row) => row.entry.tab === "advanced")) tabs.push("advanced");
+  return {
+    configPath: path.join(agentDir, "config.yml"),
+    tabs,
+    entries: rows.map((row) => row.entry),
+  };
+}
+
+async function loadOmp(cliPath: string): Promise<OmpMeta & OmpSettingsModule> {
+  const srcDir = path.dirname(path.resolve(cliPath));
+  // Bun resolves these .ts entry points and their workspace imports from the vendored tree.
+  const load = async (relative: string): Promise<unknown> => import(pathToFileURL(path.join(srcDir, relative)).href);
+  const settingsModule = (await load("config/settings.ts")) as OmpSettingsModule;
+  const allSettingsModule = (await load("config/all-settings.ts")) as { orderedSettings: OmpMeta["orderedSettings"] };
+  const defsModule = (await load("config/settings-defs.ts")) as Pick<OmpMeta, "SETTING_TABS" | "TAB_GROUPS">;
+  return { ...settingsModule, ...allSettingsModule, ...defsModule };
+}
+
+async function main(): Promise<void> {
+  const cliPath = process.argv[2];
+  if (!cliPath) throw new Error("missing omp cli path");
+  const request = JSON.parse(fs.readFileSync(0, "utf8")) as HelperRequest;
+  if (!request?.cwd || !request?.agentDir) throw new Error("missing cwd/agentDir");
+  const mods = await loadOmp(cliPath);
+  const { Settings } = mods;
+
+  if (request.action === "list") {
+    const instance = await Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
+    result({ ok: true, snapshot: describe(instance, mods, request.agentDir) });
+    return;
+  }
+
+  if (request.action === "apply") {
+    const changes = Array.isArray(request.changes) ? request.changes : [];
+    const instance = await Settings.loadIsolated({ cwd: request.cwd, agentDir: request.agentDir });
+    const byId = new Map<string, OmpSetting>(mods.orderedSettings().map((setting) => [setting.id, setting]));
+    for (const change of changes) {
+      try {
+        const setting = byId.get(change.key);
+        if (!setting) throw new Error(`Unknown setting: ${change.key}`);
+        if (change.reset) {
+          setting.unset(instance);
+        } else if (typeof change.text === "string") {
+          if (change.text === "") setting.unset(instance);
+          else setting.set(instance, setting.parse(change.text));
+        } else {
+          setting.set(instance, change.value);
+        }
+      } catch (err) {
+        result({ ok: false, key: change.key, error: errorMessage(err) });
+        return;
+      }
+    }
+    await instance.flush();
+    const fresh = await Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
+    result({ ok: true, snapshot: describe(fresh, mods, request.agentDir) });
+    return;
+  }
+
+  throw new Error(`Unknown action: ${String(request.action)}`);
+}
+
+main().catch((err) => {
+  result({ ok: false, error: errorMessage(err) });
+  process.exitCode = 1;
+});
