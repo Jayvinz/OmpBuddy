@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, net, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -18,9 +18,11 @@ import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
 import {
   deleteSession,
+  isSessionStatus,
   listSessions,
   readSessionMeta,
   renameSession,
+  SessionStatusStore,
   setSessionGroup,
   setSessionWorktree,
   type SessionWorktreeMeta,
@@ -39,6 +41,7 @@ const DEFAULT_WORKSPACE =
   process.env.PIBUDDY_DEFAULT_CWD || (IS_DEV ? APP_ROOT : app.getPath("documents"));
 
 let store: SettingsStore;
+let statusStore: SessionStatusStore;
 let mainWindow: BrowserWindow | null = null;
 const kernels = new Map<string, OmpKernel>();
 const kernelStarts = new Map<string, Promise<void>>();
@@ -70,6 +73,65 @@ async function worktreeBaseRefs(): Promise<Map<string, string>> {
     map.set(key, entry.worktree.baseRef || entry.worktree.baseBranch);
   }
   return map;
+}
+
+type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
+type DiagnosticStatus = "pass" | "warn" | "fail";
+type ProcessCategory = "main" | "window" | "gpu" | "utility" | "other";
+
+interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion?: string;
+  updateAvailable: boolean;
+  url?: string;
+  checkedAt: number;
+}
+
+interface DiagnosticItem {
+  id: string;
+  category: string;
+  label: string;
+  status: DiagnosticStatus;
+  summary: string;
+  detail?: string;
+}
+
+interface DiagnosticsReport {
+  generatedAt: number;
+  durationMs: number;
+  items: DiagnosticItem[];
+}
+
+interface ResourceProcess {
+  pid: number;
+  category: ProcessCategory;
+  name: string;
+  rssBytes: number;
+  cpuPercent: number;
+}
+
+interface ResourceModule {
+  category: ProcessCategory;
+  processCount: number;
+  rssBytes: number;
+  cpuPercent: number;
+}
+
+interface ResourceSnapshot {
+  sampledAt: number;
+  uptimeSeconds: number;
+  appVersion: string;
+  packaged: boolean;
+  platform: string;
+  electronVersion: string;
+  cpuCount: number;
+  totalMemoryBytes: number;
+  freeMemoryBytes: number;
+  totalRssBytes: number;
+  totalCpuPercent: number;
+  processCount: number;
+  processes: ResourceProcess[];
+  modules: ResourceModule[];
 }
 
 function firstExisting(candidates: string[]): string {
@@ -123,11 +185,248 @@ function kernelKey(workspace: string): string {
   return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${units[index]}`;
+}
+
+function compareVersions(a: string, b: string): number {
+  const left = a.split(/[^0-9]+/).filter(Boolean).map(Number);
+  const right = b.split(/[^0-9]+/).filter(Boolean).map(Number);
+  const length = Math.max(left.length, right.length);
+  for (let i = 0; i < length; i++) {
+    const diff = (left[i] ?? 0) - (right[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+async function directorySize(dir: string, maxEntries = 20000): Promise<number> {
+  let total = 0;
+  let seen = 0;
+  const stack = [dir];
+  while (stack.length > 0 && seen < maxEntries) {
+    const current = stack.pop()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = await fsp.readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (++seen > maxEntries) break;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile()) {
+        try {
+          total += (await fsp.stat(full)).size;
+        } catch {
+          /* file vanished while scanning */
+        }
+      }
+    }
+  }
+  return total;
+}
+
+function processCategory(type: string): ProcessCategory {
+  const normalized = type.toLowerCase();
+  if (normalized === "browser") return "main";
+  if (normalized === "tab") return "window";
+  if (normalized === "gpu") return "gpu";
+  if (normalized === "utility") return "utility";
+  return "other";
+}
+
+function collectResourceSnapshot(): ResourceSnapshot {
+  const processes: ResourceProcess[] = app.getAppMetrics().map((metric) => ({
+    pid: metric.pid,
+    category: processCategory(String(metric.type ?? "")),
+    name: metric.serviceName || metric.name || String(metric.type ?? "process"),
+    rssBytes: Math.max(0, Math.round((metric.memory?.workingSetSize ?? 0) * 1024)),
+    cpuPercent: typeof metric.cpu?.percentCPUUsage === "number" ? metric.cpu.percentCPUUsage : 0,
+  }));
+  const modules = new Map<ProcessCategory, ResourceModule>();
+  for (const proc of processes) {
+    const current = modules.get(proc.category) ?? {
+      category: proc.category,
+      processCount: 0,
+      rssBytes: 0,
+      cpuPercent: 0,
+    };
+    current.processCount += 1;
+    current.rssBytes += proc.rssBytes;
+    current.cpuPercent += proc.cpuPercent;
+    modules.set(proc.category, current);
+  }
+  const order: ProcessCategory[] = ["main", "window", "gpu", "utility", "other"];
+  return {
+    sampledAt: Date.now(),
+    uptimeSeconds: process.uptime(),
+    appVersion: app.getVersion(),
+    packaged: app.isPackaged,
+    platform: process.platform,
+    electronVersion: process.versions.electron,
+    cpuCount: os.cpus().length,
+    totalMemoryBytes: os.totalmem(),
+    freeMemoryBytes: os.freemem(),
+    totalRssBytes: processes.reduce((sum, proc) => sum + proc.rssBytes, 0),
+    totalCpuPercent: processes.reduce((sum, proc) => sum + proc.cpuPercent, 0),
+    processCount: processes.length,
+    processes,
+    modules: [...modules.values()].sort((a, b) => order.indexOf(a.category) - order.indexOf(b.category)),
+  };
+}
+
+async function collectDiagnostics(): Promise<DiagnosticsReport> {
+  const startedAt = Date.now();
+  const items: DiagnosticItem[] = [];
+  const add = (item: DiagnosticItem) => items.push(item);
+
+  const totalMem = os.totalmem();
+  const freeMem = os.freemem();
+  const usedMem = Math.max(0, totalMem - freeMem);
+  const memRatio = totalMem > 0 ? usedMem / totalMem : 0;
+  add({
+    id: "memory",
+    category: "系统资源",
+    label: "内存使用",
+    status: memRatio >= 0.98 ? "fail" : memRatio >= 0.9 ? "warn" : "pass",
+    summary: `已用 ${formatBytes(usedMem)} / ${formatBytes(totalMem)}（${Math.round(memRatio * 100)}%）`,
+  });
+
+  try {
+    const stats = await fsp.statfs(store.userDataDir);
+    const total = Number(stats.blocks) * Number(stats.bsize);
+    const free = Number(stats.bavail) * Number(stats.bsize);
+    add({
+      id: "disk",
+      category: "系统资源",
+      label: "磁盘剩余空间",
+      status: free < 1024 ** 3 ? "fail" : free < 5 * 1024 ** 3 ? "warn" : "pass",
+      summary: `可用 ${formatBytes(free)} / ${formatBytes(total)}`,
+      detail: store.userDataDir,
+    });
+  } catch (err) {
+    add({
+      id: "disk",
+      category: "系统资源",
+      label: "磁盘剩余空间",
+      status: "warn",
+      summary: `无法读取磁盘空间：${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
+
+  try {
+    const used = await directorySize(store.userDataDir);
+    add({
+      id: "data-dir",
+      category: "系统资源",
+      label: "数据目录占用",
+      status: used > 5 * 1024 ** 3 ? "warn" : "pass",
+      summary: formatBytes(used),
+      detail: store.userDataDir,
+    });
+  } catch (err) {
+    add({
+      id: "data-dir",
+      category: "系统资源",
+      label: "数据目录占用",
+      status: "warn",
+      summary: `无法统计：${err instanceof Error ? err.message : String(err)}`,
+    });
+  }
+
+  const paths = kernelPaths();
+  const bunOk = fs.existsSync(paths.bun);
+  const cliOk = fs.existsSync(paths.cli);
+  add({
+    id: "install",
+    category: "环境信息",
+    label: "安装完整性",
+    status: bunOk && cliOk ? "pass" : "fail",
+    summary: bunOk && cliOk ? "内嵌运行时与 omp 内核文件完整" : "缺少内核运行文件",
+    detail: `bun: ${paths.bun}\nomp: ${paths.cli}`,
+  });
+
+  add({
+    id: "version",
+    category: "环境信息",
+    label: "版本信息",
+    status: "pass",
+    summary: `PiBuddy ${app.getVersion()} · omp ${ompVersion()} · Electron ${process.versions.electron}`,
+    detail: `${process.platform} ${process.arch}${app.isPackaged ? "" : " · 开发模式"}`,
+  });
+
+  let writable = true;
+  try {
+    fs.mkdirSync(path.join(store.userDataDir, "logs"), { recursive: true });
+    fs.accessSync(store.userDataDir, fs.constants.W_OK);
+  } catch {
+    writable = false;
+  }
+  add({
+    id: "data-writable",
+    category: "环境信息",
+    label: "数据目录读写",
+    status: writable ? "pass" : "fail",
+    summary: writable ? "数据目录可读写" : "数据目录无法写入",
+    detail: store.userDataDir,
+  });
+
+  const aliveKernels = [...kernels.values()].filter((kernel) => kernel.isAlive).length;
+  add({
+    id: "kernel",
+    category: "环境信息",
+    label: "执行内核",
+    status: aliveKernels > 0 ? "pass" : "warn",
+    summary: aliveKernels > 0 ? `${aliveKernels} 个内核运行中` : "尚未启动执行内核",
+    detail: `独立配置目录：${store.ompRoot}`,
+  });
+
+  const settings = store.get();
+  add({
+    id: "model",
+    category: "环境信息",
+    label: "模型配置",
+    status: settings.defaultModel ? "pass" : "warn",
+    summary: settings.defaultModel ? `默认模型：${settings.defaultModel}` : "尚未配置默认模型",
+    detail: `自定义服务 ${settings.providers.length} 个 · 环境变量 ${Object.keys(settings.env).length} 个`,
+  });
+
+  const logsDir = path.join(store.userDataDir, "logs");
+  let logCount = 0;
+  try {
+    logCount = (await fsp.readdir(logsDir)).length;
+  } catch {
+    /* logs dir is created on demand */
+  }
+  add({
+    id: "logs",
+    category: "日志",
+    label: "日志目录",
+    status: "pass",
+    summary: `${logCount} 个日志文件`,
+    detail: logsDir,
+  });
+
+  return { generatedAt: Date.now(), durationMs: Date.now() - startedAt, items };
+}
+
 function ompVersion(): string {
   try {
     const pkgPath = IS_DEV
       ? path.join(APP_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "package.json")
-      : firstExisting(ompCliCandidates().map((cli) => path.join(path.dirname(path.dirname(path.dirname(path.dirname(cli)))), "package.json")));
+      : firstExisting(ompCliCandidates().map((cli) => path.join(path.dirname(path.dirname(cli)), "package.json")));
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { version?: string };
     return pkg.version ?? "unknown";
   } catch {
@@ -214,6 +513,7 @@ function registerIpc(): void {
       platform: process.platform,
       username: os.userInfo().username,
       electronVersion: process.versions.electron,
+      logsDir: path.join(store.userDataDir, "logs"),
     }),
   );
 
@@ -284,12 +584,30 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:sessions:list", async () => {
     try {
-      const sessions = await listSessions(store.agentDir, store.userDataDir);
+      const sessions = await listSessions(
+        store.agentDir,
+        store.userDataDir,
+        (sessionId) => statusStore.get(sessionId),
+      );
       return ok(sessions);
     } catch (err) {
       return fail(err);
     }
   });
+
+  ipcMain.handle(
+    "pibuddy:session-status:set",
+    (_event, sessionId: unknown, status: unknown, reason?: unknown) => {
+      try {
+        if (typeof sessionId !== "string" || !sessionId.trim()) return fail("invalid session id");
+        if (!isSessionStatus(status)) return fail("invalid session status");
+        statusStore.set(sessionId.trim(), status, typeof reason === "string" ? reason : undefined);
+        return ok(null);
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
 
   ipcMain.handle("pibuddy:sessions:rename", async (_event, file: string, title: string) => {
     try {
@@ -668,13 +986,110 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:window-control", (event, action: "minimize" | "toggle-maximize" | "close") => {
+  ipcMain.handle("pibuddy:window-control", (event, action: "minimize" | "toggle-maximize" | "close" | "quit") => {
+    if (action === "quit") {
+      app.quit();
+      return ok(null);
+    }
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return fail("window not found");
     if (action === "minimize") win.minimize();
     else if (action === "close") win.close();
     else if (win.isMaximized()) win.unmaximize();
     else win.maximize();
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:edit-command", (event, action: EditCommand) => {
+    const contents = event.sender;
+    switch (action) {
+      case "undo":
+        contents.undo();
+        break;
+      case "redo":
+        contents.redo();
+        break;
+      case "cut":
+        contents.cut();
+        break;
+      case "copy":
+        contents.copy();
+        break;
+      case "paste":
+        contents.paste();
+        break;
+      case "selectAll":
+        contents.selectAll();
+        break;
+      default:
+        return fail("unsupported edit command");
+    }
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:updates:check", async () => {
+    const currentVersion = app.getVersion();
+    const url = "https://api.github.com/repos/Jayvinz/PiBuddy/releases/latest";
+    const headers = { Accept: "application/vnd.github+json", "User-Agent": `PiBuddy/${currentVersion}` };
+    const request = async (direct: boolean): Promise<UpdateCheckResult> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = direct
+          ? await fetch(url, { headers, signal: controller.signal })
+          : await net.fetch(url, { headers, signal: controller.signal });
+        if (response.status === 404) {
+          return { currentVersion, updateAvailable: false, checkedAt: Date.now() };
+        }
+        if (!response.ok) throw new Error(`更新服务返回 ${response.status}`);
+        const data = (await response.json()) as { tag_name?: unknown; html_url?: unknown };
+        const latestVersion = typeof data.tag_name === "string" ? data.tag_name.replace(/^v/i, "") : "";
+        if (!latestVersion) {
+          return { currentVersion, updateAvailable: false, checkedAt: Date.now() };
+        }
+        return {
+          currentVersion,
+          latestVersion,
+          updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
+          url: typeof data.html_url === "string" ? data.html_url : undefined,
+          checkedAt: Date.now(),
+        };
+      } catch (err) {
+        if (err instanceof Error && err.name === "AbortError") throw new Error("检查更新超时");
+        throw err;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    try {
+      return ok(await request(false));
+    } catch (proxyError) {
+      try {
+        return ok(await request(true));
+      } catch (directError) {
+        return fail(
+          directError instanceof Error
+            ? directError.message
+            : proxyError instanceof Error
+              ? proxyError.message
+              : String(directError),
+        );
+      }
+    }
+  });
+
+  ipcMain.handle("pibuddy:diagnostics", async () => {
+    try {
+      return ok(await collectDiagnostics());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:resource-monitor", () => ok(collectResourceSnapshot()));
+
+  ipcMain.handle("pibuddy:clipboard:write", (_event, text: string) => {
+    clipboard.writeText(String(text ?? ""));
     return ok(null);
   });
 
@@ -699,7 +1114,7 @@ function createWindow(): void {
     backgroundColor: "#ffffff",
     title: "PiBuddy",
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: "#ffffff", symbolColor: "#1f2a22", height: 30 },
+    titleBarOverlay: { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 },
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -736,6 +1151,8 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
     store = new SettingsStore(app.getPath("userData"), DEFAULT_WORKSPACE);
     store.writeOmpConfig();
+    fs.mkdirSync(path.join(store.userDataDir, "logs"), { recursive: true });
+    statusStore = new SessionStatusStore(store.userDataDir);
     registerIpc();
     createWindow();
 

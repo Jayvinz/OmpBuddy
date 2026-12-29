@@ -39,7 +39,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../bridge";
-import type { AppInfo, PinnedItem, SessionInfo, Settings, Toast } from "../types";
+import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
 import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, normalizePath, samePath } from "../lib/workspaces";
 
@@ -60,6 +60,7 @@ interface SidebarProps {
   running: boolean;
   unreadCount: number;
   searchOpen: boolean;
+  filter: SessionFilterState;
   onBell: () => void;
   onCloseSearch: () => void;
   onNewTask: (workspace?: string) => void;
@@ -104,6 +105,7 @@ export function Sidebar({
   running,
   unreadCount,
   searchOpen,
+  filter,
   onBell,
   onCloseSearch,
   onNewTask,
@@ -204,7 +206,29 @@ export function Sidebar({
   }, [confirm, confirmBusy]);
 
   const q = query.trim().toLowerCase();
-  const titledSessions = useMemo(() => sessions.filter((s) => s.title.trim()), [sessions]);
+  const hasActiveFilter = filter.status !== null || filter.date !== null;
+  const statusDateFilteredSessions = useMemo(() => {
+    const now = Date.now();
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const minUpdatedAt =
+      filter.date === "Today"
+        ? startOfToday.getTime()
+        : filter.date === "Last 7 days"
+          ? now - 7 * 24 * 60 * 60 * 1000
+          : filter.date === "Last 30 days"
+            ? now - 30 * 24 * 60 * 60 * 1000
+            : 0;
+    return sessions.filter((session) => {
+      if (filter.status && session.status !== filter.status) return false;
+      if (minUpdatedAt > 0 && session.updatedAt < minUpdatedAt) return false;
+      return true;
+    });
+  }, [sessions, filter]);
+  const titledSessions = useMemo(
+    () => statusDateFilteredSessions.filter((s) => s.title.trim()),
+    [statusDateFilteredSessions],
+  );
   const filteredSessions = useMemo(() => {
     if (!q) return titledSessions;
     return titledSessions.filter((s) => {
@@ -277,9 +301,10 @@ export function Sidebar({
     [pinnedItems],
   );
 
-  const visibleWorkspaces = q
-    ? orderedWorkspaces.filter((ws) => (sessionsByWorkspace.get(normalizePath(ws)) ?? []).length > 0)
-    : orderedWorkspaces;
+  const visibleWorkspaces =
+    q || hasActiveFilter
+      ? orderedWorkspaces.filter((ws) => (sessionsByWorkspace.get(normalizePath(ws)) ?? []).length > 0)
+      : orderedWorkspaces;
   const unpinnedVisibleWorkspaces = visibleWorkspaces.filter(
     (ws) => !pinnedGroupKeys.has(normalizePath(ws)),
   );
@@ -992,7 +1017,11 @@ export function Sidebar({
           <div className="section-label">最近</div>
           <div className="session-list">
             {recent.map((session) => renderSessionRow(session, false, "recent"))}
-            {recent.length === 0 && <div className="empty-hint">{q ? "没有匹配的未分组会话" : "没有未分组会话"}</div>}
+            {recent.length === 0 && (
+              <div className="empty-hint">
+                {q ? "没有匹配的未分组会话" : hasActiveFilter ? "没有符合条件的会话" : "没有未分组会话"}
+              </div>
+            )}
           </div>
           {ungroupedSessions.length > 5 && (
             <button type="button" className="more-link" onClick={() => onSetView("library")}>
@@ -1025,7 +1054,7 @@ export function Sidebar({
           </div>
           {unpinnedVisibleWorkspaces.map((ws) => renderGroupBlock(ws, false))}
           {unpinnedVisibleWorkspaces.length === 0 && (
-            <div className="empty-hint">{q ? "没有匹配的分组" : "暂无分组"}</div>
+            <div className="empty-hint">{q || hasActiveFilter ? "没有匹配的分组" : "暂无分组"}</div>
           )}
         </section>
       </div>

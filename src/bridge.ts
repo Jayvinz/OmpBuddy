@@ -1,6 +1,8 @@
 import type {
   AgentAssets,
   AppInfo,
+  DiagnosticsReport,
+  EditCommand,
   GitDirtyAction,
   GitDirtyInfo,
   GitInfo,
@@ -8,9 +10,12 @@ import type {
   OmpSettingsSnapshot,
   PickedFileItem,
   PickedImage,
+  ResourceSnapshot,
   SessionInfo,
+  SessionStatus,
   SessionWorktreeMeta,
   Settings,
+  UpdateCheckResult,
   WorktreeCleanupCriteria,
   WorktreeCleanupPreview,
   WorktreeCleanupResult,
@@ -63,6 +68,7 @@ export interface PiBuddyApi {
     criteria: WorktreeCleanupCriteria,
     selectedPaths: string[],
   ): Promise<IpcResult<WorktreeCleanupResult>>;
+  setSessionStatus(sessionId: string, status: SessionStatus, reason?: string): Promise<IpcResult<null>>;
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
@@ -77,7 +83,12 @@ export interface PiBuddyApi {
   disposeKernel(workspace?: string): Promise<IpcResult<null>>;
   openPath(target: string): Promise<IpcResult<null>>;
   openExternal(url: string): Promise<IpcResult<null>>;
-  windowControl(action: "minimize" | "toggle-maximize" | "close"): Promise<IpcResult<null>>;
+  windowControl(action: "minimize" | "toggle-maximize" | "close" | "quit"): Promise<IpcResult<null>>;
+  editCommand(command: EditCommand): Promise<IpcResult<null>>;
+  checkForUpdates(): Promise<IpcResult<UpdateCheckResult>>;
+  diagnostics(): Promise<IpcResult<DiagnosticsReport>>;
+  resourceMonitor(): Promise<IpcResult<ResourceSnapshot>>;
+  writeClipboard(text: string): Promise<IpcResult<null>>;
   onFrame(callback: (payload: FramePayload) => void): () => void;
   onKernelExit(callback: (payload: KernelExitPayload) => void): () => void;
 }

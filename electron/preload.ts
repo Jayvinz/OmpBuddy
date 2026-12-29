@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
     ipcRenderer.invoke("pibuddy:git:preview-worktree-cleanup", workspace, criteria),
   gitCleanupWorktrees: (workspace: string, criteria: unknown, selectedPaths: string[]) =>
     ipcRenderer.invoke("pibuddy:git:cleanup-worktrees", workspace, criteria, selectedPaths),
+  setSessionStatus: (sessionId: string, status: string, reason?: string) =>
+    ipcRenderer.invoke("pibuddy:session-status:set", sessionId, status, reason),
   addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("pibuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),
@@ -41,8 +43,13 @@ contextBridge.exposeInMainWorld("pibuddy", {
   disposeKernel: (workspace?: string) => ipcRenderer.invoke("pibuddy:kernel:dispose", workspace),
   openPath: (target: string) => ipcRenderer.invoke("pibuddy:open-path", target),
   openExternal: (url: string) => ipcRenderer.invoke("pibuddy:open-external", url),
-  windowControl: (action: "minimize" | "toggle-maximize" | "close") =>
+  windowControl: (action: "minimize" | "toggle-maximize" | "close" | "quit") =>
     ipcRenderer.invoke("pibuddy:window-control", action),
+  editCommand: (command: string) => ipcRenderer.invoke("pibuddy:edit-command", command),
+  checkForUpdates: () => ipcRenderer.invoke("pibuddy:updates:check"),
+  diagnostics: () => ipcRenderer.invoke("pibuddy:diagnostics"),
+  resourceMonitor: () => ipcRenderer.invoke("pibuddy:resource-monitor"),
+  writeClipboard: (text: string) => ipcRenderer.invoke("pibuddy:clipboard:write", text),
   onFrame: (callback: (payload: { workspace: string; frame: Record<string, unknown> }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { workspace: string; frame: Record<string, unknown> }) =>
       callback(payload);

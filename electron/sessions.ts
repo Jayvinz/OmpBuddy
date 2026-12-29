@@ -22,6 +22,7 @@ export interface SessionMetaEntry {
   worktree?: SessionWorktreeInfo;
   createdAt: number;
 }
+export type SessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
 
 export interface SessionInfo {
   id: string;
@@ -33,6 +34,7 @@ export interface SessionInfo {
   createdAt: number;
   updatedAt: number;
   worktree?: SessionWorktreeInfo;
+  status: SessionStatus;
 }
 
 interface SessionHeader {
@@ -47,6 +49,7 @@ const HEAD_BYTES = 64 * 1024;
 const TITLE_SLOT_BYTES = 256;
 const SESSION_META_FILE = "sessions-meta.json";
 const LEGACY_WORKTREE_META_FILE = "session-worktrees.json";
+const TAIL_BYTES = 64 * 1024;
 
 async function readHead(file: string): Promise<string> {
   const handle = await fsp.open(file, "r");
@@ -69,6 +72,146 @@ function parseJsonLine(line: string): Record<string, unknown> | null {
     return parsed as Record<string, unknown>;
   } catch {
     return null;
+  }
+}
+
+async function readTail(file: string, size: number): Promise<string> {
+  const length = Math.min(size, TAIL_BYTES);
+  const buf = Buffer.alloc(length);
+  const handle = await fsp.open(file, "r");
+  try {
+    await handle.read(buf, 0, length, Math.max(0, size - length));
+    return buf.toString("utf8");
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Fallback for sessions with no runtime record: infer from the persisted tail. */
+function parseSessionStatus(text: string): SessionStatus {
+  let lastRole = "";
+  let lastAssistantStop = "";
+  let planMode = false;
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) continue;
+    const entry = parsed as Record<string, unknown>;
+    if (entry.type === "mode_change") {
+      const mode = typeof entry.mode === "string" ? entry.mode : "";
+      if (mode) planMode = mode === "plan";
+      continue;
+    }
+    if (entry.type !== "message" || typeof entry.message !== "object" || entry.message === null) continue;
+    const msg = entry.message as Record<string, unknown>;
+    const role = typeof msg.role === "string" ? msg.role.toLowerCase() : "";
+    if (!role) continue;
+    lastRole = role;
+    if (role === "assistant") {
+      lastAssistantStop = typeof msg.stopReason === "string" ? msg.stopReason : "";
+    }
+  }
+  if (lastRole === "assistant") {
+    if (lastAssistantStop === "error" || lastAssistantStop === "aborted") return "failed";
+    if (lastAssistantStop === "toolUse") return planMode ? "planning" : "working";
+    return "completed";
+  }
+  if (lastRole === "toolresult" || lastRole === "tool") return planMode ? "planning" : "working";
+  if (lastRole === "user") return "pending";
+  return "completed";
+}
+
+const SESSION_STATUSES: readonly SessionStatus[] = ["working", "completed", "failed", "pending", "planning"];
+
+export function isSessionStatus(value: unknown): value is SessionStatus {
+  return typeof value === "string" && (SESSION_STATUSES as readonly string[]).includes(value);
+}
+
+interface StoredSessionStatus {
+  status: SessionStatus;
+  updatedAt: number;
+  reason?: string;
+}
+
+interface SessionStatusFile {
+  version: 1;
+  sessions: Record<string, StoredSessionStatus>;
+}
+
+/** PiBuddy-owned task status records, updated from live kernel lifecycle events. */
+export class SessionStatusStore {
+  private readonly file: string;
+  private records: Record<string, StoredSessionStatus> = {};
+
+  constructor(userDataDir: string) {
+    this.file = path.join(userDataDir, "session-status.json");
+    this.load();
+    this.reconcileInterrupted();
+  }
+
+  private load(): void {
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.file, "utf8")) as unknown;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+      const sessions = (raw as Record<string, unknown>).sessions;
+      if (!sessions || typeof sessions !== "object" || Array.isArray(sessions)) return;
+      for (const [sessionId, value] of Object.entries(sessions as Record<string, unknown>)) {
+        if (!sessionId || !value || typeof value !== "object" || Array.isArray(value)) continue;
+        const record = value as Record<string, unknown>;
+        if (!isSessionStatus(record.status)) continue;
+        this.records[sessionId] = {
+          status: record.status,
+          updatedAt: typeof record.updatedAt === "number" && Number.isFinite(record.updatedAt) ? record.updatedAt : Date.now(),
+          ...(typeof record.reason === "string" && record.reason ? { reason: record.reason } : {}),
+        };
+      }
+    } catch {
+      /* missing or corrupt status file starts empty */
+    }
+  }
+
+  private save(): void {
+    const payload: SessionStatusFile = { version: 1, sessions: this.records };
+    const serialized = `${JSON.stringify(payload, null, 2)}\n`;
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    const tmp = `${this.file}.tmp`;
+    fs.writeFileSync(tmp, serialized, "utf8");
+    try {
+      fs.renameSync(tmp, this.file);
+    } catch {
+      fs.writeFileSync(this.file, serialized, "utf8");
+      fs.rmSync(tmp, { force: true });
+    }
+  }
+
+  /** Active statuses left in the file cannot survive an app restart; record them as interrupted failures. */
+  private reconcileInterrupted(): void {
+    let changed = false;
+    for (const [sessionId, record] of Object.entries(this.records)) {
+      if (record.status === "working" || record.status === "pending" || record.status === "planning") {
+        this.records[sessionId] = { status: "failed", updatedAt: Date.now(), reason: "interrupted" };
+        changed = true;
+      }
+    }
+    if (changed) this.save();
+  }
+
+  get(sessionId: string): SessionStatus | undefined {
+    return this.records[sessionId]?.status;
+  }
+
+  set(sessionId: string, status: SessionStatus, reason?: string): void {
+    this.records[sessionId] = {
+      status,
+      updatedAt: Date.now(),
+      ...(reason ? { reason } : {}),
+    };
+    this.save();
   }
 }
 
@@ -235,7 +378,11 @@ function removeSessionMeta(userDataDir: string, sessionId: string): Promise<void
 }
 
 /** List file-backed omp sessions stored under the embedded agent dir. */
-export async function listSessions(agentDir: string, userDataDir?: string): Promise<SessionInfo[]> {
+export async function listSessions(
+  agentDir: string,
+  userDataDir?: string,
+  getPersistedStatus?: (sessionId: string) => SessionStatus | undefined,
+): Promise<SessionInfo[]> {
   const sessionsRoot = path.join(agentDir, "sessions");
   const files: string[] = [];
   await walkJsonl(sessionsRoot, 3, files);
@@ -254,6 +401,8 @@ export async function listSessions(agentDir: string, userDataDir?: string): Prom
         if (!cwd) return;
         const createdAt = parsed.header.timestamp ? Date.parse(parsed.header.timestamp) : stat.birthtimeMs;
         const meta = metaMap[parsed.header.id];
+        const status =
+          getPersistedStatus?.(parsed.header.id) ?? parseSessionStatus(await readTail(file, stat.size));
         sessions.push({
           id: parsed.header.id,
           file,
@@ -264,6 +413,7 @@ export async function listSessions(agentDir: string, userDataDir?: string): Prom
           createdAt: Number.isFinite(createdAt) ? createdAt : stat.birthtimeMs,
           updatedAt: stat.mtimeMs,
           ...(meta?.worktree ? { worktree: meta.worktree } : {}),
+          status,
         });
       } catch {
         /* unreadable file: skip */

@@ -9,9 +9,10 @@ import { SettingsModal, isSettingsSection, type SettingsSection } from "./compon
 import { Sidebar, type ViewMode } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
+import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
 import { AssistantView, AutomationsView, DiscoverView, LibraryView, SkillsView } from "./components/Views";
 import { deriveTitle, isRecord, normalizeRawMessage, toUiMessage } from "./lib/messages";
-import { groupLabel, groupLabels, samePath, validateGroupName } from "./lib/workspaces";
+import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
 import type {
   AgentAssets,
   AppInfo,
@@ -27,7 +28,9 @@ import type {
   OmpSettingsSnapshot,
   PickerRow,
   RawMessage,
+  SessionFilterState,
   SessionInfo,
+  SessionStatus,
   SessionWorktreeInfo,
   Settings,
   SlashCommand,
@@ -142,6 +145,11 @@ interface CurrentSession {
   worktree?: SessionWorktreeInfo;
 }
 
+interface ActiveTurnStatus {
+  sessionId: string;
+  planning: boolean;
+}
+
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -164,6 +172,8 @@ export default function App() {
   const [input, setInput] = useState("");
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarSearch, setSidebarSearch] = useState(false);
+  const [sessionFilter, setSessionFilter] = useState<SessionFilterState>({ status: null, date: null });
+  const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
   const [showInspector, setShowInspector] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
@@ -190,6 +200,8 @@ export default function App() {
   const newTaskWorkspaceRef = useRef<string | null>(null);
   const newTaskAskRef = useRef(false);
   const isNewTaskViewRef = useRef(true);
+  const activeTurnsRef = useRef(new Map<string, ActiveTurnStatus>());
+  const statusWriteRef = useRef<Promise<void>>(Promise.resolve());
 
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
@@ -255,6 +267,23 @@ export default function App() {
       void refreshSessions();
     }, 350);
   }, [refreshSessions]);
+
+  const persistSessionStatus = useCallback(
+    (sessionId: string | undefined, status: SessionStatus, reason?: string): Promise<void> => {
+      if (!sessionId) return Promise.resolve();
+      setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, status } : s)));
+      const write = async () => {
+        try {
+          await api.setSessionStatus(sessionId, status, reason);
+        } catch {
+          /* status persistence must not break a turn */
+        }
+      };
+      statusWriteRef.current = statusWriteRef.current.then(write, write);
+      return statusWriteRef.current;
+    },
+    [],
+  );
 
   const cmd = useCallback(async (ws: string, command: Record<string, unknown>): Promise<unknown> => {
     return unwrap(api.kernelCommand(ws, command));
@@ -344,8 +373,14 @@ export default function App() {
           return next;
         });
       }
+      if (st?.isStreaming && st.sessionId) {
+        const planning = st.planModeEnabled === true;
+        activeTurnsRef.current.set(normalizePath(ws), { sessionId: st.sessionId, planning });
+        void persistSessionStatus(st.sessionId, planning ? "planning" : "working", "streaming_resumed");
+        scheduleSessionsRefresh();
+      }
     },
-    [cmd],
+    [cmd, persistSessionStatus, scheduleSessionsRefresh],
   );
 
   const startNewTask = useCallback((requestedWorkspace?: string) => {
@@ -459,11 +494,80 @@ export default function App() {
     });
   }, []);
 
+  const markAgentStarted = useCallback(
+    (ws: string) => {
+      const turn = activeTurnsRef.current.get(normalizePath(ws));
+      if (!turn) return;
+      void persistSessionStatus(
+        turn.sessionId,
+        turn.planning ? "planning" : "working",
+        turn.planning ? "plan_mode" : "agent_started",
+      );
+      scheduleSessionsRefresh();
+    },
+    [persistSessionStatus, scheduleSessionsRefresh],
+  );
+
+  const finalizePromptResult = useCallback(
+    (ws: string, frame: Record<string, unknown>) => {
+      const key = normalizePath(ws);
+      const turn = activeTurnsRef.current.get(key);
+      if (!turn) return;
+      const result = typeof frame.status === "string" ? frame.status : "";
+      if (result === "completed") {
+        if (frame.sessionSettled !== false) {
+          activeTurnsRef.current.delete(key);
+          void persistSessionStatus(turn.sessionId, "completed", "prompt_completed");
+          scheduleSessionsRefresh();
+        }
+        return;
+      }
+      activeTurnsRef.current.delete(key);
+      void persistSessionStatus(turn.sessionId, "failed", result === "aborted" ? "aborted" : "prompt_error");
+      scheduleSessionsRefresh();
+    },
+    [persistSessionStatus, scheduleSessionsRefresh],
+  );
+
+  const settleActiveTurn = useCallback(
+    (ws: string) => {
+      const key = normalizePath(ws);
+      const turn = activeTurnsRef.current.get(key);
+      if (!turn) return;
+      activeTurnsRef.current.delete(key);
+      void persistSessionStatus(turn.sessionId, "completed", "session_settled");
+      scheduleSessionsRefresh();
+    },
+    [persistSessionStatus, scheduleSessionsRefresh],
+  );
+
+  const failActiveTurn = useCallback(
+    (ws: string, reason: string) => {
+      const key = normalizePath(ws);
+      const turn = activeTurnsRef.current.get(key);
+      if (!turn) return;
+      activeTurnsRef.current.delete(key);
+      void persistSessionStatus(turn.sessionId, "failed", reason);
+      scheduleSessionsRefresh();
+    },
+    [persistSessionStatus, scheduleSessionsRefresh],
+  );
+
   useEffect(() => {
     const offFrame = api.onFrame(({ workspace: ws, frame }) => {
+      const type = typeof frame.type === "string" ? frame.type : "";
+      if (type === "agent_start") markAgentStarted(ws);
+      else if (type === "prompt_result") finalizePromptResult(ws, frame);
+      else if (type === "session_settled") settleActiveTurn(ws);
+      else if (
+        type === "response" &&
+        frame.success === false &&
+        (frame.command === "prompt" || frame.command === "abort_and_prompt")
+      ) {
+        failActiveTurn(ws, "prompt_failed");
+      }
       const active = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!samePath(ws, active)) return;
-      const type = typeof frame.type === "string" ? frame.type : "";
       switch (type) {
         case "message_start":
           applyMessageEvent("start", frame);
@@ -616,6 +720,7 @@ export default function App() {
     });
 
     const offExit = api.onKernelExit(({ workspace: ws, code }) => {
+      failActiveTurn(ws, "kernel_exit");
       if (restartingRef.current) return;
       const active = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!samePath(ws, active)) return;
@@ -630,7 +735,17 @@ export default function App() {
       offFrame();
       offExit();
     };
-  }, [applyMessageEvent, finishTurn, pushToast, refreshState, scheduleSessionsRefresh]);
+  }, [
+    applyMessageEvent,
+    failActiveTurn,
+    finalizePromptResult,
+    finishTurn,
+    markAgentStarted,
+    pushToast,
+    refreshState,
+    scheduleSessionsRefresh,
+    settleActiveTurn,
+  ]);
 
   useEffect(() => {
     if (!running) return;
@@ -717,7 +832,7 @@ export default function App() {
   }, [applyThinkingDefault, ensureKernel, loadSessionHistory, pushToast]);
 
   const sendPromptTo = useCallback(
-    async (ws: string, text: string, images: ImageContentInput[]) => {
+    async (ws: string, text: string, images: ImageContentInput[], options?: { planning?: boolean }) => {
       const cur = currentRef.current;
       if (!cur.title && messagesRef.current.length === 0) {
         const title = deriveTitle(text || (images.length > 0 ? "图片任务" : ""));
@@ -735,6 +850,22 @@ export default function App() {
           }
         }
       }
+      const workspaceKey = normalizePath(ws);
+      let sessionId = currentRef.current.id;
+      if (!sessionId) {
+        try {
+          const st = await refreshState(ws);
+          sessionId = currentRef.current.id ?? st?.sessionId;
+        } catch {
+          /* status tracking needs the session id; the prompt still runs without it */
+        }
+      }
+      if (sessionId) {
+        const planning = options?.planning === true || kernelStateRef.current?.planModeEnabled === true;
+        activeTurnsRef.current.set(workspaceKey, { sessionId, planning });
+        await persistSessionStatus(sessionId, "pending", "prompt_submitted");
+        scheduleSessionsRefresh();
+      }
       setRunning(true);
       setTurnDuration(null);
       setElapsedMs(0);
@@ -746,16 +877,26 @@ export default function App() {
           ...(images.length > 0 ? { images } : {}),
         });
         if (isRecord(response) && response.agentInvoked === false) {
+          activeTurnsRef.current.delete(workspaceKey);
+          if (sessionId) {
+            await persistSessionStatus(sessionId, "completed", "local_command");
+            scheduleSessionsRefresh();
+          }
           finishTurn();
           await loadSessionHistory(ws);
           scheduleSessionsRefresh();
         }
       } catch (err) {
+        activeTurnsRef.current.delete(workspaceKey);
+        if (sessionId) {
+          await persistSessionStatus(sessionId, "failed", "send_failed");
+          scheduleSessionsRefresh();
+        }
         finishTurn();
         pushToast("error", errorText(err), "发送失败");
       }
     },
-    [cmd, finishTurn, loadSessionHistory, pushToast, scheduleSessionsRefresh],
+    [cmd, finishTurn, loadSessionHistory, persistSessionStatus, pushToast, refreshState, scheduleSessionsRefresh],
   );
 
   const sendPrompt = useCallback(
@@ -841,6 +982,7 @@ export default function App() {
       setMessages([]);
       messagesRef.current = [];
       setToolStates({});
+      let planEnabled = false;
       try {
         await cmd(runWs, { type: "new_session" });
         const st = await refreshState(runWs);
@@ -869,6 +1011,8 @@ export default function App() {
         if (newTaskAskRef.current) {
           try {
             await cmd(runWs, { type: "prompt", message: "/plan on" });
+            const planState = await refreshState(runWs);
+            planEnabled = planState?.planModeEnabled === true;
           } catch {
             /* plan mode is best-effort */
           }
@@ -882,7 +1026,7 @@ export default function App() {
         ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
         : "";
       const message = `${text}${fileBlock}`.trim();
-      await sendPromptTo(runWs, message || "请阅读附带的文件并说明内容。", images);
+      await sendPromptTo(runWs, message || "请阅读附带的文件并说明内容。", images, { planning: planEnabled });
       return true;
     },
     [applyThinkingDefault, cmd, ensureKernel, pushToast, refreshState, sendPromptTo],
@@ -1394,7 +1538,34 @@ export default function App() {
   const openSearch = useCallback(() => {
     setSidebarVisible(true);
     setSidebarSearch(true);
+    requestAnimationFrame(() => {
+      const input = document.querySelector<HTMLInputElement>(".sidebar-search input");
+      input?.focus();
+      input?.select();
+    });
   }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "k") {
+        event.preventDefault();
+        openSearch();
+      } else if (key === "b") {
+        event.preventDefault();
+        setSidebarVisible((visible) => !visible);
+      } else if (key === ",") {
+        event.preventDefault();
+        openSettings("general");
+      } else if (key === "w" && !event.shiftKey) {
+        event.preventDefault();
+        void api.windowControl("close");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [openSearch, openSettings]);
 
   const handleInsertCommand = useCallback((command: string) => {
     if (!currentRef.current.workspace) {
@@ -1436,11 +1607,19 @@ export default function App() {
   return (
     <div className="app">
       <TitleBar
+        sidebarVisible={sidebarVisible}
+        filter={sessionFilter}
+        logsDir={appInfo?.logsDir ?? ""}
         onToggleSidebar={() => setSidebarVisible((v) => !v)}
+        onNewTask={() => startNewTask()}
         onOpenSearch={openSearch}
         onOpenAbout={() => openSettings("about")}
         onOpenSettings={() => openSettings("general")}
-        dataDir={appInfo?.userDataDir ?? ""}
+        onOpenDiagnostics={() => setTopbarDialog("diagnostics")}
+        onOpenResourceMonitor={() => setTopbarDialog("resources")}
+        onOpenFeedback={() => setTopbarDialog("feedback")}
+        onFilterChange={setSessionFilter}
+        onToast={pushToast}
       />
       <div className="app-body">
         {sidebarVisible && (
@@ -1455,6 +1634,7 @@ export default function App() {
             running={running}
             unreadCount={unreadCount}
             searchOpen={sidebarSearch}
+            filter={sessionFilter}
             onBell={() => {
               setUnreadCount(0);
               pushToast("info", unreadCount > 0 ? "通知已清除" : "暂无新通知");
@@ -1647,6 +1827,14 @@ export default function App() {
           onDone={() => setPendingUi((prev) => prev.slice(1))}
           onToast={pushToast}
         />
+      )}
+
+      {topbarDialog === "diagnostics" && <DiagnosticsDialog onClose={() => setTopbarDialog(null)} />}
+      {topbarDialog === "resources" && (
+        <ResourceMonitorDialog onClose={() => setTopbarDialog(null)} onToast={pushToast} />
+      )}
+      {topbarDialog === "feedback" && (
+        <FeedbackDialog appInfo={appInfo} onClose={() => setTopbarDialog(null)} onToast={pushToast} />
       )}
 
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />

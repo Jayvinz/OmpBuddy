@@ -9,6 +9,15 @@ export interface AppInfo {
   platform: string;
   username?: string;
   electronVersion?: string;
+  logsDir: string;
+}
+
+export type SessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
+export type SessionFilterDate = "Today" | "Last 7 days" | "Last 30 days";
+
+export interface SessionFilterState {
+  status: SessionStatus | null;
+  date: SessionFilterDate | null;
 }
 
 export interface SessionWorktreeInfo {
@@ -33,7 +42,69 @@ export interface SessionInfo {
   title: string;
   createdAt: number;
   updatedAt: number;
+  status: SessionStatus;
   worktree?: SessionWorktreeInfo;
+}
+
+export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion?: string;
+  updateAvailable: boolean;
+  url?: string;
+  checkedAt: number;
+}
+
+export type DiagnosticStatus = "pass" | "warn" | "fail";
+
+export interface DiagnosticItem {
+  id: string;
+  category: string;
+  label: string;
+  status: DiagnosticStatus;
+  summary: string;
+  detail?: string;
+}
+
+export interface DiagnosticsReport {
+  generatedAt: number;
+  durationMs: number;
+  items: DiagnosticItem[];
+}
+
+export type ResourceProcessCategory = "main" | "window" | "gpu" | "utility" | "other";
+
+export interface ResourceProcess {
+  pid: number;
+  category: ResourceProcessCategory;
+  name: string;
+  rssBytes: number;
+  cpuPercent: number;
+}
+
+export interface ResourceModule {
+  category: ResourceProcessCategory;
+  processCount: number;
+  rssBytes: number;
+  cpuPercent: number;
+}
+
+export interface ResourceSnapshot {
+  sampledAt: number;
+  uptimeSeconds: number;
+  appVersion: string;
+  packaged: boolean;
+  platform: string;
+  electronVersion: string;
+  cpuCount: number;
+  totalMemoryBytes: number;
+  freeMemoryBytes: number;
+  totalRssBytes: number;
+  totalCpuPercent: number;
+  processCount: number;
+  processes: ResourceProcess[];
+  modules: ResourceModule[];
 }
 
 export interface GitBranchInfo {
