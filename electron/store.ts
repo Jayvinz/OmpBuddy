@@ -20,9 +20,18 @@ export interface CustomProvider {
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
 
+export interface PinnedItem {
+  kind: "session" | "group";
+  id: string;
+}
+
 export interface PiBuddySettings {
   version: 1;
   workspaces: string[];
+  workspaceNames: Record<string, string>;
+  pinnedItems: PinnedItem[];
+  groupSortMode: "updatedAt" | "manual";
+  groupOrder: string[];
   defaultWorkspace?: string;
   defaultModel?: string;
   approvalMode: ApprovalMode;
@@ -35,6 +44,10 @@ export interface PiBuddySettings {
 export const DEFAULT_SETTINGS: PiBuddySettings = {
   version: 1,
   workspaces: [],
+  workspaceNames: {},
+  pinnedItems: [],
+  groupSortMode: "updatedAt",
+  groupOrder: [],
   approvalMode: "yolo",
   providers: [],
   env: {},
@@ -69,6 +82,40 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
   const workspaces = Array.isArray(src.workspaces)
     ? [...new Set(src.workspaces.map((w) => path.resolve(String(w))).filter(Boolean))]
     : [];
+  const workspaceNames: Record<string, string> = {};
+  if (src.workspaceNames && typeof src.workspaceNames === "object") {
+    for (const [rawPath, rawName] of Object.entries(src.workspaceNames)) {
+      const key = path.resolve(rawPath);
+      const name = typeof rawName === "string" ? rawName.trim() : "";
+      if (name && workspaces.includes(key)) workspaceNames[key] = name;
+    }
+  }
+  const pinnedItems: PinnedItem[] = [];
+  if (Array.isArray(src.pinnedItems)) {
+    const seen = new Set<string>();
+    for (const item of src.pinnedItems) {
+      if (!item || typeof item !== "object") continue;
+      const kind = item.kind === "group" ? "group" : item.kind === "session" ? "session" : null;
+      if (!kind) continue;
+      const rawId = typeof item.id === "string" ? item.id.trim() : "";
+      if (!rawId) continue;
+      const id = kind === "group" ? path.resolve(rawId) : rawId;
+      if (kind === "group" && !workspaces.includes(id)) continue;
+      const key = `${kind}:${kind === "group" ? id.toLowerCase() : id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pinnedItems.push({ kind, id });
+    }
+  }
+  const groupSortMode: "updatedAt" | "manual" = src.groupSortMode === "manual" ? "manual" : "updatedAt";
+  const groupOrder: string[] = [];
+  if (Array.isArray(src.groupOrder)) {
+    for (const raw of src.groupOrder) {
+      const resolved = path.resolve(String(raw ?? ""));
+      if (workspaces.includes(resolved) && !groupOrder.includes(resolved)) groupOrder.push(resolved);
+    }
+  }
+  for (const ws of workspaces) if (!groupOrder.includes(ws)) groupOrder.push(ws);
   const providers = Array.isArray(src.providers)
     ? src.providers.map((p) => normalizeProvider(p)).filter((p): p is CustomProvider => !!p)
     : [];
@@ -84,6 +131,10 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
   return {
     version: 1,
     workspaces,
+    workspaceNames,
+    pinnedItems,
+    groupSortMode,
+    groupOrder,
     defaultWorkspace: src.defaultWorkspace ? path.resolve(src.defaultWorkspace) : workspaces[0],
     defaultModel: src.defaultModel?.trim() || undefined,
     approvalMode,

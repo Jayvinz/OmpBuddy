@@ -17,33 +17,47 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  GitBranch,
+  GitFork,
+  Info,
   Loader2,
   Mic,
+  MoreHorizontal,
   PanelRight,
   RefreshCw,
   Search,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import type {
   AgentAssets,
   ApprovalMode,
+  GitBranchInfo,
+  GitDirtyAction,
+  GitDirtyFile,
+  GitInfo,
   ImageContentInput,
   KernelModel,
   KernelState,
   ModelPickerResult,
+  NewTaskGitOptions,
   NewTaskTextFile,
   PickerRow,
   Settings as SettingsType,
   SlashCommand,
   Toast,
 } from "../types";
+import { api, unwrap } from "../bridge";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { isRecord } from "../lib/messages";
+import { baseName, groupLabel, normalizePath } from "../lib/workspaces";
+import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
 import { PlusMenu, type InputAttachment } from "./PlusMenu";
+import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 
 interface NewTaskViewProps {
   settings: SettingsType | null;
@@ -62,10 +76,15 @@ interface NewTaskViewProps {
   onSelectCategory: (categoryId: string | null) => void;
   onSelectWorkspace: (workspace: string | null) => void;
   onPickFolder: () => Promise<void>;
-  onCreateGroup: (name: string) => Promise<void>;
+  onOpenCreateGroup: () => void;
   onToggleAsk: (enabled: boolean) => void;
   onChangeApproval: (mode: ApprovalMode) => Promise<void> | void;
-  onSend: (text: string, images: ImageContentInput[], files: NewTaskTextFile[]) => Promise<boolean>;
+  onSend: (
+    text: string,
+    images: ImageContentInput[],
+    files: NewTaskTextFile[],
+    gitOptions?: NewTaskGitOptions,
+  ) => Promise<boolean>;
   onSelectModel: (row: PickerRow) => Promise<void>;
   queryModels: () => Promise<ModelPickerResult>;
   onOpenSettings: (section?: string) => void;
@@ -73,18 +92,17 @@ interface NewTaskViewProps {
   onOpenSkillsView: () => void;
   onToggleInspector: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+  onRefreshSessions: () => void | Promise<void>;
 }
 
 interface Attachment extends InputAttachment {
   key: string;
 }
 
-function normalizePath(p: string | undefined): string {
-  return (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-}
-
-function baseName(p: string): string {
-  return p.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || p;
+function branchDisplayName(branch: GitBranchInfo): string {
+  if (branch.type === "local") return branch.name;
+  const slash = branch.name.indexOf("/");
+  return slash >= 0 ? branch.name.slice(slash + 1) : branch.name;
 }
 
 function readFileBase64(file: File): Promise<string> {
@@ -117,7 +135,7 @@ export function NewTaskView({
   onSelectCategory,
   onSelectWorkspace,
   onPickFolder,
-  onCreateGroup,
+  onOpenCreateGroup,
   onToggleAsk,
   onChangeApproval,
   onSend,
@@ -128,15 +146,29 @@ export function NewTaskView({
   onOpenSkillsView,
   onToggleInspector,
   onToast,
+  onRefreshSessions,
 }: NewTaskViewProps) {
   const [categoryPage, setCategoryPage] = useState(0);
   const [focused, setFocused] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupQuery, setGroupQuery] = useState("");
-  const [newGroupOpen, setNewGroupOpen] = useState(false);
-  const [newGroupName, setNewGroupName] = useState("");
-  const [newGroupBusy, setNewGroupBusy] = useState(false);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const [branchQuery, setBranchQuery] = useState("");
+  const [gitInfo, setGitInfo] = useState<GitInfo | null>(null);
+  const [gitLoading, setGitLoading] = useState(false);
+  const [gitFetching, setGitFetching] = useState(false);
+  const [switchingBranch, setSwitchingBranch] = useState(false);
+  const [selectedBranch, setSelectedBranch] = useState<GitBranchInfo | null>(null);
+  const [useWorktree, setUseWorktree] = useState(false);
+  const [dirtySwitch, setDirtySwitch] = useState<{
+    target: GitBranchInfo;
+    targetLabel: string;
+    files: GitDirtyFile[];
+  } | null>(null);
+  const [dirtyBusy, setDirtyBusy] = useState(false);
+  const [worktreeCleanupOpen, setWorktreeCleanupOpen] = useState(false);
+  const [worktreeMenuOpen, setWorktreeMenuOpen] = useState(false);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [sending, setSending] = useState(false);
   const [refreshSpin, setRefreshSpin] = useState(false);
@@ -144,6 +176,7 @@ export function NewTaskView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
+  const branchRef = useRef<HTMLDivElement>(null);
   const attachSeq = useRef(0);
 
   const suggestions = useMemo(() => getSuggestions(selectedCategory, categoryPage), [selectedCategory, categoryPage]);
@@ -152,8 +185,57 @@ export function NewTaskView({
   const filteredWorkspaces = useMemo(() => {
     const q = groupQuery.trim().toLowerCase();
     if (!q) return workspaces;
-    return workspaces.filter((w) => baseName(w).toLowerCase().includes(q) || w.toLowerCase().includes(q));
-  }, [workspaces, groupQuery]);
+    return workspaces.filter(
+      (w) => groupLabel(settings, w).toLowerCase().includes(q) || w.toLowerCase().includes(q),
+    );
+  }, [settings, workspaces, groupQuery]);
+
+  const branchRows = useMemo(() => {
+    const available = (gitInfo?.branches ?? []).filter((branch) => {
+      const display = branchDisplayName(branch);
+      return !display.startsWith("workbuddy/") && !branch.inWorktree;
+    });
+    const remoteCounts = new Map<string, number>();
+    for (const branch of available) {
+      if (branch.type !== "remote") continue;
+      const key = branchDisplayName(branch);
+      remoteCounts.set(key, (remoteCounts.get(key) ?? 0) + 1);
+    }
+    const filter = branchQuery.trim().toLowerCase();
+    const rows = available
+      .map((branch) => ({
+        branch,
+        label:
+          branch.type === "remote" && (remoteCounts.get(branchDisplayName(branch)) ?? 0) > 1
+            ? branch.name
+            : branchDisplayName(branch),
+      }))
+      .filter(
+        ({ branch, label }) =>
+          !filter || branch.name.toLowerCase().includes(filter) || label.toLowerCase().includes(filter),
+      );
+    return {
+      local: rows.filter((row) => row.branch.type === "local"),
+      remote: rows.filter((row) => row.branch.type === "remote"),
+    };
+  }, [gitInfo, branchQuery]);
+
+  const currentLocalRef = gitInfo?.currentBranch ? `refs/heads/${gitInfo.currentBranch}` : undefined;
+  const baseBranchRef = selectedBranch?.ref ?? currentLocalRef;
+  const effectiveBranchRef = useWorktree ? baseBranchRef : undefined;
+  const effectiveBranchLabel = selectedBranch ? branchDisplayName(selectedBranch) : gitInfo?.currentBranch ?? "";
+  const canUseWorktree = !!gitInfo?.isGit && !!baseBranchRef;
+  const branchChipLabel = gitLoading
+    ? "读取分支…"
+    : gitInfo?.isGit
+      ? switchingBranch
+        ? "切换中…"
+        : selectedBranch
+          ? branchDisplayName(selectedBranch)
+          : gitInfo.currentBranch || "选择分支"
+          : gitInfo
+            ? "非 Git 仓库"
+            : "选择分支";
 
   useEffect(() => {
     setCategoryPage(0);
@@ -167,12 +249,56 @@ export function NewTaskView({
   }, [input]);
 
   useEffect(() => {
+    let canceled = false;
+    setGitInfo(null);
+    setSelectedBranch(null);
+    setUseWorktree(false);
+    setBranchOpen(false);
+    setBranchQuery("");
+    setGitFetching(false);
+    setSwitchingBranch(false);
+    setDirtySwitch(null);
+    setDirtyBusy(false);
+    setWorktreeMenuOpen(false);
+    setWorktreeCleanupOpen(false);
+    if (!workspace) {
+      setGitLoading(false);
+      return;
+    }
+    setGitLoading(true);
+    void api
+      .gitInfo(workspace)
+      .then((res) => {
+        if (canceled) return;
+        if (res.ok) setGitInfo(res.data);
+        else {
+          setGitInfo({ isGit: false, branches: [] });
+          onToast("error", res.error, "读取 Git 分支失败");
+        }
+      })
+      .catch((err) => {
+        if (canceled) return;
+        setGitInfo({ isGit: false, branches: [] });
+        onToast("error", err instanceof Error ? err.message : String(err), "读取 Git 分支失败");
+      })
+      .finally(() => {
+        if (!canceled) setGitLoading(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [workspace, onToast]);
+
+  useEffect(() => {
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (groupOpen && !groupRef.current?.contains(target)) setGroupOpen(false);
+      if (branchOpen && !branchRef.current?.contains(target)) setBranchOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && groupOpen) setGroupOpen(false);
+      if (event.key !== "Escape") return;
+      if (groupOpen) setGroupOpen(false);
+      if (branchOpen) setBranchOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -180,7 +306,7 @@ export function NewTaskView({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [groupOpen]);
+  }, [groupOpen, branchOpen]);
 
   const addAttachment = (item: Omit<Attachment, "key">) => {
     const key = `att-${++attachSeq.current}`;
@@ -212,8 +338,16 @@ export function NewTaskView({
     const files: NewTaskTextFile[] = attachments
       .filter((a) => a.kind === "text" && typeof a.content === "string")
       .map((a) => ({ name: a.name, content: a.content as string }));
+    let gitOptions: NewTaskGitOptions | undefined;
+    if (useWorktree) {
+      if (!effectiveBranchRef) {
+        onToast("warning", "请选择 Worktree 的基础分支");
+        return;
+      }
+      gitOptions = { useWorktree: true, baseBranch: effectiveBranchRef };
+    }
     try {
-      const ok = await onSend(text, images, files);
+      const ok = await onSend(text, images, files, gitOptions);
       if (ok) setAttachments([]);
     } finally {
       setSending(false);
@@ -256,30 +390,106 @@ export function NewTaskView({
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const submitNewGroup = async () => {
-    const name = newGroupName.trim();
-    if (!name || newGroupBusy) return;
-    setNewGroupBusy(true);
-    try {
-      await onCreateGroup(name);
-      setNewGroupOpen(false);
-      setNewGroupName("");
-      setGroupOpen(false);
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "新建分组失败");
-    } finally {
-      setNewGroupBusy(false);
-    }
-  };
-
   const selectGroup = (ws: string | null) => {
     onSelectWorkspace(ws);
     setGroupOpen(false);
     setGroupQuery("");
   };
 
-  const activeWorkspaceLabel = workspace ? baseName(workspace) : "选择分组";
-  const canSend = input.trim().length > 0 || attachments.length > 0;
+  const toggleBranchMenu = () => {
+    if (!gitInfo?.isGit || switchingBranch) return;
+    const next = !branchOpen;
+    setBranchOpen(next);
+    setBranchQuery("");
+    setWorktreeMenuOpen(false);
+    if (next && workspace) {
+      void api
+        .gitInfo(workspace)
+        .then((res) => {
+          if (res.ok) setGitInfo(res.data);
+        })
+        .catch(() => undefined);
+    }
+  };
+
+  const selectBranch = async (branch: GitBranchInfo) => {
+    if (useWorktree) {
+      setSelectedBranch(branch);
+      setBranchOpen(false);
+      setBranchQuery("");
+      return;
+    }
+    if (branch.isCurrent) {
+      setBranchOpen(false);
+      setBranchQuery("");
+      return;
+    }
+    if (!workspace || !gitInfo?.isGit || switchingBranch) return;
+    setSwitchingBranch(true);
+    try {
+      const dirty = await unwrap(api.gitDirtyInfo(workspace));
+      if (dirty.isGit && dirty.files.length > 0) {
+        setDirtySwitch({ target: branch, targetLabel: branchDisplayName(branch), files: dirty.files });
+        setBranchOpen(false);
+        setBranchQuery("");
+        return;
+      }
+      const info = await unwrap(api.gitCheckout(workspace, branch.name, branch.type, { policy: "abort" }));
+      setGitInfo(info);
+      setSelectedBranch(null);
+      setBranchOpen(false);
+      setBranchQuery("");
+      onToast("success", `已切换到分支 ${branchDisplayName(branch)}`);
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err), "切换分支失败");
+    } finally {
+      setSwitchingBranch(false);
+    }
+  };
+
+  const confirmDirtySwitch = async (action: GitDirtyAction) => {
+    if (!dirtySwitch || dirtyBusy || !workspace) return;
+    setDirtyBusy(true);
+    try {
+      const info = await unwrap(
+        api.gitCheckout(workspace, dirtySwitch.target.name, dirtySwitch.target.type, action),
+      );
+      setGitInfo(info);
+      setSelectedBranch(null);
+      onToast("success", `已切换到分支 ${dirtySwitch.targetLabel}`);
+      setDirtySwitch(null);
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err), "切换分支失败");
+    } finally {
+      setDirtyBusy(false);
+    }
+  };
+
+  const toggleWorktree = () => {
+    if (!canUseWorktree) return;
+    setUseWorktree((prev) => {
+      const next = !prev;
+      if (!next) setSelectedBranch(null);
+      return next;
+    });
+  };
+
+  const fetchBranches = async () => {
+    if (!workspace || !gitInfo?.isGit || gitFetching) return;
+    setGitFetching(true);
+    try {
+      const info = await unwrap(api.gitFetchBranches(workspace));
+      setGitInfo(info);
+      onToast("success", "分支列表已更新");
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err), "拉取分支失败");
+    } finally {
+      setGitFetching(false);
+    }
+  };
+
+  const activeWorkspaceLabel = workspace ? groupLabel(settings, workspace) : "选择分组";
+  const canSend = (input.trim().length > 0 || attachments.length > 0) && !switchingBranch;
 
   return (
     <div className="new-task-shell">
@@ -324,6 +534,11 @@ export function NewTaskView({
                   </button>
                 </div>
 
+                {sending && useWorktree && (
+                  <div className="nt-worktree-progress">
+                    <Loader2 size={14} className="spin" /> 正在创建独立工作区…
+                  </div>
+                )}
                 <div className="nt-input-wrap">
                   <PiMascot />
                   <div className={`nt-input-card ${focused ? "is-focused" : ""}`}>
@@ -455,7 +670,7 @@ export function NewTaskView({
                                   onClick={() => selectGroup(ws)}
                                 >
                                   <Folder size={15} />
-                                  <span className="nt-group-name">{baseName(ws)}</span>
+                                  <span className="nt-group-name">{groupLabel(settings, ws)}</span>
                                   {workspace && normalizePath(workspace) === normalizePath(ws) && <Check size={14} />}
                                 </button>
                               ))}
@@ -467,8 +682,7 @@ export function NewTaskView({
                               className="nt-group-item"
                               onClick={() => {
                                 setGroupOpen(false);
-                                setNewGroupName("");
-                                setNewGroupOpen(true);
+                                onOpenCreateGroup();
                               }}
                             >
                               <FolderPlus size={15} />
@@ -485,6 +699,168 @@ export function NewTaskView({
                               <FolderOpen size={15} />
                               <span className="nt-group-name">选择本地文件夹</span>
                             </button>
+                          </div>
+                        )}
+                      </div>
+                      <div className="branch-control" ref={branchRef}>
+                        <button
+                          type="button"
+                          className={`nt-foot-btn nt-branch-btn ${gitInfo?.isGit ? "is-selected" : ""}`}
+                          disabled={!gitInfo?.isGit || switchingBranch}
+                          title={
+                            gitLoading
+                              ? "正在读取分支"
+                              : !gitInfo
+                                ? "选择分支"
+                                : !gitInfo.isGit
+                                  ? "当前分组不是 Git 仓库"
+                                  : useWorktree
+                                    ? `本次使用 Worktree（基础分支：${effectiveBranchLabel || "当前分支"}）`
+                                    : "切换分支"
+                          }
+                          onClick={toggleBranchMenu}
+                        >
+                          <GitBranch size={15} />
+                          <span>{branchChipLabel}</span>
+                          {gitInfo?.isGit && <ChevronDown size={13} />}
+                        </button>
+                        {branchOpen && gitInfo?.isGit && (
+                          <div className="nt-branch-popup">
+                            <div className="nt-branch-search">
+                              <Search size={14} />
+                              <input
+                                autoFocus
+                                value={branchQuery}
+                                placeholder="搜索分支"
+                                onChange={(event) => setBranchQuery(event.target.value)}
+                              />
+                            </div>
+                            {useWorktree && (
+                              <div className="nt-branch-base-hint">
+                                <span>基础分支</span>
+                                <strong title={effectiveBranchLabel}>{effectiveBranchLabel || "未选择"}</strong>
+                              </div>
+                            )}
+                            <div className="nt-branch-list">
+                              {branchRows.local.length > 0 && (
+                                <div className="nt-branch-group-title">本地分支</div>
+                              )}
+                              {branchRows.local.map(({ branch, label }) => {
+                                const checked = useWorktree ? branch.ref === effectiveBranchRef : !!branch.isCurrent;
+                                return (
+                                  <button
+                                    type="button"
+                                    key={branch.ref}
+                                    className={`nt-branch-item${checked ? " is-selected" : ""}`}
+                                    title={branch.name}
+                                    onClick={() => void selectBranch(branch)}
+                                  >
+                                    <GitBranch size={15} />
+                                    <span className="nt-branch-name">{label}</span>
+                                    {checked && <Check size={14} />}
+                                  </button>
+                                );
+                              })}
+                              {branchRows.remote.length > 0 && (
+                                <div className="nt-branch-group-title">远程分支</div>
+                              )}
+                              {branchRows.remote.map(({ branch, label }) => {
+                                const checked = useWorktree ? branch.ref === effectiveBranchRef : false;
+                                return (
+                                  <button
+                                    type="button"
+                                    key={branch.ref}
+                                    className={`nt-branch-item${checked ? " is-selected" : ""}`}
+                                    title={branch.name}
+                                    onClick={() => void selectBranch(branch)}
+                                  >
+                                    <GitBranch size={15} />
+                                    <span className="nt-branch-name">{label}</span>
+                                    {checked && <Check size={14} />}
+                                  </button>
+                                );
+                              })}
+                              {branchRows.local.length === 0 && branchRows.remote.length === 0 && (
+                                <div className="nt-sub-empty">{branchQuery.trim() ? "未找到分支" : "暂无可用分支"}</div>
+                              )}
+                            </div>
+                            <div className="nt-branch-divider" />
+                            <button
+                              type="button"
+                              className="nt-branch-fetch"
+                              disabled={gitFetching}
+                              onClick={() => void fetchBranches()}
+                            >
+                              <RefreshCw size={14} className={gitFetching ? "spin" : ""} />
+                              <span>{gitFetching ? "拉取中…" : "拉取更新"}</span>
+                            </button>
+                            <div className="nt-branch-divider" />
+                            <div className="nt-branch-worktree-head">
+                              <span>
+                                Worktree
+                                {(gitInfo.worktreeCount ?? 0) > 0 ? ` (${gitInfo.worktreeCount})` : ""}
+                              </span>
+                              <button
+                                type="button"
+                                className="nt-worktree-more"
+                                title="Worktree 操作"
+                                aria-label="Worktree 操作"
+                                aria-expanded={worktreeMenuOpen}
+                                onClick={() => setWorktreeMenuOpen((prev) => !prev)}
+                              >
+                                <MoreHorizontal size={15} />
+                              </button>
+                              {worktreeMenuOpen && (
+                                <div className="nt-worktree-menu">
+                                  <button
+                                    type="button"
+                                    className="nt-worktree-menu-item"
+                                    disabled={(gitInfo.worktreeCount ?? 0) === 0}
+                                    onClick={() => {
+                                      setWorktreeMenuOpen(false);
+                                      setBranchOpen(false);
+                                      setBranchQuery("");
+                                      setWorktreeCleanupOpen(true);
+                                    }}
+                                  >
+                                    <Trash2 size={14} />
+                                    <span>清理 Worktree</span>
+                                    <em>{gitInfo.worktreeCount ?? 0}</em>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            <div className="nt-branch-worktree-row">
+                              <span className="nt-worktree-icon">
+                                <GitFork size={15} />
+                              </span>
+                              <label className="nt-worktree-label" htmlFor="nt-worktree-toggle">
+                                本次使用 Worktree
+                              </label>
+                              <span
+                                className="nt-worktree-info"
+                                title="启用后，PiBuddy 会基于所选分支为任务创建独立工作区，避免直接修改原工作目录中的文件。"
+                              >
+                                <Info size={14} />
+                              </span>
+                              <button
+                                id="nt-worktree-toggle"
+                                type="button"
+                                role="switch"
+                                aria-checked={useWorktree}
+                                aria-label="本次使用 Worktree"
+                                disabled={!canUseWorktree}
+                                className={`nt-switch nt-worktree-switch${useWorktree ? " is-on" : ""}`}
+                                onClick={toggleWorktree}
+                              >
+                                <span className="nt-switch-knob" />
+                              </button>
+                            </div>
+                            {useWorktree && (
+                              <div className="nt-branch-worktree-hint">
+                                将基于 {effectiveBranchLabel || "当前分支"} 创建独立工作目录
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -568,48 +944,37 @@ export function NewTaskView({
 
       <div className="new-task-disclaimer">内容由 AI 生成，请核实重要信息</div>
 
-      {newGroupOpen && (
-        <div
-          className="dialog-overlay"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget && !newGroupBusy) setNewGroupOpen(false);
+      {dirtySwitch && (
+        <BranchSwitchDialog
+          key={`${dirtySwitch.target.ref}:${dirtySwitch.files.map((file) => file.path).join("|")}`}
+          currentBranch={gitInfo?.currentBranch ?? "当前分支"}
+          target={dirtySwitch.target}
+          targetLabel={dirtySwitch.targetLabel}
+          files={dirtySwitch.files}
+          busy={dirtyBusy}
+          onCancel={() => {
+            if (!dirtyBusy) setDirtySwitch(null);
           }}
-        >
-          <div className="newgroup-card">
-            <div className="newgroup-head">
-              <div className="newgroup-title">新建分组</div>
-              <button type="button" className="icon-plain" onClick={() => setNewGroupOpen(false)}>
-                <X size={17} />
-              </button>
-            </div>
-            <input
-              className="newgroup-input"
-              autoFocus
-              value={newGroupName}
-              placeholder="输入分组名称"
-              onChange={(e) => setNewGroupName(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void submitNewGroup();
-              }}
-            />
-            <div className="newgroup-desc">
-              分组可用于整理你的任务列表，本地会自动创建同名文件夹，让 PiBuddy 参考其中的资料并优先将产物保存到该文件夹内。
-            </div>
-            <div className="newgroup-actions">
-              <button type="button" className="ghost-btn" onClick={() => setNewGroupOpen(false)}>
-                取消
-              </button>
-              <button
-                type="button"
-                className="primary-btn primary-dark"
-                disabled={!newGroupName.trim() || newGroupBusy}
-                onClick={() => void submitNewGroup()}
-              >
-                {newGroupBusy ? "创建中…" : "保存"}
-              </button>
-            </div>
-          </div>
-        </div>
+          onConfirm={(action) => void confirmDirtySwitch(action)}
+        />
+      )}
+
+      {workspace && worktreeCleanupOpen && (
+        <WorktreeCleanupDialog
+          workspace={workspace}
+          worktreeCount={gitInfo?.worktreeCount ?? 0}
+          onClose={() => setWorktreeCleanupOpen(false)}
+          onCompleted={() => {
+            void api
+              .gitInfo(workspace)
+              .then((res) => {
+                if (res.ok) setGitInfo(res.data);
+              })
+              .catch(() => undefined);
+            void onRefreshSessions();
+          }}
+          onToast={onToast}
+        />
       )}
     </div>
   );
