@@ -1,0 +1,2 @@
+vendor/runtime/bun/bun.exe filter=lfs diff=lfs merge=lfs -text
+vendor/oh-my-pi/packages/natives/native/pi_natives.win32-x64.node filter=lfs diff=lfs merge=lfs -text

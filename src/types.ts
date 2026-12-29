@@ -1,0 +1,279 @@
+export interface AppInfo {
+  name: string;
+  version: string;
+  ompVersion: string;
+  ompRoot: string;
+  agentDir: string;
+  userDataDir: string;
+  packaged: boolean;
+  platform: string;
+  username?: string;
+  electronVersion?: string;
+}
+
+export interface SessionInfo {
+  id: string;
+  file: string;
+  dir: string;
+  cwd: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CustomModelConfig {
+  id: string;
+  name?: string;
+  reasoning?: boolean;
+  contextWindow?: number;
+  maxTokens?: number;
+}
+
+export interface CustomProvider {
+  id: string;
+  name?: string;
+  baseUrl: string;
+  api?: string;
+  apiKey?: string;
+  models: CustomModelConfig[];
+}
+
+export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
+
+export interface Settings {
+  version: 1;
+  workspaces: string[];
+  defaultWorkspace?: string;
+  defaultModel?: string;
+  approvalMode: ApprovalMode;
+  thinkingLevel?: string;
+  providers: CustomProvider[];
+  env: Record<string, string>;
+  theme: "light" | "dark";
+}
+
+export interface PickedImage {
+  name: string;
+  mimeType: string;
+  data: string;
+}
+
+export interface PickedFileItem {
+  kind: "image" | "text";
+  name: string;
+  mimeType?: string;
+  data?: string;
+  content?: string;
+}
+
+export interface AgentAsset {
+  name: string;
+  description?: string;
+}
+
+export interface McpAsset {
+  name: string;
+  detail?: string;
+}
+
+export interface AgentAssets {
+  agents: AgentAsset[];
+  mcpServers: McpAsset[];
+  skillsDir: string;
+  agentsDir: string;
+}
+
+export interface ImageContentInput {
+  type: "image";
+  data: string;
+  mimeType: string;
+}
+
+export interface KernelModel {
+  id: string;
+  name?: string;
+  provider: string;
+  api?: string;
+  reasoning?: boolean;
+  contextWindow?: number;
+  maxTokens?: number;
+  input?: string[];
+}
+
+export interface ContextUsage {
+  tokens?: number;
+  contextWindow?: number;
+  percent?: number;
+  [key: string]: unknown;
+}
+
+export interface TodoTask {
+  content?: string;
+  status?: string;
+  activeForm?: string;
+  [key: string]: unknown;
+}
+
+export interface TodoPhase {
+  name: string;
+  tasks: TodoTask[];
+}
+
+export interface KernelState {
+  model?: KernelModel;
+  thinkingLevel?: string;
+  configuredThinkingLevel?: string;
+  thinkingLevels?: string[];
+  isStreaming?: boolean;
+  sessionFile?: string;
+  sessionId?: string;
+  sessionName?: string;
+  contextUsage?: ContextUsage;
+  todoPhases?: TodoPhase[];
+  queuedMessages?: { steering: string[]; followUp: string[] };
+  planModeEnabled?: boolean;
+  tokensPerSecond?: number | null;
+  messageCount?: number;
+  isSettled?: boolean;
+  goal?: unknown;
+  loop?: unknown;
+}
+
+export interface SlashCommand {
+  name: string;
+  aliases?: string[];
+  description?: string;
+  input?: { hint?: string };
+  source?: string;
+  subcommands?: Array<{ name: string; description?: string; usage?: string }>;
+}
+
+export interface PickerRow {
+  provider: string;
+  id: string;
+  name: string;
+  role?: string;
+  roles?: Array<{ role: string; label: string; auto?: boolean }>;
+  thinking?: string[];
+  thinkingLevel?: string;
+  overContext?: boolean;
+  current?: boolean;
+}
+
+export interface NewTaskTextFile {
+  name: string;
+  content: string;
+}
+
+export interface ModelPickerResult {
+  rows: PickerRow[];
+  recent: number;
+  total: number;
+}
+
+export interface TextBlock {
+  type: "text";
+  text: string;
+}
+
+export interface ThinkingBlock {
+  type: "thinking";
+  thinking: string;
+}
+
+export interface ToolCallBlock {
+  type: "toolCall";
+  id: string;
+  name: string;
+  arguments?: Record<string, unknown>;
+}
+
+export interface ImageBlock {
+  type: "image";
+  data?: string;
+  mimeType?: string;
+}
+
+export interface UnknownBlock {
+  type: string;
+  [key: string]: unknown;
+}
+
+export type ContentBlock = TextBlock | ThinkingBlock | ToolCallBlock | ImageBlock | UnknownBlock;
+
+export interface RawMessage {
+  role: string;
+  content: ContentBlock[];
+  timestamp?: number;
+  provider?: string;
+  model?: string;
+  stopReason?: string;
+  errorMessage?: string;
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+  details?: unknown;
+  usage?: unknown;
+  attribution?: string;
+}
+
+export interface UiMessage {
+  key: string;
+  role: string;
+  content: ContentBlock[];
+  timestamp?: number;
+  provider?: string;
+  model?: string;
+  stopReason?: string;
+  errorMessage?: string;
+  toolCallId?: string;
+  toolName?: string;
+  isError?: boolean;
+  details?: unknown;
+  streaming?: boolean;
+}
+
+export interface ToolRunState {
+  toolCallId: string;
+  toolName: string;
+  args: unknown;
+  status: "running" | "done" | "error";
+  partialResult?: unknown;
+  result?: unknown;
+  isError?: boolean;
+  intent?: string;
+}
+
+export interface ExtensionUiRequest {
+  id: string;
+  method: string;
+  raw: Record<string, unknown>;
+  title?: string;
+  message?: string;
+  options?: string[];
+  optionDetails?: Array<{ description?: string; label?: string }>;
+  initialIndex?: number;
+  selectionMarker?: string;
+  checkedIndices?: number[];
+  markableCount?: number;
+  approval?: boolean;
+  toolCallId?: string;
+  placeholder?: string;
+  secret?: boolean;
+  prefill?: string;
+  notifyType?: string;
+}
+
+export interface Toast {
+  id: number;
+  kind: "info" | "success" | "warning" | "error";
+  title?: string;
+  message: string;
+}
+
+export interface SessionMeta {
+  workspace: string;
+  file?: string;
+  id?: string;
+  title: string;
+}

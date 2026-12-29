@@ -1,0 +1,54 @@
+import { packager } from "@electron/packager";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+const appPaths = await packager({
+  dir: root,
+  out: path.join(root, "release"),
+  name: "PiBuddy",
+  executableName: "PiBuddy",
+  platform: "win32",
+  arch: "x64",
+  overwrite: true,
+  prune: false,
+  asar: false,
+  ignore: [
+    /^\/vendor(\/|$)/,
+    /^\/node_modules(\/|$)/,
+    /^\/\.dev-data(\/|$)/,
+    /^\/\.tmp(\/|$)/,
+    /^\/release(\/|$)/,
+    /^\/scripts(\/|$)/,
+    /^\/docs(\/|$)/,
+    /^\/src(\/|$)/,
+    /^\/electron(\/|$)/,
+    /^\/index\.html$/,
+    /^\/tsconfig.*\.json$/,
+    /^\/vite\.config\.mts$/,
+    /^\/\.gitignore$/,
+  ],
+  win32metadata: {
+    ProductName: "PiBuddy",
+    FileDescription: "PiBuddy — omp desktop",
+    CompanyName: "PiBuddy",
+  },
+});
+
+const appDir = appPaths[0];
+const resources = path.join(appDir, "resources");
+console.log("copying Bun runtime…");
+fs.copyFileSync(path.join(root, "vendor", "runtime", "bun", "bun.exe"), path.join(resources, "bun.exe"));
+
+// Bun's workspace node_modules uses symlinks that Windows refuses to copy without privileges;
+// dereferencing produces a self-contained vendored omp tree inside the app's resources.
+console.log("copying vendored oh-my-pi source…");
+fs.cpSync(path.join(root, "vendor", "oh-my-pi"), path.join(resources, "oh-my-pi"), {
+  recursive: true,
+  dereference: true,
+  force: true,
+});
+
+console.log("packaged:", appDir);

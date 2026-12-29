@@ -1,0 +1,83 @@
+# PiBuddy
+
+WorkBuddy 风格的 **omp 桌面版**：把 [oh-my-pi](https://github.com/can1357/oh-my-pi)（omp）的源码直接包进 Electron 应用里作为执行内核，不调用本机安装的 `omp`，也不读写 `~/.omp` 状态。
+
+界面与交互按本机 WorkBuddy 5.14.1 高保真复刻（布局、配色、侧栏、会话流、输入框、权限/模型选择器、设置面板等），品牌改为 PiBuddy。
+
+## 快速开始
+
+```bash
+npm install
+npm run dev        # Vite + Electron 开发
+npm run build      # 构建渲染层 + Electron 主进程
+npm start          # 运行已构建的未打包应用
+npm run package    # 打包为 release/PiBuddy-win32-x64/PiBuddy.exe
+```
+
+开发态数据在仓库内 `.dev-data/`（已 gitignore），不会碰本机 `~/.omp` 或 `%APPDATA%/PiBuddy`。打包后应用数据位于 `%APPDATA%/PiBuddy`。
+
+## 架构
+
+```
+PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
+├─ electron/main.ts           窗口、IPC、独立数据目录、内核管理
+├─ electron/omp/kernel.ts     启动内嵌 omp（RPC UI 模式）+ v2 分帧重组
+├─ electron/sessions.ts       扫描 JSONL 会话，恢复侧栏/资料库
+├─ electron/store.ts          settings.json → models.yml / 环境变量
+├─ src/                       WorkBuddy 风格界面（侧栏、聊天、工具卡、输入框、设置、弹窗）
+└─ vendor/
+   ├─ oh-my-pi/               源码内嵌的 omp 19.8.16（commit a29b43a，MIT）
+   └─ runtime/bun/bun.exe     Bun 1.5.0（运行内嵌 omp 的独立运行时）
+```
+
+**内核调用链**：渲染层 IPC → 主进程 `OmpKernel` → 子进程
+`bun.exe vendor/oh-my-pi/packages/coding-agent/src/cli.ts --mode rpc-ui --model … --approval-mode …`
+→ omp JSONL RPC（协议 v2，`rpc_chunk` 重组）→ 事件回推渲染层。
+
+**数据隔离**：每个内核子进程强制注入
+
+- `PI_CONFIG_ROOT=<userData>/omp`
+- `PI_CODING_AGENT_DIR=<userData>/omp/agent`
+
+并在用户环境变量之后再次覆盖，保证不会落到 `~/.omp`。这是对 vendored omp 的唯一源码级轻改造：`packages/utils/src/dirs.ts` 的 `getBaseConfigRoot()` 支持 `PI_CONFIG_ROOT` 绝对路径。
+
+## 已实现功能
+
+| 模块 | 实现 |
+|---|---|
+| 新建任务 | WorkBuddy 风格主页：7 个分类药丸 + 换一批建议、输入卡（`+` 六项菜单及添加文件/模式/专家/技能/连接器子菜单、截图提问、本地文件/图片附件、提示词整理、模型选择）、底栏分组选择器（搜索/新建分组/选择本地文件夹）与权限控件（默认权限 / 允许完全访问二次确认） |
+| 会话 | 新建/打开/恢复历史（`open_session` + `get_messages`）、标题写入（`set_session_name`）、侧栏最近/分组、资料库；会话页紧凑输入框、模型/权限切换 |
+| 对话 | 流式文本/思考过程、Markdown + 代码高亮、图片附件（选择/粘贴）、消息分组渲染 |
+| 工具 | `tool_execution_*` 实时状态 + 历史 `toolResult` 合并渲染；read/write/edit/bash/grep/glob/todo/web/task/ask 等工具卡片与可展开输出 |
+| 内核交互 | `extension_ui_request`：select / confirm / input / editor / ask / notify；审批弹窗随权限模式触发 |
+| 模型 | `get_model_picker` 搜索选择、思考强度切换（`set_thinking_level`）、自定义模型服务写 `models.yml`、环境变量注入、默认模型 |
+| 权限 | 映射 omp `--approval-mode`：允许完全访问(`yolo`) / 默认权限(`write`) / 写入与执行前询问(`always-ask`) / 记住授权的确认(`always-ask-cached`) |
+| 界面 | 自定义标题栏菜单、可折叠侧栏、会话搜索、会话信息面板、设置弹窗（通用/模型与密钥/权限/数据目录/关于）、Toast、斜杠指令菜单、空状态建议 |
+| 辅助页 | 助理（子代理与任务清单）、技能与连接器（斜杠指令 + MCP 路径）、定时任务（omp loop/goal 状态与入口）、资料库、发现 |
+| 导出 | `export_html` 导出并在系统浏览器打开 |
+
+## 配置
+
+- **自定义模型服务**：设置 → 模型与密钥 → 添加服务（`id` / Base URL / API 类型 / API Key / 模型列表）。保存后写入 `<agentDir>/models.yml` 并重启内核。
+- **内置服务商**：在同一页“环境变量”里填 `KEY=VALUE`（如 `DEEPSEEK_API_KEY=...`），注入内核进程。
+- **默认模型**：`provider/model`，保存后内核以 `--model` 重启。
+- **MCP**：把 `mcp.json` 放进 `<agentDir>`（设置 → 数据与目录可打开），重启内核加载。
+
+## 验证记录
+
+- 开发态端到端：启动内嵌 omp → 模型回复 → 读取 `package.json` 工具调用渲染 → 新建任务（分类/建议填充/模型切换/+ 菜单子菜单/分组弹窗/权限开关与二次确认/发送建会话与聊天页）→ 重新打开历史会话 → 模型选择器 → 设置弹窗。
+- 打包态：`release/PiBuddy-win32-x64/PiBuddy.exe` 独立启动，资源目录自带 `bun.exe` + `oh-my-pi`，空状态正确显示模型 `deepseek-v4.1-flash-1214`（说明内核与 `models.yml` 生效）。
+- `npm run typecheck` 与 `npm run build` 通过。
+
+## 已知边界
+
+- omp 的 `form`（HTML 表单）交互暂未渲染，收到时提示并取消；`ask` 已支持。
+- 语音输入（STT）只保留入口提示，未接 RPC 的 `dictation_*` / `live_*`。
+- WorkBuddy 的腾讯系云功能（专家市场、连接器商店、云定时/云任务、企业微信/飞书等 IM 连接器、computer-use 插件）未复刻；PiBuddy 聚焦 omp 自身能力（会话、工具、技能/斜杠指令、MCP、子代理、模型）。新建任务里的“专家”读取 `<agentDir>/agents/*.md`、“连接器”读取 `<agentDir>/mcp.json`，为空时显示本地管理入口；“仅问答 Ask”映射为新会话发送 `/plan on`。
+- 打包产物是免安装目录（`@electron/packager`），未生成 NSIS 安装包；仅验证 win32-x64。
+- 原生 addon `pi_natives.win32-x64.node` 采用 npm 预编译包 `@oh-my-pi/pi-natives-win32-x64@19.8.16`（本机 Rust 全量构建未完成）；需要改 Rust 部分时请用 Bun 1.5.0 运行 `bun --cwd=packages/natives run build`。
+
+## 许可与声明
+
+- 内嵌 omp 源码遵循其 MIT 许可（见 `vendor/oh-my-pi/LICENSE`）。详见 `vendor/oh-my-pi/PIBUDDY_VENDOR.md`。
+- WorkBuddy 为腾讯专有产品；本项目仅参考其界面与交互做风格复刻，不包含 WorkBuddy 的代码或资源文件。

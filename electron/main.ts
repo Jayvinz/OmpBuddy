@@ -1,0 +1,497 @@
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, Menu, shell } from "electron";
+import * as fs from "node:fs";
+import * as fsp from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { OmpKernel, type KernelPaths } from "./omp/kernel";
+import { listSessions } from "./sessions";
+import { SettingsStore, type PiBuddySettings } from "./store";
+
+const APP_ROOT = path.resolve(__dirname, "..");
+const IS_DEV = !app.isPackaged;
+
+if (IS_DEV) {
+  // Keep development state inside the repository so the real profile stays untouched.
+  app.setPath("userData", path.join(APP_ROOT, ".dev-data"));
+}
+
+const DEFAULT_WORKSPACE =
+  process.env.PIBUDDY_DEFAULT_CWD || (IS_DEV ? APP_ROOT : app.getPath("documents"));
+
+let store: SettingsStore;
+let mainWindow: BrowserWindow | null = null;
+const kernels = new Map<string, OmpKernel>();
+const kernelStarts = new Map<string, Promise<void>>();
+
+type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+const ok = <T>(data: T): IpcResult<T> => ({ ok: true, data });
+const fail = (err: unknown): IpcResult<never> => ({
+  ok: false,
+  error: err instanceof Error ? err.message : String(err),
+});
+
+function firstExisting(candidates: string[]): string {
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return candidates[0];
+}
+
+function ompCliCandidates(): string[] {
+  return [
+    path.join(process.resourcesPath, "oh-my-pi", "packages", "coding-agent", "src", "cli.ts"),
+    path.join(process.resourcesPath, "omp", "packages", "coding-agent", "src", "cli.ts"),
+  ];
+}
+
+function kernelPaths(): KernelPaths {
+  const bunName = process.platform === "win32" ? "bun.exe" : "bun";
+  if (IS_DEV) {
+    return {
+      bun: process.env.PIBUDDY_BUN || path.join(APP_ROOT, "vendor", "runtime", "bun", bunName),
+      cli: process.env.PIBUDDY_OMP_CLI || path.join(APP_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "src", "cli.ts"),
+    };
+  }
+  return {
+    bun: process.env.PIBUDDY_BUN || firstExisting([
+      path.join(process.resourcesPath, "bun.exe"),
+      path.join(process.resourcesPath, "bun", bunName),
+      path.join(process.resourcesPath, "runtime", bunName),
+    ]),
+    cli: process.env.PIBUDDY_OMP_CLI || firstExisting(ompCliCandidates()),
+  };
+}
+
+function kernelKey(workspace: string): string {
+  const resolved = path.resolve(workspace);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function ompVersion(): string {
+  try {
+    const pkgPath = IS_DEV
+      ? path.join(APP_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "package.json")
+      : firstExisting(ompCliCandidates().map((cli) => path.join(path.dirname(path.dirname(path.dirname(path.dirname(cli)))), "package.json")));
+    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { version?: string };
+    return pkg.version ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+async function ensureKernel(workspace: string): Promise<OmpKernel> {
+  const resolved = path.resolve(workspace);
+  const key = kernelKey(resolved);
+  const existing = kernels.get(key);
+  if (existing?.isAlive) return existing;
+  const starting = kernelStarts.get(key);
+  if (starting) {
+    await starting;
+    const ready = kernels.get(key);
+    if (ready?.isAlive) return ready;
+  }
+
+  store.ensureDirs();
+  store.writeOmpConfig();
+  const settings = store.get();
+  const kernel = new OmpKernel({
+    workspace: resolved,
+    ompRoot: store.ompRoot,
+    agentDir: store.agentDir,
+    model: settings.defaultModel,
+    approvalMode: settings.approvalMode,
+    env: settings.env,
+    paths: kernelPaths(),
+    logDir: path.join(store.userDataDir, "logs"),
+  });
+  kernel.on("frame", (frame: unknown) => {
+    mainWindow?.webContents.send("pibuddy:frame", { workspace: resolved, frame });
+  });
+  kernel.on("exit", (code: number | null, signal: string | null) => {
+    if (kernels.get(key) === kernel) kernels.delete(key);
+    mainWindow?.webContents.send("pibuddy:kernel-exit", { workspace: resolved, code, signal });
+  });
+  kernels.set(key, kernel);
+
+  const startPromise = kernel.start().finally(() => {
+    kernelStarts.delete(key);
+  });
+  kernelStarts.set(key, startPromise);
+  try {
+    await startPromise;
+  } catch (err) {
+    if (kernels.get(key) === kernel) kernels.delete(key);
+    kernel.kill();
+    throw err;
+  }
+  return kernel;
+}
+
+function disposeKernel(workspace?: string): void {
+  if (workspace) {
+    const key = kernelKey(workspace);
+    kernels.get(key)?.kill();
+    kernels.delete(key);
+    return;
+  }
+  for (const kernel of kernels.values()) kernel.kill();
+  kernels.clear();
+}
+
+function currentKernel(workspace: string): OmpKernel {
+  const key = kernelKey(workspace);
+  const kernel = kernels.get(key);
+  if (!kernel?.isAlive) throw new Error("omp kernel is not running for this workspace");
+  return kernel;
+}
+
+function registerIpc(): void {
+  ipcMain.handle("pibuddy:app-info", () =>
+    ok({
+      name: "PiBuddy",
+      version: app.getVersion(),
+      ompVersion: ompVersion(),
+      ompRoot: store.ompRoot,
+      agentDir: store.agentDir,
+      userDataDir: store.userDataDir,
+      packaged: app.isPackaged,
+      platform: process.platform,
+      username: os.userInfo().username,
+      electronVersion: process.versions.electron,
+    }),
+  );
+
+  ipcMain.handle("pibuddy:settings:get", () => ok(store.get()));
+
+  ipcMain.handle("pibuddy:settings:save", (_event, patch: Partial<PiBuddySettings>) => {
+    try {
+      const before = store.get();
+      const next = store.save(patch);
+      const kernelAffecting =
+        before.defaultModel !== next.defaultModel ||
+        before.approvalMode !== next.approvalMode ||
+        JSON.stringify(before.providers) !== JSON.stringify(next.providers) ||
+        JSON.stringify(before.env) !== JSON.stringify(next.env);
+      if (kernelAffecting) disposeKernel();
+      return ok(next);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:sessions:list", async () => {
+    try {
+      const sessions = await listSessions(store.agentDir);
+      return ok(sessions);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:workspaces:add", async () => {
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: "选择本地文件夹",
+        properties: ["openDirectory", "createDirectory"],
+      };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true, settings: store.get() });
+      const folder = path.resolve(result.filePaths[0]);
+      const settings = store.get();
+      if (!settings.workspaces.includes(folder)) {
+        const next = store.save({ workspaces: [...settings.workspaces, folder] });
+        return ok({ canceled: false, settings: next, folder });
+      }
+      return ok({ canceled: false, settings, folder });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:workspaces:remove", (_event, folder: string) => {
+    try {
+      const settings = store.get();
+      const next = store.save({ workspaces: settings.workspaces.filter((w) => w !== folder) });
+      return ok(next);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:workspaces:create", (_event, rawName: string) => {
+    try {
+      const name = String(rawName ?? "").trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, "").replace(/\.+$/, "");
+      if (!name || name === "." || name === "..") return fail("请输入有效的分组名称");
+      const base = path.join(app.getPath("documents"), "PiBuddyWorkspaces");
+      const folder = path.resolve(base, name);
+      if (!folder.startsWith(path.resolve(base))) return fail("无效的分组路径");
+      fs.mkdirSync(folder, { recursive: true });
+      const settings = store.get();
+      if (!settings.workspaces.includes(folder)) {
+        const next = store.save({ workspaces: [...settings.workspaces, folder] });
+        return ok({ settings: next, folder });
+      }
+      return ok({ settings, folder });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:agent-assets", () => {
+    try {
+      store.ensureDirs();
+      const agentDir = store.agentDir;
+      const agents: Array<{ name: string; description?: string }> = [];
+      try {
+        for (const file of fs.readdirSync(path.join(agentDir, "agents"))) {
+          if (!file.endsWith(".md")) continue;
+          const text = fs.readFileSync(path.join(agentDir, "agents", file), "utf8").slice(0, 8192);
+          let name = file.replace(/\.md$/i, "");
+          let description = "";
+          const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+          if (fm) {
+            const nameMatch = fm[1].match(/^name:\s*(.+)$/m);
+            const descMatch = fm[1].match(/^description:\s*(.+)$/m);
+            if (nameMatch) name = nameMatch[1].trim().replace(/^["']|["']$/g, "");
+            if (descMatch) description = descMatch[1].trim().replace(/^["']|["']$/g, "");
+          }
+          agents.push({ name, description });
+        }
+      } catch {
+        /* agents directory missing */
+      }
+      const mcpServers: Array<{ name: string; detail?: string }> = [];
+      try {
+        const raw = JSON.parse(fs.readFileSync(path.join(agentDir, "mcp.json"), "utf8")) as unknown;
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+          const servers = (raw as Record<string, unknown>).mcpServers;
+          if (servers && typeof servers === "object" && !Array.isArray(servers)) {
+            for (const [name, cfg] of Object.entries(servers as Record<string, unknown>)) {
+              let detail = "";
+              if (cfg && typeof cfg === "object" && !Array.isArray(cfg)) {
+                const rec = cfg as Record<string, unknown>;
+                if (typeof rec.url === "string") detail = rec.url;
+                else if (typeof rec.command === "string") detail = rec.command;
+              }
+              mcpServers.push({ name, detail });
+            }
+          }
+        }
+      } catch {
+        /* mcp.json missing or invalid */
+      }
+      return ok({ agents, mcpServers, skillsDir: path.join(agentDir, "skills"), agentsDir: path.join(agentDir, "agents") });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:agent-subdir:open", async (_event, kind: "skills" | "agents") => {
+    try {
+      if (kind !== "skills" && kind !== "agents") return fail("unsupported subdirectory");
+      store.ensureDirs();
+      const dir = path.join(store.agentDir, kind);
+      fs.mkdirSync(dir, { recursive: true });
+      const error = await shell.openPath(dir);
+      return error ? fail(error) : ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capture-screen", async () => {
+    try {
+      const sources = await desktopCapturer.getSources({
+        types: ["screen"],
+        thumbnailSize: { width: 1920, height: 1080 },
+      });
+      const primary = sources.find((s) => s.name.toLowerCase().includes("screen 1")) ?? sources[0];
+      if (!primary) return fail("没有可用的屏幕");
+      const png = primary.thumbnail.toPNG();
+      return ok({ name: "屏幕截图.png", mimeType: "image/png", data: png.toString("base64") });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:files:pick", async () => {
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: "添加文件",
+        properties: ["openFile", "multiSelections"],
+      };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled) return ok({ items: [] });
+      const imageExts = new Set(["png", "jpg", "jpeg", "webp", "gif", "bmp"]);
+      const items: Array<{ kind: "image" | "text"; name: string; mimeType?: string; data?: string; content?: string }> = [];
+      for (const file of result.filePaths.slice(0, 8)) {
+        const stat = await fsp.stat(file);
+        if (stat.size > 20 * 1024 * 1024) continue;
+        const ext = path.extname(file).slice(1).toLowerCase();
+        const name = path.basename(file);
+        if (imageExts.has(ext)) {
+          const data = await fsp.readFile(file, { encoding: "base64" });
+          items.push({ kind: "image", name, mimeType: ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`, data });
+        } else if (stat.size <= 256 * 1024) {
+          const buf = await fsp.readFile(file);
+          if (buf.includes(0)) continue;
+          items.push({ kind: "text", name, content: buf.toString("utf8") });
+        }
+      }
+      return ok({ items });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:pick-images", async () => {
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: "选择图片",
+        properties: ["openFile", "multiSelections"],
+        filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
+      };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled) return ok([]);
+      const images: Array<{ name: string; mimeType: string; data: string }> = [];
+      for (const file of result.filePaths.slice(0, 6)) {
+        const stat = await fsp.stat(file);
+        if (stat.size > 15 * 1024 * 1024) continue;
+        const ext = path.extname(file).slice(1).toLowerCase();
+        const mimeType = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`;
+        const data = await fsp.readFile(file, { encoding: "base64" });
+        images.push({ name: path.basename(file), mimeType, data });
+      }
+      return ok(images);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:kernel:ensure", async (_event, workspace: string) => {
+    try {
+      await ensureKernel(workspace);
+      return ok({ workspace: path.resolve(workspace) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:kernel:command", async (_event, workspace: string, command: Record<string, unknown>) => {
+    try {
+      const kernel = currentKernel(workspace);
+      const timeoutMs = command.type === "get_available_models" ? 120_000 : 90_000;
+      const data = await kernel.send(command, timeoutMs);
+      return ok(data ?? null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:kernel:ui-response", (_event, workspace: string, response: Record<string, unknown>) => {
+    try {
+      currentKernel(workspace).respondUi(response);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:kernel:dispose", (_event, workspace?: string) => {
+    disposeKernel(workspace);
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:open-path", async (_event, target: string) => {
+    try {
+      const error = await shell.openPath(target);
+      return error ? fail(error) : ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:window-control", (event, action: "minimize" | "toggle-maximize" | "close") => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return fail("window not found");
+    if (action === "minimize") win.minimize();
+    else if (action === "close") win.close();
+    else if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:open-external", async (_event, url: string) => {
+    try {
+      if (!/^https?:\/\//.test(url)) return fail("only http(s) links are allowed");
+      await shell.openExternal(url);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1445,
+    height: 803,
+    minWidth: 1024,
+    minHeight: 660,
+    show: false,
+    backgroundColor: "#ffffff",
+    title: "PiBuddy",
+    titleBarStyle: "hidden",
+    titleBarOverlay: { color: "#ffffff", symbolColor: "#1f2a22", height: 30 },
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
+  const devUrl = process.env.PIBUDDY_DEV_URL;
+  if (devUrl) {
+    void mainWindow.loadURL(devUrl);
+  } else {
+    void mainWindow.loadFile(path.join(APP_ROOT, "dist", "index.html"));
+  }
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(() => {
+    Menu.setApplicationMenu(null);
+    store = new SettingsStore(app.getPath("userData"), DEFAULT_WORKSPACE);
+    store.writeOmpConfig();
+    registerIpc();
+    createWindow();
+
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on("window-all-closed", () => {
+    disposeKernel();
+    if (process.platform !== "darwin") app.quit();
+  });
+
+  app.on("before-quit", () => disposeKernel());
+}

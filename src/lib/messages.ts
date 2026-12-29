@@ -1,0 +1,176 @@
+import type { ContentBlock, RawMessage, TextBlock, ThinkingBlock, ToolCallBlock, UiMessage } from "../types";
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function asBlock(value: unknown): ContentBlock | null {
+  if (!isRecord(value) || typeof value.type !== "string") return null;
+  return value as ContentBlock;
+}
+
+export function normalizeContent(content: unknown): ContentBlock[] {
+  if (typeof content === "string") return content ? [{ type: "text", text: content }] : [];
+  if (!Array.isArray(content)) return [];
+  const blocks: ContentBlock[] = [];
+  for (const item of content) {
+    const block = asBlock(item);
+    if (block) blocks.push(block);
+  }
+  return blocks;
+}
+
+export function normalizeRawMessage(value: unknown): RawMessage | null {
+  if (!isRecord(value) || typeof value.role !== "string") return null;
+  const msg: RawMessage = {
+    role: value.role,
+    content: normalizeContent(value.content),
+  };
+  if (typeof value.timestamp === "number") msg.timestamp = value.timestamp;
+  if (typeof value.provider === "string") msg.provider = value.provider;
+  if (typeof value.model === "string") msg.model = value.model;
+  if (typeof value.stopReason === "string") msg.stopReason = value.stopReason;
+  if (typeof value.errorMessage === "string") msg.errorMessage = value.errorMessage;
+  if (typeof value.toolCallId === "string") msg.toolCallId = value.toolCallId;
+  if (typeof value.toolName === "string") msg.toolName = value.toolName;
+  if (typeof value.isError === "boolean") msg.isError = value.isError;
+  if (typeof value.attribution === "string") msg.attribution = value.attribution;
+  msg.details = value.details;
+  msg.usage = value.usage;
+  return msg;
+}
+
+export function toUiMessage(raw: RawMessage, key: string, streaming = false): UiMessage {
+  return { ...raw, key, streaming };
+}
+
+export function textOfBlocks(blocks: ContentBlock[]): string {
+  const parts: string[] = [];
+  for (const block of blocks) {
+    if (block.type === "text" && typeof (block as TextBlock).text === "string") parts.push((block as TextBlock).text);
+  }
+  return parts.join("");
+}
+
+export function thinkingOfBlocks(blocks: ContentBlock[]): string {
+  const parts: string[] = [];
+  for (const block of blocks) {
+    if (block.type === "thinking" && typeof (block as ThinkingBlock).thinking === "string") {
+      parts.push((block as ThinkingBlock).thinking);
+    }
+  }
+  return parts.join("");
+}
+
+export function toolCallsOfBlocks(blocks: ContentBlock[]): ToolCallBlock[] {
+  return blocks.filter((b): b is ToolCallBlock => b.type === "toolCall" && typeof (b as ToolCallBlock).id === "string");
+}
+
+export function contentToText(content: string | ContentBlock[]): string {
+  return typeof content === "string" ? content : textOfBlocks(content);
+}
+
+export function truncate(text: string, max: number): string {
+  const single = text.replace(/\s+/g, " ").trim();
+  return single.length > max ? `${single.slice(0, max)}…` : single;
+}
+
+export function deriveTitle(prompt: string): string {
+  const stripped = prompt
+    .replace(/^\/[a-zA-Z0-9_-]+\s*/, "")
+    .replace(/@\S+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const base = stripped || prompt.trim();
+  if (!base) return "新任务";
+  return base.length > 24 ? `${base.slice(0, 24)}…` : base;
+}
+
+export function formatClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  if (m >= 60) {
+    const h = Math.floor(m / 60);
+    return `${h}h ${m % 60}m`;
+  }
+  return m > 0 ? `${m}m ${s.toString().padStart(2, "0")}s` : `${s}s`;
+}
+
+export function formatRelative(ts: number): string {
+  const diff = Date.now() - ts;
+  const min = Math.floor(diff / 60000);
+  if (min < 1) return "刚刚";
+  if (min < 60) return `${min}分钟前`;
+  const hours = Math.floor(min / 60);
+  if (hours < 24) return `${hours}小时前`;
+  const days = Math.floor(hours / 24);
+  if (days === 1) return "昨天";
+  if (days < 30) return `${days}天前`;
+  const d = new Date(ts);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
+export function describeToolCall(name: string, args: unknown): { label: string; detail: string } {
+  const a = isRecord(args) ? args : {};
+  const path = typeof a.path === "string" ? a.path : typeof a.file_path === "string" ? a.file_path : "";
+  const command = typeof a.command === "string" ? a.command : "";
+  const pattern = typeof a.pattern === "string" ? a.pattern : typeof a.query === "string" ? a.query : "";
+  const url = typeof a.url === "string" ? a.url : "";
+  const shortPath = path ? path.replace(/\\/g, "/").split("/").pop() ?? path : "";
+  switch (name) {
+    case "read":
+      return { label: "读取", detail: shortPath || path || "文件" };
+    case "write":
+      return { label: "写入", detail: shortPath || path || "文件" };
+    case "edit":
+    case "apply_patch":
+      return { label: "编辑", detail: shortPath || path || "文件" };
+    case "bash":
+      return { label: "运行", detail: truncate(command || "命令", 60) };
+    case "grep":
+      return { label: "搜索", detail: [pattern, shortPath].filter(Boolean).join(" · ") || "内容" };
+    case "glob":
+    case "find":
+      return { label: "查找文件", detail: pattern || "文件" };
+    case "ls":
+      return { label: "查看目录", detail: shortPath || path || "." };
+    case "todo":
+      return { label: "更新任务清单", detail: "" };
+    case "web_search":
+      return { label: "联网搜索", detail: truncate(pattern, 50) };
+    case "web_fetch":
+      return { label: "抓取网页", detail: truncate(url, 50) };
+    case "task":
+      return { label: "子任务", detail: truncate(typeof a.description === "string" ? a.description : typeof a.prompt === "string" ? a.prompt : "", 50) };
+    case "ask":
+      return { label: "询问用户", detail: "" };
+    case "lsp":
+      return { label: "代码分析", detail: typeof a.action === "string" ? a.action : "" };
+    case "debug":
+      return { label: "调试", detail: "" };
+    default:
+      return { label: name, detail: "" };
+  }
+}
+
+export function resultText(result: unknown): string {
+  if (result === null || result === undefined) return "";
+  if (typeof result === "string") return result;
+  if (isRecord(result)) {
+    if (Array.isArray(result.content)) {
+      const text = normalizeContent(result.content)
+        .map((b) => (b.type === "text" ? (b as TextBlock).text : ""))
+        .filter(Boolean)
+        .join("\n");
+      if (text) return text;
+    }
+    if (typeof result.output === "string") return result.output;
+    if (typeof result.text === "string") return result.text;
+  }
+  try {
+    return JSON.stringify(result, null, 2);
+  } catch {
+    return String(result);
+  }
+}

@@ -1,0 +1,22 @@
+# Vendored omp (oh-my-pi)
+
+- Upstream: https://github.com/can1357/oh-my-pi
+- Version: 19.8.16
+- Commit: a29b43a06307c6ecbffb0a64b6abe53f7d8b2142 (2026-12-29, branch main)
+- License: MIT (see `LICENSE`)
+- `.git` removed: this directory is a vendored source snapshot, not a submodule.
+
+## Runtime artifacts (not upstream source)
+
+- `node_modules/`: installed with Bun 1.5.0 (`bun install --frozen-lockfile`).
+- `packages/natives/native/pi_natives.win32-x64.node`: prebuilt N-API addon taken from npm package
+  `@oh-my-pi/pi-natives-win32-x64@19.8.16` (the local Cargo/Bazel build was aborted).
+- Runtime `bun.exe` lives at `vendor/runtime/bun/bun.exe` (Bun 1.5.0, downloaded from GitHub releases).
+
+## PiBuddy patches
+
+1. `packages/utils/src/dirs.ts` — `getBaseConfigRoot()` honors an absolute `PI_CONFIG_ROOT`
+   environment variable so the embedded kernel's config root can live under PiBuddy's userData
+   instead of `~/.omp`. Forced by `electron/omp/kernel.ts` after all user env vars.
+
+No other upstream files were modified.
