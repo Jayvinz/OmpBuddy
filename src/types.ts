@@ -273,12 +273,6 @@ export interface OmpSettingChange {
   value?: unknown;
 }
 
-export interface PickedImage {
-  name: string;
-  mimeType: string;
-  data: string;
-}
-
 export interface PickedFileItem {
   kind: "image" | "text";
   name: string;

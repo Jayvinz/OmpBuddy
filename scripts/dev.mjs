@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createServer } from "vite";
@@ -28,12 +28,33 @@ electronProcess = spawn(electronPath, ["."], {
 });
 
 let closing = false;
+async function stopElectron() {
+  const child = electronProcess;
+  if (!child || child.exitCode !== null) return;
+  const { promise, resolve } = Promise.withResolvers();
+  const timer = setTimeout(resolve, 3000);
+  child.once("exit", () => {
+    clearTimeout(timer);
+    resolve();
+  });
+  if (process.platform === "win32" && child.pid) {
+    const result = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
+    if (result.status !== 0) {
+      try {
+        child.kill();
+      } catch {}
+    }
+  } else {
+    try {
+      child.kill("SIGTERM");
+    } catch {}
+  }
+  await promise;
+}
 async function shutdown(code = 0) {
   if (closing) return;
   closing = true;
-  try {
-    electronProcess?.kill();
-  } catch {}
+  await stopElectron();
   try {
     await server.close();
   } catch {}

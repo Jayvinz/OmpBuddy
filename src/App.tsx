@@ -69,6 +69,15 @@ function parseCommands(data: unknown): SlashCommand[] {
     if (typeof item.source === "string") cmd.source = item.source;
     if (Array.isArray(item.aliases)) cmd.aliases = item.aliases.filter((a): a is string => typeof a === "string");
     if (isRecord(item.input) && typeof item.input.hint === "string") cmd.input = { hint: item.input.hint };
+    if (Array.isArray(item.subcommands)) {
+      cmd.subcommands = item.subcommands
+        .filter((sub): sub is Record<string, unknown> => isRecord(sub) && typeof sub.name === "string")
+        .map((sub) => ({
+          name: String(sub.name),
+          ...(typeof sub.description === "string" ? { description: sub.description } : {}),
+          ...(typeof sub.usage === "string" ? { usage: sub.usage } : {}),
+        }));
+    }
     out.push(cmd);
   }
   return out;
@@ -376,7 +385,13 @@ export default function App() {
       setCommands(parseCommands(cmdData));
       setToolStates({});
       setRunning(!!st?.isStreaming);
-      if (!st?.isStreaming) setTurnDuration(null);
+      if (!st?.isStreaming) {
+        setTurnDuration(null);
+        turnStartRef.current = null;
+      } else if (!turnStartRef.current) {
+        turnStartRef.current = Date.now();
+        setElapsedMs(0);
+      }
       if (st) {
         setCurrent((prev) => {
           if (!samePath(prev.workspace, ws)) return prev;
@@ -1725,7 +1740,8 @@ export default function App() {
   }, [openSearch, openSettings]);
 
   const handleInsertCommand = useCallback((command: string) => {
-    if (isNewTaskViewRef.current) {
+    const goesToNewTask = messagesRef.current.length === 0 && !running && !loadingSession;
+    if (goesToNewTask) {
       if (!currentRef.current.workspace) {
         const ws = activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "";
         if (ws) {
@@ -1739,7 +1755,7 @@ export default function App() {
       setInput(command);
     }
     setView("chat");
-  }, []);
+  }, [loadingSession, running]);
 
   const handleSuggestion = useCallback((text: string) => {
     setInput(text);

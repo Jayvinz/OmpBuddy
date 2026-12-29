@@ -185,6 +185,8 @@ export function NewTaskView({
   const groupRef = useRef<HTMLDivElement>(null);
   const branchRef = useRef<HTMLDivElement>(null);
   const attachSeq = useRef(0);
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
 
   const suggestions = useMemo(() => getSuggestions(selectedCategory, categoryPage), [selectedCategory, categoryPage]);
   const hideSuggestions = focused && input.trim().length > 0;
@@ -412,10 +414,11 @@ export function NewTaskView({
     setBranchQuery("");
     setWorktreeMenuOpen(false);
     if (next && workspace) {
+      const target = workspace;
       void api
-        .gitInfo(workspace)
+        .gitInfo(target)
         .then((res) => {
-          if (res.ok) setGitInfo(res.data);
+          if (res.ok && workspaceRef.current === target) setGitInfo(res.data);
         })
         .catch(() => undefined);
     }
@@ -434,16 +437,19 @@ export function NewTaskView({
       return;
     }
     if (!workspace || !gitInfo?.isGit || switchingBranch) return;
+    const target = workspace;
     setSwitchingBranch(true);
     try {
-      const dirty = await unwrap(api.gitDirtyInfo(workspace));
+      const dirty = await unwrap(api.gitDirtyInfo(target));
+      if (workspaceRef.current !== target) return;
       if (dirty.isGit && dirty.files.length > 0) {
         setDirtySwitch({ target: branch, targetLabel: branchDisplayName(branch), files: dirty.files });
         setBranchOpen(false);
         setBranchQuery("");
         return;
       }
-      const info = await unwrap(api.gitCheckout(workspace, branch.name, branch.type, { policy: "abort" }));
+      const info = await unwrap(api.gitCheckout(target, branch.name, branch.type, { policy: "abort" }));
+      if (workspaceRef.current !== target) return;
       setGitInfo(info);
       setSelectedBranch(null);
       setBranchOpen(false);
@@ -458,11 +464,13 @@ export function NewTaskView({
 
   const confirmDirtySwitch = async (action: GitDirtyAction) => {
     if (!dirtySwitch || dirtyBusy || !workspace) return;
+    const target = workspace;
     setDirtyBusy(true);
     try {
       const info = await unwrap(
-        api.gitCheckout(workspace, dirtySwitch.target.name, dirtySwitch.target.type, action),
+        api.gitCheckout(target, dirtySwitch.target.name, dirtySwitch.target.type, action),
       );
+      if (workspaceRef.current !== target) return;
       setGitInfo(info);
       setSelectedBranch(null);
       onToast("success", `已切换到分支 ${dirtySwitch.targetLabel}`);
@@ -485,9 +493,11 @@ export function NewTaskView({
 
   const fetchBranches = async () => {
     if (!workspace || !gitInfo?.isGit || gitFetching) return;
+    const target = workspace;
     setGitFetching(true);
     try {
-      const info = await unwrap(api.gitFetchBranches(workspace));
+      const info = await unwrap(api.gitFetchBranches(target));
+      if (workspaceRef.current !== target) return;
       setGitInfo(info);
       onToast("success", "分支列表已更新");
     } catch (err) {
@@ -974,10 +984,11 @@ export function NewTaskView({
           worktreeCount={gitInfo?.worktreeCount ?? 0}
           onClose={() => setWorktreeCleanupOpen(false)}
           onCompleted={() => {
+            const target = workspace;
             void api
-              .gitInfo(workspace)
+              .gitInfo(target)
               .then((res) => {
-                if (res.ok) setGitInfo(res.data);
+                if (res.ok && workspaceRef.current === target) setGitInfo(res.data);
               })
               .catch(() => undefined);
             void onRefreshSessions();

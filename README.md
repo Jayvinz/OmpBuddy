@@ -6,6 +6,8 @@ WorkBuddy 风格的 **omp 桌面版**：把 [oh-my-pi](https://github.com/can135
 
 ## 快速开始
 
+需要 Node.js >= 22.12（`@electron/packager` 要求）与 Git LFS。
+
 ```bash
 git lfs install && git lfs pull   # 拉取 bun.exe 与原生 addon
 npm install

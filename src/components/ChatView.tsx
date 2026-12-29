@@ -1,4 +1,4 @@
-import { Children, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ChevronDown,
@@ -56,7 +56,7 @@ const SUGGESTIONS = [
   { title: "实现一个新功能", detail: "从需求到代码与验证" },
 ];
 
-function ReasoningView({ text, streaming }: { text: string; streaming?: boolean }) {
+const ReasoningView = memo(function ReasoningView({ text, streaming }: { text: string; streaming?: boolean }) {
   const [collapsed, setCollapsed] = useState(!streaming);
   const bodyRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
@@ -98,7 +98,7 @@ function ReasoningView({ text, streaming }: { text: string; streaming?: boolean 
       </div>
     </section>
   );
-}
+});
 
 const SUMMARY_FILE_FIELDS = ["filePath", "file_path", "path", "file", "name"];
 

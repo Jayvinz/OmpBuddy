@@ -9,7 +9,6 @@ import type {
   OmpSettingChange,
   OmpSettingsSnapshot,
   PickedFileItem,
-  PickedImage,
   ResourceSnapshot,
   SessionInfo,
   SessionStatus,
@@ -73,7 +72,6 @@ export interface PiBuddyApi {
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
-  pickImages(): Promise<IpcResult<PickedImage[]>>;
   pickFiles(): Promise<IpcResult<{ items: PickedFileItem[] }>>;
   captureScreen(): Promise<IpcResult<{ name: string; mimeType: string; data: string }>>;
   getAgentAssets(): Promise<IpcResult<AgentAssets>>;

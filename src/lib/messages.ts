@@ -62,14 +62,6 @@ export function thinkingOfBlocks(blocks: ContentBlock[]): string {
   return parts.join("");
 }
 
-export function toolCallsOfBlocks(blocks: ContentBlock[]): ToolCallBlock[] {
-  return blocks.filter((b): b is ToolCallBlock => b.type === "toolCall" && typeof (b as ToolCallBlock).id === "string");
-}
-
-export function contentToText(content: string | ContentBlock[]): string {
-  return typeof content === "string" ? content : textOfBlocks(content);
-}
-
 export function truncate(text: string, max: number): string {
   const single = text.replace(/\s+/g, " ").trim();
   return single.length > max ? `${single.slice(0, max)}…` : single;

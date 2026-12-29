@@ -949,30 +949,6 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:pick-images", async () => {
-    try {
-      const options: Electron.OpenDialogOptions = {
-        title: "选择图片",
-        properties: ["openFile", "multiSelections"],
-        filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }],
-      };
-      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
-      if (result.canceled) return ok([]);
-      const images: Array<{ name: string; mimeType: string; data: string }> = [];
-      for (const file of result.filePaths.slice(0, 6)) {
-        const stat = await fsp.stat(file);
-        if (stat.size > 15 * 1024 * 1024) continue;
-        const ext = path.extname(file).slice(1).toLowerCase();
-        const mimeType = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext}`;
-        const data = await fsp.readFile(file, { encoding: "base64" });
-        images.push({ name: path.basename(file), mimeType, data });
-      }
-      return ok(images);
-    } catch (err) {
-      return fail(err);
-    }
-  });
-
   ipcMain.handle("pibuddy:kernel:ensure", async (_event, workspace: string) => {
     try {
       await ensureKernel(workspace);

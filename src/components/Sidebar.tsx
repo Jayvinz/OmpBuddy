@@ -319,8 +319,9 @@ export function Sidebar({
       if (item.kind === "group") {
         const workspace = workspaces.find((ws) => samePath(ws, item.id));
         if (!workspace) return;
+        const key = normalizePath(workspace);
+        if (hasActiveFilter && (sessionsByWorkspace.get(key) ?? []).length === 0) return;
         if (q) {
-          const key = normalizePath(workspace);
           const hasMatch =
             (sessionsByWorkspace.get(key) ?? []).length > 0 ||
             groupLabel(settings, workspace).toLowerCase().includes(q);
@@ -334,7 +335,7 @@ export function Sidebar({
       }
     });
     return result;
-  }, [pinnedItems, workspaces, q, sessionsByWorkspace, settings, sessionById]);
+  }, [pinnedItems, workspaces, q, hasActiveFilter, sessionsByWorkspace, settings, sessionById]);
 
   const isSessionRunning = (session: SessionInfo) => running && samePath(session.file, currentFile);
   const selectableSessions = useMemo(

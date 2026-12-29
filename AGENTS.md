@@ -70,9 +70,9 @@ Useful env overrides: `PIBUDDY_DEFAULT_CWD`, `PIBUDDY_BUN`, `PIBUDDY_OMP_CLI`.
 
 ## Runtime/Tooling Preferences
 
-- **Package manager/runtime**: npm + Node (lockfile v3; no `engines`/`packageManager` pinned). Electron pinned `37.10.3`; Vite 6, TypeScript 5.7.
+- **Package manager/runtime**: npm + Node >= 22.12 (`engines` in `package.json`, required by `@electron/packager`; no `packageManager` pinned). Electron pinned `37.10.3`; Vite 6, TypeScript 5.7.
 - **Fresh clone**: run `git lfs install && git lfs pull`, `npm install`, then `npm run vendor:install`. `scripts/dev.mjs` and `scripts/package.mjs` call `assertVendorReady()` from `scripts/vendor.mjs` and fail fast if `bun.exe`, the native addon, or `vendor/oh-my-pi/node_modules` is missing/LFS-pointer.
-- **Target platform**: Windows x64 only (bun.exe, win32 paths, hardcoded packager target). Dev requires `vendor/oh-my-pi` dependencies and `vendor/runtime/bun/bun.exe`.
+- **Target platform**: Windows x64 only (bun.exe, win32 paths, hardcoded packager target). Dev/package require `vendor/oh-my-pi` dependencies and `vendor/runtime/bun/bun.exe`. Packaging flips Electron fuses (`RunAsNode`, `NODE_OPTIONS`, CLI inspect off) and excludes upstream vendor tests/site/bench/docs.
 - **Lint/format**: none at root (no ESLint/Prettier/Biome config or script). Match surrounding style; keep diffs small.
 - **Vendored omp**: has its own Bun/oxlint/oxfmt/Rust tooling under `vendor/oh-my-pi`; only use Bun 1.5.0 if rebuilding natives (`bun --cwd=packages/natives run build`).
 

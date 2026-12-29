@@ -32,7 +32,6 @@ contextBridge.exposeInMainWorld("pibuddy", {
   addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("pibuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),
-  pickImages: () => ipcRenderer.invoke("pibuddy:pick-images"),
   pickFiles: () => ipcRenderer.invoke("pibuddy:files:pick"),
   captureScreen: () => ipcRenderer.invoke("pibuddy:capture-screen"),
   getAgentAssets: () => ipcRenderer.invoke("pibuddy:agent-assets"),

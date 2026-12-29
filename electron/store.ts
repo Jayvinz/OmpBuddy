@@ -41,19 +41,6 @@ export interface PiBuddySettings {
   theme: "light" | "dark";
 }
 
-export const DEFAULT_SETTINGS: PiBuddySettings = {
-  version: 1,
-  workspaces: [],
-  workspaceNames: {},
-  pinnedItems: [],
-  groupSortMode: "updatedAt",
-  groupOrder: [],
-  approvalMode: "yolo",
-  providers: [],
-  env: {},
-  theme: "light",
-};
-
 function normalizeProvider(provider: CustomProvider): CustomProvider | null {
   const id = String(provider.id ?? "").trim();
   const baseUrl = String(provider.baseUrl ?? "").trim();

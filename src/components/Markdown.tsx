@@ -1,3 +1,4 @@
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
@@ -7,7 +8,7 @@ interface MarkdownProps {
   text: string;
 }
 
-export function Markdown({ text }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text }: MarkdownProps) {
   return (
     <div className="markdown">
       <ReactMarkdown
@@ -31,4 +32,4 @@ export function Markdown({ text }: MarkdownProps) {
       </ReactMarkdown>
     </div>
   );
-}
+});
