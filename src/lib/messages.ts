@@ -157,6 +157,13 @@ export function describeToolCall(name: string, args: unknown): { label: string; 
 export function resultText(result: unknown): string {
   if (result === null || result === undefined) return "";
   if (typeof result === "string") return result;
+  if (Array.isArray(result)) {
+    const text = normalizeContent(result)
+      .map((b) => (b.type === "text" ? (b as TextBlock).text : ""))
+      .filter(Boolean)
+      .join("\n");
+    if (text) return text;
+  }
   if (isRecord(result)) {
     if (Array.isArray(result.content)) {
       const text = normalizeContent(result.content)

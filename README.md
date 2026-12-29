@@ -46,7 +46,7 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 | 模块 | 实现 |
 |---|---|
 | 新建任务 | WorkBuddy 风格主页：7 个分类药丸 + 换一批建议、输入卡（`+` 六项菜单及添加文件/模式/专家/技能/连接器子菜单、截图提问、本地文件/图片附件、提示词整理、模型选择）、底栏分组选择器（搜索/新建分组/选择本地文件夹）与权限控件（默认权限 / 允许完全访问二次确认） |
-| 会话 | 新建/打开/恢复历史（`open_session` + `get_messages`）、标题写入（`set_session_name`）、侧栏最近/分组、资料库；会话页紧凑输入框、模型/权限切换 |
+| 会话 | 新建/打开/恢复历史（`open_session` + `get_messages`）、标题写入（`set_session_name`）、侧栏最近/分组、资料库；会话页紧凑输入框（`+` 六项菜单：添加文件/截图提问/模式/专家/技能/连接器、本地文件与图片附件）、模型/权限切换、上下文用量环形指示（悬停显示百分比与 tokens）；思考过程（深度思考折叠 + 流式渐显，完成后自动收起）与工具调用（过程消息折叠摘要、单工具行悬停展开、参数/输出面板）对齐 WorkBuddy MetaFold |
 | 对话 | 流式文本/思考过程、Markdown + 代码高亮、图片附件（选择/粘贴）、消息分组渲染 |
 | 工具 | `tool_execution_*` 实时状态 + 历史 `toolResult` 合并渲染；read/write/edit/bash/grep/glob/todo/web/task/ask 等工具卡片与可展开输出 |
 | 内核交互 | `extension_ui_request`：select / confirm / input / editor / ask / notify；审批弹窗随权限模式触发 |

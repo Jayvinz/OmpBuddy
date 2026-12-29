@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Children, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ChevronDown,
@@ -20,7 +20,7 @@ import type {
   ToolRunState,
   UiMessage,
 } from "../types";
-import { formatClock, resultText, thinkingOfBlocks } from "../lib/messages";
+import { formatClock, isRecord, resultText, thinkingOfBlocks } from "../lib/messages";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
 import { ToolCard } from "./ToolCard";
@@ -55,17 +55,180 @@ const SUGGESTIONS = [
   { title: "实现一个新功能", detail: "从需求到代码与验证" },
 ];
 
-function ThinkingView({ text, streaming, defaultOpen }: { text: string; streaming?: boolean; defaultOpen?: boolean }) {
+function ReasoningView({ text, streaming }: { text: string; streaming?: boolean }) {
+  const [collapsed, setCollapsed] = useState(!streaming);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+
+  useEffect(() => {
+    if (!streaming) setCollapsed(true);
+  }, [streaming]);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (streaming && !collapsed && stickRef.current && el) el.scrollTop = el.scrollHeight;
+  }, [text, streaming, collapsed]);
+
   if (!text.trim()) return null;
+
+  const onScroll = () => {
+    const el = bodyRef.current;
+    if (!el) return;
+    stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  };
+
+  const toggle = () => {
+    window.getSelection()?.removeAllRanges();
+    setCollapsed((v) => !v);
+  };
+
   return (
-    <details className="thinking" open={defaultOpen}>
-      <summary>
-        <span>思考过程</span>
-        {streaming && <span className="thinking-live">思考中…</span>}
-      </summary>
-      <div className="thinking-body">{text}</div>
-    </details>
+    <section className={`reasoning ${collapsed ? "is-collapsed" : ""} ${streaming ? "is-streaming" : "is-complete"}`}>
+      <button type="button" className="reasoning-head" aria-expanded={!collapsed} onClick={toggle}>
+        <span className="reasoning-title">深度思考</span>
+        {!streaming && (
+          <span className="reasoning-chevron">
+            <ChevronDown size={12} />
+          </span>
+        )}
+      </button>
+      <div className="reasoning-body" ref={bodyRef} onScroll={onScroll}>
+        <Markdown text={text} />
+      </div>
+    </section>
   );
+}
+
+const SUMMARY_FILE_FIELDS = ["filePath", "file_path", "path", "file", "name"];
+
+interface ToolSummarySpec {
+  group: "read" | "search" | "research" | "modify" | "command" | "plan" | "collab" | "external" | "other";
+  category: string;
+  action: string;
+  noObject: string;
+  fields: string[];
+}
+
+const GROUP_SUMMARY: Record<
+  ToolSummarySpec["group"],
+  { withTopic: string; noTopic: string; verb: string }
+> = {
+  read: { withTopic: "查看 {topic}", noTopic: "查看相关文件", verb: "查看文件" },
+  search: { withTopic: "定位{topic}相关代码", noTopic: "搜索相关代码", verb: "定位代码" },
+  research: { withTopic: "收集{topic}资料", noTopic: "收集资料", verb: "收集资料" },
+  modify: { withTopic: "修改{topic}", noTopic: "修改文件", verb: "修改" },
+  command: { withTopic: "运行 {topic}", noTopic: "运行命令", verb: "运行校验" },
+  plan: { withTopic: "整理 {topic} 计划", noTopic: "整理计划", verb: "整理计划" },
+  collab: { withTopic: "协作处理{topic}", noTopic: "协作分派", verb: "协作分派" },
+  external: { withTopic: "获取 {topic}", noTopic: "调用外部服务", verb: "调用服务" },
+  other: { withTopic: "处理{topic}", noTopic: "处理多个步骤", verb: "处理" },
+};
+
+function summarySpec(name: string): ToolSummarySpec {
+  if (name.startsWith("mcp__")) {
+    return { group: "external", category: "mcpCall", action: "调用 MCP", noObject: "调用 MCP 工具", fields: ["query", "name", "url"] };
+  }
+  const bare = name.includes("__") ? name.slice(name.lastIndexOf("__") + 2) : name;
+  switch (bare.toLowerCase()) {
+    case "read":
+    case "read_file":
+      return { group: "read", category: "file_read", action: "读取", noObject: "查看相关文件", fields: SUMMARY_FILE_FIELDS };
+    case "write":
+    case "write_to_file":
+      return { group: "modify", category: "file_write", action: "写入", noObject: "写入文件", fields: SUMMARY_FILE_FIELDS };
+    case "edit":
+    case "multi_edit":
+    case "apply_patch":
+      return { group: "modify", category: "file_edit", action: "修改", noObject: "修改文件", fields: SUMMARY_FILE_FIELDS };
+    case "ls":
+    case "list_dir":
+      return { group: "read", category: "dir_list", action: "查看文件列表", noObject: "查看文件列表", fields: ["path", "directory", "dir"] };
+    case "glob":
+    case "find":
+      return { group: "search", category: "file_search", action: "搜索文件", noObject: "搜索相关文件", fields: ["pattern", "path"] };
+    case "grep":
+      return { group: "search", category: "content_search", action: "搜索代码", noObject: "搜索相关代码", fields: ["pattern", "path"] };
+    case "bash":
+    case "execute_command":
+      return { group: "command", category: "command", action: "运行命令", noObject: "运行命令", fields: [] };
+    case "web_search":
+      return { group: "research", category: "web_search", action: "搜索资料", noObject: "搜索网络资料", fields: ["query"] };
+    case "web_fetch":
+      return { group: "external", category: "web_fetch", action: "读取网页", noObject: "读取网页内容", fields: ["url", "uri"] };
+    case "todo":
+    case "todo_write":
+      return { group: "plan", category: "todo", action: "整理任务计划", noObject: "整理任务计划", fields: [] };
+    case "task":
+      return { group: "collab", category: "subtask", action: "调用子任务", noObject: "调用子任务", fields: ["description", "prompt", "name"] };
+    case "ask":
+    case "ask_user_question":
+      return { group: "collab", category: "userQuestion", action: "等待你的回答", noObject: "等待你的回答", fields: ["question"] };
+    default:
+      return { group: "other", category: "unknown", action: "执行操作", noObject: "执行其他操作", fields: [] };
+  }
+}
+
+function compressToolObject(value: unknown): string | undefined {
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  let text = String(value).trim();
+  if (!text) return undefined;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    const host = text.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]+)/);
+    if (host) text = host[1];
+  } else if (/[\\/]/.test(text) && !/\s/.test(text)) {
+    const parts = text.replace(/[\\/]+$/, "").split(/[\\/]/);
+    text = parts[parts.length - 1] || text;
+  }
+  return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+}
+
+function topicFromText(text?: string): string | undefined {
+  if (!text) return undefined;
+  const cleaned = text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[`*#>-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return undefined;
+  const first = cleaned.split(/[。．.!！?？;；\n]/)[0].trim();
+  if (first.length < 2 || first.length > 24) return undefined;
+  return first;
+}
+
+function computeProcessSummary(calls: ToolCallBlock[], adjacentText?: string): string {
+  const atoms = calls.map((call) => {
+    const spec = summarySpec(call.name);
+    const args = isRecord(call.arguments) ? call.arguments : {};
+    let object: string | undefined;
+    for (const field of spec.fields) {
+      object = compressToolObject(args[field]);
+      if (object) break;
+    }
+    return { spec, object, useful: spec.category !== "unknown" || !!object };
+  });
+  const useful = atoms.filter((atom) => atom.useful);
+  if (useful.length === 0) return "继续执行";
+  if (useful.length === 1) {
+    const atom = useful[0];
+    return atom.object ? `${atom.spec.action} ${atom.object}` : atom.spec.noObject;
+  }
+
+  const buckets = new Map<ToolSummarySpec["group"], number>();
+  for (const atom of useful) buckets.set(atom.spec.group, (buckets.get(atom.spec.group) ?? 0) + 1);
+  const sortedGroups = [...buckets.entries()].sort((a, b) => b[1] - a[1]).map(([group]) => group);
+  const topic = useful.find((atom) => atom.object)?.object ?? topicFromText(adjacentText);
+  if (sortedGroups.length === 1) {
+    const group = GROUP_SUMMARY[sortedGroups[0]];
+    return topic ? group.withTopic.replace("{topic}", topic) : group.noTopic;
+  }
+  if (topic) {
+    const verb1 = GROUP_SUMMARY[sortedGroups[0]].verb;
+    const verb2 = GROUP_SUMMARY[sortedGroups[1]].verb;
+    return verb1 === verb2 ? `${verb1}：${topic}` : `${verb1}、${verb2}：${topic}`;
+  }
+  const categories = new Set(useful.map((atom) => atom.spec.category)).size;
+  if (categories > 3) return `${categories} 类操作`;
+  return GROUP_SUMMARY[sortedGroups[0]].noTopic;
 }
 
 function ImageThumbs({ blocks }: { blocks: ContentBlock[] }) {
@@ -84,64 +247,197 @@ function ImageThumbs({ blocks }: { blocks: ContentBlock[] }) {
   );
 }
 
-function AssistantBlocks({
-  blocks,
-  streaming,
+interface TurnBlock {
+  block: ContentBlock;
+  key: string;
+  streaming: boolean;
+}
+
+type TurnSegment =
+  | { kind: "normal"; items: TurnBlock[] }
+  | { kind: "foldable"; items: TurnBlock[]; fold: boolean; summary: string };
+
+function segmentBodyText(segment?: TurnSegment): string | undefined {
+  if (!segment || segment.kind !== "normal") return undefined;
+  const item = segment.items.find((it) => it.block.type === "text" && (it.block as TextBlock).text.trim());
+  return item ? (item.block as TextBlock).text : undefined;
+}
+
+function ProcessFold({
+  summary,
+  errorCount,
+  children,
+}: {
+  summary: string;
+  errorCount: number;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pages, setPages] = useState(1);
+  const items = Children.toArray(children);
+  const visibleStart = Math.max(0, items.length - pages * 15);
+
+  const toggle = () => {
+    window.getSelection()?.removeAllRanges();
+    setOpen((v) => !v);
+  };
+
+  return (
+    <div className={`process-fold ${open ? "is-open" : ""}`}>
+      <button type="button" className="process-fold-head" aria-expanded={open} onClick={toggle}>
+        <span className="process-fold-summary">{summary}</span>
+        {errorCount > 0 && <span className="process-fold-error">{errorCount} 个错误</span>}
+        <span className="process-fold-arrow">
+          <ChevronDown size={16} />
+        </span>
+      </button>
+      {open && (
+        <div className="process-fold-body">
+          {visibleStart > 0 && (
+            <button type="button" className="process-fold-more" onClick={() => setPages((v) => v + 1)}>
+              显示更早的 {visibleStart} 条
+            </button>
+          )}
+          {items.slice(visibleStart)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AssistantTurnBlocks({
+  msgs,
+  running,
   toolStates,
   toolResults,
 }: {
-  blocks: ContentBlock[];
-  streaming?: boolean;
+  msgs: UiMessage[];
+  running: boolean;
   toolStates: Record<string, ToolRunState>;
   toolResults: Map<string, { text: string; isError: boolean }>;
 }) {
-  const visible = blocks.filter((b) => {
-    if (b.type === "text") return (b as TextBlock).text.trim().length > 0;
-    if (b.type === "thinking") return (b as ThinkingBlock).thinking.trim().length > 0;
-    return b.type === "toolCall" || b.type === "image";
-  });
-  if (visible.length === 0) {
-    return streaming ? (
+  const flat = useMemo(() => {
+    const result: TurnBlock[] = [];
+    msgs.forEach((msg, msgIndex) => {
+      const msgStreaming = !!msg.streaming || (running && msgIndex === msgs.length - 1);
+      msg.content.forEach((block, blockIndex) => {
+        if (block.type === "text" && !(block as TextBlock).text.trim()) return;
+        if (block.type === "thinking" && !(block as ThinkingBlock).thinking.trim()) return;
+        if (block.type !== "text" && block.type !== "thinking" && block.type !== "toolCall" && block.type !== "image") return;
+        result.push({ block, key: `${msg.key}-${blockIndex}`, streaming: msgStreaming });
+      });
+    });
+    return result;
+  }, [msgs, running]);
+
+  const turnStreaming = running || msgs.some((msg) => msg.streaming);
+
+  const segments = useMemo<TurnSegment[]>(() => {
+    const result: TurnSegment[] = [];
+    let foldable: TurnBlock[] = [];
+
+    const pushNormal = (items: TurnBlock[]) => {
+      const last = result[result.length - 1];
+      if (last && last.kind === "normal") last.items.push(...items);
+      else result.push({ kind: "normal", items: [...items] });
+    };
+    const flushFoldable = () => {
+      if (foldable.length === 0) return;
+      if (foldable.length >= 2) result.push({ kind: "foldable", items: foldable, fold: false, summary: "" });
+      else pushNormal(foldable);
+      foldable = [];
+    };
+
+    for (const item of flat) {
+      const block = item.block;
+      if (block.type === "thinking" || block.type === "toolCall") {
+        foldable.push(item);
+      } else {
+        flushFoldable();
+        pushNormal([item]);
+      }
+    }
+    flushFoldable();
+
+    let laterText = false;
+    for (let index = result.length - 1; index >= 0; index--) {
+      const segment = result[index];
+      if (segment.kind === "normal") {
+        if (segment.items.some((item) => item.block.type === "text" && (item.block as TextBlock).text.trim())) {
+          laterText = true;
+        }
+        continue;
+      }
+      segment.fold = laterText || !turnStreaming;
+      const calls = segment.items
+        .filter((item) => item.block.type === "toolCall")
+        .map((item) => item.block as ToolCallBlock);
+      const adjacent = segmentBodyText(result[index + 1]) ?? segmentBodyText(result[index - 1]);
+      segment.summary = computeProcessSummary(calls, adjacent);
+    }
+    return result;
+  }, [flat, turnStreaming]);
+
+  const renderBlock = (item: TurnBlock) => {
+    const block = item.block;
+    if (block.type === "thinking") {
+      return <ReasoningView key={item.key} text={(block as ThinkingBlock).thinking} streaming={item.streaming} />;
+    }
+    if (block.type === "text") {
+      return <Markdown key={item.key} text={(block as TextBlock).text} />;
+    }
+    if (block.type === "toolCall") {
+      const call = block as ToolCallBlock;
+      return (
+        <ToolCard
+          key={item.key}
+          call={call}
+          run={toolStates[call.id]}
+          result={toolResults.get(call.id)}
+        />
+      );
+    }
+    if (block.type === "image" && typeof block.data === "string") {
+      return (
+        <img
+          key={item.key}
+          className="msg-inline-image"
+          src={`data:${typeof block.mimeType === "string" ? block.mimeType : "image/png"};base64,${block.data}`}
+          alt="图片"
+        />
+      );
+    }
+    return null;
+  };
+
+  if (flat.length === 0) {
+    return turnStreaming ? (
       <div className="assistant-typing">
-        <Loader2 size={14} className="spin" /> 正在思考…
+        <Loader2 size={14} className="spin" /> 正在思考{"\u2026"}
       </div>
     ) : null;
   }
   return (
     <div className="assistant-blocks">
-      {blocks.map((block, index) => {
-        if (block.type === "thinking") {
-          const text = (block as ThinkingBlock).thinking;
-          if (!text.trim()) return null;
-          return <ThinkingView key={`th-${index}`} text={text} streaming={streaming} />;
+      {segments.map((segment) => {
+        if (segment.kind === "normal" || !segment.fold) {
+          return segment.items.map(renderBlock);
         }
-        if (block.type === "text") {
-          const text = (block as TextBlock).text;
-          if (!text.trim()) return null;
-          return <Markdown key={`md-${index}`} text={text} />;
-        }
-        if (block.type === "toolCall") {
-          const call = block as ToolCallBlock;
-          return (
-            <ToolCard
-              key={`tc-${call.id}-${index}`}
-              call={call}
-              run={toolStates[call.id]}
-              result={toolResults.get(call.id)}
-            />
-          );
-        }
-        if (block.type === "image" && typeof block.data === "string") {
-          return (
-            <img
-              key={`img-${index}`}
-              className="msg-inline-image"
-              src={`data:${typeof block.mimeType === "string" ? block.mimeType : "image/png"};base64,${block.data}`}
-              alt="图片"
-            />
-          );
-        }
-        return null;
+        const errorCount = segment.items.reduce((count, item) => {
+          if (item.block.type !== "toolCall") return count;
+          const call = item.block as ToolCallBlock;
+          const status = toolStates[call.id]?.status ?? (toolResults.get(call.id)?.isError ? "error" : "done");
+          return status === "error" ? count + 1 : count;
+        }, 0);
+        return (
+          <ProcessFold
+            key={`fold-${segment.items[0].key}`}
+            summary={segment.summary}
+            errorCount={errorCount}
+          >
+            {segment.items.map(renderBlock)}
+          </ProcessFold>
+        );
       })}
     </div>
   );
@@ -390,14 +686,14 @@ export function ChatView({
                       )}
                     </div>
                   )}
-                  {item.msgs.map((msg, msgIndex) => (
+                  <AssistantTurnBlocks
+                    msgs={item.msgs}
+                    running={item.containsLast && running}
+                    toolStates={toolStates}
+                    toolResults={toolResults}
+                  />
+                  {item.msgs.map((msg) => (
                     <div key={msg.key}>
-                      <AssistantBlocks
-                        blocks={msg.content}
-                        streaming={!!msg.streaming || (item.containsLast && running && msgIndex === item.msgs.length - 1)}
-                        toolStates={toolStates}
-                        toolResults={toolResults}
-                      />
                       {msg.errorMessage && (
                         <div className="msg-error">
                           <AlertCircle size={14} /> {msg.errorMessage}

@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { ArrowUp, ChevronDown, Command, Cpu, Loader2, Mic, Plus, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Command, Cpu, FileText, Loader2, Mic, Square, X } from "lucide-react";
 import type {
+  AgentAssets,
   ApprovalMode,
+  ContextUsage,
   ImageContentInput,
   KernelModel,
   ModelPickerResult,
-  PickedImage,
   PickerRow,
   SlashCommand,
   Toast,
@@ -13,6 +14,7 @@ import type {
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
+import { PlusMenu, type InputAttachment } from "./PlusMenu";
 
 interface ComposerProps {
   value: string;
@@ -26,11 +28,60 @@ interface ComposerProps {
   customProviderIds: string[];
   approvalMode: ApprovalMode;
   onApprovalChange: (mode: ApprovalMode) => Promise<void>;
-  onPickImages: () => Promise<PickedImage[]>;
+  assets: AgentAssets | null;
+  askMode: boolean;
+  onToggleAsk: (enabled: boolean) => void;
+  contextUsage?: ContextUsage;
   queryModels: () => Promise<ModelPickerResult>;
   onSelectModel: (row: PickerRow) => Promise<void>;
   onOpenSettings: (section?: string) => void;
+  onOpenLibrary: () => void;
+  onOpenSkillsView: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+}
+
+interface Attachment extends InputAttachment {
+  key: string;
+}
+
+function formatTokenCount(count: number): string {
+  return count >= 1000 ? `${(count / 1000).toFixed(1)}K` : String(count);
+}
+
+function ContextRing({ usage }: { usage: ContextUsage }) {
+  const { tokens, contextWindow } = usage;
+  if (typeof tokens !== "number" || tokens < 0 || typeof contextWindow !== "number" || contextWindow <= 0) return null;
+  const percent =
+    typeof usage.percent === "number" && Number.isFinite(usage.percent)
+      ? usage.percent
+      : (tokens / contextWindow) * 100;
+  const clamped = Math.min(100, Math.max(0, percent));
+  const size = 16;
+  const stroke = 2;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (clamped / 100) * circumference;
+  const title = `${percent.toFixed(1)}% · ${formatTokenCount(tokens)} / ${formatTokenCount(contextWindow)} 上下文已使用`;
+  return (
+    <span className="composer-ring" title={title}>
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="rgba(0, 0, 0, 0.2)" strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="rgba(0, 0, 0, 0.7)"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          transform={`rotate(-90 ${size / 2} ${size / 2})`}
+          className="composer-ring-progress"
+        />
+      </svg>
+    </span>
+  );
 }
 
 function readFileAsBase64(file: File): Promise<string> {
@@ -58,16 +109,27 @@ export function Composer({
   customProviderIds,
   approvalMode,
   onApprovalChange,
-  onPickImages,
+  assets,
+  askMode,
+  onToggleAsk,
+  contextUsage,
   queryModels,
   onSelectModel,
   onOpenSettings,
+  onOpenLibrary,
+  onOpenSkillsView,
   onToast,
 }: ComposerProps) {
-  const [images, setImages] = useState<PickedImage[]>([]);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const attachSeq = useRef(0);
+
+  const addAttachment = (item: InputAttachment) => {
+    const key = `att-${++attachSeq.current}`;
+    setAttachments((prev) => [...prev, { ...item, key }].slice(0, 6));
+  };
 
   const slashQuery = value.startsWith("/") && !value.includes(" ") ? value.slice(1).toLowerCase() : null;
   const slashMatches = useMemo(() => {
@@ -92,18 +154,23 @@ export function Composer({
     el.style.height = `${Math.min(Math.max(el.scrollHeight, 52), 252)}px`;
   }, [value]);
 
-  const canSend = (value.trim().length > 0 || images.length > 0) && !running;
+  const canSend = (value.trim().length > 0 || attachments.length > 0) && !running;
 
   const submit = () => {
     if (!canSend) return;
     const text = value.trim();
-    const outgoing: ImageContentInput[] = images.map((img) => ({
-      type: "image",
-      data: img.data,
-      mimeType: img.mimeType,
-    }));
-    onSend(text, outgoing);
-    setImages([]);
+    const outgoing: ImageContentInput[] = attachments
+      .filter((att) => att.kind === "image" && att.data)
+      .map((att) => ({ type: "image", data: att.data as string, mimeType: att.mimeType || "image/png" }));
+    const files = attachments
+      .filter((att) => att.kind === "text" && typeof att.content === "string")
+      .map((att) => ({ name: att.name, content: att.content as string }));
+    const fileBlock = files.length
+      ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
+      : "";
+    const baseText = text || (files.length > 0 ? "请阅读附带的文件并说明内容。" : "");
+    onSend(`${baseText}${fileBlock}`.trim(), outgoing);
+    setAttachments([]);
   };
 
   const chooseSlash = (cmd: SlashCommand) => {
@@ -149,22 +216,10 @@ export function Composer({
     for (const file of files.slice(0, 4)) {
       try {
         const data = await readFileAsBase64(file);
-        setImages((prev) => [
-          ...prev,
-          { name: file.name || "粘贴的图片", mimeType: file.type || "image/png", data },
-        ]);
+        addAttachment({ kind: "image", name: file.name || "粘贴的图片", mimeType: file.type || "image/png", data });
       } catch {
         onToast("error", "无法读取粘贴的图片");
       }
-    }
-  };
-
-  const pickImages = async () => {
-    try {
-      const picked = await onPickImages();
-      if (picked.length) setImages((prev) => [...prev, ...picked].slice(0, 6));
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -209,20 +264,34 @@ export function Composer({
             ))}
           </div>
         )}
-        {images.length > 0 && (
+        {attachments.length > 0 && (
           <div className="composer-images">
-            {images.map((img, index) => (
-              <div className="composer-image" key={`${img.name}-${index}`}>
-                <img src={`data:${img.mimeType};base64,${img.data}`} alt={img.name} />
-                <button
-                  type="button"
-                  className="composer-image-remove"
-                  onClick={() => setImages((prev) => prev.filter((_, i) => i !== index))}
-                >
-                  <X size={11} />
-                </button>
-              </div>
-            ))}
+            {attachments.map((att) =>
+              att.kind === "image" && att.data ? (
+                <div className="composer-image" key={att.key}>
+                  <img src={`data:${att.mimeType || "image/png"};base64,${att.data}`} alt={att.name} />
+                  <button
+                    type="button"
+                    className="composer-image-remove"
+                    onClick={() => setAttachments((prev) => prev.filter((x) => x.key !== att.key))}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ) : (
+                <div className="composer-file" key={att.key} title={att.name}>
+                  <FileText size={14} />
+                  <span className="composer-file-name">{att.name}</span>
+                  <button
+                    type="button"
+                    className="composer-image-remove"
+                    onClick={() => setAttachments((prev) => prev.filter((x) => x.key !== att.key))}
+                  >
+                    <X size={11} />
+                  </button>
+                </div>
+              ),
+            )}
           </div>
         )}
         <textarea
@@ -237,12 +306,25 @@ export function Composer({
         />
         <div className="composer-bar">
           <div className="composer-left">
-            <button type="button" className="composer-icon-btn" title="添加图片" onClick={() => void pickImages()}>
-              <Plus size={18} />
-            </button>
+            <PlusMenu
+              commands={commands}
+              assets={assets}
+              askMode={askMode}
+              onToggleAsk={onToggleAsk}
+              onAddAttachment={addAttachment}
+              onInsertText={(text) => {
+                onChange(text);
+                requestAnimationFrame(() => textareaRef.current?.focus());
+              }}
+              onOpenLibrary={onOpenLibrary}
+              onOpenSkillsView={onOpenSkillsView}
+              onToast={onToast}
+              buttonClassName="composer-icon-btn"
+            />
             <PermissionControl approvalMode={approvalMode} onChange={onApprovalChange} onToast={onToast} />
           </div>
           <div className="composer-right">
+            {contextUsage && <ContextRing usage={contextUsage} />}
             {(busy || running) && <Loader2 size={15} className="spin composer-spinner" />}
             <button
               type="button"

@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -10,8 +9,6 @@ import {
 import {
   ArrowUp,
   ArrowUpRight,
-  BookOpen,
-  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -20,22 +17,14 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
-  LayoutGrid,
-  Link2,
   Loader2,
   Mic,
   PanelRight,
-  Paperclip,
-  Plus,
   RefreshCw,
-  Scissors,
   Search,
-  Settings,
   Sparkles,
-  Upload,
   X,
 } from "lucide-react";
-import { api, unwrap } from "../bridge";
 import type {
   AgentAssets,
   ApprovalMode,
@@ -54,6 +43,7 @@ import { isRecord } from "../lib/messages";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
+import { PlusMenu, type InputAttachment } from "./PlusMenu";
 
 interface NewTaskViewProps {
   settings: SettingsType | null;
@@ -85,13 +75,8 @@ interface NewTaskViewProps {
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
-interface Attachment {
+interface Attachment extends InputAttachment {
   key: string;
-  kind: "image" | "text";
-  name: string;
-  mimeType?: string;
-  data?: string;
-  content?: string;
 }
 
 function normalizePath(p: string | undefined): string {
@@ -100,14 +85,6 @@ function normalizePath(p: string | undefined): string {
 
 function baseName(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || p;
-}
-
-const TAG_COLORS = ["#3F6AD8", "#3D8F5B", "#C26A3D", "#7A5AC8", "#B8506A", "#2F8F9D", "#8A6D3B"];
-
-function tagColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  return TAG_COLORS[Math.abs(hash) % TAG_COLORS.length];
 }
 
 function readFileBase64(file: File): Promise<string> {
@@ -154,13 +131,9 @@ export function NewTaskView({
 }: NewTaskViewProps) {
   const [categoryPage, setCategoryPage] = useState(0);
   const [focused, setFocused] = useState(false);
-  const [openPopup, setOpenPopup] = useState<"none" | "plus" | "model">("none");
-  const [plusSub, setPlusSub] = useState<"none" | "files" | "mode" | "experts" | "skills" | "connectors">("none");
+  const [modelOpen, setModelOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupQuery, setGroupQuery] = useState("");
-  const [skillQuery, setSkillQuery] = useState("");
-  const [expertQuery, setExpertQuery] = useState("");
-  const [connectorQuery, setConnectorQuery] = useState("");
   const [newGroupOpen, setNewGroupOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupBusy, setNewGroupBusy] = useState(false);
@@ -171,7 +144,6 @@ export function NewTaskView({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
-  const plusRef = useRef<HTMLDivElement>(null);
   const attachSeq = useRef(0);
 
   const suggestions = useMemo(() => getSuggestions(selectedCategory, categoryPage), [selectedCategory, categoryPage]);
@@ -182,30 +154,6 @@ export function NewTaskView({
     if (!q) return workspaces;
     return workspaces.filter((w) => baseName(w).toLowerCase().includes(q) || w.toLowerCase().includes(q));
   }, [workspaces, groupQuery]);
-
-  const skillCommands = useMemo(() => {
-    const q = skillQuery.trim().toLowerCase();
-    const list = commands.filter((c) => c.source === "skill" || c.source === "custom" || c.source === "extension" || c.source === "mcp_prompt");
-    const base = list.length > 0 ? list : commands;
-    if (!q) return base.slice(0, 40);
-    return base
-      .filter((c) => c.name.toLowerCase().includes(q) || (c.description ?? "").toLowerCase().includes(q))
-      .slice(0, 40);
-  }, [commands, skillQuery]);
-
-  const filteredAgents = useMemo(() => {
-    const list = assets?.agents ?? [];
-    const q = expertQuery.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((a) => a.name.toLowerCase().includes(q) || (a.description ?? "").toLowerCase().includes(q));
-  }, [assets?.agents, expertQuery]);
-
-  const filteredConnectors = useMemo(() => {
-    const list = assets?.mcpServers ?? [];
-    const q = connectorQuery.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter((c) => c.name.toLowerCase().includes(q) || (c.detail ?? "").toLowerCase().includes(q));
-  }, [assets?.mcpServers, connectorQuery]);
 
   useEffect(() => {
     setCategoryPage(0);
@@ -222,18 +170,9 @@ export function NewTaskView({
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (groupOpen && !groupRef.current?.contains(target)) setGroupOpen(false);
-      if (openPopup === "plus" && !plusRef.current?.contains(target)) {
-        setOpenPopup("none");
-        setPlusSub("none");
-      }
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (openPopup !== "none") {
-        setOpenPopup("none");
-        setPlusSub("none");
-      }
-      if (groupOpen) setGroupOpen(false);
+      if (event.key === "Escape" && groupOpen) setGroupOpen(false);
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
@@ -241,41 +180,12 @@ export function NewTaskView({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [groupOpen, openPopup]);
+  }, [groupOpen]);
 
   const addAttachment = (item: Omit<Attachment, "key">) => {
     const key = `att-${++attachSeq.current}`;
     setAttachments((prev) => [...prev, { ...item, key }].slice(0, 6));
   };
-
-  const pickFiles = useCallback(async () => {
-    setOpenPopup("none");
-    setPlusSub("none");
-    try {
-      const result = await unwrap(api.pickFiles());
-      for (const item of result.items) {
-        if (item.kind === "image" && item.data) {
-          addAttachment({ kind: "image", name: item.name, mimeType: item.mimeType ?? "image/png", data: item.data });
-        } else if (item.kind === "text" && typeof item.content === "string") {
-          addAttachment({ kind: "text", name: item.name, content: item.content });
-        }
-      }
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "添加文件失败");
-    }
-  }, [onToast]);
-
-  const captureScreen = useCallback(async () => {
-    setOpenPopup("none");
-    setPlusSub("none");
-    try {
-      const shot = await unwrap(api.captureScreen());
-      addAttachment({ kind: "image", name: shot.name, mimeType: shot.mimeType, data: shot.data });
-      onToast("success", "已截取当前屏幕并添加到输入框");
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "截图失败");
-    }
-  }, [onToast]);
 
   const handlePaste = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(event.clipboardData.files).filter((f) => f.type.startsWith("image/"));
@@ -294,8 +204,7 @@ export function NewTaskView({
   const submit = async () => {
     if (sending) return;
     const text = input.trim();
-    const hasImages = attachments.some((a) => a.kind === "image" && a.data);
-    if (!text && !hasImages) return;
+    if (!text && attachments.length === 0) return;
     setSending(true);
     const images: ImageContentInput[] = attachments
       .filter((a) => a.kind === "image" && a.data)
@@ -347,11 +256,6 @@ export function NewTaskView({
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
-  const closePlus = () => {
-    setOpenPopup("none");
-    setPlusSub("none");
-  };
-
   const submitNewGroup = async () => {
     const name = newGroupName.trim();
     if (!name || newGroupBusy) return;
@@ -374,26 +278,8 @@ export function NewTaskView({
     setGroupQuery("");
   };
 
-  const openSkillsDir = async () => {
-    closePlus();
-    try {
-      await unwrap(api.openAgentSubdir("skills"));
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const openAgentsDir = async () => {
-    closePlus();
-    try {
-      await unwrap(api.openAgentSubdir("agents"));
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const activeWorkspaceLabel = workspace ? baseName(workspace) : "选择分组";
-  const canSend = input.trim().length > 0 || attachments.some((a) => a.kind === "image" && a.data);
+  const canSend = input.trim().length > 0 || attachments.length > 0;
 
   return (
     <div className="new-task-shell">
@@ -478,315 +364,21 @@ export function NewTaskView({
                       />
                       <div className="nt-toolbar">
                         <div className="nt-toolbar-left">
-                          <div className="nt-plus-wrap" ref={plusRef}>
-                            <button
-                              type="button"
-                              className={`nt-icon-btn ${openPopup === "plus" ? "is-active" : ""}`}
-                              title="可添加文件、专家、技能、连接器"
-                              onClick={() => {
-                                if (openPopup === "plus") closePlus();
-                                else {
-                                  setOpenPopup("plus");
-                                  setPlusSub("none");
-                                }
-                              }}
-                            >
-                              {openPopup === "plus" ? <X size={18} /> : <Plus size={18} />}
-                            </button>
-
-                            {openPopup === "plus" && (
-                              <div className="nt-plus-menu">
-                                <div className="nt-menu-rowwrap">
-                                  <button
-                                    type="button"
-                                    className={`nt-menu-row ${plusSub === "files" ? "is-active" : ""}`}
-                                    onClick={() => setPlusSub("files")}
-                                    onMouseEnter={() => setPlusSub("files")}
-                                  >
-                                    <Paperclip size={16} />
-                                    <span className="nt-menu-row-label">添加文件</span>
-                                    <ChevronRight size={14} className="nt-menu-arrow" />
-                                  </button>
-                                  {plusSub === "files" && (
-                                    <div className="nt-submenu nt-submenu-files">
-                                      <button type="button" className="nt-menu-row" onClick={() => void pickFiles()}>
-                                        <Upload size={15} />
-                                        <span className="nt-menu-row-label">本地文件</span>
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="nt-menu-row"
-                                        onClick={() => {
-                                          closePlus();
-                                          onOpenLibrary();
-                                        }}
-                                      >
-                                        <BookOpen size={15} />
-                                        <span className="nt-menu-row-label">资料库</span>
-                                      </button>
-                                      <div className="nt-menu-divider" />
-                                      <button
-                                        type="button"
-                                        className="nt-menu-row"
-                                        onClick={() => setPlusSub("skills")}
-                                        onMouseEnter={() => setPlusSub("skills")}
-                                      >
-                                        <Sparkles size={15} />
-                                        <span className="nt-menu-row-label">技能</span>
-                                        <ChevronRight size={14} className="nt-menu-arrow" />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="nt-menu-row"
-                                        onClick={() => setPlusSub("connectors")}
-                                        onMouseEnter={() => setPlusSub("connectors")}
-                                      >
-                                        <Link2 size={15} />
-                                        <span className="nt-menu-row-label">连接器</span>
-                                        <ChevronRight size={14} className="nt-menu-arrow" />
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-
-                                <button type="button" className="nt-menu-row" onClick={() => void captureScreen()}>
-                                  <Scissors size={16} />
-                                  <span className="nt-menu-row-label">截图提问</span>
-                                </button>
-
-                                <div className="nt-menu-divider" />
-
-                                <div className="nt-menu-rowwrap">
-                                  <button
-                                    type="button"
-                                    className={`nt-menu-row ${plusSub === "mode" ? "is-active" : ""}`}
-                                    onClick={() => setPlusSub("mode")}
-                                    onMouseEnter={() => setPlusSub("mode")}
-                                  >
-                                    <LayoutGrid size={16} />
-                                    <span className="nt-menu-row-label">模式</span>
-                                    <ChevronRight size={14} className="nt-menu-arrow" />
-                                  </button>
-                                  {plusSub === "mode" && (
-                                    <div className="nt-submenu nt-submenu-mode">
-                                      <div className="nt-mode-desc">
-                                        {askMode
-                                          ? "当前为问答模式，适合问问题，找思路，无法做执行。"
-                                          : "当前为默认模式，可高效执行并完成任务。"}
-                                      </div>
-                                      <div className="nt-menu-divider" />
-                                      <div className="nt-mode-row">
-                                        <span className="nt-mode-label">
-                                          仅问答 <em>Ask</em>
-                                        </span>
-                                        <button
-                                          type="button"
-                                          role="switch"
-                                          aria-checked={askMode}
-                                          className={`nt-switch ${askMode ? "is-on" : ""}`}
-                                          onClick={() => onToggleAsk(!askMode)}
-                                        >
-                                          <span className="nt-switch-knob" />
-                                        </button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-
-                                <div className="nt-menu-rowwrap">
-                                  <button
-                                    type="button"
-                                    className={`nt-menu-row ${plusSub === "experts" ? "is-active" : ""}`}
-                                    onClick={() => setPlusSub("experts")}
-                                    onMouseEnter={() => setPlusSub("experts")}
-                                  >
-                                    <Bot size={16} />
-                                    <span className="nt-menu-row-label">专家</span>
-                                    <ChevronRight size={14} className="nt-menu-arrow" />
-                                  </button>
-                                  {plusSub === "experts" && (
-                                    <div className="nt-submenu nt-submenu-experts">
-                                      <div className="nt-sub-search">
-                                        <Search size={14} />
-                                        <input
-                                          autoFocus
-                                          value={expertQuery}
-                                          placeholder="搜索专家"
-                                          onChange={(e) => setExpertQuery(e.target.value)}
-                                        />
-                                      </div>
-                                      <div className="nt-sub-list">
-                                        {filteredAgents.map((agent) => (
-                                          <button
-                                            type="button"
-                                            key={agent.name}
-                                            className="nt-sub-row"
-                                            title={agent.description || agent.name}
-                                            onClick={() => {
-                                              onInputChange(`请使用「${agent.name}」专家来完成以下任务：\n`);
-                                              closePlus();
-                                              requestAnimationFrame(() => textareaRef.current?.focus());
-                                            }}
-                                          >
-                                            <span className="nt-sub-icon" style={{ background: tagColor(agent.name) }}>
-                                              {agent.name.slice(0, 1).toUpperCase()}
-                                            </span>
-                                            <span className="nt-sub-name">{agent.name}</span>
-                                          </button>
-                                        ))}
-                                        {filteredAgents.length === 0 && (
-                                          <div className="nt-sub-empty">
-                                            {expertQuery ? "未找到专家" : "暂无可用专家"}
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div className="nt-sub-foot">
-                                        <button type="button" className="nt-menu-row" onClick={() => void openAgentsDir()}>
-                                          <FolderOpen size={15} />
-                                          <span className="nt-menu-row-label">管理专家</span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-
-                                <div className="nt-menu-rowwrap">
-                                  <button
-                                    type="button"
-                                    className={`nt-menu-row ${plusSub === "skills" ? "is-active" : ""}`}
-                                    onClick={() => setPlusSub("skills")}
-                                    onMouseEnter={() => setPlusSub("skills")}
-                                  >
-                                    <Sparkles size={16} />
-                                    <span className="nt-menu-row-label">技能</span>
-                                    <ChevronRight size={14} className="nt-menu-arrow" />
-                                  </button>
-                                  {plusSub === "skills" && (
-                                    <div className="nt-submenu nt-submenu-skills">
-                                      <div className="nt-sub-search">
-                                        <Search size={14} />
-                                        <input
-                                          autoFocus
-                                          value={skillQuery}
-                                          placeholder="搜索技能"
-                                          onChange={(e) => setSkillQuery(e.target.value)}
-                                        />
-                                      </div>
-                                      <div className="nt-sub-list">
-                                        {skillCommands.map((cmd) => (
-                                          <button
-                                            type="button"
-                                            key={cmd.name}
-                                            className="nt-sub-row nt-skill-row"
-                                            onClick={() => {
-                                              onInputChange(`/${cmd.name} `);
-                                              closePlus();
-                                              requestAnimationFrame(() => textareaRef.current?.focus());
-                                            }}
-                                          >
-                                            <span className="nt-sub-icon" style={{ background: tagColor(cmd.name) }}>
-                                              {cmd.name.slice(0, 1).toUpperCase()}
-                                            </span>
-                                            <span className="nt-skill-text">
-                                              <span className="nt-sub-name">{cmd.name.replace(/^skill:/, "")}</span>
-                                              <span className="nt-sub-desc">{cmd.description || "斜杠指令"}</span>
-                                            </span>
-                                          </button>
-                                        ))}
-                                        {skillCommands.length === 0 && (
-                                          <div className="nt-sub-empty">{skillQuery ? "未找到技能" : "暂无可用技能"}</div>
-                                        )}
-                                      </div>
-                                      <div className="nt-sub-foot">
-                                        <button type="button" className="nt-menu-row" onClick={() => void openSkillsDir()}>
-                                          <Upload size={15} />
-                                          <span className="nt-menu-row-label">从本地添加技能</span>
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="nt-menu-row"
-                                          onClick={() => {
-                                            closePlus();
-                                            onOpenSkillsView();
-                                          }}
-                                        >
-                                          <Settings size={15} />
-                                          <span className="nt-menu-row-label">管理技能</span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-
-                                <div className="nt-menu-rowwrap">
-                                  <button
-                                    type="button"
-                                    className={`nt-menu-row ${plusSub === "connectors" ? "is-active" : ""}`}
-                                    onClick={() => setPlusSub("connectors")}
-                                    onMouseEnter={() => setPlusSub("connectors")}
-                                  >
-                                    <Link2 size={16} />
-                                    <span className="nt-menu-row-label">连接器</span>
-                                    <ChevronRight size={14} className="nt-menu-arrow" />
-                                  </button>
-                                  {plusSub === "connectors" && (
-                                    <div className="nt-submenu nt-submenu-connectors">
-                                      <div className="nt-sub-search">
-                                        <Search size={14} />
-                                        <input
-                                          autoFocus
-                                          value={connectorQuery}
-                                          placeholder="搜索连接器"
-                                          onChange={(e) => setConnectorQuery(e.target.value)}
-                                        />
-                                      </div>
-                                      <div className="nt-sub-list">
-                                        {filteredConnectors.map((server) => (
-                                          <div className="nt-sub-row nt-connector-row" key={server.name}>
-                                            <span className="nt-sub-icon" style={{ background: "#5E6F64" }}>
-                                              <Link2 size={13} />
-                                            </span>
-                                            <span className="nt-skill-text">
-                                              <span className="nt-sub-name">{server.name}</span>
-                                              {server.detail && <span className="nt-sub-desc">{server.detail}</span>}
-                                            </span>
-                                            <button
-                                              type="button"
-                                              role="switch"
-                                              aria-checked={true}
-                                              className="nt-switch is-on"
-                                              title="MCP 连接器在 mcp.json 中管理"
-                                              onClick={() => onToast("info", "MCP 连接器请在 agent 目录的 mcp.json 中配置，重启内核后生效")}
-                                            >
-                                              <span className="nt-switch-knob" />
-                                            </button>
-                                          </div>
-                                        ))}
-                                        {filteredConnectors.length === 0 && (
-                                          <div className="nt-sub-empty">
-                                            {connectorQuery ? "未找到连接器" : "暂无可用连接器"}
-                                          </div>
-                                        )}
-                                      </div>
-                                      <div className="nt-sub-foot">
-                                        <button
-                                          type="button"
-                                          className="nt-menu-row"
-                                          onClick={() => {
-                                            closePlus();
-                                            onOpenSkillsView();
-                                          }}
-                                        >
-                                          <Settings size={15} />
-                                          <span className="nt-menu-row-label">管理连接器</span>
-                                        </button>
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            )}
-                          </div>
+                          <PlusMenu
+                            commands={commands}
+                            assets={assets}
+                            askMode={askMode}
+                            onToggleAsk={onToggleAsk}
+                            onAddAttachment={addAttachment}
+                            onInsertText={(text) => {
+                              onInputChange(text);
+                              requestAnimationFrame(() => textareaRef.current?.focus());
+                            }}
+                            onOpenLibrary={onOpenLibrary}
+                            onOpenSkillsView={onOpenSkillsView}
+                            onToast={onToast}
+                            buttonClassName="nt-icon-btn"
+                          />
                         </div>
 
                         <div className="nt-toolbar-right">
@@ -802,12 +394,9 @@ export function NewTaskView({
                           )}
                           <button
                             type="button"
-                            className={`nt-model-chip ${openPopup === "model" ? "is-open" : ""}`}
+                            className={`nt-model-chip ${modelOpen ? "is-open" : ""}`}
                             title="切换模型"
-                            onClick={() => {
-                              closePlus();
-                              setOpenPopup(openPopup === "model" ? "none" : "model");
-                            }}
+                            onClick={() => setModelOpen((v) => !v)}
                           >
                             <Cpu size={16} />
                             <span className="nt-model-label">{modelLabel}</span>
@@ -903,7 +492,7 @@ export function NewTaskView({
                     </div>
                   </div>
 
-                  {openPopup === "model" && (
+                  {modelOpen && (
                     <ModelPicker
                       className="mp-home"
                       currentModel={currentModel}
@@ -912,7 +501,7 @@ export function NewTaskView({
                       queryModels={queryModels}
                       onSelect={onSelectModel}
                       onOpenSettings={() => onOpenSettings("models")}
-                      onClose={() => setOpenPopup("none")}
+                      onClose={() => setModelOpen(false)}
                     />
                   )}
                 </div>

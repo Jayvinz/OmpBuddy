@@ -515,11 +515,13 @@ export default function App() {
           if (status === "error" && err) pushToast("error", err, "请求失败");
           finishTurn();
           scheduleSessionsRefresh();
+          void refreshState(ws).catch(() => {});
           break;
         }
         case "session_settled":
           finishTurn();
           scheduleSessionsRefresh();
+          void refreshState(ws).catch(() => {});
           break;
         case "extension_ui_request": {
           const method = typeof frame.method === "string" ? frame.method : "";
@@ -608,7 +610,7 @@ export default function App() {
       offFrame();
       offExit();
     };
-  }, [applyMessageEvent, finishTurn, pushToast, scheduleSessionsRefresh]);
+  }, [applyMessageEvent, finishTurn, pushToast, refreshState, scheduleSessionsRefresh]);
 
   useEffect(() => {
     if (!running) return;
@@ -873,6 +875,22 @@ export default function App() {
     setNewTaskAsk(enabled);
     newTaskAskRef.current = enabled;
   }, []);
+
+  const handleSessionToggleAsk = useCallback(
+    async (enabled: boolean) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws) return;
+      try {
+        const ready = await ensureKernel(ws);
+        if (!ready) return;
+        await cmd(ws, { type: "prompt", message: enabled ? "/plan on" : "/plan off" });
+        await refreshState(ws);
+      } catch (err) {
+        pushToast("error", errorText(err), "切换模式失败");
+      }
+    },
+    [cmd, ensureKernel, pushToast, refreshState],
+  );
 
   const stopRun = useCallback(async () => {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -1215,10 +1233,18 @@ export default function App() {
                   customProviderIds={customProviderIds}
                   approvalMode={settings?.approvalMode ?? "yolo"}
                   onApprovalChange={changeApproval}
-                  onPickImages={() => unwrap(api.pickImages())}
+                  assets={assets}
+                  askMode={kernelState?.planModeEnabled === true}
+                  onToggleAsk={(enabled) => void handleSessionToggleAsk(enabled)}
+                  contextUsage={kernelState?.contextUsage}
                   queryModels={queryModels}
                   onSelectModel={selectModel}
                   onOpenSettings={openSettings}
+                  onOpenLibrary={() => setView("library")}
+                  onOpenSkillsView={() => {
+                    setView("skills");
+                    void refreshAssets();
+                  }}
                   onToast={pushToast}
                 />
               </ChatView>

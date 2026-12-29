@@ -3,8 +3,7 @@ import {
   AlertCircle,
   Bot,
   BookOpen,
-  Check,
-  ChevronRight,
+  ChevronDown,
   FileCode2,
   FilePen,
   FolderOpen,
@@ -75,18 +74,23 @@ export function ToolCard({ call, run, result }: ToolCardProps) {
         : "";
 
   return (
-    <div className={`tool-card tool-${status}`}>
+    <div className={`tool-card tool-${status} ${open ? "is-open" : ""}`}>
       <button type="button" className="tool-head" onClick={() => setOpen((v) => !v)}>
-        <span className={`tool-chevron ${open ? "is-open" : ""}`}>
-          <ChevronRight size={13} />
-        </span>
         <span className="tool-icon">{toolIcon(call.name)}</span>
         <span className="tool-label">{label}</span>
         {detail && <span className="tool-detail">{detail}</span>}
-        <span className="tool-status">
-          {status === "running" && <Loader2 size={13} className="spin" />}
-          {status === "done" && <Check size={13} />}
-          {status === "error" && <AlertCircle size={13} />}
+        {status === "running" && (
+          <span className="tool-status">
+            <Loader2 size={13} className="spin" />
+          </span>
+        )}
+        {status === "error" && (
+          <span className="tool-status">
+            <AlertCircle size={13} />
+          </span>
+        )}
+        <span className="tool-arrow">
+          <ChevronDown size={12} />
         </span>
       </button>
       {open && (
