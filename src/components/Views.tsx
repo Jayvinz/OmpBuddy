@@ -115,7 +115,7 @@ export function SkillsView({
           </div>
           <div className="command-grid">
             {filtered.map((cmd) => (
-              <button type="button" key={cmd.name} className="command-card" onClick={() => onInsertCommand(cmd.name)}>
+              <button type="button" key={cmd.name} className="command-card" onClick={() => onInsertCommand(`/${cmd.name} `)}>
                 <div className="command-card-head">
                   <span className="command-name">/{cmd.name}</span>
                   {cmd.source && <span className="command-source">{cmd.source}</span>}

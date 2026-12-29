@@ -484,7 +484,25 @@ export async function renameSession(agentDir: string, file: string, rawTitle: st
 
   const rest = Buffer.from(lines.join("\n"), "utf8");
   const output = slot ? Buffer.concat([slot, rest]) : rest;
-  await fsp.writeFile(resolved, output);
+  const temp = `${resolved}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await fsp.writeFile(temp, output);
+    const latest = await fsp.stat(resolved);
+    if (latest.size > buf.length) {
+      const handle = await fsp.open(resolved, "r");
+      try {
+        const tail = Buffer.alloc(latest.size - buf.length);
+        await handle.read(tail, 0, tail.length, buf.length);
+        await fsp.appendFile(temp, tail);
+      } finally {
+        await handle.close();
+      }
+    }
+    await fsp.rename(temp, resolved);
+  } catch (err) {
+    await fsp.rm(temp, { force: true }).catch(() => undefined);
+    throw err;
+  }
   await fsp.utimes(resolved, stat.atime, stat.mtime);
   return title;
 }

@@ -57,7 +57,7 @@ export const DEFAULT_SETTINGS: PiBuddySettings = {
 function normalizeProvider(provider: CustomProvider): CustomProvider | null {
   const id = String(provider.id ?? "").trim();
   const baseUrl = String(provider.baseUrl ?? "").trim();
-  if (!id || !baseUrl) return null;
+  if (!id || !baseUrl || /[\r\n\0]/.test(id)) return null;
   const models = (provider.models ?? [])
     .map((m) => ({
       id: String(m.id ?? "").trim(),
@@ -147,6 +147,18 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
 
 const yamlString = (value: string): string => JSON.stringify(value);
 
+function writeFileAtomicSync(file: string, content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const temp = `${file}.tmp`;
+  fs.writeFileSync(temp, content, "utf8");
+  try {
+    fs.renameSync(temp, file);
+  } catch {
+    fs.writeFileSync(file, content, "utf8");
+    fs.rmSync(temp, { force: true });
+  }
+}
+
 export function renderModelsYml(settings: PiBuddySettings): string {
   if (settings.providers.length === 0) return "";
   const lines: string[] = [
@@ -154,7 +166,7 @@ export function renderModelsYml(settings: PiBuddySettings): string {
     "providers:",
   ];
   for (const provider of settings.providers) {
-    lines.push(`  ${provider.id}:`);
+    lines.push(`  ${yamlString(provider.id)}:`);
     lines.push(`    baseUrl: ${yamlString(provider.baseUrl)}`);
     lines.push(`    api: ${yamlString(provider.api || "openai-completions")}`);
     if (provider.apiKey) lines.push(`    apiKey: ${yamlString(provider.apiKey)}`);
@@ -182,14 +194,17 @@ export class SettingsStore {
     this.settings = this.read();
   }
 
-  private read(): PiBuddySettings {
-    let raw: Partial<PiBuddySettings> = {};
+  private parseFile(file: string): PiBuddySettings | null {
     try {
-      raw = JSON.parse(fs.readFileSync(this.file, "utf8")) as Partial<PiBuddySettings>;
+      const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<PiBuddySettings>;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      return normalizeSettings(raw);
     } catch {
-      raw = {};
+      return null;
     }
-    const settings = normalizeSettings(raw);
+  }
+
+  private withDefaults(settings: PiBuddySettings): PiBuddySettings {
     if (settings.workspaces.length === 0) {
       settings.workspaces = [this.defaultWorkspace];
     }
@@ -199,18 +214,23 @@ export class SettingsStore {
     return settings;
   }
 
+  private read(): PiBuddySettings {
+    const parsed = this.parseFile(this.file) ?? this.parseFile(`${this.file}.bak`);
+    return this.withDefaults(parsed ?? normalizeSettings({}));
+  }
+
   get(): PiBuddySettings {
     return this.settings;
   }
 
   save(patch: Partial<PiBuddySettings>): PiBuddySettings {
-    this.settings = normalizeSettings({ ...this.settings, ...patch });
-    if (this.settings.workspaces.length === 0) this.settings.workspaces = [this.defaultWorkspace];
-    if (!this.settings.defaultWorkspace || !this.settings.workspaces.includes(this.settings.defaultWorkspace)) {
-      this.settings.defaultWorkspace = this.settings.workspaces[0];
+    this.settings = this.withDefaults(normalizeSettings({ ...this.settings, ...patch }));
+    writeFileAtomicSync(this.file, `${JSON.stringify(this.settings, null, 2)}\n`);
+    try {
+      fs.copyFileSync(this.file, `${this.file}.bak`);
+    } catch {
+      /* backup is best-effort; the main file is already written atomically */
     }
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    fs.writeFileSync(this.file, `${JSON.stringify(this.settings, null, 2)}\n`, "utf8");
     this.writeOmpConfig();
     return this.settings;
   }
@@ -233,7 +253,7 @@ export class SettingsStore {
     const modelsPath = path.join(this.agentDir, "models.yml");
     const yml = renderModelsYml(this.settings);
     try {
-      if (yml) fs.writeFileSync(modelsPath, yml, "utf8");
+      if (yml) writeFileAtomicSync(modelsPath, yml);
       else if (fs.existsSync(modelsPath)) fs.rmSync(modelsPath, { force: true });
     } catch {
       /* surfaced through kernel errors if config is unusable */

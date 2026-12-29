@@ -17,6 +17,7 @@ import type {
   AgentAssets,
   AppInfo,
   ApprovalMode,
+  DraftAttachment,
   ExtensionUiRequest,
   ImageContentInput,
   KernelModel,
@@ -37,6 +38,7 @@ import type {
   Toast,
   ToolRunState,
   UiMessage,
+  WorktreeCreateResult,
 } from "./types";
 
 type KernelStatus = "idle" | "starting" | "ready" | "error";
@@ -150,6 +152,11 @@ interface ActiveTurnStatus {
   planning: boolean;
 }
 
+interface PendingUiRequest {
+  workspace: string;
+  request: ExtensionUiRequest;
+}
+
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -167,9 +174,10 @@ export default function App() {
   const [kernelStatus, setKernelStatus] = useState<KernelStatus>("idle");
   const [kernelError, setKernelError] = useState("");
   const [loadingSession, setLoadingSession] = useState(false);
-  const [pendingUi, setPendingUi] = useState<ExtensionUiRequest[]>([]);
+  const [pendingUi, setPendingUi] = useState<PendingUiRequest[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [input, setInput] = useState("");
+  const [newTaskAttachments, setNewTaskAttachments] = useState<DraftAttachment[]>([]);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarSearch, setSidebarSearch] = useState(false);
   const [sessionFilter, setSessionFilter] = useState<SessionFilterState>({ status: null, date: null });
@@ -202,6 +210,9 @@ export default function App() {
   const isNewTaskViewRef = useRef(true);
   const activeTurnsRef = useRef(new Map<string, ActiveTurnStatus>());
   const statusWriteRef = useRef<Promise<void>>(Promise.resolve());
+  const switchSeqRef = useRef(0);
+  const pendingUiRef = useRef<PendingUiRequest[]>([]);
+  const disposingWorkspacesRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
@@ -227,6 +238,9 @@ export default function App() {
   useEffect(() => {
     newTaskAskRef.current = newTaskAsk;
   }, [newTaskAsk]);
+  useEffect(() => {
+    pendingUiRef.current = pendingUi;
+  }, [pendingUi]);
 
   const isNewTaskView = view === "chat" && messages.length === 0 && !running && !loadingSession;
   useEffect(() => {
@@ -322,8 +336,9 @@ export default function App() {
   );
 
   const refreshState = useCallback(
-    async (ws: string) => {
+    async (ws: string, expectedSeq?: number) => {
       const st = parseState(await cmd(ws, { type: "get_state" }));
+      if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return null;
       setKernelState(st);
       kernelStateRef.current = st;
       if (st) {
@@ -345,12 +360,13 @@ export default function App() {
   );
 
   const loadSessionHistory = useCallback(
-    async (ws: string) => {
+    async (ws: string, expectedSeq?: number) => {
       const [stData, msgData, cmdData] = await Promise.all([
         cmd(ws, { type: "get_state" }),
         cmd(ws, { type: "get_messages" }),
         cmd(ws, { type: "get_available_commands" }),
       ]);
+      if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return;
       const st = parseState(stData);
       const list = parseMessages(msgData).map((m, i) => toUiMessage(m, `hist:${i}`));
       setKernelState(st);
@@ -363,6 +379,7 @@ export default function App() {
       if (!st?.isStreaming) setTurnDuration(null);
       if (st) {
         setCurrent((prev) => {
+          if (!samePath(prev.workspace, ws)) return prev;
           const next = {
             ...prev,
             file: st.sessionFile ?? prev.file,
@@ -383,42 +400,97 @@ export default function App() {
     [cmd, persistSessionStatus, scheduleSessionsRefresh],
   );
 
-  const startNewTask = useCallback((requestedWorkspace?: string) => {
-    const ws =
-      requestedWorkspace ||
-      activeWorkspaceRef.current ||
-      settingsRef.current?.defaultWorkspace ||
-      "";
-    if (!ws) return;
-    setActiveWorkspace(ws);
-    activeWorkspaceRef.current = ws;
-    setView("chat");
-    setMessages([]);
-    messagesRef.current = [];
-    setToolStates({});
-    setRunning(false);
-    turnStartRef.current = null;
-    setTurnDuration(null);
-    setElapsedMs(0);
-    setKernelState(null);
-    kernelStateRef.current = null;
-    setKernelError("");
-    const blank: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
-    setCurrent(blank);
-    currentRef.current = blank;
-    setNewTaskWorkspace(ws);
-    newTaskWorkspaceRef.current = ws;
+  const cancelPendingUi = useCallback(() => {
+    const items = pendingUiRef.current;
+    pendingUiRef.current = [];
+    setPendingUi([]);
+    for (const item of items) {
+      void api
+        .uiResponse(item.workspace, { type: "extension_ui_response", id: item.request.id, cancelled: true })
+        .catch(() => undefined);
+    }
   }, []);
+
+  const updatePendingUi = useCallback(
+    (updater: (prev: PendingUiRequest[]) => PendingUiRequest[]) => {
+      const next = updater(pendingUiRef.current);
+      pendingUiRef.current = next;
+      setPendingUi(next);
+    },
+    [],
+  );
+
+  const markDisposing = useCallback((key: string) => {
+    disposingWorkspacesRef.current.add(key);
+    window.setTimeout(() => disposingWorkspacesRef.current.delete(key), 3000);
+  }, []);
+
+  const startNewTask = useCallback(
+    (requestedWorkspace?: string) => {
+      switchSeqRef.current += 1;
+      const oldWs = currentRef.current.workspace || activeWorkspaceRef.current;
+      const oldKey = oldWs ? normalizePath(oldWs) : "";
+      const activeTurn = oldKey ? activeTurnsRef.current.get(oldKey) : undefined;
+      if (oldWs && (activeTurn || running)) {
+        if (activeTurn) {
+          void persistSessionStatus(activeTurn.sessionId, "failed", "aborted");
+          activeTurnsRef.current.delete(oldKey);
+        }
+        markDisposing(oldKey);
+        void api.disposeKernel(oldWs).catch(() => undefined);
+      }
+      cancelPendingUi();
+      const ws =
+        requestedWorkspace ||
+        activeWorkspaceRef.current ||
+        settingsRef.current?.defaultWorkspace ||
+        "";
+      if (!ws) return;
+      setActiveWorkspace(ws);
+      activeWorkspaceRef.current = ws;
+      setView("chat");
+      setInput("");
+      setMessages([]);
+      messagesRef.current = [];
+      setToolStates({});
+      setRunning(false);
+      turnStartRef.current = null;
+      setTurnDuration(null);
+      setElapsedMs(0);
+      setKernelState(null);
+      kernelStateRef.current = null;
+      setKernelError("");
+      const blank: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
+      setCurrent(blank);
+      currentRef.current = blank;
+      setNewTaskWorkspace(ws);
+      newTaskWorkspaceRef.current = ws;
+      isNewTaskViewRef.current = true;
+    },
+    [cancelPendingUi, markDisposing, persistSessionStatus, running],
+  );
 
   const openSession = useCallback(
     async (info: SessionInfo) => {
+      const seq = ++switchSeqRef.current;
       const groupCwd = info.groupCwd || info.cwd;
       const s = settingsRef.current;
       const groupWorkspace = s?.workspaces.find((ws) => samePath(ws, groupCwd)) ?? s?.defaultWorkspace ?? groupCwd;
+      const targetKey = normalizePath(info.cwd);
+      if (activeTurnsRef.current.has(targetKey) || (samePath(info.cwd, currentRef.current.workspace) && running)) {
+        const turn = activeTurnsRef.current.get(targetKey);
+        if (turn) {
+          void persistSessionStatus(turn.sessionId, "failed", "aborted");
+          activeTurnsRef.current.delete(targetKey);
+        }
+        markDisposing(targetKey);
+        void api.disposeKernel(info.cwd).catch(() => undefined);
+      }
       setView("chat");
       setActiveWorkspace(groupWorkspace);
       activeWorkspaceRef.current = groupWorkspace;
       setLoadingSession(true);
+      setInput("");
       setMessages([]);
       messagesRef.current = [];
       setToolStates({});
@@ -429,7 +501,7 @@ export default function App() {
       setKernelState(null);
       kernelStateRef.current = null;
       setCommands([]);
-      setPendingUi([]);
+      cancelPendingUi();
       setKernelError("");
       const target: CurrentSession = {
         workspace: info.cwd,
@@ -444,16 +516,17 @@ export default function App() {
       setKernelStatus((prev) => (prev === "ready" ? "ready" : "idle"));
       try {
         const ok = await ensureKernel(info.cwd);
-        if (!ok) return;
+        if (!ok || seq !== switchSeqRef.current) return;
         await cmd(info.cwd, { type: "open_session", sessionDir: info.dir, sessionId: info.id });
-        await loadSessionHistory(info.cwd);
+        if (seq !== switchSeqRef.current) return;
+        await loadSessionHistory(info.cwd, seq);
       } catch (err) {
-        pushToast("error", errorText(err), "打开会话失败");
+        if (seq === switchSeqRef.current) pushToast("error", errorText(err), "打开会话失败");
       } finally {
-        setLoadingSession(false);
+        if (seq === switchSeqRef.current) setLoadingSession(false);
       }
     },
-    [cmd, ensureKernel, loadSessionHistory, pushToast],
+    [cancelPendingUi, cmd, ensureKernel, loadSessionHistory, markDisposing, persistSessionStatus, pushToast, running],
   );
 
   const finishTurn = useCallback(() => {
@@ -555,7 +628,37 @@ export default function App() {
 
   useEffect(() => {
     const offFrame = api.onFrame(({ workspace: ws, frame }) => {
+      if (disposingWorkspacesRef.current.has(normalizePath(ws))) return;
       const type = typeof frame.type === "string" ? frame.type : "";
+      if (type === "extension_ui_request") {
+        const method = typeof frame.method === "string" ? frame.method : "";
+        if (method === "notify") {
+          const message = typeof frame.message === "string" ? frame.message : "";
+          const notifyType = typeof frame.notifyType === "string" ? frame.notifyType : "info";
+          if (message) {
+            pushToast(
+              notifyType === "error" ? "error" : notifyType === "warning" ? "warning" : "info",
+              message,
+              "omp",
+            );
+          }
+          return;
+        }
+        if (method === "cancel") {
+          const targetId = typeof frame.targetId === "string" ? frame.targetId : "";
+          updatePendingUi((prev) => prev.filter((item) => item.request.id !== targetId));
+          return;
+        }
+        if (["select", "confirm", "input", "editor", "ask", "form"].includes(method)) {
+          const req = parseUiRequest(frame);
+          if (req) {
+            updatePendingUi((prev) =>
+              prev.some((item) => item.request.id === req.id) ? prev : [...prev, { workspace: ws, request: req }],
+            );
+          }
+        }
+        return;
+      }
       if (type === "agent_start") markAgentStarted(ws);
       else if (type === "prompt_result") finalizePromptResult(ws, frame);
       else if (type === "session_settled") settleActiveTurn(ws);
@@ -639,39 +742,14 @@ export default function App() {
           if (status === "error" && err) pushToast("error", err, "请求失败");
           finishTurn();
           scheduleSessionsRefresh();
-          void refreshState(ws).catch(() => {});
+          void refreshState(ws, switchSeqRef.current).catch(() => {});
           break;
         }
         case "session_settled":
           finishTurn();
           scheduleSessionsRefresh();
-          void refreshState(ws).catch(() => {});
+          void refreshState(ws, switchSeqRef.current).catch(() => {});
           break;
-        case "extension_ui_request": {
-          const method = typeof frame.method === "string" ? frame.method : "";
-          if (method === "notify") {
-            const message = typeof frame.message === "string" ? frame.message : "";
-            const notifyType = typeof frame.notifyType === "string" ? frame.notifyType : "info";
-            if (message) {
-              pushToast(
-                notifyType === "error" ? "error" : notifyType === "warning" ? "warning" : "info",
-                message,
-                "omp",
-              );
-            }
-            break;
-          }
-          if (method === "cancel") {
-            const targetId = typeof frame.targetId === "string" ? frame.targetId : "";
-            setPendingUi((prev) => prev.filter((r) => r.id !== targetId));
-            break;
-          }
-          if (["select", "confirm", "input", "editor", "ask", "form"].includes(method)) {
-            const req = parseUiRequest(frame);
-            if (req) setPendingUi((prev) => (prev.some((p) => p.id === req.id) ? prev : [...prev, req]));
-          }
-          break;
-        }
         case "notice": {
           const message = typeof frame.message === "string" ? frame.message : "";
           const level = typeof frame.level === "string" ? frame.level : "info";
@@ -720,7 +798,14 @@ export default function App() {
     });
 
     const offExit = api.onKernelExit(({ workspace: ws, code }) => {
+      const key = normalizePath(ws);
+      if (disposingWorkspacesRef.current.has(key)) {
+        disposingWorkspacesRef.current.delete(key);
+        updatePendingUi((prev) => prev.filter((item) => !samePath(item.workspace, ws)));
+        return;
+      }
       failActiveTurn(ws, "kernel_exit");
+      updatePendingUi((prev) => prev.filter((item) => !samePath(item.workspace, ws)));
       if (restartingRef.current) return;
       const active = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!samePath(ws, active)) return;
@@ -745,6 +830,7 @@ export default function App() {
     refreshState,
     scheduleSessionsRefresh,
     settleActiveTurn,
+    updatePendingUi,
   ]);
 
   useEffect(() => {
@@ -758,12 +844,14 @@ export default function App() {
 
   const reopenCurrent = useCallback(
     async (ws: string) => {
+      const seq = ++switchSeqRef.current;
       const cur = currentRef.current;
       if (cur.file && cur.id) {
         const dir = cur.file.replace(/[\\/][^\\/]+$/, "");
         try {
           await cmd(ws, { type: "open_session", sessionDir: dir, sessionId: cur.id });
-          await loadSessionHistory(ws);
+          if (seq !== switchSeqRef.current) return;
+          await loadSessionHistory(ws, seq);
           return;
         } catch {
           /* fall through to a fresh session */
@@ -771,8 +859,9 @@ export default function App() {
       }
       try {
         await cmd(ws, { type: "new_session" });
+        if (seq !== switchSeqRef.current) return;
         await applyThinkingDefault(ws);
-        await loadSessionHistory(ws);
+        await loadSessionHistory(ws, seq);
       } catch {
         /* kernel error already surfaced */
       }
@@ -788,6 +877,7 @@ export default function App() {
 
   useEffect(() => {
     let canceled = false;
+    const seq = ++switchSeqRef.current;
     void (async () => {
       try {
         const [info, loadedSettings, list, loadedAssets] = await Promise.all([
@@ -796,7 +886,7 @@ export default function App() {
           unwrap(api.listSessions()),
           unwrap(api.getAgentAssets()),
         ]);
-        if (canceled) return;
+        if (canceled || seq !== switchSeqRef.current) return;
         setAppInfo(info);
         setSettings(loadedSettings);
         settingsRef.current = loadedSettings;
@@ -813,10 +903,11 @@ export default function App() {
         if (ws && loadedSettings.defaultModel) {
           void (async () => {
             const ready = await ensureKernel(ws);
-            if (!ready) return;
+            if (!ready || canceled || seq !== switchSeqRef.current) return;
             try {
               await applyThinkingDefault(ws);
-              await loadSessionHistory(ws);
+              if (canceled || seq !== switchSeqRef.current) return;
+              await loadSessionHistory(ws, seq);
             } catch {
               /* surfaced through frames */
             }
@@ -832,13 +923,20 @@ export default function App() {
   }, [applyThinkingDefault, ensureKernel, loadSessionHistory, pushToast]);
 
   const sendPromptTo = useCallback(
-    async (ws: string, text: string, images: ImageContentInput[], options?: { planning?: boolean }) => {
+    async (
+      ws: string,
+      text: string,
+      images: ImageContentInput[],
+      options?: { planning?: boolean },
+      expectedSeq?: number,
+    ): Promise<boolean> => {
       const cur = currentRef.current;
       if (!cur.title && messagesRef.current.length === 0) {
         const title = deriveTitle(text || (images.length > 0 ? "图片任务" : ""));
         if (title) {
           try {
             await cmd(ws, { type: "set_session_name", name: title });
+            if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
             scheduleSessionsRefresh();
             setCurrent((prev) => {
               const next = { ...prev, title };
@@ -854,12 +952,14 @@ export default function App() {
       let sessionId = currentRef.current.id;
       if (!sessionId) {
         try {
-          const st = await refreshState(ws);
+          const st = await refreshState(ws, expectedSeq);
+          if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
           sessionId = currentRef.current.id ?? st?.sessionId;
         } catch {
           /* status tracking needs the session id; the prompt still runs without it */
         }
       }
+      if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
       if (sessionId) {
         const planning = options?.planning === true || kernelStateRef.current?.planModeEnabled === true;
         activeTurnsRef.current.set(workspaceKey, { sessionId, planning });
@@ -883,9 +983,10 @@ export default function App() {
             scheduleSessionsRefresh();
           }
           finishTurn();
-          await loadSessionHistory(ws);
+          await loadSessionHistory(ws, expectedSeq);
           scheduleSessionsRefresh();
         }
+        return true;
       } catch (err) {
         activeTurnsRef.current.delete(workspaceKey);
         if (sessionId) {
@@ -894,6 +995,7 @@ export default function App() {
         }
         finishTurn();
         pushToast("error", errorText(err), "发送失败");
+        return false;
       }
     },
     [cmd, finishTurn, loadSessionHistory, persistSessionStatus, pushToast, refreshState, scheduleSessionsRefresh],
@@ -901,21 +1003,23 @@ export default function App() {
 
   const sendPrompt = useCallback(
     async (text: string, images: ImageContentInput[]) => {
+      const seq = switchSeqRef.current;
       const cur = currentRef.current;
       const ws = cur.workspace || activeWorkspaceRef.current;
-      if (!ws) return;
+      if (!ws) return false;
       const s = settingsRef.current;
       const hasModel = !!s?.defaultModel || !!kernelStateRef.current?.model;
       if (!hasModel) {
         setSettingsSection("models");
         setSettingsOpen(true);
         pushToast("warning", "请先在设置中配置模型服务");
-        return;
+        return false;
       }
       const ready = await ensureKernel(ws);
-      if (!ready) return;
-      setInput("");
-      await sendPromptTo(ws, text, images);
+      if (!ready || seq !== switchSeqRef.current) return false;
+      const sent = await sendPromptTo(ws, text, images, undefined, seq);
+      if (sent) setInput("");
+      return sent;
     },
     [ensureKernel, pushToast, sendPromptTo],
   );
@@ -944,8 +1048,37 @@ export default function App() {
         return false;
       }
 
+      const seq = ++switchSeqRef.current;
       let runWs = groupWs;
       let worktree: SessionWorktreeInfo | undefined;
+      let createdWorktree: WorktreeCreateResult | undefined;
+      let rollbackSessionFile: string | undefined;
+      const rollbackNewTask = async () => {
+        if (rollbackSessionFile) {
+          try {
+            await unwrap(api.deleteSession(rollbackSessionFile));
+          } catch {
+            /* best-effort rollback */
+          }
+        }
+        if (createdWorktree) {
+          disposingWorkspacesRef.current.add(normalizePath(createdWorktree.worktreePath));
+          await api.disposeKernel(createdWorktree.worktreePath).catch(() => undefined);
+          await api
+            .gitRemoveWorktree(createdWorktree.repoCwd, createdWorktree.worktreePath, createdWorktree.taskBranch)
+            .catch(() => undefined);
+        }
+      };
+      const resetBlankSession = () => {
+        const blank: CurrentSession = { workspace: groupWs, groupWorkspace: groupWs, title: "" };
+        setCurrent(blank);
+        currentRef.current = blank;
+        setMessages([]);
+        messagesRef.current = [];
+        setToolStates({});
+        setKernelState(null);
+        kernelStateRef.current = null;
+      };
       if (gitOptions?.useWorktree) {
         if (!gitOptions.baseBranch) {
           pushToast("warning", "请选择 Worktree 的基础分支");
@@ -953,6 +1086,7 @@ export default function App() {
         }
         try {
           const created = await unwrap(api.gitCreateWorktree(groupWs, gitOptions.baseBranch));
+          createdWorktree = created;
           runWs = created.worktreePath;
           worktree = {
             path: created.worktreePath,
@@ -970,7 +1104,14 @@ export default function App() {
       setActiveWorkspace(groupWs);
       activeWorkspaceRef.current = groupWs;
       const ready = await ensureKernel(runWs);
-      if (!ready) return false;
+      if (!ready) {
+        await rollbackNewTask();
+        return false;
+      }
+      if (seq !== switchSeqRef.current) {
+        await rollbackNewTask();
+        return false;
+      }
       const emptySession: CurrentSession = {
         workspace: runWs,
         groupWorkspace: groupWs,
@@ -985,8 +1126,13 @@ export default function App() {
       let planEnabled = false;
       try {
         await cmd(runWs, { type: "new_session" });
-        const st = await refreshState(runWs);
+        const st = await refreshState(runWs, seq);
+        if (seq !== switchSeqRef.current) {
+          await rollbackNewTask();
+          return false;
+        }
         if (!st?.sessionId) throw new Error("内核未返回会话 ID");
+        rollbackSessionFile = st.sessionFile;
         const next: CurrentSession = {
           workspace: runWs,
           groupWorkspace: groupWs,
@@ -1011,7 +1157,7 @@ export default function App() {
         if (newTaskAskRef.current) {
           try {
             await cmd(runWs, { type: "prompt", message: "/plan on" });
-            const planState = await refreshState(runWs);
+            const planState = await refreshState(runWs, seq);
             planEnabled = planState?.planModeEnabled === true;
           } catch {
             /* plan mode is best-effort */
@@ -1019,14 +1165,25 @@ export default function App() {
         }
       } catch (err) {
         pushToast("error", errorText(err), worktree ? "创建 Worktree 会话失败" : "创建会话失败");
+        await rollbackNewTask();
+        resetBlankSession();
         return false;
       }
-      setNewTaskInput("");
+      if (seq !== switchSeqRef.current) {
+        await rollbackNewTask();
+        return false;
+      }
       const fileBlock = files.length
         ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
         : "";
       const message = `${text}${fileBlock}`.trim();
-      await sendPromptTo(runWs, message || "请阅读附带的文件并说明内容。", images, { planning: planEnabled });
+      const sent = await sendPromptTo(runWs, message || "请阅读附带的文件并说明内容。", images, { planning: planEnabled }, seq);
+      if (!sent) {
+        if (worktree) await rollbackNewTask();
+        resetBlankSession();
+        return false;
+      }
+      setNewTaskInput("");
       return true;
     },
     [applyThinkingDefault, cmd, ensureKernel, pushToast, refreshState, sendPromptTo],
@@ -1568,16 +1725,19 @@ export default function App() {
   }, [openSearch, openSettings]);
 
   const handleInsertCommand = useCallback((command: string) => {
-    if (!currentRef.current.workspace) {
-      const ws = activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "";
-      if (ws) {
-        const next: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
-        setCurrent(next);
-        currentRef.current = next;
+    if (isNewTaskViewRef.current) {
+      if (!currentRef.current.workspace) {
+        const ws = activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "";
+        if (ws) {
+          const next: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
+          setCurrent(next);
+          currentRef.current = next;
+        }
       }
+      setNewTaskInput(command);
+    } else {
+      setInput(command);
     }
-    if (!currentRef.current.file && !currentRef.current.id) setNewTaskInput(command);
-    else setInput(command);
     setView("chat");
   }, []);
 
@@ -1674,6 +1834,8 @@ export default function App() {
                 askMode={newTaskAsk}
                 showInspector={showInspector}
                 assets={assets}
+                attachments={newTaskAttachments}
+                onAttachmentsChange={setNewTaskAttachments}
                 onInputChange={setNewTaskInput}
                 onSelectCategory={setNewTaskCategory}
                 onSelectWorkspace={handleSelectNewTaskWorkspace}
@@ -1724,9 +1886,10 @@ export default function App() {
                 onSuggestion={handleSuggestion}
               >
                 <Composer
+                  key={current.file ?? current.id ?? current.workspace}
                   value={input}
                   onChange={setInput}
-                  onSend={(text, images) => void sendPrompt(text, images)}
+                  onSend={sendPrompt}
                   onStop={() => void stopRun()}
                   running={running}
                   kernelStatus={kernelStatus}
@@ -1756,6 +1919,7 @@ export default function App() {
               state={kernelState}
               onOpenSettings={openSettings}
               onPromptSuggestion={(text) => {
+                if (!isNewTaskViewRef.current) startNewTask();
                 setNewTaskInput(text);
                 setView("chat");
               }}
@@ -1822,9 +1986,12 @@ export default function App() {
 
       {pendingUi.length > 0 && (
         <ExtensionDialog
-          workspace={current.workspace || activeWorkspace}
-          request={pendingUi[0]}
-          onDone={() => setPendingUi((prev) => prev.slice(1))}
+          key={pendingUi[0].request.id}
+          workspace={pendingUi[0].workspace}
+          request={pendingUi[0].request}
+          onDone={(requestId) =>
+            updatePendingUi((prev) => prev.filter((item) => item.request.id !== requestId))
+          }
           onToast={pushToast}
         />
       )}

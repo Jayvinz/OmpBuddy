@@ -8,7 +8,7 @@
 
 ## Runtime artifacts (not upstream source)
 
-- `node_modules/`: installed with Bun 1.5.0 (`bun install --frozen-lockfile`).
+- `node_modules/`: installed with Bun 1.5.0 via `npm run vendor:install` (`bun install --frozen-lockfile`). Not tracked; a fresh clone must run it before `npm run dev` or `npm run package`.
 - `packages/natives/native/pi_natives.win32-x64.node`: prebuilt N-API addon taken from npm package
   `@oh-my-pi/pi-natives-win32-x64@19.8.16` (the local Cargo/Bazel build was aborted).
 - Runtime `bun.exe` lives at `vendor/runtime/bun/bun.exe` (Bun 1.5.0, downloaded from GitHub releases).

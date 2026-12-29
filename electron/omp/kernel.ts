@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -179,7 +179,11 @@ export class OmpKernel extends EventEmitter {
       /* EPIPE after abort/exit is expected; exit handler cleans up */
     });
     child.on("error", (err) => {
+      this.exited = true;
+      this.child = null;
       this.failReady(new Error(`omp kernel process error: ${err.message}`));
+      this.logStream?.end();
+      this.logStream = null;
     });
     child.on("exit", (code, signal) => {
       this.exited = true;
@@ -207,13 +211,11 @@ export class OmpKernel extends EventEmitter {
   }
 
   private onStdout(chunk: string): void {
-    this.stdoutBuf += chunk;
-    let newline = this.stdoutBuf.indexOf("\n");
-    while (newline >= 0) {
-      const line = this.stdoutBuf.slice(0, newline).replace(/\r$/, "");
-      this.stdoutBuf = this.stdoutBuf.slice(newline + 1);
+    const lines = (this.stdoutBuf + chunk).split("\n");
+    this.stdoutBuf = lines.pop() ?? "";
+    for (const raw of lines) {
+      const line = raw.replace(/\r$/, "");
       if (line.trim()) this.onLine(line);
-      newline = this.stdoutBuf.indexOf("\n");
     }
   }
 
@@ -347,12 +349,34 @@ export class OmpKernel extends EventEmitter {
     } catch {
       /* ignore */
     }
-    try {
-      child.kill();
-    } catch {
-      /* ignore */
+    if (process.platform === "win32" && child.pid) {
+      let killedTree = false;
+      try {
+        const result = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+          windowsHide: true,
+          timeout: 5000,
+        });
+        killedTree = result.status === 0;
+      } catch {
+        killedTree = false;
+      }
+      if (!killedTree) {
+        try {
+          child.kill();
+        } catch {
+          /* ignore */
+        }
+      }
+    } else {
+      try {
+        child.kill();
+      } catch {
+        /* ignore */
+      }
     }
     this.child = null;
     this.exited = true;
+    this.logStream?.end();
+    this.logStream = null;
   }
 }

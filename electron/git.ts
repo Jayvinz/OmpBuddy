@@ -413,6 +413,25 @@ export async function createWorktree(
   return { repoCwd: repoRoot, worktreePath, taskBranch, baseBranch: baseDisplay, baseRef };
 }
 
+/** Roll back a worktree created in this same new-task flow when later session setup fails. */
+export async function removeCreatedWorktree(
+  workspace: string,
+  rawWorktreePath: string,
+  rawBranch: string,
+  worktreeRoot: string,
+): Promise<void> {
+  const repoRoot = await repoRootOf(path.resolve(workspace));
+  if (!repoRoot) throw new Error("当前分组不是 Git 仓库");
+  const worktreePath = path.resolve(String(rawWorktreePath ?? ""));
+  if (!isPathInside(worktreeRoot, worktreePath)) throw new Error("无效的 Worktree 路径");
+  const branch = String(rawBranch ?? "").trim();
+  if (!branch.startsWith(TASK_BRANCH_PREFIX)) throw new Error("无效的 Worktree 分支");
+  await runGit(repoRoot, ["worktree", "remove", "--force", worktreePath], GIT_CLEANUP_TIMEOUT_MS).catch(() => undefined);
+  await fsp.rm(worktreePath, { recursive: true, force: true }).catch(() => undefined);
+  await runGit(repoRoot, ["worktree", "prune"]).catch(() => undefined);
+  await runGit(repoRoot, ["branch", "-D", branch], GIT_CLEANUP_TIMEOUT_MS).catch(() => undefined);
+}
+
 function normalizeCleanupCriteria(raw: WorktreeCleanupCriteria): { mode: "days" | "all"; olderThanDays?: number } {
   if (raw?.mode === "all") return { mode: "all" };
   if (raw?.mode === "days") {

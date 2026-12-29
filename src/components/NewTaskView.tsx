@@ -4,7 +4,9 @@ import {
   useRef,
   useState,
   type ClipboardEvent,
+  type Dispatch,
   type KeyboardEvent as ReactKeyboardEvent,
+  type SetStateAction,
 } from "react";
 import {
   ArrowUp,
@@ -33,11 +35,13 @@ import {
 import type {
   AgentAssets,
   ApprovalMode,
+  DraftAttachment,
   GitBranchInfo,
   GitDirtyAction,
   GitDirtyFile,
   GitInfo,
   ImageContentInput,
+  InputAttachment,
   KernelModel,
   KernelState,
   ModelPickerResult,
@@ -56,7 +60,7 @@ import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
-import { PlusMenu, type InputAttachment } from "./PlusMenu";
+import { PlusMenu } from "./PlusMenu";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 
 interface NewTaskViewProps {
@@ -72,6 +76,8 @@ interface NewTaskViewProps {
   askMode: boolean;
   showInspector: boolean;
   assets: AgentAssets | null;
+  attachments: DraftAttachment[];
+  onAttachmentsChange: Dispatch<SetStateAction<DraftAttachment[]>>;
   onInputChange: (value: string) => void;
   onSelectCategory: (categoryId: string | null) => void;
   onSelectWorkspace: (workspace: string | null) => void;
@@ -95,9 +101,7 @@ interface NewTaskViewProps {
   onRefreshSessions: () => void | Promise<void>;
 }
 
-interface Attachment extends InputAttachment {
-  key: string;
-}
+type Attachment = DraftAttachment;
 
 function branchDisplayName(branch: GitBranchInfo): string {
   if (branch.type === "local") return branch.name;
@@ -131,6 +135,8 @@ export function NewTaskView({
   askMode,
   showInspector,
   assets,
+  attachments,
+  onAttachmentsChange,
   onInputChange,
   onSelectCategory,
   onSelectWorkspace,
@@ -169,8 +175,9 @@ export function NewTaskView({
   const [dirtyBusy, setDirtyBusy] = useState(false);
   const [worktreeCleanupOpen, setWorktreeCleanupOpen] = useState(false);
   const [worktreeMenuOpen, setWorktreeMenuOpen] = useState(false);
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const setAttachments = onAttachmentsChange;
   const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   const [refreshSpin, setRefreshSpin] = useState(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -328,16 +335,9 @@ export function NewTaskView({
   };
 
   const submit = async () => {
-    if (sending) return;
+    if (sending || sendingRef.current) return;
     const text = input.trim();
     if (!text && attachments.length === 0) return;
-    setSending(true);
-    const images: ImageContentInput[] = attachments
-      .filter((a) => a.kind === "image" && a.data)
-      .map((a) => ({ type: "image", data: a.data as string, mimeType: a.mimeType || "image/png" }));
-    const files: NewTaskTextFile[] = attachments
-      .filter((a) => a.kind === "text" && typeof a.content === "string")
-      .map((a) => ({ name: a.name, content: a.content as string }));
     let gitOptions: NewTaskGitOptions | undefined;
     if (useWorktree) {
       if (!effectiveBranchRef) {
@@ -346,10 +346,19 @@ export function NewTaskView({
       }
       gitOptions = { useWorktree: true, baseBranch: effectiveBranchRef };
     }
+    const images: ImageContentInput[] = attachments
+      .filter((a) => a.kind === "image" && a.data)
+      .map((a) => ({ type: "image", data: a.data as string, mimeType: a.mimeType || "image/png" }));
+    const files: NewTaskTextFile[] = attachments
+      .filter((a) => a.kind === "text" && typeof a.content === "string")
+      .map((a) => ({ name: a.name, content: a.content as string }));
+    sendingRef.current = true;
+    setSending(true);
     try {
       const ok = await onSend(text, images, files, gitOptions);
       if (ok) setAttachments([]);
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };

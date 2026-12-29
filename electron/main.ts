@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   checkoutGitBranch,
   cleanupWorktrees,
@@ -11,6 +12,7 @@ import {
   getGitDirtyInfo,
   getGitInfo,
   previewWorktreeCleanup,
+  removeCreatedWorktree,
   type GitDirtyAction,
   type WorktreeCleanupCriteria,
 } from "./git";
@@ -47,6 +49,21 @@ const kernels = new Map<string, OmpKernel>();
 const kernelStarts = new Map<string, Promise<void>>();
 
 type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+const SAFE_OPEN_EXTENSIONS: Record<string, true> = {
+  ".html": true,
+  ".htm": true,
+  ".txt": true,
+  ".md": true,
+  ".json": true,
+  ".log": true,
+  ".png": true,
+  ".jpg": true,
+  ".jpeg": true,
+  ".gif": true,
+  ".webp": true,
+  ".pdf": true,
+};
 
 const ok = <T>(data: T): IpcResult<T> => ({ ok: true, data });
 const fail = (err: unknown): IpcResult<never> => ({
@@ -441,7 +458,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   if (existing?.isAlive) return existing;
   const starting = kernelStarts.get(key);
   if (starting) {
-    await starting;
+    await starting.catch(() => undefined);
     const ready = kernels.get(key);
     if (ready?.isAlive) return ready;
   }
@@ -460,6 +477,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
     logDir: path.join(store.userDataDir, "logs"),
   });
   kernel.on("frame", (frame: unknown) => {
+    if (kernels.get(key) !== kernel) return;
     mainWindow?.webContents.send("pibuddy:frame", { workspace: resolved, frame });
   });
   kernel.on("exit", (code: number | null, signal: string | null) => {
@@ -706,6 +724,18 @@ function registerIpc(): void {
     try {
       store.ensureDirs();
       return ok(await createWorktree(workspace, baseRef, worktreeRootDir()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:remove-worktree", async (_event, workspace: string, worktreePath: string, branch: string) => {
+    try {
+      const key = kernelKey(worktreePath);
+      kernels.get(key)?.kill();
+      kernels.delete(key);
+      await removeCreatedWorktree(workspace, worktreePath, branch, worktreeRootDir());
+      return ok(null);
     } catch (err) {
       return fail(err);
     }
@@ -979,7 +1009,20 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:open-path", async (_event, target: string) => {
     try {
-      const error = await shell.openPath(target);
+      const resolved = path.resolve(String(target ?? ""));
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(resolved);
+      } catch {
+        return fail("路径不存在");
+      }
+      if (!stat.isDirectory()) {
+        const ext = path.extname(resolved).toLowerCase();
+        if (!SAFE_OPEN_EXTENSIONS[ext]) {
+          return fail("出于安全考虑，只能打开目录或常见文档/图片文件");
+        }
+      }
+      const error = await shell.openPath(resolved);
       return error ? fail(error) : ok(null);
     } catch (err) {
       return fail(err);
@@ -995,8 +1038,12 @@ function registerIpc(): void {
     if (!win) return fail("window not found");
     if (action === "minimize") win.minimize();
     else if (action === "close") win.close();
-    else if (win.isMaximized()) win.unmaximize();
-    else win.maximize();
+    else if (action === "toggle-maximize") {
+      if (win.isMaximized()) win.unmaximize();
+      else win.maximize();
+    } else {
+      return fail("unsupported window action");
+    }
     return ok(null);
   });
 
@@ -1119,16 +1166,38 @@ function createWindow(): void {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
+
+  const devUrl = IS_DEV ? process.env.PIBUDDY_DEV_URL : undefined;
+  const devOrigin = devUrl ? new URL(devUrl).origin : "";
+  const entryFileUrl = pathToFileURL(path.join(APP_ROOT, "dist", "index.html")).toString();
+  const isAllowedUrl = (target: string): boolean => {
+    try {
+      if (devUrl) return new URL(target).origin === devOrigin;
+      const parsed = new URL(target);
+      return (
+        parsed.protocol === "file:" &&
+        (target === entryFileUrl || target.startsWith(`${entryFileUrl}#`) || target.startsWith(`${entryFileUrl}?`))
+      );
+    } catch {
+      return false;
+    }
+  };
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    if (!isAllowedUrl(url)) event.preventDefault();
+  });
+  mainWindow.webContents.on("will-redirect", (event, url) => {
+    if (!isAllowedUrl(url)) event.preventDefault();
+  });
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
 
-  const devUrl = process.env.PIBUDDY_DEV_URL;
   if (devUrl) {
     void mainWindow.loadURL(devUrl);
   } else {

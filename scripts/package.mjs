@@ -2,8 +2,10 @@ import { packager } from "@electron/packager";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertVendorReady } from "./vendor.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+assertVendorReady();
 
 const appPaths = await packager({
   dir: root,
@@ -24,6 +26,7 @@ const appPaths = await packager({
     /^\/scripts(\/|$)/,
     /^\/docs(\/|$)/,
     /^\/src(\/|$)/,
+    /^\/tests(\/|$)/,
     /^\/electron(\/|$)/,
     /^\/index\.html$/,
     /^\/tsconfig.*\.json$/,

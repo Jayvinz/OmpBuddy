@@ -4,7 +4,9 @@ import type {
   AgentAssets,
   ApprovalMode,
   ContextUsage,
+  DraftAttachment,
   ImageContentInput,
+  InputAttachment,
   KernelModel,
   ModelPickerResult,
   PickerRow,
@@ -14,12 +16,12 @@ import type {
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
-import { PlusMenu, type InputAttachment } from "./PlusMenu";
+import { PlusMenu } from "./PlusMenu";
 
 interface ComposerProps {
   value: string;
   onChange: (value: string) => void;
-  onSend: (text: string, images: ImageContentInput[]) => void;
+  onSend: (text: string, images: ImageContentInput[]) => Promise<boolean> | boolean;
   onStop: () => void;
   running: boolean;
   kernelStatus: "idle" | "starting" | "ready" | "error";
@@ -40,9 +42,7 @@ interface ComposerProps {
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
-interface Attachment extends InputAttachment {
-  key: string;
-}
+type Attachment = DraftAttachment;
 
 function formatTokenCount(count: number): string {
   return count >= 1000 ? `${(count / 1000).toFixed(1)}K` : String(count);
@@ -125,6 +125,7 @@ export function Composer({
   const [slashIndex, setSlashIndex] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachSeq = useRef(0);
+  const sendingRef = useRef(false);
 
   const addAttachment = (item: InputAttachment) => {
     const key = `att-${++attachSeq.current}`;
@@ -146,6 +147,9 @@ export function Composer({
   const slashOpen = slashQuery !== null && slashMatches.length > 0;
 
   useEffect(() => setSlashIndex(0), [slashQuery]);
+  useEffect(() => {
+    setSlashIndex((index) => (index < slashMatches.length ? index : 0));
+  }, [slashMatches.length]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -156,24 +160,30 @@ export function Composer({
 
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !running;
 
-  const submit = () => {
-    if (!canSend) return;
-    const text = value.trim();
-    const outgoing: ImageContentInput[] = attachments
-      .filter((att) => att.kind === "image" && att.data)
-      .map((att) => ({ type: "image", data: att.data as string, mimeType: att.mimeType || "image/png" }));
-    const files = attachments
-      .filter((att) => att.kind === "text" && typeof att.content === "string")
-      .map((att) => ({ name: att.name, content: att.content as string }));
-    const fileBlock = files.length
-      ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
-      : "";
-    const baseText = text || (files.length > 0 ? "请阅读附带的文件并说明内容。" : "");
-    onSend(`${baseText}${fileBlock}`.trim(), outgoing);
-    setAttachments([]);
+  const submit = async () => {
+    if (!canSend || sendingRef.current) return;
+    sendingRef.current = true;
+    try {
+      const text = value.trim();
+      const outgoing: ImageContentInput[] = attachments
+        .filter((att) => att.kind === "image" && att.data)
+        .map((att) => ({ type: "image", data: att.data as string, mimeType: att.mimeType || "image/png" }));
+      const files = attachments
+        .filter((att) => att.kind === "text" && typeof att.content === "string")
+        .map((att) => ({ name: att.name, content: att.content as string }));
+      const fileBlock = files.length
+        ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
+        : "";
+      const baseText = text || (files.length > 0 ? "请阅读附带的文件并说明内容。" : "");
+      const sent = await onSend(`${baseText}${fileBlock}`.trim(), outgoing);
+      if (sent !== false) setAttachments([]);
+    } finally {
+      sendingRef.current = false;
+    }
   };
 
-  const chooseSlash = (cmd: SlashCommand) => {
+  const chooseSlash = (cmd: SlashCommand | undefined) => {
+    if (!cmd) return;
     onChange(`/${cmd.name} `);
     setSlashIndex(0);
     requestAnimationFrame(() => textareaRef.current?.focus());
@@ -203,10 +213,10 @@ export function Composer({
         return;
       }
     }
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      submit();
-    }
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        void submit();
+      }
   };
 
   const handlePaste = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -354,7 +364,7 @@ export function Composer({
                 className={`send-btn ${canSend ? "is-ready" : ""}`}
                 title="发送"
                 disabled={!canSend}
-                onClick={submit}
+                onClick={() => void submit()}
               >
                 <ArrowUp size={17} />
               </button>

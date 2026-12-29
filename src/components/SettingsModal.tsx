@@ -134,7 +134,11 @@ function providersToDrafts(providers: CustomProvider[]): ProviderDraft[] {
     api: p.api || "openai-completions",
     apiKey: p.apiKey ?? "",
     modelsText: (p.models ?? [])
-      .map((m) => [m.id, m.name ?? "", m.contextWindow ?? "", m.maxTokens ?? ""].join("|").replace(/\|+$/, ""))
+      .map((m) =>
+        [m.id, m.name ?? "", m.contextWindow ?? "", m.maxTokens ?? "", m.reasoning === false ? "false" : "true"]
+          .join("|")
+          .replace(/\|+$/, ""),
+      )
       .join("\n"),
   }));
 }
@@ -150,11 +154,11 @@ function draftsToProviders(drafts: ProviderDraft[]): CustomProvider[] {
       .map((line) => line.trim())
       .filter(Boolean)
       .map((line) => {
-        const [mId, mName, ctx, max] = line.split("|").map((s) => s.trim());
+        const [mId, mName, ctx, max, reasoning] = line.split("|").map((s) => s.trim());
         return {
           id: mId,
           name: mName || mId,
-          reasoning: true,
+          reasoning: reasoning ? reasoning.toLowerCase() !== "false" : true,
           contextWindow: Number(ctx) > 0 ? Number(ctx) : 128000,
           maxTokens: Number(max) > 0 ? Number(max) : 16384,
         };
@@ -516,12 +520,12 @@ export function SettingsModal({
                           />
                         </label>
                         <label className="field field-wide">
-                          <span>模型列表（每行：模型 ID | 名称 | 上下文窗口 | 最大输出）</span>
+                          <span>模型列表（每行：模型 ID | 名称 | 上下文窗口 | 最大输出 | 是否推理(true/false)）</span>
                           <textarea
                             className="settings-textarea mono"
                             rows={3}
                             value={p.modelsText}
-                            placeholder={"deepseek-v4.1-flash|DeepSeek V4.1 Flash|562144|95536"}
+                            placeholder={"deepseek-v4.1-flash|DeepSeek V4.1 Flash|562144|95536|true"}
                             onChange={(e) => updateProvider(index, { modelsText: e.target.value })}
                           />
                         </label>

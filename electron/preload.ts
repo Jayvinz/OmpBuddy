@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
     ipcRenderer.invoke("pibuddy:git:checkout", workspace, branchName, branchType, action),
   gitCreateWorktree: (workspace: string, baseRef: string) =>
     ipcRenderer.invoke("pibuddy:git:create-worktree", workspace, baseRef),
+  gitRemoveWorktree: (workspace: string, worktreePath: string, branch: string) =>
+    ipcRenderer.invoke("pibuddy:git:remove-worktree", workspace, worktreePath, branch),
   gitPreviewWorktreeCleanup: (workspace: string, criteria: unknown) =>
     ipcRenderer.invoke("pibuddy:git:preview-worktree-cleanup", workspace, criteria),
   gitCleanupWorktrees: (workspace: string, criteria: unknown, selectedPaths: string[]) =>

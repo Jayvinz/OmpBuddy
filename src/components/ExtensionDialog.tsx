@@ -7,7 +7,7 @@ import { isRecord } from "../lib/messages";
 interface ExtensionDialogProps {
   workspace: string;
   request: ExtensionUiRequest;
-  onDone: () => void;
+  onDone: (requestId: string) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
@@ -67,7 +67,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
     setSubmitting(true);
     try {
       await unwrap(api.uiResponse(workspace, { type: "extension_ui_response", id: request.id, ...payload }));
-      onDone();
+      onDone(request.id);
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err));
       setSubmitting(false);
@@ -229,11 +229,15 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
       });
     };
     const submitAsk = () => {
-      const answers = questions.map((q) => ({
-        id: q.id,
-        selectedOptions: Array.from(askChecked[q.id] ?? []),
-        ...(askCustom[q.id]?.trim() ? { customInput: askCustom[q.id].trim() } : {}),
-      }));
+      const answers = questions.map((q) => {
+        const custom = askCustom[q.id]?.trim();
+        const selectedOptions = Array.from(askChecked[q.id] ?? []);
+        return {
+          id: q.id,
+          selectedOptions: !q.multi && custom ? [] : selectedOptions,
+          ...(custom ? { customInput: custom } : {}),
+        };
+      });
       void respond({ answers });
     };
     return (

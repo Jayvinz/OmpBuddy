@@ -16,15 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { api, unwrap } from "../bridge";
-import type { AgentAssets, SlashCommand, Toast } from "../types";
-
-export interface InputAttachment {
-  kind: "image" | "text";
-  name: string;
-  mimeType?: string;
-  data?: string;
-  content?: string;
-}
+import type { AgentAssets, InputAttachment, SlashCommand, Toast } from "../types";
 
 interface PlusMenuProps {
   commands: SlashCommand[];

@@ -123,7 +123,16 @@ function runHelper(opts: OmpSettingsOptions, request: Record<string, unknown>): 
         }
       });
     });
-    child.stdin.end(JSON.stringify(request));
+    child.stdin.on("error", () => {
+      /* EPIPE after an early helper exit is handled by close/error listeners */
+    });
+    try {
+      child.stdin.end(JSON.stringify(request));
+    } catch (err) {
+      finish(() =>
+        reject(new Error(`failed to send request to omp settings helper: ${err instanceof Error ? err.message : String(err)}`)),
+      );
+    }
   });
 }
 

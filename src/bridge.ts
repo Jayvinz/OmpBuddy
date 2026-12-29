@@ -59,6 +59,7 @@ export interface PiBuddyApi {
     action?: GitDirtyAction,
   ): Promise<IpcResult<GitInfo>>;
   gitCreateWorktree(workspace: string, baseRef: string): Promise<IpcResult<WorktreeCreateResult>>;
+  gitRemoveWorktree(workspace: string, worktreePath: string, branch: string): Promise<IpcResult<null>>;
   gitPreviewWorktreeCleanup(
     workspace: string,
     criteria: WorktreeCleanupCriteria,

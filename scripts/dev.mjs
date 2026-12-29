@@ -2,9 +2,11 @@ import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { createServer } from "vite";
+import { assertVendorReady } from "./vendor.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(root);
+assertVendorReady();
 
 // Electron main/preload are plain TS compiled to dist-electron; rebuild before every dev launch.
 const tscBin = path.join(root, "node_modules", "typescript", "bin", "tsc");

@@ -7,11 +7,14 @@ WorkBuddy 风格的 **omp 桌面版**：把 [oh-my-pi](https://github.com/can135
 ## 快速开始
 
 ```bash
+git lfs install && git lfs pull   # 拉取 bun.exe 与原生 addon
 npm install
-npm run dev        # Vite + Electron 开发
-npm run build      # 构建渲染层 + Electron 主进程
-npm start          # 运行已构建的未打包应用
-npm run package    # 打包为 release/PiBuddy-win32-x64/PiBuddy.exe
+npm run vendor:install            # 安装内嵌 omp 依赖（vendor/oh-my-pi/node_modules）
+npm run dev                       # Vite + Electron 开发
+npm run build                     # 构建渲染层 + Electron 主进程
+npm start                         # 运行已构建的未打包应用
+npm test                          # 运行单元测试
+npm run package                   # 打包为 release/PiBuddy-win32-x64/PiBuddy.exe
 ```
 
 开发态数据在仓库内 `.dev-data/`（已 gitignore），不会碰本机 `~/.omp` 或 `%APPDATA%/PiBuddy`。打包后应用数据位于 `%APPDATA%/PiBuddy`。

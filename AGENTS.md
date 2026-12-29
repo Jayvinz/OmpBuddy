@@ -34,9 +34,11 @@ Renderer (src/App.tsx) → src/bridge.ts (window.pibuddy) → electron/preload.t
 
 ```bash
 npm install
+npm run vendor:install  # install vendor/oh-my-pi deps with embedded Bun (fresh clone)
 npm run dev        # Vite + Electron dev; env PIBUDDY_DEV_URL
 npm run typecheck  # tsc renderer + electron, --noEmit
 npm run build      # vite build (dist/) + tsc electron (dist-electron/)
+npm test           # build electron + node --test tests/*.test.cjs
 npm start          # electron . (requires prior build)
 npm run package    # build + package to release/PiBuddy-win32-x64/PiBuddy.exe
 ```
@@ -69,13 +71,15 @@ Useful env overrides: `PIBUDDY_DEFAULT_CWD`, `PIBUDDY_BUN`, `PIBUDDY_OMP_CLI`.
 ## Runtime/Tooling Preferences
 
 - **Package manager/runtime**: npm + Node (lockfile v3; no `engines`/`packageManager` pinned). Electron pinned `37.10.3`; Vite 6, TypeScript 5.7.
+- **Fresh clone**: run `git lfs install && git lfs pull`, `npm install`, then `npm run vendor:install`. `scripts/dev.mjs` and `scripts/package.mjs` call `assertVendorReady()` from `scripts/vendor.mjs` and fail fast if `bun.exe`, the native addon, or `vendor/oh-my-pi/node_modules` is missing/LFS-pointer.
 - **Target platform**: Windows x64 only (bun.exe, win32 paths, hardcoded packager target). Dev requires `vendor/oh-my-pi` dependencies and `vendor/runtime/bun/bun.exe`.
 - **Lint/format**: none at root (no ESLint/Prettier/Biome config or script). Match surrounding style; keep diffs small.
 - **Vendored omp**: has its own Bun/oxlint/oxfmt/Rust tooling under `vendor/oh-my-pi`; only use Bun 1.5.0 if rebuilding natives (`bun --cwd=packages/natives run build`).
 
 ## Testing & QA
 
-- Root PiBuddy has **no automated tests, test runner, coverage, or lint config**. Required verification after changes: `npm run typecheck` and `npm run build`; manual smoke via `npm run dev` for UI/kernel changes.
-- Do not add a test framework unless requested; follow existing minimal-diff style.
+- Root tests use Node's built-in `node:test` against compiled `dist-electron/*.js`: `tests/core.test.cjs` covers settings normalization/atomic recovery, `models.yml` quoting, session rename safety, and kernel env isolation. Run `npm test` (runs `build:electron` first). Required verification after changes: `npm run typecheck`, `npm test`, and `npm run build`; manual smoke via `npm run dev` for UI/kernel changes.
+- No lint/format or coverage config at root. Add tests only for risky pure logic; follow existing minimal-diff style.
 - Vendored `vendor/oh-my-pi` tests are upstream Bun tests (`bun test`, `bun run test`, `bun run check:ts`), not PiBuddy's regression suite. If touching vendored code, run the narrowest relevant upstream test with `vendor/runtime/bun/bun.exe`.
+- Security invariants: context isolation + sandbox on, navigation/window-open denied except the app entry/dev origin, production CSP injected by `vite.config.mts`, `openPath` limited to directories/safe extensions, kernels receive isolated `PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR`, and settings/session writes are atomic with backup fallback.
 - Known documented limitations (do not "fix" as bugs): no `form` UI rendering, STT placeholder only, WorkBuddy cloud features omitted, portable directory only (no installer), win32-x64 only.

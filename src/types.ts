@@ -485,6 +485,18 @@ export interface ExtensionUiRequest {
   notifyType?: string;
 }
 
+export interface InputAttachment {
+  kind: "image" | "text";
+  name: string;
+  mimeType?: string;
+  data?: string;
+  content?: string;
+}
+
+export interface DraftAttachment extends InputAttachment {
+  key: string;
+}
+
 export interface Toast {
   id: number;
   kind: "info" | "success" | "warning" | "error";
