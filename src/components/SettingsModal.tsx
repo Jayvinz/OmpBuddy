@@ -235,7 +235,7 @@ export function SettingsModal({
 
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`settings-modal ${section === "models" ? "settings-modal-wide" : ""}`}>
+      <div className="settings-modal">
         <aside className="settings-nav">
           <div className="settings-nav-title">
             <Logo size={22} /> 设置
