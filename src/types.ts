@@ -655,6 +655,29 @@ export interface ContextUsage {
   [key: string]: unknown;
 }
 
+export interface ContextUsageByCategory {
+  systemPrompt: number;
+  tools: number;
+  conversation: number;
+  mcp: number;
+  skills: number;
+  version: 1;
+}
+
+export interface ContextUsageDetails {
+  tokens: number;
+  contextWindow: number;
+  byCategory: ContextUsageByCategory;
+}
+
+export interface KernelToolDump {
+  name?: string;
+  description?: string;
+  parameters?: unknown;
+  examples?: unknown;
+  [key: string]: unknown;
+}
+
 export interface BackgroundJob {
   id: string;
   label: string;
@@ -684,6 +707,8 @@ export interface KernelState {
   sessionId?: string;
   sessionName?: string;
   contextUsage?: ContextUsage;
+  systemPrompt?: string[];
+  dumpTools?: KernelToolDump[];
   todoPhases?: TodoPhase[];
   queuedMessages?: { steering: string[]; followUp: string[] };
   planModeEnabled?: boolean;

@@ -23,6 +23,7 @@ import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./comp
 import { SessionsView } from "./components/Views";
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
+import { buildContextUsageDetails } from "./lib/contextUsage";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import {
@@ -43,6 +44,7 @@ import type {
   CapabilityMutationResult,
   CapabilitySnapshot,
   BackgroundJob,
+  ContextUsageDetails,
   DraftAttachment,
   ExtensionUiRequest,
   ImageContentInput,
@@ -396,6 +398,27 @@ export default function App() {
   const cmd = useCallback(async (ws: string, command: Record<string, unknown>): Promise<unknown> => {
     return unwrap(api.kernelCommand(ws, command));
   }, []);
+
+  const loadContextUsageDetails = useCallback(async (): Promise<ContextUsageDetails | null> => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    if (!ws) return null;
+    const seq = switchSeqRef.current;
+    const [stData, msgData] = await Promise.all([
+      cmd(ws, { type: "get_state" }),
+      cmd(ws, { type: "get_messages" }),
+    ]);
+    if (seq !== switchSeqRef.current) return null;
+    const st = parseState(stData);
+    if (!st?.contextUsage) return null;
+    const messages = isRecord(msgData) && Array.isArray(msgData.messages) ? msgData.messages : [];
+    return buildContextUsageDetails({
+      systemPrompt: st.systemPrompt,
+      tools: st.dumpTools,
+      messages,
+      tokens: st.contextUsage.tokens,
+      contextWindow: st.contextUsage.contextWindow,
+    });
+  }, [cmd]);
 
   const commitSubagents = useCallback((next: Record<string, SubagentEntry>) => {
     subagentsRef.current = next;
@@ -2594,6 +2617,7 @@ export default function App() {
                   askMode={kernelState?.planModeEnabled === true}
                   onToggleAsk={(enabled) => void handleSessionToggleAsk(enabled)}
                   contextUsage={kernelState?.contextUsage}
+                  onLoadContextUsage={loadContextUsageDetails}
                   queryModels={queryModels}
                   onSelectModel={selectModel}
                   onOpenSettings={openSettings}
