@@ -2433,7 +2433,7 @@ export default function App() {
                 }}
                 onToggleInspector={() => setShowInspector((v) => !v)}
                 onExport={() => void handleExport()}
-                onOpenSearch={openSearch}
+                onToast={pushToast}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
                 onSuggestion={handleSuggestion}

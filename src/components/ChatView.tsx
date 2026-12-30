@@ -1,4 +1,4 @@
-import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Children, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ChevronDown,
@@ -6,7 +6,6 @@ import {
   GitFork,
   Loader2,
   PanelRight,
-  Search,
   Share2,
   X,
 } from "lucide-react";
@@ -18,12 +17,14 @@ import type {
   SessionMeta,
   TextBlock,
   ThinkingBlock,
+  Toast,
   ToolCallBlock,
   ToolRunState,
   UiMessage,
 } from "../types";
 import { formatClock, groupChatMessages, isRecord, resultText, thinkingOfBlocks } from "../lib/messages";
 import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
+import { ChatSearch } from "./ChatSearch";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
 import { TodoPanel } from "./TodoPanel";
@@ -47,7 +48,7 @@ interface ChatViewProps {
   sessionMeta: SessionMeta;
   onToggleInspector: () => void;
   onExport: () => void;
-  onOpenSearch: () => void;
+  onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
   onSuggestion: (text: string) => void;
@@ -392,7 +393,7 @@ export function AssistantTurnBlocks({
       return <ReasoningView key={item.key} text={(block as ThinkingBlock).thinking} streaming={item.streaming} />;
     }
     if (block.type === "text") {
-      return <Markdown key={item.key} text={(block as TextBlock).text} />;
+      return <Markdown key={item.key} text={(block as TextBlock).text} searchScope="assistant" />;
     }
     if (block.type === "toolCall") {
       const call = block as ToolCallBlock;
@@ -469,7 +470,7 @@ export function ChatView({
   sessionMeta,
   onToggleInspector,
   onExport,
-  onOpenSearch,
+  onToast,
   onRetryKernel,
   onOpenSettings,
   onSuggestion,
@@ -478,8 +479,12 @@ export function ChatView({
   children,
 }: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const searchRootRef = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  const handleSearchNavigate = useCallback(() => {
+    stickRef.current = false;
+  }, []);
 
   const toolResults = useMemo(() => {
     const map = new Map<string, { text: string; isError: boolean }>();
@@ -557,9 +562,14 @@ export function ChatView({
           )}
         </div>
         <div className="chat-header-actions">
-          <button type="button" className="header-icon-btn" title="搜索会话" onClick={onOpenSearch}>
-            <Search size={17} />
-          </button>
+          <ChatSearch
+            messages={messages}
+            sessionKey={sessionMeta.id || sessionMeta.file || ""}
+            containerRef={searchRootRef}
+            scrollRef={scrollRef}
+            onNavigate={handleSearchNavigate}
+            onToast={onToast}
+          />
           <button type="button" className="header-icon-btn" title="导出为 HTML" onClick={onExport}>
             <Share2 size={17} />
           </button>
@@ -576,7 +586,7 @@ export function ChatView({
 
       <div className="chat-main">
         <div className="chat-scroll" ref={scrollRef} onScroll={onScroll}>
-          <div className="chat-column">
+          <div className="chat-column" ref={searchRootRef}>
             {kernelStatus === "error" && kernelError && (
               <div className="kernel-error">
                 <AlertCircle size={16} />
@@ -639,7 +649,11 @@ export function ChatView({
                   <div className="msg-user-row" key={item.msg.key}>
                     <div className="msg-user-bubble">
                       <ImageThumbs blocks={blocks} />
-                      {text && <div className="msg-user-text">{text}</div>}
+                      {text && (
+                        <div className="msg-user-text" data-chat-search-scope="user">
+                          {text}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

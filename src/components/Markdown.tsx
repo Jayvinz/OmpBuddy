@@ -6,11 +6,12 @@ import { api } from "../bridge";
 
 interface MarkdownProps {
   text: string;
+  searchScope?: string;
 }
 
-export const Markdown = memo(function Markdown({ text }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, searchScope }: MarkdownProps) {
   return (
-    <div className="markdown">
+    <div className="markdown" data-chat-search-scope={searchScope}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[rehypeHighlight]}
