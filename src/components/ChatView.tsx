@@ -6,7 +6,6 @@ import {
   GitFork,
   Loader2,
   PanelRight,
-  Share2,
   X,
 } from "lucide-react";
 import type {
@@ -47,7 +46,6 @@ interface ChatViewProps {
   onCancelBackgroundJob: (jobId: string) => Promise<void> | void;
   sessionMeta: SessionMeta;
   onToggleInspector: () => void;
-  onExport: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
@@ -469,7 +467,6 @@ export function ChatView({
   onCancelBackgroundJob,
   sessionMeta,
   onToggleInspector,
-  onExport,
   onToast,
   onRetryKernel,
   onOpenSettings,
@@ -570,9 +567,6 @@ export function ChatView({
             onNavigate={handleSearchNavigate}
             onToast={onToast}
           />
-          <button type="button" className="header-icon-btn" title="导出为 HTML" onClick={onExport}>
-            <Share2 size={17} />
-          </button>
           <button
             type="button"
             className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
@@ -787,11 +781,6 @@ export function ChatView({
               <div className="inspector-field">
                 <div className="inspector-label">会话文件</div>
                 <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
-              </div>
-              <div className="inspector-actions">
-                <button type="button" className="ghost-btn" onClick={onExport}>
-                  导出 HTML
-                </button>
               </div>
             </div>
           </aside>

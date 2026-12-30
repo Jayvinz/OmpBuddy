@@ -2136,23 +2136,6 @@ export default function App() {
     [pushToast],
   );
 
-  const handleExport = useCallback(async () => {
-    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-    if (!ws) return;
-    try {
-      const data = await cmd(ws, { type: "export_html" });
-      const filePath = isRecord(data) && typeof data.path === "string" ? data.path : "";
-      if (filePath) {
-        pushToast("success", `已导出到 ${filePath}`, "导出会话");
-        await api.openPath(filePath);
-      } else {
-        pushToast("success", "会话已导出", "导出会话");
-      }
-    } catch (err) {
-      pushToast("error", errorText(err), "导出失败");
-    }
-  }, [cmd, pushToast]);
-
   const handleRetryKernel = useCallback(async () => {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
     if (!ws) return;
@@ -2432,7 +2415,6 @@ export default function App() {
                   worktree: current.worktree,
                 }}
                 onToggleInspector={() => setShowInspector((v) => !v)}
-                onExport={() => void handleExport()}
                 onToast={pushToast}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
