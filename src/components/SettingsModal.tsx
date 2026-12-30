@@ -565,6 +565,23 @@ export function SettingsModal({
                 <div className="settings-group-title">PiBuddy 数据目录</div>
                 <div className="path-row">
                   <div>
+                    <div className="settings-label">运行变体 / Profile</div>
+                    <div className="settings-desc mono break">
+                      {appInfo ? `${appInfo.variant} · ${appInfo.profileName}` : "—"}
+                    </div>
+                  </div>
+                </div>
+                <div className="path-row">
+                  <div>
+                    <div className="settings-label">配置文件（settings.json）</div>
+                    <div className="settings-desc mono break">{appInfo?.configFile}</div>
+                  </div>
+                  <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.userDataDir)}>
+                    <FolderOpen size={14} /> 打开
+                  </button>
+                </div>
+                <div className="path-row">
+                  <div>
                     <div className="settings-label">omp 配置根目录（PI_CONFIG_ROOT）</div>
                     <div className="settings-desc mono break">{appInfo?.ompRoot}</div>
                   </div>
@@ -590,9 +607,28 @@ export function SettingsModal({
                     <FolderOpen size={14} /> 打开
                   </button>
                 </div>
+                <div className="path-row">
+                  <div>
+                    <div className="settings-label">Worktree 存储目录</div>
+                    <div className="settings-desc mono break">{appInfo?.worktreesDir}</div>
+                  </div>
+                  <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.worktreesDir)}>
+                    <FolderOpen size={14} /> 打开
+                  </button>
+                </div>
+                <div className="path-row">
+                  <div>
+                    <div className="settings-label">默认工作区根目录</div>
+                    <div className="settings-desc mono break">{appInfo?.workspaceRoot}</div>
+                  </div>
+                  <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.workspaceRoot)}>
+                    <FolderOpen size={14} /> 打开
+                  </button>
+                </div>
                 <div className="settings-note">
-                  PiBuddy 的 omp 内核使用独立的 <code>PI_CONFIG_ROOT</code> 与 <code>PI_CODING_AGENT_DIR</code>，
-                  不会读取或修改本机 <code>~/.omp</code> 中的 omp 安装状态。
+                  debug 与 prod 使用独立的 profile 目录；PiBuddy 的 omp 内核使用独立的 <code>PI_CONFIG_ROOT</code> 与{" "}
+                  <code>PI_CODING_AGENT_DIR</code>，不会读取或修改本机 <code>~/.omp</code> 中的 omp 安装状态。应用自身环境变量统一使用{" "}
+                  <code>PB_*</code> 前缀。
                 </div>
               </div>
             )}

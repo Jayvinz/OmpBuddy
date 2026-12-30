@@ -18,15 +18,16 @@ Renderer (src/App.tsx) → src/bridge.ts (window.pibuddy) → electron/preload.t
 
 - **IPC contract**: handlers return `IpcResult<T>` (`{ ok: true, data } | { ok: false, error }`); `unwrap()` in `src/bridge.ts` throws on failure. Renderer catches errors and shows toasts.
 - **Kernel lifecycle**: one `OmpKernel` per resolved workspace path (case-insensitive on win32), cached in `main.ts`. Kernel events are pushed as `pibuddy:frame`; `response` frames are matched by id to pending promises (60s default, 90s IPC, 120s `get_available_models`).
-- **Data isolation (critical)**: every kernel child process gets `PI_CONFIG_ROOT=<userData>/omp` and `PI_CODING_AGENT_DIR=<userData>/omp/agent` injected *after* user env vars, plus `PI_NO_PTY=1`. Dev uses repo-local `.dev-data/`; packaged app uses `%APPDATA%/PiBuddy`.
+- **Data isolation (critical)**: every kernel child process gets `PI_CONFIG_ROOT=<userData>/omp` and `PI_CODING_AGENT_DIR=<userData>/omp/agent` injected after filtering host `PB_*`/`PI_*`/`OMP_*` env and stripping reserved keys (`PI_CONFIG_ROOT`, `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `PI_PROFILE`, `OMP_PROFILE`, `PI_NO_PTY`) from user settings env, plus `PI_NO_PTY=1`. Paths come from `electron/paths.ts`: debug (dev / `out/debug`) uses `%APPDATA%/PiBuddy-debug`, prod uses `%APPDATA%/PiBuddy`; worktrees live in `%LOCALAPPDATA%/PiBuddy[-debug]/worktrees`, default workspaces in `~/PiBuddy[-debug]/workspaces`; unpackaged builds may override all dirs with absolute `PB_HOME`. App-owned env vars use the `PB_*` prefix only.
 - **Single vendored patch**: `vendor/oh-my-pi/packages/utils/src/dirs.ts` (`getBaseConfigRoot()` honors absolute `PI_CONFIG_ROOT`). Avoid modifying other vendored files unless unavoidable; document changes in `vendor/oh-my-pi/PIBUDDY_VENDOR.md`.
 - **Settings**: persisted to `<userData>/settings.json`; custom providers are rendered to `<agentDir>/models.yml`; built-in keys are passed as process env vars; `mcp.json` and `agents/*.md` live under `<agentDir>`.
 
 ## Key Directories
 
-- `electron/` — main process: window/lifecycle, IPC handlers, kernel management (`omp/kernel.ts`), settings store, JSONL session scanner.
+- `electron/` — main process: window/lifecycle, IPC handlers, path/variant resolution (`paths.ts`), kernel management (`omp/kernel.ts`), settings store, JSONL session scanner.
+- `out/debug/`, `out/prod/` — variant build outputs (`renderer/`, `electron/`, `package.json`, `variant.json`, both gitignored).
 - `src/` — React renderer: `App.tsx` is the root state machine; `components/` are presentational with callback props; `lib/messages.ts` normalizes messages/tool output; `styles/` holds plain CSS; `types.ts` mirrors electron-side types manually.
-- `scripts/` — `dev.mjs` (compile Electron TS + start Vite on port 5273 + launch Electron) and `package.mjs` (`@electron/packager`, win32-x64 portable output).
+- `scripts/` — `build.mjs` (variant electron/renderer builds + bundle metadata), `dev.mjs` (build debug electron + Vite on port 5273 + Electron), `start-prod.mjs` (guarded prod smoke requiring `PB_HOME`), `package.mjs` (`@electron/packager` from `out/prod`, win32-x64 portable output).
 - `vendor/oh-my-pi/` — embedded omp source with its own Bun workspace, tests, and tooling; do not mix its conventions with root PiBuddy code.
 - `vendor/runtime/bun/bun.exe` — Bun 1.5.0 used only to run the embedded kernel (tracked via Git LFS).
 
@@ -35,19 +36,20 @@ Renderer (src/App.tsx) → src/bridge.ts (window.pibuddy) → electron/preload.t
 ```bash
 npm install
 npm run vendor:install  # install vendor/oh-my-pi deps with embedded Bun (fresh clone)
-npm run dev        # Vite + Electron dev; env PIBUDDY_DEV_URL
+npm run dev        # Vite + Electron dev (debug variant, PB_DEV_URL/PB_DEV injected)
 npm run typecheck  # tsc renderer + electron, --noEmit
-npm run build      # vite build (dist/) + tsc electron (dist-electron/)
-npm test           # build electron + node --test tests/*.test.cjs
-npm start          # electron . (requires prior build)
-npm run package    # build + package to release/PiBuddy-win32-x64/PiBuddy.exe
+npm run build:debug # out/debug (sourcemaps)
+npm run build:prod  # out/prod
+npm test           # build debug electron + node --test tests/*.test.cjs
+npm start          # electron out/debug (requires prior build:debug)
+npm run package    # build:prod + package to release/PiBuddy-win32-x64/PiBuddy.exe
 ```
 
-Useful env overrides: `PIBUDDY_DEFAULT_CWD`, `PIBUDDY_BUN`, `PIBUDDY_OMP_CLI`.
+Useful env overrides (unpackaged builds only): `PB_HOME` (absolute; overrides all runtime dirs), `PB_DEFAULT_CWD`, `PB_BUN`, `PB_OMP_CLI`. `PB_DEV_URL` is honored only with `PB_DEV=1` and a loopback URL.
 
 ## Code Conventions & Common Patterns
 
-- **TypeScript**: strict mode everywhere; extensionless relative imports; no path aliases. Renderer is ESM (`moduleResolution: bundler`, `jsx: react-jsx`); Electron main is CommonJS output to `dist-electron/`.
+- **TypeScript**: strict mode everywhere; extensionless relative imports; no path aliases. Renderer is ESM (`moduleResolution: bundler`, `jsx: react-jsx`); Electron main is CommonJS output to `out/<variant>/electron/`.
 - **Naming**: PascalCase components/types, camelCase functions/variables, kebab-ish IPC channels prefixed `pibuddy:` (e.g. `pibuddy:frame`), Chinese UI strings.
 - **State**: plain React hooks in `App.tsx` (`useState`/`useRef`/`useCallback`); refs mirror state for kernel event callbacks. No state library, context, CSS framework, or DI container. Prefer adding to existing patterns rather than introducing new ones.
 - **Error handling**: never throw raw across IPC; wrap in `IpcResult<T>` and convert errors via message string. Hand-rolled validation in `electron/store.ts` (`normalizeSettings`, env key/approval-mode checks) — no validation library.
@@ -57,7 +59,8 @@ Useful env overrides: `PIBUDDY_DEFAULT_CWD`, `PIBUDDY_BUN`, `PIBUDDY_OMP_CLI`.
 
 ## Important Files
 
-- `electron/main.ts` — app lifecycle, single-instance lock, dev `userData`, IPC surface, kernel registry.
+- `electron/main.ts` — app lifecycle, single-instance lock, profile `userData`/`sessionData` setup, IPC surface, kernel registry.
+- `electron/paths.ts` — pure variant/path resolution (tested): profile dirs, worktrees, workspaces, `PB_*` overrides.
 - `electron/omp/kernel.ts` — child process spawn, env isolation, JSONL framing, `rpc_chunk` reassembly, protocol v2 handshake, request timeouts.
 - `electron/preload.ts` — `window.pibuddy` typed bridge.
 - `electron/store.ts` — `SettingsStore`, settings normalization, `models.yml` rendering.
@@ -78,8 +81,8 @@ Useful env overrides: `PIBUDDY_DEFAULT_CWD`, `PIBUDDY_BUN`, `PIBUDDY_OMP_CLI`.
 
 ## Testing & QA
 
-- Root tests use Node's built-in `node:test` against compiled `dist-electron/*.js`: `tests/core.test.cjs` covers settings normalization/atomic recovery, `models.yml` quoting, session rename safety, and kernel env isolation. Run `npm test` (runs `build:electron` first). Required verification after changes: `npm run typecheck`, `npm test`, and `npm run build`; manual smoke via `npm run dev` for UI/kernel changes.
+- Root tests use Node's built-in `node:test` against compiled `out/debug/electron/*.js`: `tests/core.test.cjs` covers settings normalization/atomic recovery, `models.yml` quoting, session rename safety, and kernel env isolation; `tests/paths.test.cjs` covers variant/profile path isolation and `PB_*` overrides. Run `npm test` (runs debug electron build first). Required verification after changes: `npm run typecheck`, `npm test`, and `npm run build:debug` / `npm run build:prod`; manual smoke via `npm run dev` for UI/kernel changes.
 - No lint/format or coverage config at root. Add tests only for risky pure logic; follow existing minimal-diff style.
 - Vendored `vendor/oh-my-pi` tests are upstream Bun tests (`bun test`, `bun run test`, `bun run check:ts`), not PiBuddy's regression suite. If touching vendored code, run the narrowest relevant upstream test with `vendor/runtime/bun/bun.exe`.
-- Security invariants: context isolation + sandbox on, navigation/window-open denied except the app entry/dev origin, production CSP injected by `vite.config.mts`, `openPath` limited to directories/safe extensions, kernels receive isolated `PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR`, and settings/session writes are atomic with backup fallback.
+- Security invariants: context isolation + sandbox on, navigation/window-open denied except the app entry/dev origin, production CSP injected by `vite.config.mts`, `openPath` limited to directories/safe extensions, kernels receive isolated `PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` with reserved keys stripped from settings env, packaged builds ignore `PB_BUN`/`PB_OMP_CLI`/`PB_DEV_URL`, and settings/session writes are atomic with backup fallback.
 - Known documented limitations (do not "fix" as bugs): no `form` UI rendering, STT placeholder only, WorkBuddy cloud features omitted, portable directory only (no installer), win32-x64 only.

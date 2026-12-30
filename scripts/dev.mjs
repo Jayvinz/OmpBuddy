@@ -1,16 +1,14 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
 import { createServer } from "vite";
+import { buildElectron, root } from "./build.mjs";
 import { assertVendorReady } from "./vendor.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(root);
 assertVendorReady();
 
-// Electron main/preload are plain TS compiled to dist-electron; rebuild before every dev launch.
-const tscBin = path.join(root, "node_modules", "typescript", "bin", "tsc");
-execFileSync(process.execPath, [tscBin, "-p", "tsconfig.electron.json"], { cwd: root, stdio: "inherit" });
+// Electron main/preload are plain TS compiled into out/debug; rebuild before every dev launch.
+buildElectron("debug");
 
 let electronProcess = null;
 const server = await createServer({ configFile: path.join(root, "vite.config.mts") });
@@ -21,10 +19,10 @@ console.log(`[pibuddy] renderer: ${url}`);
 
 const electronModule = await import("electron");
 const electronPath = electronModule.default ?? electronModule;
-electronProcess = spawn(electronPath, ["."], {
+electronProcess = spawn(electronPath, [path.join(root, "out", "debug")], {
   cwd: root,
   stdio: "inherit",
-  env: { ...process.env, PIBUDDY_DEV_URL: url },
+  env: { ...process.env, PB_DEV_URL: url, PB_DEV: "1" },
 });
 
 let closing = false;

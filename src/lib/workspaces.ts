@@ -16,6 +16,14 @@ export function baseName(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || p;
 }
 
+/** The default workspace is implicit: it is never shown as a group or as a selected option. */
+export function isDefaultWorkspace(
+  settings: Pick<Settings, "defaultWorkspace"> | null | undefined,
+  workspace: string | null | undefined,
+): boolean {
+  return samePath(workspace ?? undefined, settings?.defaultWorkspace);
+}
+
 export function groupLabel(
   settings: Pick<Settings, "workspaceNames"> | null | undefined,
   workspace: string,

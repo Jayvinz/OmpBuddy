@@ -2,9 +2,14 @@ export interface AppInfo {
   name: string;
   version: string;
   ompVersion: string;
+  variant: "debug" | "prod";
+  profileName: string;
+  configFile: string;
   ompRoot: string;
   agentDir: string;
   userDataDir: string;
+  worktreesDir: string;
+  workspaceRoot: string;
   packaged: boolean;
   platform: string;
   username?: string;

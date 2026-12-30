@@ -12,20 +12,34 @@ WorkBuddy 风格的 **omp 桌面版**：把 [oh-my-pi](https://github.com/can135
 git lfs install && git lfs pull   # 拉取 bun.exe 与原生 addon
 npm install
 npm run vendor:install            # 安装内嵌 omp 依赖（vendor/oh-my-pi/node_modules）
-npm run dev                       # Vite + Electron 开发
-npm run build                     # 构建渲染层 + Electron 主进程
-npm start                         # 运行已构建的未打包应用
-npm test                          # 运行单元测试
-npm run package                   # 打包为 release/PiBuddy-win32-x64/PiBuddy.exe
+npm run dev                       # Vite + Electron 开发（debug 变体）
+npm run build:debug               # 构建 debug 变体到 out/debug
+npm run build:prod                # 构建 prod 变体到 out/prod
+npm start                         # 运行 out/debug（debug profile）
+npm test                          # 构建 debug electron + 运行单元测试
+npm run package                   # 构建并打包 prod 到 release/PiBuddy-win32-x64/PiBuddy.exe
 ```
 
-开发态数据在仓库内 `.dev-data/`（已 gitignore），不会碰本机 `~/.omp` 或 `%APPDATA%/PiBuddy`。打包后应用数据位于 `%APPDATA%/PiBuddy`。
+### 数据目录与三个隔离域
+
+| 域 | 目录 | 说明 |
+|---|---|---|
+| host omp | `~/.omp` | 永不读写 |
+| PiBuddy debug | `%APPDATA%/PiBuddy-debug`、`%LOCALAPPDATA%/PiBuddy-debug/worktrees` | dev 与 debug 构建（`PB_HOME` 仅在未打包构建可覆盖全部目录） |
+| PiBuddy prod | `%APPDATA%/PiBuddy`、`%LOCALAPPDATA%/PiBuddy/worktrees` | prod 构建与打包应用 |
+
+- 每个 profile 内：`settings.json`、`omp/`（`PI_CONFIG_ROOT`）、`omp/agent/`（`PI_CODING_AGENT_DIR`）、`logs/`。
+- 默认工作区与新建分组根目录：`~/PiBuddy/workspaces`（prod）/ `~/PiBuddy-debug/workspaces`（debug）。
+- 应用自身环境变量统一 `PB_*`（`PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI`、`PB_DEV_URL`），仅未打包构建生效（`PB_DEV_URL` 还需 `PB_DEV=1` 且为本机 dev server）。`PB_*` 与宿主 `PI_*`/`OMP_*` 都不会泄漏进内核进程。
+- 内核始终强制 `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent`、`PI_NO_PTY=1`；`settings.json` 的环境变量不能覆盖这些保留键。
+- `npm run start:prod` 必须先将 `PB_HOME` 设为绝对临时目录，避免未打包 prod 构建写入正式 prod profile。
 
 ## 架构
 
 ```
 PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
-├─ electron/main.ts           窗口、IPC、独立数据目录、内核管理
+├─ electron/main.ts           窗口、IPC、内核管理
+├─ electron/paths.ts          变体/profile/目录解析（debug 与 prod、worktree、工作区）
 ├─ electron/omp/kernel.ts     启动内嵌 omp（RPC UI 模式）+ v2 分帧重组
 ├─ electron/sessions.ts       扫描 JSONL 会话，恢复侧栏/资料库
 ├─ electron/store.ts          settings.json → models.yml / 环境变量
@@ -63,8 +77,9 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 
 ## 配置
 
+- **配置文件**：`<profile>/settings.json`（设置 → 数据与目录可查看完整路径）；构建变体由 `out/<variant>/variant.json` 决定，打包后固定为 prod。
 - **自定义模型服务**：设置 → 模型与密钥 → 添加服务（`id` / Base URL / API 类型 / API Key / 模型列表）。保存后写入 `<agentDir>/models.yml` 并重启内核。
-- **内置服务商**：在同一页“环境变量”里填 `KEY=VALUE`（如 `DEEPSEEK_API_KEY=...`），注入内核进程。
+- **内置服务商**：在同一页“环境变量”里填 `KEY=VALUE`（如 `DEEPSEEK_API_KEY=...`），注入内核进程。`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR`/`PI_CONFIG_DIR`/`PI_PROFILE`/`OMP_PROFILE`/`PI_NO_PTY` 为保留键，会被拒绝保存。
 - **默认模型**：`provider/model`，保存后内核以 `--model` 重启。
 - **omp 设置**：设置弹窗的“omp 设置”分组（外观/模型/交互/上下文/记忆/文件/终端/工具/任务/服务商/高级键）直接读写 `<agentDir>/config.yml`，覆盖 `omp config list/get/set/reset` 支持的全部键，支持搜索、重置与校验；保存后内核会即时重载。审批模式与 `tools.approvalMode` 自动双向同步。
 - **MCP**：把 `mcp.json` 放进 `<agentDir>`（设置 → 数据与目录可打开），重启内核加载。
@@ -84,6 +99,7 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 - 语音输入（STT）只保留入口提示，未接 RPC 的 `dictation_*` / `live_*`。
 - WorkBuddy 的腾讯系云功能（专家市场、连接器商店、云定时/云任务、企业微信/飞书等 IM 连接器、computer-use 插件）未复刻；PiBuddy 聚焦 omp 自身能力（会话、工具、技能/斜杠指令、MCP、子代理、模型）。新建任务里的“专家”读取 `<agentDir>/agents/*.md`、“连接器”读取 `<agentDir>/mcp.json`，为空时显示本地管理入口；“仅问答 Ask”映射为新会话发送 `/plan on`。
 - 打包产物是免安装目录（`@electron/packager`），未生成 NSIS 安装包；仅验证 win32-x64。
+- 旧位置 `<profile>/worktrees` 的 Worktree 不自动迁移（移动会破坏 `.git/worktrees` 记录）；旧会话仍可打开，但不会出现在新根目录的批量清理列表，诊断页会给出警告。
 - 原生 addon `pi_natives.win32-x64.node` 采用 npm 预编译包 `@oh-my-pi/pi-natives-win32-x64@19.8.16`（本机 Rust 全量构建未完成）；需要改 Rust 部分时请用 Bun 1.5.0 运行 `bun --cwd=packages/natives run build`。
 
 ## 许可与声明

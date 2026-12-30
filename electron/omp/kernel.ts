@@ -25,25 +25,39 @@ export interface KernelEnvConfig {
   env?: Record<string, string>;
 }
 
+/**
+ * omp vars that pick its config/profile layout. They belong to the kernel host only; letting the
+ * host env or settings.env set them either escapes PiBuddy's root or desyncs the agent dir.
+ * Keys are compared upper-case because Windows env names are case-insensitive.
+ */
+export const RESERVED_KERNEL_ENV: Record<string, true> = {
+  PI_CONFIG_ROOT: true,
+  PI_CODING_AGENT_DIR: true,
+  PI_CONFIG_DIR: true,
+  PI_PROFILE: true,
+  OMP_PROFILE: true,
+  PI_NO_PTY: true,
+};
+
 /** Environment shared by the omp kernel and the settings helper, keeping config state inside PiBuddy. */
 export function buildKernelEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env };
-  // Never leak the host's shell/omp profile selection into the embedded kernel.
-  delete env.OMP_PROFILE;
-  delete env.PI_PROFILE;
-  delete env.PI_CONFIG_DIR;
-  delete env.PI_CODING_AGENT_DIR;
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.PI_DEBUG_STARTUP;
-  env.PI_CONFIG_ROOT = config.ompRoot;
-  env.PI_CODING_AGENT_DIR = config.agentDir;
-  env.PI_NO_PTY = "1";
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    const upper = key.toUpperCase();
+    // Strip host PB_* (PiBuddy control), PI_* and OMP_* (host omp profile) so none leak into the kernel.
+    if (upper.startsWith("PB_") || upper.startsWith("PI_") || upper.startsWith("OMP_")) continue;
+    if (upper === "ELECTRON_RUN_AS_NODE") continue;
+    env[key] = value;
+  }
   env.NO_COLOR = "1";
   env.FORCE_COLOR = "0";
   for (const [key, value] of Object.entries(config.env ?? {})) {
-    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = value;
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+    const upper = key.toUpperCase();
+    if (upper.startsWith("PB_") || RESERVED_KERNEL_ENV[upper]) continue;
+    env[key] = value;
   }
-  // Re-assert isolation after user env so no setting can redirect state to ~/.omp.
   env.PI_CONFIG_ROOT = config.ompRoot;
   env.PI_CODING_AGENT_DIR = config.agentDir;
   env.PI_NO_PTY = "1";

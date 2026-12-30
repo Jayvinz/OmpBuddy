@@ -55,7 +55,7 @@ import type {
 import { api, unwrap } from "../bridge";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { isRecord } from "../lib/messages";
-import { baseName, groupLabel, normalizePath } from "../lib/workspaces";
+import { baseName, groupLabel, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
@@ -507,7 +507,12 @@ export function NewTaskView({
     }
   };
 
-  const activeWorkspaceLabel = workspace ? groupLabel(settings, workspace) : "选择分组";
+  const workspaceIsDefault = isDefaultWorkspace(settings, workspace);
+  const activeWorkspaceLabel = !workspace
+    ? "选择分组"
+    : workspaceIsDefault
+      ? "默认工作区"
+      : groupLabel(settings, workspace);
   const canSend = (input.trim().length > 0 || attachments.length > 0) && !switchingBranch;
 
   return (
@@ -661,7 +666,7 @@ export function NewTaskView({
                       <div className="group-control" ref={groupRef}>
                         <button
                           type="button"
-                          className={`nt-foot-btn ${workspace ? "is-selected" : ""}`}
+                          className={`nt-foot-btn ${workspace && !workspaceIsDefault ? "is-selected" : ""}`}
                           onClick={() => setGroupOpen((v) => !v)}
                         >
                           <Folder size={15} />
@@ -680,19 +685,23 @@ export function NewTaskView({
                               />
                             </div>
                             <div className="nt-group-list">
-                              {filteredWorkspaces.map((ws) => (
-                                <button
-                                  type="button"
-                                  key={ws}
-                                  className={`nt-group-item ${workspace && normalizePath(workspace) === normalizePath(ws) ? "is-selected" : ""}`}
-                                  title={ws}
-                                  onClick={() => selectGroup(ws)}
-                                >
-                                  <Folder size={15} />
-                                  <span className="nt-group-name">{groupLabel(settings, ws)}</span>
-                                  {workspace && normalizePath(workspace) === normalizePath(ws) && <Check size={14} />}
-                                </button>
-                              ))}
+                              {filteredWorkspaces.map((ws) => {
+                                const selected =
+                                  !!workspace && !workspaceIsDefault && normalizePath(workspace) === normalizePath(ws);
+                                return (
+                                  <button
+                                    type="button"
+                                    key={ws}
+                                    className={`nt-group-item ${selected ? "is-selected" : ""}`}
+                                    title={ws}
+                                    onClick={() => selectGroup(ws)}
+                                  >
+                                    <Folder size={15} />
+                                    <span className="nt-group-name">{groupLabel(settings, ws)}</span>
+                                    {selected && <Check size={14} />}
+                                  </button>
+                                );
+                              })}
                               {filteredWorkspaces.length === 0 && <div className="nt-sub-empty">未找到分组</div>}
                             </div>
                             <div className="nt-menu-divider" />

@@ -41,7 +41,7 @@ import {
 import { api } from "../bridge";
 import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
 import { formatRelative } from "../lib/messages";
-import { baseName, groupLabel, normalizePath, samePath } from "../lib/workspaces";
+import { baseName, groupLabel, isDefaultWorkspace, normalizePath, samePath } from "../lib/workspaces";
 
 export type ViewMode = "chat" | "assistant" | "skills" | "automations" | "library" | "discover";
 
@@ -243,7 +243,12 @@ export function Sidebar({
   }, [titledSessions, q, settings]);
 
   const workspaces = settings?.workspaces ?? [];
-  const workspaceKeys = useMemo(() => new Set(workspaces.map((ws) => normalizePath(ws))), [workspaces]);
+  // The default workspace is implicit: its tasks render as flat (first-level) rows, never as a group.
+  const groupWorkspaces = useMemo(
+    () => workspaces.filter((ws) => !isDefaultWorkspace(settings, ws)),
+    [workspaces, settings],
+  );
+  const workspaceKeys = useMemo(() => new Set(groupWorkspaces.map((ws) => normalizePath(ws))), [groupWorkspaces]);
   const ungroupedSessions = useMemo(
     () => filteredSessions.filter((s) => !s.groupCwd || !workspaceKeys.has(normalizePath(s.groupCwd))),
     [filteredSessions, workspaceKeys],
@@ -254,7 +259,7 @@ export function Sidebar({
 
   const sessionsByWorkspace = useMemo(() => {
     const map = new Map<string, SessionInfo[]>();
-    for (const ws of workspaces) map.set(normalizePath(ws), []);
+    for (const ws of groupWorkspaces) map.set(normalizePath(ws), []);
     for (const s of filteredSessions) {
       const groupKey = s.groupCwd ? normalizePath(s.groupCwd) : "";
       if (!groupKey || !map.has(groupKey)) continue;
@@ -262,10 +267,10 @@ export function Sidebar({
     }
     for (const list of map.values()) list.sort((a, b) => b.updatedAt - a.updatedAt);
     return map;
-  }, [workspaces, filteredSessions]);
+  }, [groupWorkspaces, filteredSessions]);
 
   const orderedWorkspaces = useMemo(() => {
-    const wsIndex = new Map(workspaces.map((ws, index) => [normalizePath(ws), index]));
+    const wsIndex = new Map(groupWorkspaces.map((ws, index) => [normalizePath(ws), index]));
     const manual = settings?.groupOrder ?? [];
     const manualIndex = new Map<string, number>();
     manual.forEach((ws, index) => {
@@ -280,7 +285,7 @@ export function Sidebar({
         groupLatest.set(key, Math.max(groupLatest.get(key) ?? 0, session.updatedAt));
       }
     }
-    const next = [...workspaces];
+    const next = [...groupWorkspaces];
     next.sort((a, b) => {
       const ak = normalizePath(a);
       const bk = normalizePath(b);
@@ -294,7 +299,7 @@ export function Sidebar({
       return (wsIndex.get(ak) ?? 0) - (wsIndex.get(bk) ?? 0);
     });
     return next;
-  }, [workspaces, groupSortMode, titledSessions, settings?.groupOrder]);
+  }, [groupWorkspaces, groupSortMode, titledSessions, settings?.groupOrder]);
 
   const pinnedGroupKeys = useMemo(
     () => new Set(pinnedItems.filter((item) => item.kind === "group").map((item) => normalizePath(item.id))),
@@ -317,7 +322,7 @@ export function Sidebar({
     > = [];
     pinnedItems.forEach((item, index) => {
       if (item.kind === "group") {
-        const workspace = workspaces.find((ws) => samePath(ws, item.id));
+        const workspace = groupWorkspaces.find((ws) => samePath(ws, item.id));
         if (!workspace) return;
         const key = normalizePath(workspace);
         if (hasActiveFilter && (sessionsByWorkspace.get(key) ?? []).length === 0) return;
@@ -335,7 +340,7 @@ export function Sidebar({
       }
     });
     return result;
-  }, [pinnedItems, workspaces, q, hasActiveFilter, sessionsByWorkspace, settings, sessionById]);
+  }, [pinnedItems, groupWorkspaces, q, hasActiveFilter, sessionsByWorkspace, settings, sessionById]);
 
   const isSessionRunning = (session: SessionInfo) => running && samePath(session.file, currentFile);
   const selectableSessions = useMemo(
@@ -495,7 +500,8 @@ export function Sidebar({
   };
 
   const moveSessionSingle = (session: SessionInfo, groupCwd: string | null) => {
-    if (groupCwd === null ? !session.groupCwd : samePath(session.groupCwd, groupCwd)) return;
+    const grouped = !!session.groupCwd && workspaceKeys.has(normalizePath(session.groupCwd));
+    if (groupCwd === null ? !grouped : samePath(session.groupCwd, groupCwd)) return;
     void moveSessionsTo([session], groupCwd);
   };
 
@@ -1331,7 +1337,7 @@ export function Sidebar({
                 <span>移动到分组</span>
               </button>
               <div className="sidebar-menu-divider" />
-              {workspaces.map((ws) => {
+              {groupWorkspaces.map((ws) => {
                 const current = samePath(menu.session.groupCwd, ws);
                 return (
                   <button
@@ -1351,7 +1357,7 @@ export function Sidebar({
                   </button>
                 );
               })}
-              {menu.session.groupCwd && (
+              {menu.session.groupCwd && workspaceKeys.has(normalizePath(menu.session.groupCwd)) && (
                 <>
                   <div className="sidebar-menu-divider" />
                   <button
@@ -1401,7 +1407,7 @@ export function Sidebar({
           {menu.kind === "batch-move" && (
             <>
               <div className="sidebar-menu-label">移动到分组</div>
-              {workspaces.map((ws) => (
+              {groupWorkspaces.map((ws) => (
                 <button
                   key={ws}
                   type="button"

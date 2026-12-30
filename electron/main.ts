@@ -29,18 +29,41 @@ import {
   setSessionWorktree,
   type SessionWorktreeMeta,
 } from "./sessions";
+import { resolveAppPaths, resolveVariant } from "./paths";
 import { SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
 
-const APP_ROOT = path.resolve(__dirname, "..");
-const IS_DEV = !app.isPackaged;
+/** out/<variant> (unpackaged) or resources/app (packaged). */
+const BUNDLE_ROOT = path.resolve(__dirname, "..");
+/** Repo root for unpackaged builds (vendor/ lives there); unused when packaged. */
+const SOURCE_ROOT = path.resolve(BUNDLE_ROOT, "..", "..");
+const VARIANT = resolveVariant({ packaged: app.isPackaged, bundleDir: BUNDLE_ROOT });
+const APP_PATHS = resolveAppPaths({
+  variant: VARIANT,
+  packaged: app.isPackaged,
+  appData: app.getPath("appData"),
+  localAppData: process.env.LOCALAPPDATA,
+  homeDir: os.homedir(),
+  env: process.env,
+});
+for (const warning of APP_PATHS.warnings) console.warn(`[pibuddy] ${warning}`);
+// Must run before requestSingleInstanceLock() and any session/window creation.
+app.setPath("userData", APP_PATHS.userDataDir);
+app.setPath("sessionData", APP_PATHS.userDataDir);
 
-if (IS_DEV) {
-  // Keep development state inside the repository so the real profile stays untouched.
-  app.setPath("userData", path.join(APP_ROOT, ".dev-data"));
+/** Dev-server URL is only honored when scripts/dev.mjs launched us and the host is local. */
+function resolveDevUrl(): string | undefined {
+  if (app.isPackaged || process.env.PB_DEV !== "1") return undefined;
+  const raw = process.env.PB_DEV_URL?.trim();
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return raw;
+  } catch {
+    /* fall through */
+  }
+  console.warn("[pibuddy] 忽略非本机的 PB_DEV_URL");
+  return undefined;
 }
-
-const DEFAULT_WORKSPACE =
-  process.env.PIBUDDY_DEFAULT_CWD || (IS_DEV ? APP_ROOT : app.getPath("documents"));
 
 let store: SettingsStore;
 let statusStore: SessionStatusStore;
@@ -72,7 +95,7 @@ const fail = (err: unknown): IpcResult<never> => ({
 });
 
 function worktreeRootDir(): string {
-  return path.join(store.userDataDir, "worktrees");
+  return APP_PATHS.worktreesDir;
 }
 
 function activeKernelPaths(): string[] {
@@ -167,19 +190,20 @@ function ompCliCandidates(): string[] {
 
 function kernelPaths(): KernelPaths {
   const bunName = process.platform === "win32" ? "bun.exe" : "bun";
-  if (IS_DEV) {
+  if (!app.isPackaged) {
     return {
-      bun: process.env.PIBUDDY_BUN || path.join(APP_ROOT, "vendor", "runtime", "bun", bunName),
-      cli: process.env.PIBUDDY_OMP_CLI || path.join(APP_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "src", "cli.ts"),
+      bun: process.env.PB_BUN || path.join(SOURCE_ROOT, "vendor", "runtime", "bun", bunName),
+      cli: process.env.PB_OMP_CLI || path.join(SOURCE_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "src", "cli.ts"),
     };
   }
+  // Packaged builds ignore PB_BUN/PB_OMP_CLI so the kernel entry cannot be redirected by env.
   return {
-    bun: process.env.PIBUDDY_BUN || firstExisting([
+    bun: firstExisting([
       path.join(process.resourcesPath, "bun.exe"),
       path.join(process.resourcesPath, "bun", bunName),
       path.join(process.resourcesPath, "runtime", bunName),
     ]),
-    cli: process.env.PIBUDDY_OMP_CLI || firstExisting(ompCliCandidates()),
+    cli: firstExisting(ompCliCandidates()),
   };
 }
 
@@ -380,13 +404,13 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
     category: "环境信息",
     label: "版本信息",
     status: "pass",
-    summary: `PiBuddy ${app.getVersion()} · omp ${ompVersion()} · Electron ${process.versions.electron}`,
-    detail: `${process.platform} ${process.arch}${app.isPackaged ? "" : " · 开发模式"}`,
+    summary: `PiBuddy ${app.getVersion()} (${APP_PATHS.variant}) · omp ${ompVersion()} · Electron ${process.versions.electron}`,
+    detail: `${process.platform} ${process.arch}${app.isPackaged ? "" : " · 未打包"}\nprofile: ${APP_PATHS.profileName}\n配置: ${APP_PATHS.configFile}`,
   });
 
   let writable = true;
   try {
-    fs.mkdirSync(path.join(store.userDataDir, "logs"), { recursive: true });
+    fs.mkdirSync(APP_PATHS.logsDir, { recursive: true });
     fs.accessSync(store.userDataDir, fs.constants.W_OK);
   } catch {
     writable = false;
@@ -410,6 +434,31 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
     detail: `独立配置目录：${store.ompRoot}`,
   });
 
+  try {
+    const worktreeBytes = await directorySize(APP_PATHS.worktreesDir);
+    const legacyWorktrees = path.join(store.userDataDir, "worktrees");
+    const hasLegacy = legacyWorktrees !== APP_PATHS.worktreesDir && fs.existsSync(legacyWorktrees);
+    add({
+      id: "worktrees",
+      category: "系统资源",
+      label: "Worktree 目录",
+      status: hasLegacy ? "warn" : "pass",
+      summary: `${formatBytes(worktreeBytes)} · ${APP_PATHS.worktreesDir}`,
+      detail: hasLegacy
+        ? `检测到旧位置 ${legacyWorktrees}；旧 Worktree 仍可通过会话打开，但不会出现在批量清理列表。`
+        : `默认工作区：${APP_PATHS.defaultWorkspace}`,
+    });
+  } catch (err) {
+    add({
+      id: "worktrees",
+      category: "系统资源",
+      label: "Worktree 目录",
+      status: "warn",
+      summary: `无法统计：${err instanceof Error ? err.message : String(err)}`,
+      detail: APP_PATHS.worktreesDir,
+    });
+  }
+
   const settings = store.get();
   add({
     id: "model",
@@ -420,7 +469,7 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
     detail: `自定义服务 ${settings.providers.length} 个 · 环境变量 ${Object.keys(settings.env).length} 个`,
   });
 
-  const logsDir = path.join(store.userDataDir, "logs");
+  const logsDir = APP_PATHS.logsDir;
   let logCount = 0;
   try {
     logCount = (await fsp.readdir(logsDir)).length;
@@ -441,8 +490,8 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
 
 function ompVersion(): string {
   try {
-    const pkgPath = IS_DEV
-      ? path.join(APP_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "package.json")
+    const pkgPath = !app.isPackaged
+      ? path.join(SOURCE_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "package.json")
       : firstExisting(ompCliCandidates().map((cli) => path.join(path.dirname(path.dirname(cli)), "package.json")));
     const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8")) as { version?: string };
     return pkg.version ?? "unknown";
@@ -474,7 +523,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
     approvalMode: settings.approvalMode,
     env: settings.env,
     paths: kernelPaths(),
-    logDir: path.join(store.userDataDir, "logs"),
+    logDir: APP_PATHS.logsDir,
   });
   kernel.on("frame", (frame: unknown) => {
     if (kernels.get(key) !== kernel) return;
@@ -524,14 +573,19 @@ function registerIpc(): void {
       name: "PiBuddy",
       version: app.getVersion(),
       ompVersion: ompVersion(),
+      variant: APP_PATHS.variant,
+      profileName: APP_PATHS.profileName,
+      configFile: APP_PATHS.configFile,
       ompRoot: store.ompRoot,
       agentDir: store.agentDir,
       userDataDir: store.userDataDir,
+      worktreesDir: APP_PATHS.worktreesDir,
+      workspaceRoot: APP_PATHS.workspaceRoot,
       packaged: app.isPackaged,
       platform: process.platform,
       username: os.userInfo().username,
       electronVersion: process.versions.electron,
-      logsDir: path.join(store.userDataDir, "logs"),
+      logsDir: APP_PATHS.logsDir,
     }),
   );
 
@@ -827,7 +881,7 @@ function registerIpc(): void {
       if (name === "." || name === ".." || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) {
         return fail("该名称为系统保留名，请换一个");
       }
-      const base = path.join(app.getPath("documents"), "PiBuddyWorkspaces");
+      const base = APP_PATHS.workspaceRoot;
       const folder = path.resolve(base, name);
       if (!folder.startsWith(path.resolve(base))) return fail("无效的分组路径");
       fs.mkdirSync(folder, { recursive: true });
@@ -1146,9 +1200,10 @@ function createWindow(): void {
     },
   });
 
-  const devUrl = IS_DEV ? process.env.PIBUDDY_DEV_URL : undefined;
+  const devUrl = resolveDevUrl();
   const devOrigin = devUrl ? new URL(devUrl).origin : "";
-  const entryFileUrl = pathToFileURL(path.join(APP_ROOT, "dist", "index.html")).toString();
+  const entryFile = path.join(BUNDLE_ROOT, "renderer", "index.html");
+  const entryFileUrl = pathToFileURL(entryFile).toString();
   const isAllowedUrl = (target: string): boolean => {
     try {
       if (devUrl) return new URL(target).origin === devOrigin;
@@ -1177,7 +1232,7 @@ function createWindow(): void {
   if (devUrl) {
     void mainWindow.loadURL(devUrl);
   } else {
-    void mainWindow.loadFile(path.join(APP_ROOT, "dist", "index.html"));
+    void mainWindow.loadFile(entryFile);
   }
 }
 
@@ -1194,9 +1249,16 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    store = new SettingsStore(app.getPath("userData"), DEFAULT_WORKSPACE);
+    store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
     store.writeOmpConfig();
-    fs.mkdirSync(path.join(store.userDataDir, "logs"), { recursive: true });
+    fs.mkdirSync(APP_PATHS.logsDir, { recursive: true });
+    fs.mkdirSync(APP_PATHS.worktreesDir, { recursive: true });
+    fs.mkdirSync(APP_PATHS.workspaceRoot, { recursive: true });
+    // Only the managed default workspace is auto-created; user-picked workspaces are assumed to exist.
+    const defaultWorkspace = store.get().defaultWorkspace;
+    if (defaultWorkspace && path.resolve(defaultWorkspace) === path.resolve(APP_PATHS.defaultWorkspace)) {
+      fs.mkdirSync(APP_PATHS.defaultWorkspace, { recursive: true });
+    }
     statusStore = new SessionStatusStore(store.userDataDir);
     registerIpc();
     createWindow();

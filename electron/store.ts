@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { RESERVED_KERNEL_ENV } from "./omp/kernel";
 
 export interface CustomModelConfig {
   id: string;
@@ -112,7 +113,8 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
   const env: Record<string, string> = {};
   if (src.env && typeof src.env === "object") {
     for (const [key, value] of Object.entries(src.env)) {
-      if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && typeof value === "string" && value.length > 0) env[key] = value;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || RESERVED_KERNEL_ENV[key.toUpperCase()]) continue;
+      if (typeof value === "string" && value.length > 0) env[key] = value;
     }
   }
   return {

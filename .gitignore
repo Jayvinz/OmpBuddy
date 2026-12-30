@@ -1,7 +1,5 @@
 node_modules/
-dist/
-dist-electron/
+out/
 .tmp/
-.dev-data/
 release/
 *.log

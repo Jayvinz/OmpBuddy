@@ -1,5 +1,5 @@
 /**
- * Runs under Bun next to the embedded omp sources (compiled to dist-electron/omp/settings-helper.js).
+ * Runs under Bun next to the embedded omp sources (compiled to out/<variant>/electron/omp/settings-helper.js).
  * Reads or edits PiBuddy's isolated omp config.yml through omp's own settings registry, so validation,
  * normalization, YAML layout and redaction stay identical to `omp config list/get/set/reset`.
  */
@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const MARKER = "__PIBUDDY_OMP_SETTINGS__";
+const MARKER = "__PB_OMP_SETTINGS__";
 
 interface HelperChange {
   key: string;

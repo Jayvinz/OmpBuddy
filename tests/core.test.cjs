@@ -4,9 +4,9 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { SettingsStore, normalizeSettings, renderModelsYml } = require("../dist-electron/store.js");
-const { renameSession } = require("../dist-electron/sessions.js");
-const { buildKernelEnv } = require("../dist-electron/omp/kernel.js");
+const { SettingsStore, normalizeSettings, renderModelsYml } = require("../out/debug/electron/store.js");
+const { renameSession } = require("../out/debug/electron/sessions.js");
+const { buildKernelEnv } = require("../out/debug/electron/omp/kernel.js");
 
 function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
@@ -42,8 +42,23 @@ test("SettingsStore recovers from backup when settings.json is corrupted", () =>
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test("normalizeSettings drops invalid env keys and keeps valid ones", () => {
-  const settings = normalizeSettings({ env: { GOOD_KEY: "v", "1BAD": "x", "BAD-KEY": "y" } });
+test("normalizeSettings drops invalid and reserved kernel env keys and keeps valid ones", () => {
+  const settings = normalizeSettings({
+    env: {
+      GOOD_KEY: "v",
+      "1BAD": "x",
+      "BAD-KEY": "y",
+      PI_CONFIG_ROOT: "/evil",
+      PI_CODING_AGENT_DIR: "/evil",
+      PI_PROFILE: "evil",
+      OMP_PROFILE: "evil",
+      PI_NO_PTY: "0",
+      pi_profile: "evil",
+      pi_config_root: "/evil",
+      omp_profile: "evil",
+      pi_no_pty: "0",
+    },
+  });
   assert.deepEqual(settings.env, { GOOD_KEY: "v" });
 });
 
@@ -91,26 +106,88 @@ test("renameSession rejects files outside the sessions directory", async () => {
   fs.rmSync(agentDir, { recursive: true, force: true });
 });
 
-test("buildKernelEnv isolates omp state from host env and user overrides", () => {
-  const prevProfile = process.env.OMP_PROFILE;
-  const prevRoot = process.env.PI_CONFIG_ROOT;
+test("buildKernelEnv isolates omp state from host env and reserved user overrides", () => {
+  const saved = {
+    OMP_PROFILE: process.env.OMP_PROFILE,
+    PI_PROFILE: process.env.PI_PROFILE,
+    PI_CONFIG_ROOT: process.env.PI_CONFIG_ROOT,
+    PI_CONFIG_DIR: process.env.PI_CONFIG_DIR,
+    PB_HOME: process.env.PB_HOME,
+    HOST_NEUTRAL_KEY: process.env.HOST_NEUTRAL_KEY,
+  };
   process.env.OMP_PROFILE = "host";
+  process.env.PI_PROFILE = "host";
   process.env.PI_CONFIG_ROOT = "/host/omp";
+  process.env.PI_CONFIG_DIR = "/host/dir";
+  process.env.PB_HOME = "/host/pb";
+  process.env.HOST_NEUTRAL_KEY = "keep";
   try {
     const env = buildKernelEnv({
       ompRoot: "/app/omp",
       agentDir: "/app/omp/agent",
-      env: { PI_CONFIG_ROOT: "/evil", PI_CODING_AGENT_DIR: "/evil", CUSTOM_KEY: "ok" },
+      env: {
+        PI_CONFIG_ROOT: "/evil",
+        PI_CODING_AGENT_DIR: "/evil",
+        PI_CONFIG_DIR: "/evil",
+        PI_PROFILE: "evil",
+        OMP_PROFILE: "evil",
+        PI_NO_PTY: "0",
+        PB_HOME: "/evil",
+        CUSTOM_KEY: "ok",
+      },
     });
     assert.equal(env.OMP_PROFILE, undefined);
+    assert.equal(env.PI_PROFILE, undefined);
+    assert.equal(env.PI_CONFIG_DIR, undefined);
+    assert.equal(env.PB_HOME, undefined);
     assert.equal(env.PI_CONFIG_ROOT, "/app/omp");
     assert.equal(env.PI_CODING_AGENT_DIR, "/app/omp/agent");
     assert.equal(env.PI_NO_PTY, "1");
+    assert.equal(env.HOST_NEUTRAL_KEY, "keep");
     assert.equal(env.CUSTOM_KEY, "ok");
   } finally {
-    if (prevProfile === undefined) delete process.env.OMP_PROFILE;
-    else process.env.OMP_PROFILE = prevProfile;
-    if (prevRoot === undefined) delete process.env.PI_CONFIG_ROOT;
-    else process.env.PI_CONFIG_ROOT = prevRoot;
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("buildKernelEnv filters reserved keys case-insensitively on Windows env names", () => {
+  const keys = ["pi_profile", "pi_config_dir", "omp_profile", "pb_home"];
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  for (const key of keys) process.env[key] = "host-lower";
+  try {
+    const env = buildKernelEnv({
+      ompRoot: "/app/omp",
+      agentDir: "/app/omp/agent",
+      env: {
+        pi_profile: "evil",
+        pi_config_dir: "evil",
+        omp_profile: "evil",
+        pi_no_pty: "0",
+        pi_config_root: "/evil",
+        pi_coding_agent_dir: "/evil",
+        pb_home: "/evil",
+        CUSTOM_KEY: "ok",
+      },
+    });
+    const byUpper = new Map();
+    for (const [key, value] of Object.entries(env)) {
+      const upper = key.toUpperCase();
+      byUpper.set(upper, [...(byUpper.get(upper) ?? []), value]);
+    }
+    for (const forbidden of ["PI_PROFILE", "OMP_PROFILE", "PI_CONFIG_DIR", "PB_HOME"]) {
+      assert.equal(byUpper.has(forbidden), false, `${forbidden} leaked`);
+    }
+    assert.deepEqual(byUpper.get("PI_CONFIG_ROOT"), ["/app/omp"]);
+    assert.deepEqual(byUpper.get("PI_CODING_AGENT_DIR"), ["/app/omp/agent"]);
+    assert.deepEqual(byUpper.get("PI_NO_PTY"), ["1"]);
+    assert.equal(env.CUSTOM_KEY, "ok");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   }
 });
