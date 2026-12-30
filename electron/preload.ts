@@ -84,6 +84,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
   addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("pibuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),
+  generateTaskDir: () => ipcRenderer.invoke("pibuddy:workspaces:generate-task-dir"),
+  discardTaskDir: (target: string) => ipcRenderer.invoke("pibuddy:workspaces:discard-task-dir", target),
   pickFiles: () => ipcRenderer.invoke("pibuddy:files:pick"),
   captureScreen: () => ipcRenderer.invoke("pibuddy:capture-screen"),
   listCapabilities: (workspace: string) => ipcRenderer.invoke("pibuddy:capabilities:list", workspace),
@@ -107,6 +109,7 @@ contextBridge.exposeInMainWorld("pibuddy", {
   openExternal: (url: string) => ipcRenderer.invoke("pibuddy:open-external", url),
   windowControl: (action: "minimize" | "toggle-maximize" | "close" | "quit") =>
     ipcRenderer.invoke("pibuddy:window-control", action),
+  setModalOpen: (open: boolean) => ipcRenderer.invoke("pibuddy:modal-open", open),
   editCommand: (command: string) => ipcRenderer.invoke("pibuddy:edit-command", command),
   diagnostics: () => ipcRenderer.invoke("pibuddy:diagnostics"),
   resourceMonitor: () => ipcRenderer.invoke("pibuddy:resource-monitor"),

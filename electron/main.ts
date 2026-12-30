@@ -68,6 +68,7 @@ import {
   type SessionWorktreeMeta,
 } from "./sessions";
 import { resolveAppPaths, resolveVariant } from "./paths";
+import { createTaskDir, discardTaskDir } from "./task-workspace";
 import {
   normalizeSettings,
   sameWorkspacePath,
@@ -127,6 +128,10 @@ function resolveDevUrl(): string | undefined {
   console.warn("[pibuddy] 忽略非本机的 PB_DEV_URL");
   return undefined;
 }
+
+const TITLEBAR_OVERLAY = { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 };
+// Native caption buttons paint above web content; transparent colors let modal backdrops cover them.
+const TITLEBAR_OVERLAY_HIDDEN = { color: "#00000000", symbolColor: "#00000000", height: 30 };
 
 let store: SettingsStore;
 let statusStore: SessionStatusStore;
@@ -1265,6 +1270,30 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("pibuddy:workspaces:generate-task-dir", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const root = store.get().defaultWorkspace;
+      if (!root || !path.isAbsolute(root)) return fail("默认工作区未配置");
+      return ok(await createTaskDir(root));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:workspaces:discard-task-dir", async (event, target: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const root = store.get().defaultWorkspace;
+      if (!root || !path.isAbsolute(root)) return fail("默认工作区未配置");
+      if (typeof target !== "string" || !target.trim()) return fail("无效的任务文件夹路径");
+      await discardTaskDir(root, target);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("pibuddy:capabilities:list", async (_event, workspace?: string) => {
     try {
       return ok(await listCapabilities(capabilityDeps(typeof workspace === "string" ? workspace : undefined)));
@@ -1863,6 +1892,13 @@ function registerIpc(): void {
     return ok(null);
   });
 
+  ipcMain.handle("pibuddy:modal-open", (event, open: boolean) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return fail("window not found");
+    win.setTitleBarOverlay(open ? TITLEBAR_OVERLAY_HIDDEN : TITLEBAR_OVERLAY);
+    return ok(null);
+  });
+
   ipcMain.handle("pibuddy:edit-command", (event, action: EditCommand) => {
     const contents = event.sender;
     switch (action) {
@@ -1926,7 +1962,7 @@ function createWindow(): void {
     backgroundColor: "#ffffff",
     title: "PiBuddy",
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 },
+    titleBarOverlay: TITLEBAR_OVERLAY,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
