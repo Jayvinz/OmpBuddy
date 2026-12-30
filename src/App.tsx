@@ -23,7 +23,6 @@ import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { CapabilitiesView, type CapabilityTab } from "./components/CapabilitiesView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
-import { SessionsView } from "./components/Views";
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { buildContextUsageDetails } from "./lib/contextUsage";
@@ -3377,7 +3376,6 @@ export default function App() {
                 onSelectModel={selectModel}
                 queryModels={queryModels}
                 onOpenSettings={openSettings}
-                onOpenLibrary={() => setView("sessions")}
                 onOpenCapabilities={(tab) => {
                   setCapabilitiesTab(tab);
                   setView("skills");
@@ -3492,7 +3490,6 @@ export default function App() {
                   queryModels={queryModels}
                   onSelectModel={selectModel}
                   onOpenSettings={openSettings}
-                  onOpenLibrary={() => setView("sessions")}
                   onOpenCapabilities={(tab) => {
                     setCapabilitiesTab(tab);
                     setView("skills");
@@ -3502,7 +3499,7 @@ export default function App() {
                 />
               </ChatView>
             )
-          ) : view === "skills" ? (
+          ) : (
             <CapabilitiesView
               workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
               snapshot={capabilities}
@@ -3520,14 +3517,6 @@ export default function App() {
                 )
               }
               onToast={pushToast}
-            />
-          ) : (
-            <SessionsView
-              sessions={sessions}
-              appInfo={appInfo}
-              onOpenPath={(p) => void api.openPath(p)}
-              onOpenSession={(info) => void openSession(info)}
-              onRefresh={() => void refreshSessions()}
             />
           )}
         </main>
