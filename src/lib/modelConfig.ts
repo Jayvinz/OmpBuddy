@@ -8,8 +8,7 @@ export function envEntriesToRecord(entries: EnvEntry[]): Record<string, string> 
   const env: Record<string, string> = {};
   for (const entry of entries) {
     const key = entry.key.trim();
-    const value = entry.value.trim();
-    if (key && value) env[key] = value;
+    if (key && entry.value.trim()) env[key] = entry.value;
   }
   return env;
 }

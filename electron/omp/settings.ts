@@ -143,3 +143,15 @@ export function listOmpSettings(opts: OmpSettingsOptions): Promise<OmpSettingsSn
 export function applyOmpSettings(opts: OmpSettingsOptions, changes: OmpSettingChange[]): Promise<OmpSettingsSnapshot> {
   return serialize(() => runHelper(opts, { action: "apply", cwd: opts.cwd, agentDir: opts.agentDir, changes }));
 }
+
+export function validateOmpSettings(opts: OmpSettingsOptions, changes: OmpSettingChange[]): Promise<OmpSettingsSnapshot> {
+  return serialize(() => runHelper(opts, { action: "validate", cwd: opts.cwd, agentDir: opts.agentDir, changes }));
+}
+
+export function setOmpModelRole(
+  opts: OmpSettingsOptions,
+  role: string,
+  value: string | null,
+): Promise<OmpSettingsSnapshot> {
+  return serialize(() => runHelper(opts, { action: "model-role", cwd: opts.cwd, agentDir: opts.agentDir, role, value }));
+}

@@ -3314,7 +3314,7 @@ export default function App() {
                 settings={settings}
                 commands={commands}
                 kernelState={kernelState}
-                approvalMode={settings?.approvalMode ?? "yolo"}
+                approvalMode={settings?.approvalMode ?? "write"}
                 currentModel={chatModel}
                 defaultModelId={defaultModel}
                 modelLabel={newTaskModelLabel}
@@ -3446,7 +3446,7 @@ export default function App() {
                   model={chatModel}
                   commands={commands}
                   customProviderIds={customProviderIds}
-                  approvalMode={settings?.approvalMode ?? "yolo"}
+                  approvalMode={settings?.approvalMode ?? "write"}
                   onApprovalChange={changeApproval}
                   capabilities={capabilities}
                   askMode={kernelState?.planModeEnabled === true}

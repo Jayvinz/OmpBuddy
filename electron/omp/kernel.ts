@@ -36,6 +36,8 @@ export const RESERVED_KERNEL_ENV: Record<string, true> = {
   PI_PROFILE: true,
   OMP_PROFILE: true,
   PI_NO_PTY: true,
+  NODE_OPTIONS: true,
+  ELECTRON_RUN_AS_NODE: true,
 };
 
 function buildIsolatedOmpEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {

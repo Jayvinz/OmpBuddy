@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Eye, EyeOff, FlaskConical, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api, unwrap } from "../bridge";
+import { envEntriesToRecord } from "../lib/modelConfig";
 import type {
   AppInfo,
   CustomModelConfig,
@@ -38,6 +39,8 @@ const RESERVED_ENV_NAMES: Record<string, true> = {
   PI_PROFILE: true,
   OMP_PROFILE: true,
   PI_NO_PTY: true,
+  NODE_OPTIONS: true,
+  ELECTRON_RUN_AS_NODE: true,
 };
 
 type CredentialMode = "key" | "env" | "command" | "none" | "oauth";
@@ -147,6 +150,7 @@ interface ModelsSettingsPanelProps {
   refreshTick?: number;
   onDefaultModelChange: (selector: string) => void;
   onSelectSection: (section: "omp:model" | "omp:providers") => void;
+  onDisabledProvidersChange?: (providers: string[]) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onErrorsChange: (errors: string[]) => void;
 }
@@ -162,6 +166,7 @@ export function ModelsSettingsPanel({
   refreshTick = 0,
   onDefaultModelChange,
   onSelectSection,
+  onDisabledProvidersChange,
   onToast,
   onErrorsChange,
 }: ModelsSettingsPanelProps) {
@@ -181,7 +186,7 @@ export function ModelsSettingsPanel({
     setCatalogLoading(true);
     setCatalogError("");
     try {
-      const result = await unwrap(api.runOmpModels({ mode: refresh ? "refresh" : "list" }));
+      const result = await unwrap(api.runOmpModels({ mode: refresh ? "refresh" : "list", workspace }));
       setCatalog(result);
       setCatalogError(result.ok ? "" : (result.message ?? "omp models 执行失败"));
     } catch (err) {
@@ -193,7 +198,8 @@ export function ModelsSettingsPanel({
 
   useEffect(() => {
     void loadCatalog(false);
-  }, [refreshTick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshTick, workspace]);
 
   useEffect(() => {
     let canceled = false;
@@ -328,7 +334,7 @@ export function ModelsSettingsPanel({
     else updateProvider(index, { auth: undefined, apiKey: provider.apiKey ?? "" });
   };
 
-  const setDisabled = async (id: string, disabled: boolean) => {
+  const setDisabled = (id: string, disabled: boolean) => {
     if (disabled && defaultModel.startsWith(`${id}/`)) {
       onToast("warning", `默认模型 ${defaultModel} 属于 ${id}，请先更换默认模型并保存后再停用`, "无法停用");
       return;
@@ -336,14 +342,8 @@ export function ModelsSettingsPanel({
     const next = disabled
       ? [...new Set([...disabledProviders, id])]
       : disabledProviders.filter((item) => item !== id);
-    try {
-      await unwrap(api.applyOmpSettings(workspace, [{ key: "disabledProviders", value: next }]));
-      setDisabledProviders(next);
-      onToast("success", disabled ? `已停用 ${id}` : `已启用 ${id}`, "模型服务");
-      void loadCatalog(false);
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "更新失败");
-    }
+    setDisabledProviders(next);
+    onDisabledProvidersChange?.(next);
   };
 
   const runTest = async () => {
@@ -352,7 +352,13 @@ export function ModelsSettingsPanel({
     setTestResult(null);
     try {
       const result = await unwrap(
-        api.runOmpModels({ mode: "test", providers: [selected], targetProvider: selected.id.trim() || undefined }),
+        api.runOmpModels({
+          mode: "test",
+          providers: [selected],
+          targetProvider: selected.id.trim() || undefined,
+          workspace,
+          env: envEntriesToRecord(envEntries),
+        }),
       );
       setTestResult(result);
       const valid = result.ok && !result.configInvalid;

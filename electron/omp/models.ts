@@ -12,6 +12,8 @@ export interface OmpModelsRunRequest {
   providers?: CustomProvider[];
   targetProvider?: string;
   timeoutMs?: number;
+  workspace?: string;
+  env?: Record<string, string>;
 }
 
 export interface OmpModelRow {
@@ -195,7 +197,7 @@ export function resolveProbeApiKey(
   apiKey: string | undefined,
   auth: string | undefined,
   env: Record<string, string | undefined>,
-): { key?: string; skipped?: boolean } {
+): { key?: string; skipped?: boolean; missingEnv?: string } {
   if (auth === "none") return {};
   const value = apiKey?.trim();
   if (!value) return {};
@@ -203,6 +205,7 @@ export function resolveProbeApiKey(
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
     const fromEnv = env[value];
     if (fromEnv && fromEnv.trim()) return { key: fromEnv.trim() };
+    return { missingEnv: value };
   }
   return { key: value };
 }
@@ -275,6 +278,14 @@ export async function probeProviderEndpoint(
       status: "skipped",
       latencyMs: 0,
       message: "命令型凭据（!command）不会在测试连接中执行，仅完成了配置校验",
+    };
+  }
+  if (resolved.missingEnv) {
+    return {
+      status: "failed",
+      latencyMs: 0,
+      errorKind: "auth",
+      message: `环境变量 ${resolved.missingEnv} 未设置或为空`,
     };
   }
   const headers: Record<string, string> = { ...(provider.headers ?? {}) };
