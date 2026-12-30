@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { api, unwrap } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
@@ -56,6 +63,16 @@ import type {
 } from "./types";
 
 type KernelStatus = "idle" | "starting" | "ready" | "error";
+
+const SIDEBAR_EXPANDED_WIDTH = 196;
+const SIDEBAR_MIN_WIDTH = 168;
+const SIDEBAR_MAX_WIDTH = 252;
+const SIDEBAR_COLLAPSE_THRESHOLD = 120;
+const SIDEBAR_EXPAND_THRESHOLD = 150;
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
+}
 
 interface GroupDialogState {
   mode: "create" | "rename";
@@ -210,6 +227,13 @@ export default function App() {
   const [input, setInput] = useState("");
   const [newTaskAttachments, setNewTaskAttachments] = useState<DraftAttachment[]>([]);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const raw = window.localStorage.getItem("pibuddy:sidebarWidth");
+    if (!raw) return SIDEBAR_EXPANDED_WIDTH;
+    const saved = Number(raw);
+    return Number.isFinite(saved) ? clampSidebarWidth(saved) : SIDEBAR_EXPANDED_WIDTH;
+  });
+  const [sidebarResizing, setSidebarResizing] = useState(false);
   const [sidebarSearch, setSidebarSearch] = useState(false);
   const [sessionFilter, setSessionFilter] = useState<SessionFilterState>({ status: null, date: null });
   const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
@@ -1977,6 +2001,67 @@ export default function App() {
     setSettingsOpen(true);
   }, []);
 
+  const handleSidebarResizeStart = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = sidebarWidth;
+      const previousUserSelect = document.body.style.userSelect;
+      const previousCursor = document.body.style.cursor;
+      let collapsed = false;
+      let latestWidth = startWidth;
+      setSidebarResizing(true);
+      document.body.style.userSelect = "none";
+      document.body.style.cursor = "col-resize";
+      const finish = (commit: boolean) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        document.body.style.userSelect = previousUserSelect;
+        document.body.style.cursor = previousCursor;
+        setSidebarResizing(false);
+        if (!commit) return;
+        if (collapsed) {
+          setSidebarVisible(false);
+          return;
+        }
+        setSidebarVisible(true);
+        setSidebarWidth(latestWidth);
+        window.localStorage.setItem("pibuddy:sidebarWidth", String(latestWidth));
+      };
+      const applyWidth = (clientX: number) => {
+        const raw = startWidth + clientX - startX;
+        if (collapsed) {
+          if (raw > SIDEBAR_EXPAND_THRESHOLD) {
+            collapsed = false;
+            latestWidth = clampSidebarWidth(raw);
+            setSidebarVisible(true);
+            setSidebarWidth(latestWidth);
+          }
+          return;
+        }
+        if (raw < SIDEBAR_COLLAPSE_THRESHOLD) {
+          collapsed = true;
+          setSidebarVisible(false);
+          return;
+        }
+        latestWidth = clampSidebarWidth(raw);
+        setSidebarWidth(latestWidth);
+      };
+      const onMove = (moveEvent: PointerEvent) => applyWidth(moveEvent.clientX);
+      const onUp = (upEvent: PointerEvent) => {
+        applyWidth(upEvent.clientX);
+        finish(true);
+      };
+      const onCancel = () => finish(false);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+    },
+    [sidebarWidth],
+  );
+
   const openSearch = useCallback(() => {
     setSidebarVisible(true);
     setSidebarSearch(true);
@@ -2053,7 +2138,7 @@ export default function App() {
       : [];
 
   return (
-    <div className="app">
+    <div className="app" style={{ "--wb-sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
       <TitleBar
         sidebarVisible={sidebarVisible}
         filter={sessionFilter}
@@ -2098,6 +2183,22 @@ export default function App() {
             onSetView={setView}
             onOpenSettings={openSettings}
             onOpenAbout={() => openSettings("about")}
+          />
+        )}
+        {sidebarVisible && (
+          <div
+            className={`sidebar-resizer${sidebarResizing ? " is-dragging" : ""}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整侧边栏宽度"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            onPointerDown={handleSidebarResizeStart}
+            onDoubleClick={() => {
+              setSidebarWidth(SIDEBAR_EXPANDED_WIDTH);
+              window.localStorage.setItem("pibuddy:sidebarWidth", String(SIDEBAR_EXPANDED_WIDTH));
+            }}
           />
         )}
         <main className="main-area">
