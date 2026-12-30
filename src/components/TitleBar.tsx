@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { Check, Filter, PanelLeft, PanelLeftOpen, Search, SquarePen } from "lucide-react";
-import { api, unwrap } from "../bridge";
+import { api } from "../bridge";
 import type {
   EditCommand,
   SessionFilterDate,
@@ -26,7 +26,6 @@ interface TitleBarProps {
 }
 
 type MenuId = "edit" | "window" | "help" | "about";
-type UpdateState = "idle" | "checking" | "available";
 
 interface MenuEntry {
   id: string;
@@ -111,8 +110,6 @@ export function TitleBar({
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [filterOpen, setFilterOpen] = useState(false);
   const [mnemonicsVisible, setMnemonicsVisible] = useState(false);
-  const [updateState, setUpdateState] = useState<UpdateState>("idle");
-  const [updateUrl, setUpdateUrl] = useState("");
 
   const rootRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -187,30 +184,6 @@ export function TitleBar({
     else capturedFocusRef.current = null;
   };
 
-  const handleUpdateClick = async () => {
-    if (updateState === "checking") return;
-    if (updateState === "available") {
-      if (updateUrl) void api.openExternal(updateUrl);
-      else onToast("info", "请前往 GitHub Releases 页面下载新版本", "检查更新");
-      return;
-    }
-    setUpdateState("checking");
-    try {
-      const result = await unwrap(api.checkForUpdates());
-      if (result.updateAvailable) {
-        setUpdateState("available");
-        setUpdateUrl(result.url ?? "");
-        onToast("info", `发现新版本 v${result.latestVersion}，点击“下载更新”打开下载页面`, "检查更新");
-      } else {
-        setUpdateState("idle");
-        onToast("success", `当前已是最新版本（v${result.currentVersion}）`, "检查更新");
-      }
-    } catch (err) {
-      setUpdateState("idle");
-      onToast("error", err instanceof Error ? err.message : String(err), "检查更新失败");
-    }
-  };
-
   const menus: MenuDefinition[] = [
     {
       id: "edit",
@@ -267,17 +240,6 @@ export function TitleBar({
       label: "关于(&&A)",
       items: [
         { id: "about", label: "关于 PiBuddy", action: onOpenAbout },
-        {
-          id: "checkForUpdates",
-          label:
-            updateState === "checking"
-              ? "正在检查更新..."
-              : updateState === "available"
-                ? "下载更新"
-                : "检查更新...",
-          disabled: updateState === "checking",
-          action: () => void handleUpdateClick(),
-        },
         { id: "app-separator", label: "", divider: true },
         { id: "quit", label: "退出 PiBuddy", accelerator: "Alt+F4", action: () => void api.windowControl("quit") },
       ],

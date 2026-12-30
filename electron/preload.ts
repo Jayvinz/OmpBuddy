@@ -47,7 +47,6 @@ contextBridge.exposeInMainWorld("pibuddy", {
   windowControl: (action: "minimize" | "toggle-maximize" | "close" | "quit") =>
     ipcRenderer.invoke("pibuddy:window-control", action),
   editCommand: (command: string) => ipcRenderer.invoke("pibuddy:edit-command", command),
-  checkForUpdates: () => ipcRenderer.invoke("pibuddy:updates:check"),
   diagnostics: () => ipcRenderer.invoke("pibuddy:diagnostics"),
   resourceMonitor: () => ipcRenderer.invoke("pibuddy:resource-monitor"),
   writeClipboard: (text: string) => ipcRenderer.invoke("pibuddy:clipboard:write", text),

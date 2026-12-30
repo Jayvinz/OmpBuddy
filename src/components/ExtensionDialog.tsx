@@ -139,7 +139,9 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
             })}
             {checkbox && (
               <div className="dialog-hint">
-                已选择 {checked.size} 项，点击底部操作项完成{markableCount < options.length ? "选择" : ""}。
+                {markableCount < options.length
+                  ? `已选择 ${checked.size} 项，点击底部操作项完成选择。`
+                  : "点击选项继续。"}
               </div>
             )}
           </div>

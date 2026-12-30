@@ -10,7 +10,7 @@ import { Sidebar, type ViewMode } from "./components/Sidebar";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
-import { AssistantView, AutomationsView, DiscoverView, LibraryView, SkillsView } from "./components/Views";
+import { SessionsView, SkillsView } from "./components/Views";
 import { deriveTitle, isRecord, normalizeRawMessage, toUiMessage } from "./lib/messages";
 import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
 import type {
@@ -199,7 +199,6 @@ export default function App() {
   const [newTaskWorkspace, setNewTaskWorkspace] = useState<string | null>(null);
   const [newTaskAsk, setNewTaskAsk] = useState(false);
   const [assets, setAssets] = useState<AgentAssets | null>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupBusy, setGroupBusy] = useState(false);
 
@@ -266,7 +265,6 @@ export default function App() {
   }, []);
 
   const pushToast = useCallback((kind: Toast["kind"], message: string, title?: string) => {
-    if (kind === "error" || kind === "warning") setUnreadCount((c) => Math.min(c + 1, 99));
     const id = ++toastSeqRef.current;
     setToasts((prev) => [...prev.slice(-3), { id, kind, message, title }]);
     window.setTimeout(() => {
@@ -1808,13 +1806,8 @@ export default function App() {
             view={view}
             isNewTask={isNewTaskView}
             running={running}
-            unreadCount={unreadCount}
             searchOpen={sidebarSearch}
             filter={sessionFilter}
-            onBell={() => {
-              setUnreadCount(0);
-              pushToast("info", unreadCount > 0 ? "通知已清除" : "暂无新通知");
-            }}
             onCloseSearch={() => setSidebarSearch(false)}
             onNewTask={(ws) => startNewTask(ws)}
             onOpenSession={(info) => void openSession(info)}
@@ -1831,7 +1824,6 @@ export default function App() {
             onSetView={setView}
             onOpenSettings={openSettings}
             onOpenAbout={() => openSettings("about")}
-            onOpenExternal={(url) => void api.openExternal(url)}
           />
         )}
         <main className="main-area">
@@ -1863,7 +1855,7 @@ export default function App() {
                 onSelectModel={selectModel}
                 queryModels={queryModels}
                 onOpenSettings={openSettings}
-                onOpenLibrary={() => setView("library")}
+                onOpenLibrary={() => setView("sessions")}
                 onOpenSkillsView={() => {
                   setView("skills");
                   void refreshAssets();
@@ -1921,7 +1913,7 @@ export default function App() {
                   queryModels={queryModels}
                   onSelectModel={selectModel}
                   onOpenSettings={openSettings}
-                  onOpenLibrary={() => setView("library")}
+                  onOpenLibrary={() => setView("sessions")}
                   onOpenSkillsView={() => {
                     setView("skills");
                     void refreshAssets();
@@ -1930,41 +1922,20 @@ export default function App() {
                 />
               </ChatView>
             )
-          ) : view === "assistant" ? (
-            <AssistantView
-              state={kernelState}
-              onOpenSettings={openSettings}
-              onPromptSuggestion={(text) => {
-                if (!isNewTaskViewRef.current) startNewTask();
-                setNewTaskInput(text);
-                setView("chat");
-              }}
-            />
           ) : view === "skills" ? (
             <SkillsView
               commands={commands}
               appInfo={appInfo}
               onOpenPath={(p) => void api.openPath(p)}
-              onOpenExternal={(url) => void api.openExternal(url)}
               onInsertCommand={handleInsertCommand}
             />
-          ) : view === "automations" ? (
-            <AutomationsView state={kernelState} onInsertCommand={handleInsertCommand} />
-          ) : view === "library" ? (
-            <LibraryView
+          ) : (
+            <SessionsView
               sessions={sessions}
               appInfo={appInfo}
               onOpenPath={(p) => void api.openPath(p)}
-              onOpenExternal={(url) => void api.openExternal(url)}
               onOpenSession={(info) => void openSession(info)}
               onRefresh={() => void refreshSessions()}
-            />
-          ) : (
-            <DiscoverView
-              appInfo={appInfo}
-              onOpenPath={(p) => void api.openPath(p)}
-              onOpenExternal={(url) => void api.openExternal(url)}
-              onOpenSettings={openSettings}
             />
           )}
         </main>

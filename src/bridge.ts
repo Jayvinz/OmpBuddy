@@ -14,7 +14,6 @@ import type {
   SessionStatus,
   SessionWorktreeMeta,
   Settings,
-  UpdateCheckResult,
   WorktreeCleanupCriteria,
   WorktreeCleanupPreview,
   WorktreeCleanupResult,
@@ -84,7 +83,6 @@ export interface PiBuddyApi {
   openExternal(url: string): Promise<IpcResult<null>>;
   windowControl(action: "minimize" | "toggle-maximize" | "close" | "quit"): Promise<IpcResult<null>>;
   editCommand(command: EditCommand): Promise<IpcResult<null>>;
-  checkForUpdates(): Promise<IpcResult<UpdateCheckResult>>;
   diagnostics(): Promise<IpcResult<DiagnosticsReport>>;
   resourceMonitor(): Promise<IpcResult<ResourceSnapshot>>;
   writeClipboard(text: string): Promise<IpcResult<null>>;

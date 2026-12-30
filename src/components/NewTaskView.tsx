@@ -23,12 +23,10 @@ import {
   GitFork,
   Info,
   Loader2,
-  Mic,
   MoreHorizontal,
   PanelRight,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -387,20 +385,6 @@ export function NewTaskView({
     window.setTimeout(() => setRefreshSpin(false), 450);
   };
 
-  const polishPrompt = () => {
-    const raw = input.trim();
-    if (!raw) return;
-    if (raw.includes("\n\n要求：")) {
-      onToast("info", "提示词已经包含任务要求");
-      return;
-    }
-    onInputChange(
-      `${raw}\n\n要求：\n1. 先理解需求与当前上下文，必要时先阅读相关文件\n2. 给出简要计划后直接实施\n3. 完成后运行相关验证并汇报结果`,
-    );
-    onToast("success", "已为任务补充执行要求", "提示词整理");
-    requestAnimationFrame(() => textareaRef.current?.focus());
-  };
-
   const selectGroup = (ws: string | null) => {
     onSelectWorkspace(ws);
     setGroupOpen(false);
@@ -589,7 +573,7 @@ export function NewTaskView({
                         ref={textareaRef}
                         className="nt-textarea"
                         value={input}
-                        placeholder="今天帮你做些什么？@ 添加上下文，/调用技能与指令"
+                        placeholder="今天帮你做些什么？/ 调用技能与指令"
                         onChange={(e) => onInputChange(e.target.value)}
                         onFocus={() => setFocused(true)}
                         onBlur={() => setFocused(false)}
@@ -616,16 +600,6 @@ export function NewTaskView({
                         </div>
 
                         <div className="nt-toolbar-right">
-                          {input.trim().length > 0 && (
-                            <button
-                              type="button"
-                              className="nt-icon-btn"
-                              title="整理提示词"
-                              onClick={polishPrompt}
-                            >
-                              <Sparkles size={17} />
-                            </button>
-                          )}
                           <button
                             type="button"
                             className={`nt-model-chip ${modelOpen ? "is-open" : ""}`}
@@ -635,14 +609,6 @@ export function NewTaskView({
                             <Cpu size={16} />
                             <span className="nt-model-label">{modelLabel}</span>
                             <ChevronDown size={13} className="nt-model-chevron" />
-                          </button>
-                          <button
-                            type="button"
-                            className="nt-icon-btn"
-                            title="语音输入"
-                            onClick={() => onToast("info", "omp 语音输入需要先配置 STT，可在设置中通过环境变量开启。")}
-                          >
-                            <Mic size={17} />
                           </button>
                           <button
                             type="button"
