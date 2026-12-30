@@ -24,7 +24,6 @@ import {
   Info,
   Loader2,
   MoreHorizontal,
-  PanelRight,
   PanelRightOpen,
   RefreshCw,
   Search,
@@ -62,6 +61,7 @@ import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
+import { SessionInfoPopover } from "./SessionInfoPopover";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 
 interface NewTaskViewProps {
@@ -528,9 +528,12 @@ export function NewTaskView({
           type="button"
           className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
           title="会话信息"
+          aria-haspopup="dialog"
+          aria-expanded={showInspector}
+          data-session-info-trigger
           onClick={onToggleInspector}
         >
-          <PanelRight size={17} />
+          <Info size={17} />
         </button>
         <button
           type="button"
@@ -540,6 +543,32 @@ export function NewTaskView({
         >
           <PanelRightOpen size={17} />
         </button>
+        <SessionInfoPopover open={showInspector} onClose={onToggleInspector}>
+          <div className="inspector-field">
+            <div className="inspector-label">工作区</div>
+            <div className="inspector-value" title={workspace ?? settings?.defaultWorkspace ?? ""}>
+              {workspace ?? settings?.defaultWorkspace ?? "—"}
+            </div>
+          </div>
+          <div className="inspector-field">
+            <div className="inspector-label">模型</div>
+            <div className="inspector-value">{modelLabel}</div>
+          </div>
+          <div className="inspector-field">
+            <div className="inspector-label">权限模式</div>
+            <div className="inspector-value">{approvalMode === "yolo" ? "允许完全访问" : "默认权限"}</div>
+          </div>
+          <div className="inspector-field">
+            <div className="inspector-label">模式</div>
+            <div className="inspector-value">{askMode ? "仅问答 Ask（映射 omp 计划模式）" : "默认模式"}</div>
+          </div>
+          <div className="inspector-field">
+            <div className="inspector-label">内核状态</div>
+            <div className="inspector-value">
+              {cliMode ? "启动后进入内嵌 CLI 终端" : kernelState?.model ? "已就绪" : "首次发送时启动"}
+            </div>
+          </div>
+        </SessionInfoPopover>
       </div>
 
       <div className="chat-main">
@@ -942,42 +971,6 @@ export function NewTaskView({
           </div>
         </div>
 
-        {showInspector && (
-          <aside className="inspector">
-            <div className="inspector-head">
-              <span>会话信息</span>
-              <button type="button" className="icon-plain" onClick={onToggleInspector}>
-                <X size={14} />
-              </button>
-            </div>
-            <div className="inspector-body">
-              <div className="inspector-field">
-                <div className="inspector-label">工作区</div>
-                <div className="inspector-value" title={workspace ?? settings?.defaultWorkspace ?? ""}>
-                  {workspace ?? settings?.defaultWorkspace ?? "—"}
-                </div>
-              </div>
-              <div className="inspector-field">
-                <div className="inspector-label">模型</div>
-                <div className="inspector-value">{modelLabel}</div>
-              </div>
-              <div className="inspector-field">
-                <div className="inspector-label">权限模式</div>
-                <div className="inspector-value">{approvalMode === "yolo" ? "允许完全访问" : "默认权限"}</div>
-              </div>
-              <div className="inspector-field">
-                <div className="inspector-label">模式</div>
-                <div className="inspector-value">{askMode ? "仅问答 Ask（映射 omp 计划模式）" : "默认模式"}</div>
-              </div>
-              <div className="inspector-field">
-                <div className="inspector-label">内核状态</div>
-                <div className="inspector-value">
-                  {cliMode ? "启动后进入内嵌 CLI 终端" : kernelState?.model ? "已就绪" : "首次发送时启动"}
-                </div>
-              </div>
-            </div>
-          </aside>
-        )}
       </div>
 
       <div className="new-task-disclaimer">内容由 AI 生成，请核实重要信息</div>

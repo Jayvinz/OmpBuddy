@@ -994,6 +994,7 @@ code,
 }
 
 .chat-header-actions {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -3060,31 +3061,37 @@ code,
   text-decoration: underline;
 }
 
-/* Inspector */
-.inspector {
-  width: 282px;
-  flex: none;
-  border-left: 1px solid var(--wb-border-subtle);
-  background: #fcfdfc;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+/* Session info popover */
+.session-info-popover {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 70;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  background: #fff;
+  border: 1px solid var(--wb-border);
+  border-radius: 12px;
+  box-shadow: var(--wb-shadow-lg);
+  overflow: hidden;
+  text-align: left;
 }
 
-.inspector-head {
+.session-info-popover-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 40px;
-  padding: 0 12px 0 16px;
+  height: 38px;
+  padding: 0 10px 0 14px;
   font-size: 13px;
   font-weight: 600;
   color: #2b382f;
   border-bottom: 1px solid var(--wb-border-subtle);
 }
 
-.inspector-body {
-  padding: 12px 16px 16px;
+.session-info-popover-body {
+  padding: 12px 14px 4px;
+  max-height: min(60vh, 420px);
   overflow-y: auto;
 }
 
@@ -4368,8 +4375,6 @@ code,
 .markdown table { border: 1px solid var(--wb-border); border-radius: 8px; }
 .markdown th, .markdown td { border-color: var(--wb-border); padding: 8px 12px; }
 .markdown th { background: #fff; font-weight: 600; }
-.inspector { background: #fcfcfc; }
-
 /* Conversation composer (chat view) */
 .chat-composer-area { padding: 0 24px 6px; }
 .composer-wrap { max-width: 784px; }

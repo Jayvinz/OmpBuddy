@@ -3075,21 +3075,13 @@ export default function App() {
   const toggleRightPanel = useCallback(() => {
     setRightPanelOpen((value) => {
       const next = !value;
-      if (next) setShowInspector(false);
       window.localStorage.setItem("pibuddy:rightPanelOpen", next ? "1" : "0");
       return next;
     });
   }, []);
 
   const toggleInspector = useCallback(() => {
-    setShowInspector((value) => {
-      const next = !value;
-      if (next) {
-        setRightPanelOpen(false);
-        window.localStorage.setItem("pibuddy:rightPanelOpen", "0");
-      }
-      return next;
-    });
+    setShowInspector((value) => !value);
   }, []);
 
   const updateRightPanelWidth = useCallback((width: number) => {
