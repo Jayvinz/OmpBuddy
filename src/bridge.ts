@@ -10,8 +10,10 @@ import type {
   OmpSettingsSnapshot,
   PickedFileItem,
   ResourceSnapshot,
+  SessionDeleteResult,
   SessionInfo,
   SessionStatus,
+  SessionSubagentTranscript,
   SessionWorktreeMeta,
   Settings,
   WorktreeCleanupCriteria,
@@ -44,7 +46,9 @@ export interface PiBuddyApi {
   ): Promise<IpcResult<{ snapshot: OmpSettingsSnapshot; settings: Settings }>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
   renameSession(file: string, title: string): Promise<IpcResult<string>>;
-  deleteSession(file: string): Promise<IpcResult<null>>;
+  deleteSession(file: string): Promise<IpcResult<SessionDeleteResult>>;
+  getSessionSubagents(file: string): Promise<IpcResult<SessionSubagentTranscript[]>>;
+  getSessionSubagentMessages(file: string): Promise<IpcResult<unknown[]>>;
   setSessionWorktree(meta: SessionWorktreeMeta): Promise<IpcResult<null>>;
   setSessionGroup(sessionId: string, groupCwd: string | null): Promise<IpcResult<null>>;
   gitInfo(workspace: string): Promise<IpcResult<GitInfo>>;

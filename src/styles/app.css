@@ -407,6 +407,32 @@ code,
   user-select: none;
 }
 
+.sidebar-resizer {
+  flex: none;
+  width: 6px;
+  margin: 0 -3px;
+  position: relative;
+  z-index: 20;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background 0.15s ease;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer.is-dragging::after {
+  background: rgba(20, 50, 30, 0.2);
+}
+
 .sidebar-head {
   display: flex;
   align-items: flex-start;
@@ -4666,4 +4692,331 @@ code,
 .topbar-field .settings-textarea {
   width: 100%;
   min-width: 0;
+}
+
+/* Subagent team dock + transcript panel (WorkBuddy team view) */
+.chat-shell {
+  flex-direction: row;
+}
+
+.chat-primary {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.subagent-dock {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 784px;
+  margin: 0 auto 10px;
+  color: var(--wb-text-primary);
+  font-size: 13px;
+}
+
+.subagent-dock-kicker {
+  margin: 0 0 6px;
+  color: #9a9a9a;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.subagent-dock-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #8f8f8f;
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  cursor: pointer;
+  transition: color 0.16s;
+}
+
+.subagent-dock-toggle:hover {
+  color: #333;
+}
+
+.subagent-dock-toggle-icon,
+.subagent-avatar {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #262626;
+  color: #fff;
+}
+
+.subagent-dock-toggle-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.subagent-dock-toggle-chevron {
+  display: inline-flex;
+  align-items: center;
+  margin-left: -4px;
+  color: inherit;
+}
+
+.subagent-dock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #f7f7f7;
+}
+
+.subagent-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #ededed;
+  border-radius: 13px;
+  background: #fbfbfb;
+  color: #1f1f1f;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.subagent-row:hover {
+  background: #fff;
+  border-color: #dcdcdc;
+}
+
+.subagent-row.is-selected {
+  background: #fff;
+  border-color: #cfcfcf;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+.subagent-row-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.subagent-row-role {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #181818;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.subagent-row-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #7a7a7a;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.subagent-row-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #8f8f8f;
+  font-size: 13px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.subagent-row-status.is-running,
+.subagent-row-status.is-pending {
+  color: #28b894;
+}
+
+.subagent-row-status.is-failed {
+  color: var(--wb-danger);
+}
+
+.subagent-row-chevron {
+  flex: none;
+  color: #a3a3a3;
+}
+
+.subagent-panel {
+  flex: 0 0 min(42%, 520px);
+  min-width: 340px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid #ededed;
+  background: #fafafa;
+}
+
+.subagent-panel-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 52px;
+  padding: 0 12px 0 18px;
+  border-bottom: 1px solid #f2f2f2;
+  background: #fff;
+}
+
+.subagent-panel-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #9a9a9a;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.subagent-panel-title strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #181818;
+  font-weight: 600;
+}
+
+.subagent-panel-name {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #8a8a8a;
+}
+
+.subagent-panel-suffix {
+  flex: none;
+  color: #8f8f8f;
+}
+
+.subagent-panel-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #6b6b6b;
+  cursor: pointer;
+}
+
+.subagent-panel-close:hover {
+  background: #f2f2f2;
+  color: #181818;
+}
+
+.subagent-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+}
+
+.subagent-panel-body {
+  padding: 14px 18px 24px;
+}
+
+.subagent-panel-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 34px 0;
+  color: #8f8f8f;
+  font-size: 13px;
+}
+
+.subagent-dispatch {
+  padding: 2px 0 12px;
+}
+
+.subagent-dispatch-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  color: #8f8f8f;
+  font-size: 12.5px;
+}
+
+.subagent-dispatch-tag {
+  padding: 0 6px;
+  border-radius: 5px;
+  background: #f0f0f0;
+  color: #7a7a7a;
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.subagent-dispatch-body {
+  padding: 10px 12px;
+  border: 1px solid #ececec;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.subagent-dispatch-body .markdown {
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.subagent-panel .msg-assistant {
+  padding: 12px 0 4px;
+}
+
+.subagent-panel .msg-assistant-head {
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.subagent-panel .msg-assistant-name {
+  flex: none;
+  font-size: 14px;
+}
+
+.subagent-message-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8f8f8f;
+  font-size: 13px;
+}
+
+.subagent-panel .msg-assistant-status {
+  margin: 2px 0 10px;
+  color: #9a9a9a;
+}
+
+.subagent-panel .msg-assistant-status span {
+  border-bottom: 0;
 }

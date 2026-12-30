@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 export interface SessionWorktreeInfo {
   path: string;
@@ -24,6 +25,24 @@ export interface SessionMetaEntry {
 }
 export type SessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
 
+export type SubagentTranscriptStatus = "completed" | "failed" | "aborted";
+
+export interface SessionSubagentTranscript {
+  id: string;
+  sessionFile: string;
+  agent: string;
+  task?: string;
+  parentToolCallId?: string;
+  status: SubagentTranscriptStatus;
+  timestamp?: number;
+  updatedAt: number;
+  durationMs?: number;
+}
+
+export interface SessionDeleteResult {
+  orphanArtifacts?: string;
+}
+
 export interface SessionInfo {
   id: string;
   file: string;
@@ -43,6 +62,8 @@ interface SessionHeader {
   title?: string;
   timestamp?: string;
   cwd?: string;
+  forkTrigger?: string;
+  parentSession?: string;
 }
 
 const HEAD_BYTES = 64 * 1024;
@@ -393,7 +414,7 @@ export async function listSessions(
       try {
         const head = await readHead(file);
         const parsed = parseSessionHead(head);
-        if (!parsed) return;
+        if (!parsed || parsed.header.forkTrigger === "task") return;
         const stat = await fsp.stat(file);
         // Empty sessions created by switching/resetting are noise; hide files with no messages.
         if (stat.size < 64 * 1024 && !head.includes('"type":"message"')) return;
@@ -507,9 +528,210 @@ export async function renameSession(agentDir: string, file: string, rawTitle: st
   return title;
 }
 
-/** Permanently delete a session file and its worktree metadata. */
-export async function deleteSession(agentDir: string, file: string, userDataDir?: string): Promise<void> {
+function artifactsDirForSession(sessionFile: string): string | null {
+  const dir = sessionFile.replace(/\.jsonl$/i, "");
+  return path.dirname(dir) === path.dirname(sessionFile) ? dir : null;
+}
+
+function stringField(value: Record<string, unknown> | null, key: string): string | undefined {
+  const raw = value?.[key];
+  return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
+}
+
+function messageTimestamp(value: unknown): number | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const timestamp = (value as Record<string, unknown>).timestamp;
+  return typeof timestamp === "number" && Number.isFinite(timestamp) ? timestamp : undefined;
+}
+
+function messageText(value: unknown): string | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+  const content = (value as Record<string, unknown>).content;
+  if (typeof content === "string") return content.trim() || undefined;
+  if (!Array.isArray(content)) return undefined;
+  const text = content
+    .filter(
+      (block): block is { type: "text"; text: string } =>
+        typeof block === "object" &&
+        block !== null &&
+        !Array.isArray(block) &&
+        (block as Record<string, unknown>).type === "text" &&
+        typeof (block as Record<string, unknown>).text === "string",
+    )
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
+  return text || undefined;
+}
+
+async function collectTranscriptFiles(dir: string, out: string[] = [], depth = 0): Promise<string[]> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fsp.readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (depth < 8) await collectTranscriptFiles(full, out, depth + 1);
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".jsonl")) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+interface ScannedSubagentTranscript {
+  header: Record<string, unknown> | null;
+  init: Record<string, unknown> | null;
+  firstUserText?: string;
+  lastAssistant: Record<string, unknown> | null;
+  tail: Record<string, unknown>[];
+  firstTs?: number;
+  lastTs?: number;
+}
+
+function scanSubagentTranscript(text: string): ScannedSubagentTranscript {
+  let header: Record<string, unknown> | null = null;
+  let init: Record<string, unknown> | null = null;
+  let firstUserText: string | undefined;
+  let lastAssistant: Record<string, unknown> | null = null;
+  let tail: Record<string, unknown>[] = [];
+  let firstTs: number | undefined;
+  let lastTs: number | undefined;
+  for (const line of text.split("\n")) {
+    const entry = parseJsonLine(line);
+    if (!entry) continue;
+    if (entry.type === "session" && !header) {
+      header = entry;
+      continue;
+    }
+    if (entry.type === "session_init" && !init) {
+      init = entry;
+      continue;
+    }
+    if (entry.type !== "message") continue;
+    if (typeof entry.message !== "object" || entry.message === null || Array.isArray(entry.message)) continue;
+    const msg = entry.message as Record<string, unknown>;
+    const ts = messageTimestamp(msg);
+    if (ts !== undefined) {
+      if (firstTs === undefined) firstTs = ts;
+      lastTs = ts;
+    }
+    if (msg.role === "assistant") {
+      lastAssistant = msg;
+      tail = [];
+      continue;
+    }
+    if (msg.role === "user" && firstUserText === undefined) firstUserText = messageText(msg);
+    if (lastAssistant) tail.push(msg);
+  }
+  return { header, init, firstUserText, lastAssistant, tail, firstTs, lastTs };
+}
+
+function inferSubagentStatus(
+  last: Record<string, unknown> | null,
+  tail: Record<string, unknown>[],
+): SubagentTranscriptStatus {
+  if (!last) return "aborted";
+  // A new user turn started after the last reply and was never answered.
+  if (tail.some((msg) => msg.role === "user")) return "aborted";
+  const stopReason = typeof last.stopReason === "string" ? last.stopReason : "";
+  if (stopReason === "error") return "failed";
+  if (stopReason === "aborted") return "aborted";
+  if (stopReason === "length") return "failed";
+  const resultById = new Map<string, Record<string, unknown>>();
+  for (const msg of tail) {
+    if (msg.role !== "toolResult" || typeof msg.toolCallId !== "string") continue;
+    resultById.set(msg.toolCallId, msg);
+  }
+  const content = Array.isArray(last.content) ? last.content : [];
+  let yieldSucceeded = false;
+  for (const block of content) {
+    if (typeof block !== "object" || block === null || Array.isArray(block)) continue;
+    const call = block as Record<string, unknown>;
+    if (call.type !== "toolCall" || typeof call.id !== "string") continue;
+    const result = resultById.get(call.id);
+    if (!result) return "aborted";
+    if (call.name === "yield" || result.toolName === "yield") {
+      if (result.isError === true) return "failed";
+      yieldSucceeded = true;
+    }
+  }
+  if (stopReason === "stop") return "completed";
+  if (stopReason === "toolUse") return yieldSucceeded ? "completed" : "aborted";
+  return yieldSucceeded ? "completed" : "aborted";
+}
+
+/** Read saved task-subagent metadata from a session's artifacts directory. */
+export async function readSessionSubagents(agentDir: string, sessionFile: string): Promise<SessionSubagentTranscript[]> {
+  const resolved = sessionFilePath(agentDir, sessionFile);
+  const artifactsDir = artifactsDirForSession(resolved);
+  if (!artifactsDir) return [];
+  const files = await collectTranscriptFiles(artifactsDir);
+  const out: SessionSubagentTranscript[] = [];
+  for (const file of files) {
+    let text: string;
+    let stat: fs.Stats;
+    try {
+      stat = await fsp.stat(file);
+      text = await fsp.readFile(file, "utf8");
+    } catch {
+      continue;
+    }
+    const scanned = scanSubagentTranscript(text);
+    if (!scanned.header || scanned.header.forkTrigger !== "task") continue;
+    const task = stringField(scanned.init, "task") ?? scanned.firstUserText;
+    const headerTimestamp =
+      typeof scanned.header.timestamp === "string" ? Date.parse(scanned.header.timestamp) : NaN;
+    const parentToolCallId = stringField(scanned.init, "parentToolCallId");
+    const timestamp =
+      scanned.firstTs ?? (Number.isFinite(headerTimestamp) ? headerTimestamp : stat.birthtimeMs);
+    out.push({
+      id: path.basename(file).replace(/\.jsonl$/i, ""),
+      sessionFile: file,
+      agent: stringField(scanned.init, "agent") ?? "task",
+      ...(task ? { task } : {}),
+      ...(parentToolCallId ? { parentToolCallId } : {}),
+      status: inferSubagentStatus(scanned.lastAssistant, scanned.tail),
+      timestamp,
+      updatedAt: stat.mtimeMs,
+      ...(scanned.firstTs !== undefined &&
+      scanned.lastTs !== undefined &&
+      scanned.lastTs > scanned.firstTs
+        ? { durationMs: scanned.lastTs - scanned.firstTs }
+        : {}),
+    });
+  }
+  out.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0) || a.id.localeCompare(b.id));
+  return out;
+}
+
+/** Read the message list of one saved task-subagent transcript. */
+export async function readSessionSubagentMessages(agentDir: string, file: string): Promise<unknown[]> {
   const resolved = sessionFilePath(agentDir, file);
+  let text: string;
+  try {
+    text = await fsp.readFile(resolved, "utf8");
+  } catch {
+    return [];
+  }
+  const messages: unknown[] = [];
+  for (const line of text.split("\n")) {
+    const entry = parseJsonLine(line);
+    if (entry?.type === "message" && typeof entry.message === "object" && entry.message !== null) {
+      messages.push(entry.message);
+    }
+  }
+  return messages;
+}
+
+/** Permanently delete a session file, its subagent transcripts, and its worktree metadata. */
+export async function deleteSession(agentDir: string, file: string, userDataDir?: string): Promise<SessionDeleteResult> {
+  const resolved = sessionFilePath(agentDir, file);
+  const artifactsDir = artifactsDirForSession(resolved);
   let sessionId: string | undefined;
   try {
     const parsed = parseSessionHead(await readHead(resolved));
@@ -518,5 +740,23 @@ export async function deleteSession(agentDir: string, file: string, userDataDir?
     /* missing/unreadable file still gets removed below */
   }
   await fsp.rm(resolved, { force: true });
+  let orphanArtifacts: string | undefined;
+  if (artifactsDir) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await fsp.rm(artifactsDir, { recursive: true, force: true });
+        orphanArtifacts = undefined;
+        break;
+      } catch (err) {
+        orphanArtifacts = artifactsDir;
+        if (attempt === 2) {
+          console.error("[pibuddy] failed to remove subagent transcripts", artifactsDir, err);
+        } else {
+          await delay(150 * (attempt + 1));
+        }
+      }
+    }
+  }
   if (sessionId && userDataDir) await removeSessionMeta(userDataDir, sessionId);
+  return orphanArtifacts ? { orphanArtifacts } : {};
 }

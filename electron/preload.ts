@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
   listSessions: () => ipcRenderer.invoke("pibuddy:sessions:list"),
   renameSession: (file: string, title: string) => ipcRenderer.invoke("pibuddy:sessions:rename", file, title),
   deleteSession: (file: string) => ipcRenderer.invoke("pibuddy:sessions:delete", file),
+  getSessionSubagents: (file: string) => ipcRenderer.invoke("pibuddy:sessions:subagents", file),
+  getSessionSubagentMessages: (file: string) => ipcRenderer.invoke("pibuddy:sessions:subagent-messages", file),
   setSessionWorktree: (meta: Record<string, unknown>) =>
     ipcRenderer.invoke("pibuddy:sessions:set-worktree", meta),
   setSessionGroup: (sessionId: string, groupCwd: string | null) =>

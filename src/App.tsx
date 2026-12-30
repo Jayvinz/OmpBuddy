@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { api, unwrap } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
@@ -7,12 +14,25 @@ import { GroupDialog } from "./components/GroupDialog";
 import { NewTaskView } from "./components/NewTaskView";
 import { SettingsModal, isSettingsSection, type SettingsSection } from "./components/SettingsModal";
 import { Sidebar, type ViewMode } from "./components/Sidebar";
+import { SubagentDock } from "./components/SubagentDock";
+import { SubagentPanel } from "./components/SubagentPanel";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
 import { SessionsView, SkillsView } from "./components/Views";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
+import {
+  isSubagentActive,
+  mergeSubagentInfo,
+  mergeSubagentMessages,
+  parseSubagentEventPayload,
+  parseSubagentLifecycle,
+  parseSubagentProgress,
+  parseSubagentSnapshot,
+  reduceSubagentEvent,
+  subagentInfoFromTranscript,
+} from "./lib/subagents";
 import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
 import type {
   AgentAssets,
@@ -37,6 +57,7 @@ import type {
   SessionWorktreeInfo,
   Settings,
   SlashCommand,
+  SubagentInfo,
   Toast,
   ToolRunState,
   UiMessage,
@@ -44,6 +65,16 @@ import type {
 } from "./types";
 
 type KernelStatus = "idle" | "starting" | "ready" | "error";
+
+const SIDEBAR_EXPANDED_WIDTH = 196;
+const SIDEBAR_MIN_WIDTH = 168;
+const SIDEBAR_MAX_WIDTH = 252;
+const SIDEBAR_COLLAPSE_THRESHOLD = 120;
+const SIDEBAR_EXPAND_THRESHOLD = 150;
+
+function clampSidebarWidth(width: number): number {
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
+}
 
 interface GroupDialogState {
   mode: "create" | "rename";
@@ -168,6 +199,14 @@ interface PendingUiRequest {
   request: ExtensionUiRequest;
 }
 
+interface SubagentEntry extends SubagentInfo {
+  messages: UiMessage[];
+  toolStates: Record<string, ToolRunState>;
+  openKey: string | null;
+  transcriptLoaded: boolean;
+  transcriptLoading: boolean;
+}
+
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -191,6 +230,13 @@ export default function App() {
   const [input, setInput] = useState("");
   const [newTaskAttachments, setNewTaskAttachments] = useState<DraftAttachment[]>([]);
   const [sidebarVisible, setSidebarVisible] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const raw = window.localStorage.getItem("pibuddy:sidebarWidth");
+    if (!raw) return SIDEBAR_EXPANDED_WIDTH;
+    const saved = Number(raw);
+    return Number.isFinite(saved) ? clampSidebarWidth(saved) : SIDEBAR_EXPANDED_WIDTH;
+  });
+  const [sidebarResizing, setSidebarResizing] = useState(false);
   const [sidebarSearch, setSidebarSearch] = useState(false);
   const [sessionFilter, setSessionFilter] = useState<SessionFilterState>({ status: null, date: null });
   const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
@@ -204,6 +250,8 @@ export default function App() {
   const [assets, setAssets] = useState<AgentAssets | null>(null);
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupBusy, setGroupBusy] = useState(false);
+  const [subagents, setSubagents] = useState<Record<string, SubagentEntry>>({});
+  const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(null);
 
   const activeWorkspaceRef = useRef("");
   const currentRef = useRef<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
@@ -224,6 +272,9 @@ export default function App() {
   const switchSeqRef = useRef(0);
   const pendingUiRef = useRef<PendingUiRequest[]>([]);
   const disposingWorkspacesRef = useRef<Set<string>>(new Set());
+  const subagentsRef = useRef<Record<string, SubagentEntry>>({});
+  const subagentEpochRef = useRef(0);
+  const subagentLiveSeqRef = useRef(0);
 
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
@@ -313,11 +364,204 @@ export default function App() {
     return unwrap(api.kernelCommand(ws, command));
   }, []);
 
+  const commitSubagents = useCallback((next: Record<string, SubagentEntry>) => {
+    subagentsRef.current = next;
+    setSubagents(next);
+  }, []);
+
+  const resetSubagents = useCallback(() => {
+    subagentEpochRef.current += 1;
+    subagentLiveSeqRef.current = 0;
+    subagentsRef.current = {};
+    setSubagents({});
+    setSelectedSubagentId(null);
+  }, []);
+
+  const upsertSubagentInfo = useCallback(
+    (info: SubagentInfo) => {
+      const prev = subagentsRef.current[info.id];
+      const merged = mergeSubagentInfo(prev, info);
+      const base: SubagentEntry = prev ?? {
+        ...merged,
+        messages: [],
+        toolStates: {},
+        openKey: null,
+        transcriptLoaded: false,
+        transcriptLoading: false,
+      };
+      commitSubagents({
+        ...subagentsRef.current,
+        [info.id]: { ...base, ...merged },
+      });
+    },
+    [commitSubagents],
+  );
+
+  const seedSubagentsFromKernel = useCallback(
+    async (ws: string, expectedSeq?: number) => {
+      try {
+        const data = await cmd(ws, { type: "get_subagents" });
+        if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return;
+        if (!isRecord(data) || !Array.isArray(data.subagents)) return;
+        for (const item of data.subagents) {
+          const info = parseSubagentSnapshot(item);
+          if (info) upsertSubagentInfo(info);
+        }
+      } catch {
+        /* subagent event frames remain the fallback */
+      }
+    },
+    [cmd, upsertSubagentInfo],
+  );
+
+  const loadSessionSubagents = useCallback(
+    async (file: string | undefined, expectedSeq?: number) => {
+      if (!file) return;
+      try {
+        const transcripts = await unwrap(api.getSessionSubagents(file));
+        if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return;
+        if (transcripts.length === 0) return;
+        const next: Record<string, SubagentEntry> = { ...subagentsRef.current };
+        transcripts.forEach((transcript, index) => {
+          const info = subagentInfoFromTranscript(transcript, index);
+          const existing = next[info.id];
+          if (existing) {
+            next[info.id] = { ...existing, ...mergeSubagentInfo(info, existing) };
+          } else {
+            next[info.id] = {
+              ...info,
+              messages: [],
+              toolStates: {},
+              openKey: null,
+              transcriptLoaded: false,
+              transcriptLoading: false,
+            };
+          }
+        });
+        commitSubagents(next);
+      } catch {
+        /* historical subagent roster is optional */
+      }
+    },
+    [commitSubagents],
+  );
+
+  const refreshSubagentTranscript = useCallback(
+    async (id: string) => {
+      const entry = subagentsRef.current[id];
+      if (!entry || entry.transcriptLoaded || entry.transcriptLoading) return;
+      const epoch = subagentEpochRef.current;
+      commitSubagents({
+        ...subagentsRef.current,
+        [id]: { ...entry, transcriptLoading: true },
+      });
+      try {
+        let data: unknown;
+        if (entry.sessionFile) {
+          const history = await unwrap(api.getSessionSubagentMessages(entry.sessionFile));
+          data = { messages: history };
+        } else {
+          const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+          if (!ws) throw new Error("当前没有可用的工作区");
+          data = await cmd(ws, { type: "get_subagent_messages", subagentId: id });
+        }
+        if (epoch !== subagentEpochRef.current) return;
+        const history = parseMessages(data);
+        const cur = subagentsRef.current[id];
+        if (!cur) return;
+        commitSubagents({
+          ...subagentsRef.current,
+          [id]: {
+            ...cur,
+            messages: mergeSubagentMessages(history, cur.messages, id),
+            transcriptLoaded: true,
+            transcriptLoading: false,
+          },
+        });
+      } catch {
+        if (epoch !== subagentEpochRef.current) return;
+        const cur = subagentsRef.current[id];
+        if (!cur) return;
+        commitSubagents({
+          ...subagentsRef.current,
+          [id]: { ...cur, transcriptLoading: false },
+        });
+      }
+    },
+    [cmd, commitSubagents],
+  );
+
+  const selectSubagent = useCallback(
+    (id: string) => {
+      if (!subagentsRef.current[id]) return;
+      setSelectedSubagentId(id);
+      setShowInspector(false);
+      void refreshSubagentTranscript(id);
+    },
+    [refreshSubagentTranscript],
+  );
+
+  const closeSubagent = useCallback(() => {
+    setSelectedSubagentId(null);
+  }, []);
+
+  const applySubagentEvent = useCallback(
+    (payload: unknown) => {
+      const parsed = parseSubagentEventPayload(payload);
+      if (!parsed) return;
+      const { id, event } = parsed;
+      const cur = subagentsRef.current[id];
+      if (!cur) return;
+      if (event.type === "agent_start") {
+        if (cur.status !== "running") {
+          commitSubagents({
+            ...subagentsRef.current,
+            [id]: { ...cur, status: "running", lastUpdate: Date.now() },
+          });
+        }
+        return;
+      }
+      const state = { messages: cur.messages, toolStates: cur.toolStates, openKey: cur.openKey };
+      const updated = reduceSubagentEvent(state, event, () => `sub:${id}:live:${++subagentLiveSeqRef.current}`);
+      if (updated === state) return;
+      commitSubagents({
+        ...subagentsRef.current,
+        [id]: {
+          ...cur,
+          messages: updated.messages,
+          toolStates: updated.toolStates,
+          openKey: updated.openKey,
+        },
+      });
+    },
+    [commitSubagents],
+  );
+
+  const markSubagentsInterrupted = useCallback(() => {
+    const current = subagentsRef.current;
+    let changed = false;
+    const next: Record<string, SubagentEntry> = {};
+    for (const [id, entry] of Object.entries(current)) {
+      if (isSubagentActive(entry.status)) {
+        next[id] = { ...entry, status: "failed", lastUpdate: Date.now() };
+        changed = true;
+      } else {
+        next[id] = entry;
+      }
+    }
+    if (changed) commitSubagents(next);
+  }, [commitSubagents]);
+
   const ensureKernel = useCallback(async (ws: string): Promise<boolean> => {
     if (!ws) return false;
     setKernelStatus((prev) => (prev === "ready" ? "ready" : "starting"));
     try {
       await unwrap(api.ensureKernel(ws));
+      try {
+        await cmd(ws, { type: "set_subagent_subscription", level: "events" });
+      } catch {
+        /* kernels without subagent events still serve transcript reads */
+      }
       setKernelStatus("ready");
       kernelStatusRef.current = "ready";
       setKernelError("");
@@ -330,7 +574,7 @@ export default function App() {
       pushToast("error", msg, "执行内核启动失败");
       return false;
     }
-  }, [pushToast]);
+  }, [cmd, pushToast]);
 
   const applyThinkingDefault = useCallback(
     async (ws: string) => {
@@ -487,6 +731,7 @@ export default function App() {
         void api.disposeKernel(oldWs).catch(() => undefined);
       }
       cancelPendingUi();
+      resetSubagents();
       const ws =
         requestedWorkspace ||
         activeWorkspaceRef.current ||
@@ -515,7 +760,7 @@ export default function App() {
       newTaskWorkspaceRef.current = ws;
       isNewTaskViewRef.current = true;
     },
-    [cancelPendingUi, markDisposing, persistSessionStatus, running],
+    [cancelPendingUi, markDisposing, persistSessionStatus, resetSubagents, running],
   );
 
   const openSession = useCallback(
@@ -551,6 +796,7 @@ export default function App() {
       kernelStateRef.current = null;
       setCommands([]);
       cancelPendingUi();
+      resetSubagents();
       setKernelError("");
       const target: CurrentSession = {
         workspace: info.cwd,
@@ -569,13 +815,28 @@ export default function App() {
         await cmd(info.cwd, { type: "open_session", sessionDir: info.dir, sessionId: info.id });
         if (seq !== switchSeqRef.current) return;
         await loadSessionHistory(info.cwd, seq);
+        if (seq !== switchSeqRef.current) return;
+        void loadSessionSubagents(info.file, seq);
+        void seedSubagentsFromKernel(info.cwd, seq);
       } catch (err) {
         if (seq === switchSeqRef.current) pushToast("error", errorText(err), "打开会话失败");
       } finally {
         if (seq === switchSeqRef.current) setLoadingSession(false);
       }
     },
-    [cancelPendingUi, cmd, ensureKernel, loadSessionHistory, markDisposing, persistSessionStatus, pushToast, running],
+    [
+      cancelPendingUi,
+      cmd,
+      ensureKernel,
+      loadSessionHistory,
+      loadSessionSubagents,
+      markDisposing,
+      persistSessionStatus,
+      pushToast,
+      resetSubagents,
+      running,
+      seedSubagentsFromKernel,
+    ],
   );
 
   const finishTurn = useCallback(() => {
@@ -720,6 +981,20 @@ export default function App() {
       }
       const active = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!samePath(ws, active)) return;
+      if (type === "subagent_lifecycle") {
+        const info = parseSubagentLifecycle(frame.payload);
+        if (info) upsertSubagentInfo(info);
+        return;
+      }
+      if (type === "subagent_progress") {
+        const info = parseSubagentProgress(frame.payload);
+        if (info) upsertSubagentInfo(info);
+        return;
+      }
+      if (type === "subagent_event") {
+        applySubagentEvent(frame.payload);
+        return;
+      }
       if (type === "message_end" || type === "todo_updated") {
         const phases = todoPhasesFromFrame(frame);
         if (phases) {
@@ -870,6 +1145,7 @@ export default function App() {
       kernelStatusRef.current = "error";
       setKernelError(`omp 内核已退出（code ${code ?? "null"}）`);
       finishTurn();
+      markSubagentsInterrupted();
       pushToast("error", `omp 内核已退出（code ${code ?? "null"}）`, "执行内核");
     });
 
@@ -879,15 +1155,18 @@ export default function App() {
     };
   }, [
     applyMessageEvent,
+    applySubagentEvent,
     failActiveTurn,
     finalizePromptResult,
     finishTurn,
     markAgentStarted,
+    markSubagentsInterrupted,
     pushToast,
     refreshState,
     scheduleSessionsRefresh,
     settleActiveTurn,
     updatePendingUi,
+    upsertSubagentInfo,
   ]);
 
   useEffect(() => {
@@ -903,12 +1182,15 @@ export default function App() {
     async (ws: string) => {
       const seq = ++switchSeqRef.current;
       const cur = currentRef.current;
+      resetSubagents();
       if (cur.file && cur.id) {
         const dir = cur.file.replace(/[\\/][^\\/]+$/, "");
         try {
           await cmd(ws, { type: "open_session", sessionDir: dir, sessionId: cur.id });
           if (seq !== switchSeqRef.current) return;
           await loadSessionHistory(ws, seq);
+          if (seq !== switchSeqRef.current) return;
+          void loadSessionSubagents(cur.file, seq);
           return;
         } catch {
           /* fall through to a fresh session */
@@ -923,7 +1205,7 @@ export default function App() {
         /* kernel error already surfaced */
       }
     },
-    [applyThinkingDefault, cmd, loadSessionHistory],
+    [applyThinkingDefault, cmd, loadSessionHistory, loadSessionSubagents, resetSubagents],
   );
 
   useEffect(() => {
@@ -1135,6 +1417,7 @@ export default function App() {
         setToolStates({});
         setKernelState(null);
         kernelStateRef.current = null;
+        resetSubagents();
       };
       if (gitOptions?.useWorktree) {
         if (!gitOptions.baseBranch) {
@@ -1175,6 +1458,7 @@ export default function App() {
         title: "",
         worktree,
       };
+      resetSubagents();
       setCurrent(emptySession);
       currentRef.current = emptySession;
       setMessages([]);
@@ -1243,7 +1527,7 @@ export default function App() {
       setNewTaskInput("");
       return true;
     },
-    [applyThinkingDefault, cmd, ensureKernel, pushToast, refreshState, sendPromptTo],
+    [applyThinkingDefault, cmd, ensureKernel, pushToast, refreshState, resetSubagents, sendPromptTo],
   );
 
   const handleNewTaskPickFolder = useCallback(async () => {
@@ -1670,6 +1954,7 @@ export default function App() {
       if (targets.length === 0) return;
       const activeTarget = targets.find((session) => samePath(currentRef.current.file, session.file));
       const deleted: SessionInfo[] = [];
+      const orphanArtifacts: string[] = [];
       try {
         if (activeTarget && running) {
           try {
@@ -1680,7 +1965,8 @@ export default function App() {
           finishTurn();
         }
         for (const target of targets) {
-          await unwrap(api.deleteSession(target.file));
+          const result = await unwrap(api.deleteSession(target.file));
+          if (result.orphanArtifacts) orphanArtifacts.push(result.orphanArtifacts);
           deleted.push(target);
           setSessions((prev) => prev.filter((s) => !samePath(s.file, target.file)));
         }
@@ -1693,6 +1979,9 @@ export default function App() {
           pushToast("success", `已删除任务「${targets[0].title || "新会话"}」`);
         } else {
           pushToast("success", `已删除 ${targets.length} 项任务`);
+        }
+        if (orphanArtifacts.length > 0) {
+          pushToast("error", `子代理记录仍保留在：${orphanArtifacts.join("、")}`, "子代理记录未清理");
         }
       } catch (err) {
         if (deleted.length > 0) await refreshSessions();
@@ -1773,6 +2062,67 @@ export default function App() {
     setSettingsOpen(true);
   }, []);
 
+  const handleSidebarResizeStart = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startWidth = sidebarWidth;
+      const previousUserSelect = document.body.style.userSelect;
+      const previousCursor = document.body.style.cursor;
+      let collapsed = false;
+      let latestWidth = startWidth;
+      setSidebarResizing(true);
+      document.body.style.userSelect = "none";
+      document.body.style.cursor = "col-resize";
+      const finish = (commit: boolean) => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        document.body.style.userSelect = previousUserSelect;
+        document.body.style.cursor = previousCursor;
+        setSidebarResizing(false);
+        if (!commit) return;
+        if (collapsed) {
+          setSidebarVisible(false);
+          return;
+        }
+        setSidebarVisible(true);
+        setSidebarWidth(latestWidth);
+        window.localStorage.setItem("pibuddy:sidebarWidth", String(latestWidth));
+      };
+      const applyWidth = (clientX: number) => {
+        const raw = startWidth + clientX - startX;
+        if (collapsed) {
+          if (raw > SIDEBAR_EXPAND_THRESHOLD) {
+            collapsed = false;
+            latestWidth = clampSidebarWidth(raw);
+            setSidebarVisible(true);
+            setSidebarWidth(latestWidth);
+          }
+          return;
+        }
+        if (raw < SIDEBAR_COLLAPSE_THRESHOLD) {
+          collapsed = true;
+          setSidebarVisible(false);
+          return;
+        }
+        latestWidth = clampSidebarWidth(raw);
+        setSidebarWidth(latestWidth);
+      };
+      const onMove = (moveEvent: PointerEvent) => applyWidth(moveEvent.clientX);
+      const onUp = (upEvent: PointerEvent) => {
+        applyWidth(upEvent.clientX);
+        finish(true);
+      };
+      const onCancel = () => finish(false);
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+    },
+    [sidebarWidth],
+  );
+
   const openSearch = useCallback(() => {
     setSidebarVisible(true);
     setSidebarSearch(true);
@@ -1841,13 +2191,15 @@ export default function App() {
         })()
       : undefined);
   const customProviderIds = settings?.providers.map((p) => p.id) ?? [];
+  const subagentList = Object.values(subagents).sort((a, b) => a.index - b.index || a.id.localeCompare(b.id));
+  const selectedSubagent = selectedSubagentId ? subagents[selectedSubagentId] : undefined;
   const groupDialogExistingNames =
     groupDialog && settings
       ? groupLabels(settings, groupDialog.mode === "rename" ? groupDialog.workspace : undefined)
       : [];
 
   return (
-    <div className="app">
+    <div className="app" style={{ "--wb-sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
       <TitleBar
         sidebarVisible={sidebarVisible}
         filter={sessionFilter}
@@ -1892,6 +2244,22 @@ export default function App() {
             onSetView={setView}
             onOpenSettings={openSettings}
             onOpenAbout={() => openSettings("about")}
+          />
+        )}
+        {sidebarVisible && (
+          <div
+            className={`sidebar-resizer${sidebarResizing ? " is-dragging" : ""}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="调整侧边栏宽度"
+            aria-valuemin={SIDEBAR_MIN_WIDTH}
+            aria-valuemax={SIDEBAR_MAX_WIDTH}
+            aria-valuenow={sidebarWidth}
+            onPointerDown={handleSidebarResizeStart}
+            onDoubleClick={() => {
+              setSidebarWidth(SIDEBAR_EXPANDED_WIDTH);
+              window.localStorage.setItem("pibuddy:sidebarWidth", String(SIDEBAR_EXPANDED_WIDTH));
+            }}
           />
         )}
         <main className="main-area">
@@ -1962,6 +2330,27 @@ export default function App() {
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
                 onSuggestion={handleSuggestion}
+                subagentDock={
+                  subagentList.length > 0 ? (
+                    <SubagentDock
+                      subagents={subagentList}
+                      selectedId={selectedSubagentId}
+                      onSelect={selectSubagent}
+                    />
+                  ) : null
+                }
+                subagentPanel={
+                  selectedSubagent ? (
+                    <SubagentPanel
+                      key={selectedSubagent.id}
+                      subagent={selectedSubagent}
+                      messages={selectedSubagent.messages}
+                      toolStates={selectedSubagent.toolStates}
+                      loading={selectedSubagent.transcriptLoading}
+                      onClose={closeSubagent}
+                    />
+                  ) : null
+                }
               >
                 <Composer
                   key={current.file ?? current.id ?? current.workspace}

@@ -22,7 +22,7 @@ import type {
   ToolRunState,
   UiMessage,
 } from "../types";
-import { formatClock, isRecord, resultText, thinkingOfBlocks } from "../lib/messages";
+import { formatClock, groupChatMessages, isRecord, resultText, thinkingOfBlocks } from "../lib/messages";
 import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
@@ -51,6 +51,8 @@ interface ChatViewProps {
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
   onSuggestion: (text: string) => void;
+  subagentDock?: ReactNode;
+  subagentPanel?: ReactNode;
   children?: ReactNode;
 }
 
@@ -311,7 +313,7 @@ function ProcessFold({
   );
 }
 
-function AssistantTurnBlocks({
+export function AssistantTurnBlocks({
   msgs,
   running,
   toolStates,
@@ -471,6 +473,8 @@ export function ChatView({
   onRetryKernel,
   onOpenSettings,
   onSuggestion,
+  subagentDock,
+  subagentPanel,
   children,
 }: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -502,43 +506,7 @@ export function ChatView({
 
   // WorkBuddy renders one assistant block per turn: tool-call-only assistant messages,
   // their tool results and the final answer all share a single avatar header.
-  const renderItems = useMemo(() => {
-    type Item =
-      | { kind: "user"; msg: UiMessage }
-      | { kind: "assistant"; msgs: UiMessage[]; containsLast: boolean };
-    const items: Item[] = [];
-    let i = 0;
-    while (i < messages.length) {
-      const msg = messages[i];
-      if (msg.role === "user") {
-        items.push({ kind: "user", msg });
-        i++;
-        continue;
-      }
-      if (msg.role === "assistant") {
-        const msgs: UiMessage[] = [];
-        let j = i;
-        while (j < messages.length) {
-          const cur = messages[j];
-          if (cur.role === "assistant") {
-            msgs.push(cur);
-            j++;
-            continue;
-          }
-          if (cur.role === "toolResult" || cur.role === "developer") {
-            j++;
-            continue;
-          }
-          break;
-        }
-        items.push({ kind: "assistant", msgs, containsLast: msgs[msgs.length - 1] === messages[lastAssistantIndex] });
-        i = j;
-        continue;
-      }
-      i++;
-    }
-    return items;
-  }, [messages, lastAssistantIndex]);
+  const renderItems = useMemo(() => groupChatMessages(messages, lastAssistantIndex), [messages, lastAssistantIndex]);
 
   const derivedDuration = useMemo(() => {
     if (turnDuration != null) return turnDuration;
@@ -572,7 +540,8 @@ export function ChatView({
 
   return (
     <div className="chat-shell">
-      <header className="chat-header">
+      <div className="chat-primary">
+        <header className="chat-header">
         <div className="chat-title-wrap">
           <div className="chat-title" title={title}>
             {title || "新任务"}
@@ -816,10 +785,13 @@ export function ChatView({
       </div>
 
       <div className="chat-composer-area">
+        {subagentDock}
         <BackgroundTaskPanel jobs={backgroundJobs} onCancel={onCancelBackgroundJob} />
         {children}
         <div className="chat-disclaimer">内容由 AI 生成，请核实重要信息</div>
       </div>
+      </div>
+      {subagentPanel}
     </div>
   );
 }
