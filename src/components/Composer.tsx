@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { ArrowUp, ChevronDown, Command, Cpu, FileText, Loader2, Square, X } from "lucide-react";
 import type {
-  AgentAssets,
   ApprovalMode,
+  CapabilitySnapshot,
   ContextUsage,
   DraftAttachment,
   ImageContentInput,
@@ -30,7 +30,7 @@ interface ComposerProps {
   customProviderIds: string[];
   approvalMode: ApprovalMode;
   onApprovalChange: (mode: ApprovalMode) => Promise<void>;
-  assets: AgentAssets | null;
+  capabilities: CapabilitySnapshot | null;
   askMode: boolean;
   onToggleAsk: (enabled: boolean) => void;
   contextUsage?: ContextUsage;
@@ -38,7 +38,7 @@ interface ComposerProps {
   onSelectModel: (row: PickerRow) => Promise<void>;
   onOpenSettings: (section?: string) => void;
   onOpenLibrary: () => void;
-  onOpenSkillsView: () => void;
+  onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
@@ -109,7 +109,7 @@ export function Composer({
   customProviderIds,
   approvalMode,
   onApprovalChange,
-  assets,
+  capabilities,
   askMode,
   onToggleAsk,
   contextUsage,
@@ -117,7 +117,7 @@ export function Composer({
   onSelectModel,
   onOpenSettings,
   onOpenLibrary,
-  onOpenSkillsView,
+  onOpenCapabilities,
   onToast,
 }: ComposerProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -318,7 +318,7 @@ export function Composer({
           <div className="composer-left">
             <PlusMenu
               commands={commands}
-              assets={assets}
+              capabilities={capabilities}
               askMode={askMode}
               onToggleAsk={onToggleAsk}
               onAddAttachment={addAttachment}
@@ -327,7 +327,7 @@ export function Composer({
                 requestAnimationFrame(() => textareaRef.current?.focus());
               }}
               onOpenLibrary={onOpenLibrary}
-              onOpenSkillsView={onOpenSkillsView}
+              onOpenCapabilities={onOpenCapabilities}
               onToast={onToast}
               buttonClassName="composer-icon-btn"
             />

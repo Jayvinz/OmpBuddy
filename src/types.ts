@@ -315,21 +315,127 @@ export interface PickedFileItem {
   content?: string;
 }
 
-export interface AgentAsset {
+export type CapabilityKind = "skill" | "expert" | "connector";
+export type CapabilityReload = "none" | "reload" | "restart";
+
+export interface SkillAsset {
   name: string;
+  description: string;
+  filePath: string;
+  dir: string;
+  source: string;
+  sourceLabel: string;
+  level: string;
+  pluginName?: string;
+  managed: boolean;
+  enabled: boolean;
+  manualOnly: boolean;
+  installedAt?: number;
+}
+
+export interface ExpertAsset {
+  name: string;
+  displayName?: string;
+  description: string;
+  profession?: string;
+  filePath: string;
+  packageDir?: string;
+  skills: string[];
+  source: string;
+  managed: boolean;
+  enabled: boolean;
+  quickPrompts: string[];
+  defaultInitPrompt?: string;
+  avatarDataUrl?: string;
+  version?: string;
+  installedAt?: number;
+}
+
+export interface ConnectorAsset {
+  name: string;
+  transport: "stdio" | "http" | "sse";
+  command?: string;
+  args?: string[];
+  cwd?: string;
+  url?: string;
+  envKeys: string[];
+  headerKeys: string[];
+  enabled: boolean;
+  managed: boolean;
+  source: string;
+  sourceLabel: string;
+  description?: string;
+  authNote?: string;
+  installedAt?: number;
+  warnings: string[];
+}
+
+export interface CapabilityDirs {
+  agentDir: string;
+  skillsDir: string;
+  agentsDir: string;
+  expertsDir: string;
+  mcpConfigPath: string;
+  assetsDir: string;
+}
+
+export interface CapabilitySnapshot {
+  skills: SkillAsset[];
+  experts: ExpertAsset[];
+  connectors: ConnectorAsset[];
+  dirs: CapabilityDirs;
+  warnings: string[];
+  generatedAt: number;
+}
+
+export interface CapabilityDetail {
+  kind: CapabilityKind;
+  name: string;
+  content?: string;
+  config?: Record<string, unknown>;
   description?: string;
 }
 
-export interface McpAsset {
-  name: string;
-  detail?: string;
+export interface CapabilityMutationResult {
+  snapshot: CapabilitySnapshot;
+  reload: CapabilityReload;
+  warnings: string[];
 }
 
-export interface AgentAssets {
-  agents: AgentAsset[];
-  mcpServers: McpAsset[];
-  skillsDir: string;
-  agentsDir: string;
+export interface ConnectorTestResult {
+  ok: boolean;
+  tools: Array<{ name: string; description: string }>;
+  error?: string;
+  authRequired: boolean;
+  durationMs: number;
+  testedAt: number;
+}
+
+export interface InstallCapabilityInput {
+  kind: CapabilityKind;
+  sourcePath: string;
+  overwrite?: boolean;
+}
+
+export interface SaveCapabilityInput {
+  kind: CapabilityKind;
+  name?: string;
+  content?: string;
+  config?: Record<string, unknown>;
+  description?: string;
+  enabled?: boolean;
+}
+
+export interface ToggleCapabilityInput {
+  kind: CapabilityKind;
+  name: string;
+  enabled?: boolean;
+  manualOnly?: boolean;
+}
+
+export interface RemoveCapabilityInput {
+  kind: CapabilityKind;
+  name: string;
 }
 
 export interface ImageContentInput {

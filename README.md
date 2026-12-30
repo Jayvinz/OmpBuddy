@@ -42,6 +42,8 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 ├─ electron/paths.ts          变体/profile/目录解析（debug 与 prod、worktree、工作区）
 ├─ electron/omp/kernel.ts     启动内嵌 omp（RPC UI 模式）+ v2 分帧重组
 ├─ electron/sessions.ts       扫描 JSONL 会话，恢复侧栏/全部会话
+├─ electron/capabilities.ts   能力中心：技能/专家/连接器扫描、事务安装、导入/编辑/开关与监听
+├─ electron/omp/capabilities-helper.ts  Bun 辅助进程：调用 omp 发现/校验/MCP 探活
 ├─ electron/store.ts          settings.json → models.yml / 环境变量
 ├─ src/                       WorkBuddy 风格界面（侧栏、聊天、工具卡、输入框、设置、弹窗）
 └─ vendor/
@@ -72,7 +74,8 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 | 模型 | `get_model_picker` 搜索选择、思考强度切换（`set_thinking_level`）、自定义模型服务写 `models.yml`、环境变量注入、默认模型 |
 | 权限 | 映射 omp `--approval-mode`：允许完全访问(`yolo`) / 默认权限(`write`) / 写入与执行前询问(`always-ask`) / 记住授权的确认(`always-ask-cached`) |
 | 界面 | 自定义标题栏菜单、可折叠侧栏、会话搜索、会话信息面板、设置弹窗（通用/模型与密钥/权限/数据目录/关于 + omp 设置 11 个分类，覆盖 omp 全部 730 项设置）、Toast、斜杠指令菜单、空状态建议 |
-| 辅助页 | 技能与指令（斜杠指令 + MCP 路径）、全部会话 |
+| 能力中心 | 技能 / 专家（子代理）/ 连接器（MCP）三 tab 管理：搜索、详情、启用/停用、仅手动调用（技能）、删除确认；本地文件夹 / ZIP 导入（技能目录、WorkBuddy 专家包、连接器插件包或裸 `mcp.json`），重叠冲突二次确认并备份覆盖；新建/编辑技能与专家定义（保存前由 omp 解析校验）、自定义连接器表单（stdio/http/sse + env/headers，编辑保留 mcp.json 中未知字段）、连接器真实探活与工具列表（stdio 首次测试前显示命令行并需确认）；导入包资产保留并在专家提示词中重写为安装目录绝对路径；文件监听 + 外部变更刷新；技能/专家变更通过 `/reload` 热重载，连接器变更重启空闲内核并在运行中任务结束后自动执行 |
+| 辅助页 | 能力中心（技能/专家/连接器）、全部会话 |
 | 导出 | `export_html` 导出并在系统浏览器打开 |
 
 ## 配置
@@ -82,7 +85,7 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 - **内置服务商**：在同一页“环境变量”里填 `KEY=VALUE`（如 `DEEPSEEK_API_KEY=...`），注入内核进程。`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR`/`PI_CONFIG_DIR`/`PI_PROFILE`/`OMP_PROFILE`/`PI_NO_PTY` 为保留键，会被拒绝保存。
 - **默认模型**：`provider/model`，保存后内核以 `--model` 重启。
 - **omp 设置**：设置弹窗的“omp 设置”分组（外观/模型/交互/上下文/记忆/文件/终端/工具/任务/服务商/高级键）直接读写 `<agentDir>/config.yml`，覆盖 `omp config list/get/set/reset` 支持的全部键，支持搜索、重置与校验；保存后内核会即时重载。审批模式与 `tools.approvalMode` 自动双向同步。
-- **MCP**：把 `mcp.json` 放进 `<agentDir>`（设置 → 数据与目录可打开），重启内核加载。
+- **MCP / 能力中心**：侧栏「能力中心」可视化查看/管理/安装技能、专家与连接器。数据写入 `<agentDir>/skills/`、`<agentDir>/agents/`、`<agentDir>/mcp.json`，展示元数据在 `<profile>/capabilities.json`；连接器可通过表单或导入 `mcp.json`/连接器插件包管理，保存后重启内核生效；技能/专家通过 omp `/reload` 热重载。导入的连接器默认停用，需确认后启用；env/headers 以明文保存在 `mcp.json`。
 
 ## 验证记录
 
@@ -91,13 +94,17 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 - 侧栏与 Git 高级流程（mock IPC + 真实 Git 夹具）：置顶/取消置顶、置顶拖拽排序、分组更新时间/手动排序与拖拽、任务菜单与拖拽跨分组移动/移出、批量置顶/移动/删除、脏工作区切换分支的 commit/stash/discard（含身份缺失与残留变更拦截）、Worktree 清理预览与执行（含使用中/未提交/未推送/锁定/缺失/未达天数跳过）。
 - `npm run typecheck` 与 `npm run build` 通过。
 - omp 设置面板：730 项设置按 11 个分类渲染；搜索、开关保存、单键重置、非法值校验（返回 `键: 错误` 并保留草稿）与 `tools.approvalMode` 双向同步在开发态窗口实测通过。
+- 能力中心：`tests/capabilities.test.cjs` 覆盖 frontmatter 校验、ZIP 路径穿越/符号链接/体积上限、目录/压缩包安装、冲突覆盖、技能/专家/连接器增删改查与开关、编辑保留连接器未知字段、专家包 id 冲突拒绝与覆盖迁移、连接器覆盖清理过期 owned 技能、事务 journal 启动恢复、专家资产路径重写与 owned 技能清理、WorkBuddy 专家包（拒绝专家团/多专家）与连接器包（相对命令解析、服务端授权标记、附带技能）、真实 Bun helper 的 list/validate/mcp-test（含真实 `modern-mcp.ts` 成功探活与工具列表）；开发态窗口实测新建技能 → `/reload` 生效、自定义连接器保存 → 探活失败反馈 → 启停触发内核重启恢复会话、未知字段保留、stdio 测试确认弹窗、内置专家详情描述。
 
 ## 已知边界
 
 - 侧栏置顶与分组顺序保存到 `<userData>/settings.json`；任务跨分组仅修改 `<userData>/sessions-meta.json` 的 `groupCwd` 映射（不改写会话 JSONL 的启动目录），移出分组后任务只在「最近」出现。Worktree 批量清理只做安全清理：自动跳过使用中、存在未提交变更、存在未推送提交、已锁定、目录缺失、状态无法确认或未达到所选天数的条目，不提供强制删除；按天数清理以 Worktree 目录修改时间计算。
 - omp 的 `form`（HTML 表单）交互暂未渲染，收到时提示并取消；`ask` 已支持。
 - 语音输入（STT）未接入，输入框不提供入口；后续如需要可接 RPC 的 `dictation_*` / `live_*`。
-- WorkBuddy 的腾讯系云功能（专家市场、连接器商店、云定时/云任务、企业微信/飞书等 IM 连接器、computer-use 插件）未复刻；PiBuddy 聚焦 omp 自身能力（会话、工具、技能/斜杠指令、MCP、子代理、模型）。新建任务里的“专家”读取 `<agentDir>/agents/*.md`（不含 omp 内置子代理）、“连接器”只读展示 `<agentDir>/mcp.json` 的 `mcpServers`（增删改需直接编辑该文件并重启 PiBuddy），为空时显示本地入口；“仅问答 Ask”映射为新会话发送 `/plan on`。
+- WorkBuddy 的腾讯系云功能（技能/专家/连接器市场、云同步与分享、专家团、上架审核、云端安全检测、服务端连接器授权、云定时/云任务、企业微信/飞书等 IM 连接器、computer-use 插件）未复刻；PiBuddy 聚焦 omp 自身能力与本地资产管理。能力中心支持本地文件夹/ZIP 导入与自定义创建，不做远程市场；不支持本地 OAuth 授权（可用 headers/env 填写 Token，或导入连接器包后手动补充凭据）；导入专家包仅支持单 agent 包（`members` 专家团明确拒绝），包内 hooks/bin 保留但不执行；“仅问答 Ask”映射为新会话发送 `/plan on`。
+- 技能/专家开关分别写入 omp `config.yml` 的 `disabledExtensions`（`skill:<name>`）/ `enabledExtensions` 与 `task.disabledAgents`；技能“仅手动调用”写入 `skills.manualSkills`。只读来源（项目/扩展/内置/宿主其他代理目录）在能力中心展示但只允许启停，不支持编辑/删除。
+- 连接器探活通过独立 Bun 辅助进程按当前配置连接并列出工具，结果仅代表最近一次测试（非内核实时连接状态）；连接器配置变更后需重启内核生效，运行中任务会在结束后自动重启。
+- 导入的专家包原始文件保存在 `<agentDir>/experts/<id>/`，物化 agent 写入 `<agentDir>/agents/<name>.md` 并重写包内相对资产引用；删除专家会清理其随包安装且未被其他资产引用的技能。导入的连接器插件包保存在 `<profile>/capability-packages/`（相对命令解析到该目录），`${PLUGIN_DATA}` 映射到 `<profile>/capability-data/`。
 - 打包产物是免安装目录（`@electron/packager`），未生成 NSIS 安装包；仅验证 win32-x64。
 - 旧位置 `<profile>/worktrees` 的 Worktree 不自动迁移（移动会破坏 `.git/worktrees` 记录）；旧会话仍可打开，但不会出现在新根目录的批量清理列表，诊断页会给出警告。
 - 原生 addon `pi_natives.win32-x64.node` 采用 npm 预编译包 `@oh-my-pi/pi-natives-win32-x64@19.8.16`（本机 Rust 全量构建未完成）；需要改 Rust 部分时请用 Bun 1.5.0 运行 `bun --cwd=packages/natives run build`。

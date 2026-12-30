@@ -30,9 +30,15 @@
 | `<profile>/omp/agent/` | omp | `PI_CODING_AGENT_DIR` |
 | `<profile>/omp/agent/models.yml` | PiBuddy 生成 | 自定义模型服务，见第 6.1 节 |
 | `<profile>/omp/agent/config.yml` | omp | omp 设置，见第 6.2 节 |
-| `<profile>/omp/agent/mcp.json` | 用户/omp | MCP 服务器，见第 6.3 节 |
-| `<profile>/omp/agent/agents/*.md` | 用户/omp | 子代理定义，见第 6.4 节 |
-| `<profile>/omp/agent/skills/` | 用户/omp | 技能目录 |
+| `<profile>/omp/agent/mcp.json` | 用户/omp | MCP 服务器（`mcpServers` + `disabledServers`/`enabledServers` 覆盖），见第 6.3 节 |
+| `<profile>/omp/agent/agents/*.md` | 用户/omp | 子代理/专家物化定义，见第 6.4 节 |
+| `<profile>/omp/agent/skills/` | 用户/omp | 技能目录，见第 6.4 节 |
+| `<profile>/omp/agent/experts/<id>/` | PiBuddy | 专家包规范副本（plugin.json、agents、assets、skills），见第 6.4 节 |
+| `<profile>/omp/agent/.pibuddy-tmp/` | PiBuddy | 能力安装事务临时目录：每步 rename 前写 `journal.json`，成功写 `committed` 标记后清理；启动时按 journal 回滚未完成事务并清理残留 |
+| `<profile>/capabilities.json` | PiBuddy | 能力展示元数据（专家显示字段、ownedSkills、连接器描述/授权提示），可损坏时忽略并重新生成 |
+| `<profile>/capability-assets/` | PiBuddy | 专家头像（≤512 KiB，经 IPC 以 data URL 返回） |
+| `<profile>/capability-packages/` | PiBuddy | 导入的连接器插件包副本（供相对命令/`${PLUGIN_ROOT}` 解析） |
+| `<profile>/capability-data/<id>/` | PiBuddy | 连接器 `${PLUGIN_DATA}` 数据目录 |
 | `<profile>/omp/agent/sessions/**/*.jsonl` | omp | 会话记录（PiBuddy 只读扫描并重命名标题） |
 | `<profile>/{Cache,Local Storage,IndexedDB,...}` | Electron | 渲染层存储；`userData` 与 `sessionData` 显式指向 `<profile>` |
 | `%LOCALAPPDATA%\<profile>\worktrees\` | PiBuddy | Git 任务 Worktree（不随漫游配置同步） |
@@ -200,20 +206,67 @@ omp 原生配置文件，由 omp 设置注册表管理，覆盖 `omp config list
 - 双向同步键：`tools.approvalMode` ↔ `settings.json.approvalMode`。
 - 修改后内核会重载/重启以生效。
 
-### 6.3 `mcp.json`
+### 6.3 `mcp.json` 与连接器
 
 ```json
-{ "mcpServers": { "<name>": { "…": "omp 支持的服务器配置字段" } } }
+{
+  "$schema": "…（可选）",
+  "mcpServers": {
+    "<name>": {
+      "type": "stdio | http | sse",
+      "command": "…", "args": ["…"], "cwd": "…", "env": { "KEY": "VALUE" },
+      "url": "…", "headers": { "KEY": "VALUE" },
+      "enabled": true
+    }
+  },
+  "disabledServers": ["…"],
+  "enabledServers": ["…"]
+}
 ```
 
-位于 `<agentDir>/mcp.json`；缺失或非法时连接器列表为空。重启内核后加载。
+位于 `<agentDir>/mcp.json`。有效启用状态由 omp 规则计算：`disabledServers` 始终优先，`enabledServers` 可覆盖条目的 `enabled:false`。能力中心写入时：
 
-### 6.4 `agents/*.md` 与 `skills/`
+- 名称校验与 omp 一致：`^[a-zA-Z0-9_.:-]+(?: [a-zA-Z0-9_.:-]+)*$`、≤100 字符；stdio 需 `command`，http/sse 需 `url`，不得同时设置 `command` 与 `url`。
+- 启停同时维护条目 `enabled` 与 `disabledServers`/`enabledServers`，并保留文件中其他未知字段、其他 server 与 `$schema`。
+- env/headers 明文保存；UI 列表仅展示 key，不展示值。
+- 导入的连接器（裸 `mcp.json`、文件夹或 WorkBuddy 连接器插件包）默认 `enabled:false` 且不进入 `enabledServers`，需用户确认后启用；插件包相对 `command`/`cwd` 解析到 `<profile>/capability-packages/connector-<id>/`，`${PLUGIN_ROOT}`/`${PLUGIN_DATA}` 相应展开，`skills/` 安装到 `<agentDir>/skills/` 并记录归属。
+- 连接器变更后重启内核；运行中任务结束后自动重启，或点击能力中心「重启内核生效」。
+- 编辑连接器时仅覆盖表单拥有的字段（`type/command/args/cwd/env/url/headers/enabled`），条目上其他未知字段（如 `timeout`）原样保留；顶层未知字段同样保留。
+- 探活：`mcp-test` 通过独立 Bun 辅助进程按当前配置连接并列出工具（45 秒超时），返回结构化成功/失败/是否需要认证；不等于内核实时连接状态。stdio 连接器首次测试前在 UI 展示将启动的命令/参数/工作目录/环境变量 key 并要求确认；配置变化后需重新确认。
 
-- `<agentDir>/agents/*.md`：子代理定义。只读取前 8 KiB；可选 YAML frontmatter 中的 `name`、`description`（缺省名称为文件名去 `.md`）。
-- `<agentDir>/skills/`：技能目录，由 omp 加载。
+### 6.4 `agents/*.md`、`skills/` 与专家包
 
-### 6.5 `sessions/**/*.jsonl`
+- `<agentDir>/agents/*.md`：omp 子代理/专家定义（frontmatter `name`/`description` 等，omp 完整 schema）。能力中心只展示由 omp 实际发现到的条目；来源为 bundled/project/外部目录的条目标注只读，仅允许启停。
+- `<agentDir>/skills/<slug>/SKILL.md`：技能目录，由 omp 原生 provider 加载；frontmatter 至少包含 `name`、`description`，保存/导入前由 Bun 辅助进程调用 omp 解析器校验。
+- 专家导入支持：单 `.md` 文件、包含 `.codebuddy-plugin/plugin.json`（或 `plugin.json`）的文件夹/ZIP、或仅含一个 `.md` 的文件夹/ZIP。`members` 专家团与多 agent 包会被明确拒绝（`UNSUPPORTED:`）。
+- 专家包原始副本保存到 `<agentDir>/experts/<id>/`；agent 定义物化到 `<agentDir>/agents/<name>.md`，正文里引用包内实际存在的相对路径（如 `assets/guide.md`）会被改写为安装目录绝对路径（`${OMP_PLUGIN_ROOT}`/`${CLAUDE_PLUGIN_ROOT}`/`${PLUGIN_ROOT}`/`${PLUGIN_DATA}` 一并展开）；随包 `skills/` 安装到 `<agentDir>/skills/` 并记入 `capabilities.json` 的 `ownedSkills`。删除专家会清理物化文件、专家包与未被其他专家/连接器引用的 owned 技能。
+- 开关：技能停用写 `disabledExtensions` 追加 `skill:<name>`（同时从 `enabledExtensions` 清理）；技能「仅手动调用」写 `skills.manualSkills`；专家停用写 `task.disabledAgents`。均通过 omp 设置辅助进程读写 `<agentDir>/config.yml`，内核 Settings watcher 会重载配置，会话通过 `/reload` 刷新技能/代理列表。
+- 能力中心通过 `fs.watch` 监听 `skills/`、`agents/`、`experts/`、`mcp.json` 与 `capabilities.json`（300ms 防抖）推送 `pibuddy:capabilities:changed`，外部改动后列表自动刷新。
+- 所有目录型安装/删除走 `<agentDir>/.pibuddy-tmp/` 事务：先在同卷 staging 中校验，再备份目标、rename 提交，失败逆序回滚；每次 rename 前把目标/备份映射追加写入事务内 `journal.json`，提交后写 `committed` 标记，启动时 `recoverCapabilityTransactions` 回滚无标记事务（删除半成品并恢复备份）并清理已提交目录。专家包目录 id 被其他专家占用时拒绝覆盖，确认覆盖同一 id 且 agent 改名时迁移并删除旧专家/旧 owned 技能；连接器插件覆盖会清理新包已移除的 owned 技能与旧插件包。ZIP 导入限制 2000 条目 / 单文件 20 MiB / 总量 100 MiB，拒绝 `..`、绝对路径、盘符、符号链接与加密条目，文案依赖直接声明 `yauzl`。
+
+### 6.5 `<profile>/capabilities.json`
+
+```json
+{
+  "version": 1,
+  "skills": { "<name>": { "source": "imported|local|expert:<id>|connector:<id>", "installedAt": 0, "updatedAt": 0 } },
+  "experts": {
+    "<agentName>": {
+      "id": "<package dir>", "packageDir": "<id>", "agentFile": "agents/x.md",
+      "displayName": "…", "profession": "…", "quickPrompts": ["…"], "defaultInitPrompt": "…",
+      "avatar": "…", "version": "…", "source": "local|imported", "installedAt": 0,
+      "ownedSkills": ["…"]
+    }
+  },
+  "connectors": {
+    "<serverName>": { "description": "…", "source": "custom|imported|plugin", "ownedSkills": ["…"], "authNote": "…" }
+  }
+}
+```
+
+仅用于展示与归属记录，不是开关状态真源（开关在 `config.yml` / `mcp.json`）。文件损坏时列表仍可从磁盘恢复，变更写入使用事务/原子替换。
+
+### 6.6 `sessions/**/*.jsonl`
 
 omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。PiBuddy 扫描时：
 
@@ -310,5 +363,5 @@ release/PiBuddy-win32-x64/                                                 # 仅
 1. **目录解析优先级**：未打包且 `PB_HOME` 为绝对路径 → `PB_HOME` 根；否则 `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`。`LOCALAPPDATA` 不可用时 worktree 回退 `<profile>/worktrees`。
 2. **默认工作区优先级**：未打包且 `PB_DEFAULT_CWD` 为绝对路径 → 该路径；否则 `<workspaceRoot>`；启动时 `settings.json` 校验后最终以 `settings.defaultWorkspace` 为准。
 3. **内核环境优先级**：宿主进程环境（已剥离 `PB_*`/`PI_*`/`OMP_*`）→ `settings.json.env`（已剥离 `PB_*` 与保留键）→ 强制隔离变量。
-4. **界面入口**：设置 → 数据与目录（查看运行变体/profile、配置文件、`PI_CONFIG_ROOT`、`PI_CODING_AGENT_DIR`、userData、Worktree 目录、默认工作区根）；设置 → 模型与密钥（providers、env）；设置 → 权限（approvalMode）；设置 → omp 设置（config.yml 全部键）。
+4. **界面入口**：侧栏 → 能力中心（技能 / 专家 / 连接器管理、导入、新建/编辑、探活、目录与内核同步）；设置 → 数据与目录（查看运行变体/profile、配置文件、`PI_CONFIG_ROOT`、`PI_CODING_AGENT_DIR`、userData、Worktree 目录、默认工作区根）；设置 → 模型与密钥（providers、env）；设置 → 权限（approvalMode）；设置 → omp 设置（config.yml 全部键）。
 5. **重置**：退出应用后删除对应 `<profile>` 目录即可重置该变体（不影响另一个变体与 host omp）；删除 `out/` 重新构建产物。

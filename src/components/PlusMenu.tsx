@@ -3,7 +3,6 @@ import {
   BookOpen,
   Bot,
   ChevronRight,
-  FolderOpen,
   LayoutGrid,
   Link2,
   Paperclip,
@@ -16,17 +15,17 @@ import {
   X,
 } from "lucide-react";
 import { api, unwrap } from "../bridge";
-import type { AgentAssets, InputAttachment, SlashCommand, Toast } from "../types";
+import type { CapabilitySnapshot, InputAttachment, SlashCommand, Toast } from "../types";
 
 interface PlusMenuProps {
   commands: SlashCommand[];
-  assets: AgentAssets | null;
+  capabilities: CapabilitySnapshot | null;
   askMode: boolean;
   onToggleAsk: (enabled: boolean) => void;
   onAddAttachment: (item: InputAttachment) => void;
   onInsertText: (text: string) => void;
   onOpenLibrary: () => void;
-  onOpenSkillsView: () => void;
+  onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   buttonClassName?: string;
 }
@@ -41,13 +40,13 @@ function tagColor(name: string): string {
 
 export function PlusMenu({
   commands,
-  assets,
+  capabilities,
   askMode,
   onToggleAsk,
   onAddAttachment,
   onInsertText,
   onOpenLibrary,
-  onOpenSkillsView,
+  onOpenCapabilities,
   onToast,
   buttonClassName = "nt-icon-btn",
 }: PlusMenuProps) {
@@ -70,18 +69,30 @@ export function PlusMenu({
   }, [commands, skillQuery]);
 
   const filteredAgents = useMemo(() => {
-    const list = assets?.agents ?? [];
+    const list = (capabilities?.experts ?? []).filter((expert) => expert.enabled);
     const q = expertQuery.trim().toLowerCase();
     if (!q) return list;
-    return list.filter((a) => a.name.toLowerCase().includes(q) || (a.description ?? "").toLowerCase().includes(q));
-  }, [assets?.agents, expertQuery]);
+    return list.filter(
+      (a) =>
+        a.name.toLowerCase().includes(q) ||
+        (a.displayName ?? "").toLowerCase().includes(q) ||
+        (a.profession ?? "").toLowerCase().includes(q) ||
+        a.description.toLowerCase().includes(q),
+    );
+  }, [capabilities?.experts, expertQuery]);
 
   const filteredConnectors = useMemo(() => {
-    const list = assets?.mcpServers ?? [];
+    const list = capabilities?.connectors ?? [];
     const q = connectorQuery.trim().toLowerCase();
     if (!q) return list;
-    return list.filter((c) => c.name.toLowerCase().includes(q) || (c.detail ?? "").toLowerCase().includes(q));
-  }, [assets?.mcpServers, connectorQuery]);
+    return list.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.description ?? "").toLowerCase().includes(q) ||
+        (c.command ?? "").toLowerCase().includes(q) ||
+        (c.url ?? "").toLowerCase().includes(q),
+    );
+  }, [capabilities?.connectors, connectorQuery]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -130,24 +141,6 @@ export function PlusMenu({
       onToast("error", err instanceof Error ? err.message : String(err), "截图失败");
     }
   }, [close, onAddAttachment, onToast]);
-
-  const openSkillsDir = async () => {
-    close();
-    try {
-      await unwrap(api.openAgentSubdir("skills"));
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const openAgentsDir = async () => {
-    close();
-    try {
-      await unwrap(api.openAgentSubdir("agents"));
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err));
-    }
-  };
 
   return (
     <div className="nt-plus-wrap" ref={rootRef}>
@@ -302,7 +295,12 @@ export function PlusMenu({
                       <span className="nt-sub-icon" style={{ background: tagColor(agent.name) }}>
                         {agent.name.slice(0, 1).toUpperCase()}
                       </span>
-                      <span className="nt-sub-name">{agent.name}</span>
+                      <span className="nt-skill-text">
+                        <span className="nt-sub-name">{agent.displayName || agent.name}</span>
+                        {(agent.profession || agent.description) && (
+                          <span className="nt-sub-desc">{agent.profession || agent.description}</span>
+                        )}
+                      </span>
                     </button>
                   ))}
                   {filteredAgents.length === 0 && (
@@ -310,9 +308,16 @@ export function PlusMenu({
                   )}
                 </div>
                 <div className="nt-sub-foot">
-                  <button type="button" className="nt-menu-row" onClick={() => void openAgentsDir()}>
-                    <FolderOpen size={15} />
-                    <span className="nt-menu-row-label">打开专家目录</span>
+                  <button
+                    type="button"
+                    className="nt-menu-row"
+                    onClick={() => {
+                      close();
+                      onOpenCapabilities("experts");
+                    }}
+                  >
+                    <Settings size={15} />
+                    <span className="nt-menu-row-label">管理专家</span>
                   </button>
                 </div>
               </div>
@@ -366,20 +371,16 @@ export function PlusMenu({
                   )}
                 </div>
                 <div className="nt-sub-foot">
-                  <button type="button" className="nt-menu-row" onClick={() => void openSkillsDir()}>
-                    <FolderOpen size={15} />
-                    <span className="nt-menu-row-label">打开技能目录</span>
-                  </button>
                   <button
                     type="button"
                     className="nt-menu-row"
                     onClick={() => {
                       close();
-                      onOpenSkillsView();
+                      onOpenCapabilities("skills");
                     }}
                   >
                     <Settings size={15} />
-                    <span className="nt-menu-row-label">查看技能与指令</span>
+                    <span className="nt-menu-row-label">管理技能</span>
                   </button>
                 </div>
               </div>
@@ -410,13 +411,18 @@ export function PlusMenu({
                 </div>
                 <div className="nt-sub-list">
                   {filteredConnectors.map((server) => (
-                    <div className="nt-sub-row nt-connector-row" key={server.name}>
+                    <div className={`nt-sub-row nt-connector-row ${server.enabled ? "" : "is-disabled"}`} key={server.name}>
                       <span className="nt-sub-icon" style={{ background: "#5E6F64" }}>
                         <Link2 size={13} />
                       </span>
                       <span className="nt-skill-text">
-                        <span className="nt-sub-name">{server.name}</span>
-                        {server.detail && <span className="nt-sub-desc">{server.detail}</span>}
+                        <span className="nt-sub-name">
+                          {server.name}
+                          {!server.enabled && <span className="nt-sub-tag">未启用</span>}
+                        </span>
+                        <span className="nt-sub-desc">
+                          {server.description || server.url || [server.command, ...(server.args ?? [])].filter(Boolean).join(" ")}
+                        </span>
                       </span>
                     </div>
                   ))}
@@ -430,11 +436,11 @@ export function PlusMenu({
                     className="nt-menu-row"
                     onClick={() => {
                       close();
-                      onOpenSkillsView();
+                      onOpenCapabilities("connectors");
                     }}
                   >
                     <Settings size={15} />
-                    <span className="nt-menu-row-label">查看连接器配置</span>
+                    <span className="nt-menu-row-label">管理连接器</span>
                   </button>
                 </div>
               </div>

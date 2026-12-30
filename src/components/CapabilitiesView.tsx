@@ -1,0 +1,1237 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  Bot,
+  Eye,
+  FolderOpen,
+  Link2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wrench,
+} from "lucide-react";
+import { api, unwrap } from "../bridge";
+import type {
+  CapabilityDetail,
+  CapabilityKind,
+  CapabilityMutationResult,
+  CapabilitySnapshot,
+  ConnectorAsset,
+  ConnectorTestResult,
+  ExpertAsset,
+  SaveCapabilityInput,
+  SkillAsset,
+  Toast,
+} from "../types";
+
+export type CapabilityTab = "skills" | "experts" | "connectors";
+
+interface CapabilitiesViewProps {
+  workspace: string;
+  snapshot: CapabilitySnapshot | null;
+  loading: boolean;
+  error: string;
+  focusTab: CapabilityTab;
+  onFocusTab: (tab: CapabilityTab) => void;
+  onRefresh: () => Promise<void> | void;
+  onMutation: (result: CapabilityMutationResult) => Promise<void> | void;
+  onSyncKernel: () => void;
+  onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+}
+
+interface ContentModalState {
+  kind: "skill" | "expert";
+  mode: "create" | "edit";
+  name?: string;
+  content: string;
+}
+
+interface ConnectorFormState {
+  mode: "create" | "edit";
+  originalName?: string;
+  name: string;
+  description: string;
+  transport: "stdio" | "http" | "sse";
+  enabled: boolean;
+  command: string;
+  argsText: string;
+  cwd: string;
+  url: string;
+  envText: string;
+  headersText: string;
+}
+
+interface ConflictState {
+  title: string;
+  message: string;
+  retry: () => Promise<void>;
+}
+
+interface DeleteState {
+  kind: CapabilityKind;
+  name: string;
+  label: string;
+  detail: string;
+  ownedSkills?: string[];
+}
+
+const KIND_TITLES: Record<CapabilityKind, string> = {
+  skill: "技能",
+  expert: "专家",
+  connector: "连接器",
+};
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function conflictName(message: string): { kind: CapabilityKind; name: string } | null {
+  const match = /^CONFLICT:(skill|expert|connector):(.+)$/.exec(message);
+  if (!match) return null;
+  return { kind: match[1] as CapabilityKind, name: match[2] };
+}
+
+function cleanError(message: string): string {
+  return message.replace(/^(CONFLICT:[a-z]+:|UNSUPPORTED:)/, "");
+}
+
+function parseKeyValues(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const index = line.indexOf("=");
+    if (index <= 0) throw new Error(`键值格式应为 KEY=VALUE：${line}`);
+    const key = line.slice(0, index).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) throw new Error(`键名不合法：${key}`);
+    out[key] = line.slice(index + 1);
+  }
+  return out;
+}
+
+function keyValuesToText(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  return Object.entries(value as Record<string, unknown>)
+    .map(([key, entry]) => `${key}=${String(entry ?? "")}`)
+    .join("\n");
+}
+
+const SKILL_TEMPLATE = `---
+name: "my-skill"
+description: "说明这个技能在什么场景下使用。"
+---
+
+# 技能说明
+
+写下执行步骤、注意事项和参考文件路径。
+`;
+
+function connectorTestSignature(connector: ConnectorAsset): string {
+  return [connector.name, connector.command ?? "", connector.cwd ?? "", ...(connector.args ?? [])].join("\u0000");
+}
+
+const EXPERT_TEMPLATE = `---
+name: "my-expert"
+description: "一句话说明这个专家负责什么。"
+---
+
+你是一位专注于该领域的专家。请按照用户目标给出清晰、可执行的结论。
+
+## 工作方式
+
+1. 先确认目标与约束。
+2. 给出方案与关键风险。
+3. 输出可执行结果。
+`;
+
+export function CapabilitiesView({
+  workspace,
+  snapshot,
+  loading,
+  error,
+  focusTab,
+  onFocusTab,
+  onRefresh,
+  onMutation,
+  onSyncKernel,
+  onToast,
+}: CapabilitiesViewProps) {
+  const [tab, setTab] = useState<CapabilityTab>(focusTab);
+  const [query, setQuery] = useState("");
+  const [busyKey, setBusyKey] = useState("");
+  const [detail, setDetail] = useState<{ kind: CapabilityKind; name: string; data: CapabilityDetail | null; loading: boolean } | null>(null);
+  const [contentModal, setContentModal] = useState<ContentModalState | null>(null);
+  const [connectorForm, setConnectorForm] = useState<ConnectorFormState | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<DeleteState | null>(null);
+  const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const [testResults, setTestResults] = useState<Record<string, ConnectorTestResult>>({});
+  const [testing, setTesting] = useState("");
+  const [pendingTest, setPendingTest] = useState<ConnectorAsset | null>(null);
+  const [confirmedTests, setConfirmedTests] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setTab(focusTab);
+  }, [focusTab]);
+
+  useEffect(() => {
+    void onRefresh();
+  }, [workspace, onRefresh]);
+
+  const selectTab = (next: CapabilityTab) => {
+    setTab(next);
+    setQuery("");
+    onFocusTab(next);
+  };
+
+  const skills = snapshot?.skills ?? [];
+  const experts = snapshot?.experts ?? [];
+  const connectors = snapshot?.connectors ?? [];
+
+  const filteredSkills = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return skills;
+    return skills.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q) ||
+        item.sourceLabel.toLowerCase().includes(q),
+    );
+  }, [skills, query]);
+
+  const filteredExperts = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return experts;
+    return experts.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        (item.displayName ?? "").toLowerCase().includes(q) ||
+        (item.profession ?? "").toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q),
+    );
+  }, [experts, query]);
+
+  const filteredConnectors = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return connectors;
+    return connectors.filter(
+      (item) =>
+        item.name.toLowerCase().includes(q) ||
+        (item.description ?? "").toLowerCase().includes(q) ||
+        (item.command ?? "").toLowerCase().includes(q) ||
+        (item.url ?? "").toLowerCase().includes(q),
+    );
+  }, [connectors, query]);
+
+  const handleFailure = useCallback(
+    (err: unknown, retry?: () => Promise<void>, title?: string) => {
+      const message = errorMessage(err);
+      const parsed = conflictName(message);
+      if (parsed) {
+        if (retry) {
+          setConflict({
+            title: "已存在同名条目",
+            message: `${KIND_TITLES[parsed.kind]}「${parsed.name}」已经存在。继续将备份并覆盖原条目。`,
+            retry,
+          });
+          return;
+        }
+        onToast("error", `${KIND_TITLES[parsed.kind]}「${parsed.name}」已经存在，请直接编辑已有条目或更换名称`, title);
+        return;
+      }
+      onToast("error", cleanError(message), title);
+    },
+    [onToast],
+  );
+
+  const applyMutation = useCallback(
+    async (result: CapabilityMutationResult, successMessage: string) => {
+      await onMutation(result);
+      onToast("success", successMessage);
+    },
+    [onMutation, onToast],
+  );
+
+  const toggle = useCallback(
+    async (kind: CapabilityKind, name: string, patch: { enabled?: boolean; manualOnly?: boolean }) => {
+      const key = `${kind}:${name}`;
+      setBusyKey(key);
+      try {
+        const result = await unwrap(api.toggleCapability({ workspace, kind, name, ...patch }));
+        await applyMutation(
+          result,
+          patch.manualOnly !== undefined
+            ? `技能「${name}」已${patch.manualOnly ? "设为仅手动调用" : "恢复自动触发"}`
+            : `${KIND_TITLES[kind]}「${name}」已${patch.enabled ? "启用" : "停用"}`,
+        );
+      } catch (err) {
+        handleFailure(err, undefined, "切换失败");
+      } finally {
+        setBusyKey("");
+      }
+    },
+    [workspace, applyMutation, handleFailure],
+  );
+
+  const importSource = useCallback(
+    async (kind: CapabilityKind, mode: "folder" | "zip") => {
+      try {
+        const picked = await unwrap(api.pickCapabilitySource(mode));
+        if (picked.canceled || !picked.path) return;
+        const sourcePath = picked.path;
+        const run = async (overwrite: boolean): Promise<void> => {
+          setBusyKey(`import:${kind}`);
+          try {
+            const result = await unwrap(api.installCapability({ workspace, kind, sourcePath, overwrite }));
+            await applyMutation(result, `${KIND_TITLES[kind]}导入成功`);
+          } finally {
+            setBusyKey("");
+          }
+        };
+        try {
+          await run(false);
+        } catch (err) {
+          handleFailure(err, () => run(true), "导入失败");
+        }
+      } catch (err) {
+        handleFailure(err, undefined, "选择文件失败");
+      }
+    },
+    [workspace, applyMutation, handleFailure],
+  );
+
+  const remove = useCallback(
+    async (state: DeleteState) => {
+      setBusyKey(`remove:${state.kind}:${state.name}`);
+      try {
+        const result = await unwrap(api.removeCapability({ workspace, kind: state.kind, name: state.name }));
+        await applyMutation(result, `已删除${KIND_TITLES[state.kind]}「${state.name}」`);
+        setConfirmDelete(null);
+        if (detail && detail.kind === state.kind && detail.name === state.name) setDetail(null);
+      } catch (err) {
+        handleFailure(err, undefined, "删除失败");
+      } finally {
+        setBusyKey("");
+      }
+    },
+    [workspace, applyMutation, handleFailure, detail],
+  );
+
+  const openDetail = useCallback(
+    async (kind: CapabilityKind, name: string) => {
+      setDetail({ kind, name, data: null, loading: true });
+      try {
+        const data = await unwrap(api.readCapabilityDetail(workspace, kind, name));
+        setDetail({ kind, name, data, loading: false });
+      } catch (err) {
+        setDetail(null);
+        handleFailure(err, undefined, "读取详情失败");
+      }
+    },
+    [workspace, handleFailure],
+  );
+
+  const openContentEditor = useCallback(
+    async (kind: "skill" | "expert", mode: "create" | "edit", name?: string) => {
+      if (mode === "create") {
+        setContentModal({ kind, mode, content: kind === "skill" ? SKILL_TEMPLATE : EXPERT_TEMPLATE });
+        return;
+      }
+      if (!name) return;
+      try {
+        const data = await unwrap(api.readCapabilityDetail(workspace, kind, name));
+        setContentModal({ kind, mode, name, content: data.content ?? "" });
+      } catch (err) {
+        handleFailure(err, undefined, "读取失败");
+      }
+    },
+    [workspace, handleFailure],
+  );
+
+  const saveContent = useCallback(async () => {
+    if (!contentModal) return;
+    const { kind, mode, name, content } = contentModal;
+    const input: SaveCapabilityInput & { workspace: string } = {
+      workspace,
+      kind,
+      ...(mode === "edit" && name ? { name } : {}),
+      content,
+    };
+    setBusyKey(`save:${kind}`);
+    try {
+      const result = await unwrap(api.saveCapability(input));
+      await applyMutation(result, `${KIND_TITLES[kind]}已${mode === "create" ? "创建" : "保存"}`);
+      setContentModal(null);
+    } catch (err) {
+      handleFailure(err, undefined, "保存失败");
+    } finally {
+      setBusyKey("");
+    }
+  }, [contentModal, workspace, applyMutation, handleFailure]);
+
+  const openConnectorEditor = useCallback(
+    async (mode: "create" | "edit", name?: string) => {
+      if (mode === "create") {
+        setConnectorForm({
+          mode,
+          name: "",
+          description: "",
+          transport: "stdio",
+          enabled: true,
+          command: "",
+          argsText: "",
+          cwd: "",
+          url: "",
+          envText: "",
+          headersText: "",
+        });
+        return;
+      }
+      if (!name) return;
+      try {
+        const [data, current] = await Promise.all([
+          unwrap(api.readCapabilityDetail(workspace, "connector", name)),
+          Promise.resolve(connectors.find((item) => item.name === name)),
+        ]);
+        const config = data.config ?? {};
+        const transport = config.type === "http" || config.type === "sse" ? config.type : "stdio";
+        setConnectorForm({
+          mode,
+          originalName: name,
+          name,
+          description: data.description ?? current?.description ?? "",
+          transport,
+          enabled: current?.enabled ?? config.enabled !== false,
+          command: typeof config.command === "string" ? config.command : "",
+          argsText: Array.isArray(config.args) ? config.args.map(String).join("\n") : "",
+          cwd: typeof config.cwd === "string" ? config.cwd : "",
+          url: typeof config.url === "string" ? config.url : "",
+          envText: keyValuesToText(config.env),
+          headersText: keyValuesToText(config.headers),
+        });
+      } catch (err) {
+        handleFailure(err, undefined, "读取连接器失败");
+      }
+    },
+    [workspace, connectors, handleFailure],
+  );
+
+  const saveConnector = useCallback(async () => {
+    if (!connectorForm) return;
+    const name = connectorForm.name.trim();
+    if (!name) {
+      onToast("warning", "请填写连接器名称");
+      return;
+    }
+    try {
+      const config: Record<string, unknown> = { type: connectorForm.transport, enabled: connectorForm.enabled };
+      if (connectorForm.transport === "stdio") {
+        if (!connectorForm.command.trim()) throw new Error("stdio 连接器需要命令（command）");
+        config.command = connectorForm.command.trim();
+        const args = connectorForm.argsText
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean);
+        if (args.length > 0) config.args = args;
+        if (connectorForm.cwd.trim()) config.cwd = connectorForm.cwd.trim();
+        const env = parseKeyValues(connectorForm.envText);
+        if (Object.keys(env).length > 0) config.env = env;
+      } else {
+        if (!connectorForm.url.trim()) throw new Error(`${connectorForm.transport} 连接器需要 URL`);
+        config.url = connectorForm.url.trim();
+        const headers = parseKeyValues(connectorForm.headersText);
+        if (Object.keys(headers).length > 0) config.headers = headers;
+      }
+      setBusyKey("save:connector");
+      const result = await unwrap(
+        api.saveCapability({
+          workspace,
+          kind: "connector",
+          name,
+          config,
+          description: connectorForm.description.trim(),
+          enabled: connectorForm.enabled,
+        }),
+      );
+      await applyMutation(result, `连接器「${name}」已保存`);
+      setConnectorForm(null);
+    } catch (err) {
+      handleFailure(err, undefined, "保存连接器失败");
+    } finally {
+      setBusyKey("");
+    }
+  }, [connectorForm, workspace, applyMutation, handleFailure, onToast]);
+
+  const runTest = useCallback(
+    async (name: string) => {
+      setTesting(name);
+      try {
+        const result = await unwrap(api.testConnector(workspace, name));
+        setTestResults((prev) => ({ ...prev, [name]: result }));
+        if (result.ok) {
+          onToast("success", `连接成功，发现 ${result.tools.length} 个工具`, "连接器测试");
+        } else {
+          onToast("error", result.authRequired ? `需要认证：${result.error ?? ""}` : (result.error ?? "连接失败"), "连接器测试");
+        }
+      } catch (err) {
+        onToast("error", errorMessage(err), "连接器测试失败");
+      } finally {
+        setTesting("");
+      }
+    },
+    [workspace, onToast],
+  );
+
+  const requestTest = useCallback(
+    (connector: ConnectorAsset) => {
+      if (connector.transport !== "stdio") {
+        void runTest(connector.name);
+        return;
+      }
+      if (confirmedTests[connectorTestSignature(connector)]) {
+        void runTest(connector.name);
+        return;
+      }
+      setPendingTest(connector);
+    },
+    [confirmedTests, runTest],
+  );
+
+  const renderSkillRow = (skill: SkillAsset) => {
+    const key = `skill:${skill.name}`;
+    return (
+      <div className={`cap-row ${skill.enabled ? "" : "is-disabled"}`} key={skill.name}>
+        <span className="cap-row-icon">
+          <Sparkles size={15} />
+        </span>
+        <div className="cap-row-main">
+          <div className="cap-row-title">
+            <span className="cap-row-name">{skill.name}</span>
+            <span className="cap-badge">{skill.managed ? "用户技能" : skill.sourceLabel}</span>
+            {skill.manualOnly && <span className="cap-badge cap-badge-warn">仅手动调用</span>}
+            {!skill.managed && <span className="cap-badge cap-badge-muted">只读来源</span>}
+          </div>
+          <div className="cap-row-desc">{skill.description || "（无描述）"}</div>
+        </div>
+        <div className="cap-row-actions">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={skill.enabled}
+            title={skill.enabled ? "停用" : "启用"}
+            disabled={busyKey === key}
+            className={`nt-switch ${skill.enabled ? "is-on" : ""}`}
+            onClick={() => void toggle("skill", skill.name, { enabled: !skill.enabled })}
+          >
+            <span className="nt-switch-knob" />
+          </button>
+          <button type="button" className="cap-icon-btn" title="查看" onClick={() => void openDetail("skill", skill.name)}>
+            <Eye size={15} />
+          </button>
+          {skill.managed && (
+            <>
+              <button type="button" className="cap-icon-btn" title="编辑" onClick={() => void openContentEditor("skill", "edit", skill.name)}>
+                <Pencil size={15} />
+              </button>
+              <button
+                type="button"
+                className="cap-icon-btn cap-icon-danger"
+                title="删除"
+                onClick={() =>
+                  setConfirmDelete({
+                    kind: "skill",
+                    name: skill.name,
+                    label: skill.name,
+                    detail: "将删除该技能目录及其附属文件。",
+                  })
+                }
+              >
+                <Trash2 size={15} />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderExpertRow = (expert: ExpertAsset) => {
+    const key = `expert:${expert.name}`;
+    return (
+      <div className={`cap-row ${expert.enabled ? "" : "is-disabled"}`} key={expert.name}>
+        {expert.avatarDataUrl ? (
+          <img className="cap-row-avatar" src={expert.avatarDataUrl} alt="" />
+        ) : (
+          <span className="cap-row-icon cap-row-icon-expert">
+            <Bot size={15} />
+          </span>
+        )}
+        <div className="cap-row-main">
+          <div className="cap-row-title">
+            <span className="cap-row-name">{expert.displayName ? `${expert.displayName}（${expert.name}）` : expert.name}</span>
+            {expert.profession && <span className="cap-badge">{expert.profession}</span>}
+            {expert.version && <span className="cap-badge cap-badge-muted">v{expert.version}</span>}
+            {!expert.managed && (
+              <span className="cap-badge cap-badge-muted">
+                {expert.source === "bundled" ? "内置代理" : expert.source === "project" ? "项目" : "只读来源"}
+              </span>
+            )}
+          </div>
+          <div className="cap-row-desc">{expert.description || "（无描述）"}</div>
+          {expert.skills.length > 0 && <div className="cap-row-sub">附带技能：{expert.skills.join("、")}</div>}
+        </div>
+        <div className="cap-row-actions">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={expert.enabled}
+            title={expert.enabled ? "停用" : "启用"}
+            disabled={busyKey === key}
+            className={`nt-switch ${expert.enabled ? "is-on" : ""}`}
+            onClick={() => void toggle("expert", expert.name, { enabled: !expert.enabled })}
+          >
+            <span className="nt-switch-knob" />
+          </button>
+          <button type="button" className="cap-icon-btn" title="查看" onClick={() => void openDetail("expert", expert.name)}>
+            <Eye size={15} />
+          </button>
+          {expert.managed && (
+            <>
+              <button type="button" className="cap-icon-btn" title="编辑" onClick={() => void openContentEditor("expert", "edit", expert.name)}>
+                <Pencil size={15} />
+              </button>
+              <button
+                type="button"
+                className="cap-icon-btn cap-icon-danger"
+                title="删除"
+                onClick={() =>
+                  setConfirmDelete({
+                    kind: "expert",
+                    name: expert.name,
+                    label: expert.displayName || expert.name,
+                    detail: "将删除专家包、物化的专家定义以及随包安装的技能。",
+                    ownedSkills: expert.skills,
+                  })
+                }
+              >
+                <Trash2 size={15} />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const renderConnectorRow = (connector: ConnectorAsset) => {
+    const key = `connector:${connector.name}`;
+    const test = testResults[connector.name];
+    const summary =
+      connector.transport === "stdio"
+        ? [connector.command, ...(connector.args ?? [])].filter(Boolean).join(" ")
+        : (connector.url ?? "");
+    return (
+      <div className={`cap-row ${connector.enabled ? "" : "is-disabled"}`} key={connector.name}>
+        <span className="cap-row-icon cap-row-icon-connector">
+          <Link2 size={15} />
+        </span>
+        <div className="cap-row-main">
+          <div className="cap-row-title">
+            <span className="cap-row-name">{connector.name}</span>
+            <span className="cap-badge">{connector.transport}</span>
+            {!connector.managed && <span className="cap-badge cap-badge-muted">{connector.sourceLabel}</span>}
+            {connector.enabled ? (
+              <span className="cap-badge cap-badge-ok">已启用</span>
+            ) : (
+              <span className="cap-badge cap-badge-muted">未启用</span>
+            )}
+            {connector.authNote && <span className="cap-badge cap-badge-warn">需要本地凭据</span>}
+          </div>
+          <div className="cap-row-desc">{connector.description || summary || "（无配置摘要）"}</div>
+          <div className="cap-row-sub">
+            {connector.description && summary && summary !== connector.description ? (
+              <span className="cap-mono">{summary}</span>
+            ) : null}
+            {connector.envKeys.length > 0 && <span> env: {connector.envKeys.join(", ")}</span>}
+            {connector.headerKeys.length > 0 && <span> headers: {connector.headerKeys.join(", ")}</span>}
+          </div>
+          {connector.warnings.length > 0 && <div className="cap-row-warn">{connector.warnings.join("；")}</div>}
+          {test && (
+            <div className={`cap-test-line ${test.ok ? "is-ok" : "is-error"}`}>
+              {test.ok
+                ? `测试成功 · ${test.tools.length} 个工具 · ${Math.round(test.durationMs)}ms`
+                : `测试失败：${test.error ?? "未知错误"}`}
+            </div>
+          )}
+          {connector.authNote && <div className="cap-row-warn">{connector.authNote}</div>}
+        </div>
+        <div className="cap-row-actions">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={connector.enabled}
+            title={connector.enabled ? "停用" : "启用"}
+            disabled={busyKey === key}
+            className={`nt-switch ${connector.enabled ? "is-on" : ""}`}
+            onClick={() => void toggle("connector", connector.name, { enabled: !connector.enabled })}
+          >
+            <span className="nt-switch-knob" />
+          </button>
+          <button
+            type="button"
+            className="cap-text-btn"
+            disabled={testing === connector.name}
+            onClick={() => requestTest(connector)}
+          >
+            <Wrench size={13} />
+            {testing === connector.name ? "测试中…" : "测试"}
+          </button>
+          <button type="button" className="cap-icon-btn" title="查看" onClick={() => void openDetail("connector", connector.name)}>
+            <Eye size={15} />
+          </button>
+          {connector.managed && (
+            <>
+              <button type="button" className="cap-icon-btn" title="编辑" onClick={() => void openConnectorEditor("edit", connector.name)}>
+                <Pencil size={15} />
+              </button>
+              <button
+                type="button"
+                className="cap-icon-btn cap-icon-danger"
+                title="删除"
+                onClick={() =>
+                  setConfirmDelete({
+                    kind: "connector",
+                    name: connector.name,
+                    label: connector.name,
+                    detail: "将从 mcp.json 移除该连接器配置。",
+                  })
+                }
+              >
+                <Trash2 size={15} />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const currentList =
+    tab === "skills" ? filteredSkills.length : tab === "experts" ? filteredExperts.length : filteredConnectors.length;
+  const detailTest = detail && detail.kind === "connector" ? testResults[detail.name] : undefined;
+
+  return (
+    <div className="page-view cap-page">
+      <header className="page-header cap-header">
+        <div>
+          <div className="page-title">能力中心</div>
+          <div className="cap-subtitle">管理 omp 的技能、专家（子代理）与 MCP 连接器</div>
+        </div>
+        <div className="cap-header-actions">
+          <button type="button" className="ghost-btn" onClick={onSyncKernel}>
+            <RefreshCw size={14} /> 重启内核生效
+          </button>
+          <button type="button" className="ghost-btn" onClick={() => void onRefresh()} disabled={loading}>
+            <RefreshCw size={14} /> 刷新
+          </button>
+        </div>
+      </header>
+      <div className="page-body cap-body">
+        <div className="panel-card cap-panel">
+          <div className="cap-toolbar">
+            <div className="cap-tabs" role="tablist">
+              {(["skills", "experts", "connectors"] as CapabilityTab[]).map((item) => (
+                <button
+                  type="button"
+                  key={item}
+                  role="tab"
+                  aria-selected={tab === item}
+                  className={`cap-tab ${tab === item ? "is-active" : ""}`}
+                  onClick={() => selectTab(item)}
+                >
+                  {item === "skills" ? "技能" : item === "experts" ? "专家" : "连接器"}
+                  <span className="cap-tab-count">
+                    {item === "skills" ? skills.length : item === "experts" ? experts.length : connectors.length}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <div className="search-box cap-search">
+              <Search size={14} />
+              <input
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={tab === "skills" ? "搜索技能" : tab === "experts" ? "搜索专家" : "搜索连接器"}
+              />
+            </div>
+            <div className="cap-actions">
+              {tab === "skills" && (
+                <>
+                  <button type="button" className="ghost-btn" onClick={() => void importSource("skill", "folder")}>
+                    <Upload size={14} /> 导入文件夹
+                  </button>
+                  <button type="button" className="ghost-btn" onClick={() => void importSource("skill", "zip")}>
+                    <Upload size={14} /> 导入 ZIP
+                  </button>
+                  <button type="button" className="primary-btn" onClick={() => void openContentEditor("skill", "create")}>
+                    <Plus size={14} /> 新建技能
+                  </button>
+                </>
+              )}
+              {tab === "experts" && (
+                <>
+                  <button type="button" className="ghost-btn" onClick={() => void importSource("expert", "folder")}>
+                    <Upload size={14} /> 导入文件夹
+                  </button>
+                  <button type="button" className="ghost-btn" onClick={() => void importSource("expert", "zip")}>
+                    <Upload size={14} /> 导入 ZIP
+                  </button>
+                  <button type="button" className="primary-btn" onClick={() => void openContentEditor("expert", "create")}>
+                    <Plus size={14} /> 新建专家
+                  </button>
+                </>
+              )}
+              {tab === "connectors" && (
+                <>
+                  <button type="button" className="ghost-btn" onClick={() => void importSource("connector", "folder")}>
+                    <Upload size={14} /> 导入文件夹
+                  </button>
+                  <button type="button" className="ghost-btn" onClick={() => void importSource("connector", "zip")}>
+                    <Upload size={14} /> 导入 ZIP
+                  </button>
+                  <button type="button" className="primary-btn" onClick={() => void openConnectorEditor("create")}>
+                    <Plus size={14} /> 自定义连接器
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {snapshot && (
+            <div className="cap-dirbar">
+              <button type="button" className="cap-dir-link" onClick={() => void api.openPath(snapshot.dirs.skillsDir)}>
+                <FolderOpen size={13} /> 技能目录
+              </button>
+              <button type="button" className="cap-dir-link" onClick={() => void api.openPath(snapshot.dirs.agentsDir)}>
+                <FolderOpen size={13} /> 专家目录
+              </button>
+              <button type="button" className="cap-dir-link" onClick={() => void api.openPath(snapshot.dirs.mcpConfigPath)}>
+                <FolderOpen size={13} /> mcp.json
+              </button>
+              <span className="cap-dir-hint">连接器配置变更后需重启会话内核生效</span>
+            </div>
+          )}
+
+          {error && (
+            <div className="cap-banner cap-banner-error">
+              <AlertTriangle size={14} /> {error}
+              <button type="button" className="cap-link-btn" onClick={() => void onRefresh()}>
+                重试
+              </button>
+            </div>
+          )}
+          {snapshot && snapshot.warnings.length > 0 && (
+            <div className="cap-banner cap-banner-warn">
+              <AlertTriangle size={14} /> {snapshot.warnings.slice(0, 4).join("；")}
+            </div>
+          )}
+
+          {loading && !snapshot ? (
+            <div className="cap-state">正在扫描技能、专家与连接器…</div>
+          ) : currentList === 0 ? (
+            <div className="cap-state">
+              {query.trim()
+                ? "没有匹配的结果"
+                : tab === "skills"
+                  ? "还没有技能。可导入包含 SKILL.md 的文件夹/ZIP，或新建技能。"
+                  : tab === "experts"
+                    ? "还没有专家。可导入 .codebuddy-plugin/plugin.json 专家包或新建。"
+                    : "还没有连接器。可导入 mcp.json/连接器包，或自定义连接器。"}
+            </div>
+          ) : (
+            <div className="cap-list">
+              {tab === "skills" && filteredSkills.map(renderSkillRow)}
+              {tab === "experts" && filteredExperts.map(renderExpertRow)}
+              {tab === "connectors" && filteredConnectors.map(renderConnectorRow)}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {detail && (
+        <div className="modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && setDetail(null)}>
+          <div className="dialog-card cap-dialog">
+            <div className="dialog-head">
+              <div className="dialog-title">
+                {KIND_TITLES[detail.kind]} · {detail.name}
+              </div>
+              <button type="button" className="icon-plain" onClick={() => setDetail(null)}>
+                ×
+              </button>
+            </div>
+            <div className="cap-dialog-body">
+              {detail.loading ? (
+                <div className="cap-state">加载中…</div>
+              ) : detail.data ? (
+                <>
+                  {detail.kind === "connector" && (
+                    <div className="cap-detail-actions">
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        disabled={testing === detail.name}
+                        onClick={() => {
+                          const connector = connectors.find((item) => item.name === detail.name);
+                          if (connector) requestTest(connector);
+                          else void runTest(detail.name);
+                        }}
+                      >
+                        <Wrench size={14} /> {testing === detail.name ? "测试中…" : "测试连接"}
+                      </button>
+                      {detailTest && (
+                        <span className={`cap-test-line ${detailTest.ok ? "is-ok" : "is-error"}`}>
+                          {detailTest.ok
+                            ? `成功 · ${detailTest.tools.length} 个工具`
+                            : detailTest.authRequired
+                              ? `需要认证：${detailTest.error ?? ""}`
+                              : `失败：${detailTest.error ?? ""}`}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {detail.kind === "skill" && (
+                    <div className="cap-detail-actions">
+                      {(() => {
+                        const skill = skills.find((item) => item.name === detail.name);
+                        if (!skill) return null;
+                        return (
+                          <label className="cap-inline-switch">
+                            <span>仅手动调用（不进入模型提示）</span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={skill.manualOnly}
+                              className={`nt-switch ${skill.manualOnly ? "is-on" : ""}`}
+                              onClick={() => void toggle("skill", skill.name, { manualOnly: !skill.manualOnly })}
+                            >
+                              <span className="nt-switch-knob" />
+                            </button>
+                          </label>
+                        );
+                      })()}
+                    </div>
+                  )}
+                  {detailTest && detailTest.tools.length > 0 && (
+                    <div className="cap-tools-box">
+                      <div className="cap-detail-label">工具列表</div>
+                      {detailTest.tools.map((tool) => (
+                        <div className="cap-tool-row" key={tool.name}>
+                          <span className="cap-mono">{tool.name}</span>
+                          <span>{tool.description}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {detail.data.content !== undefined && (
+                    <pre className="cap-code">{detail.data.content}</pre>
+                  )}
+                  {detail.data.config !== undefined && (
+                    <pre className="cap-code">{JSON.stringify(detail.data.config, null, 2)}</pre>
+                  )}
+                  {detail.data.content === undefined && detail.data.config === undefined && (
+                    <div className="cap-detail-desc">
+                      {detail.data.description || "该来源没有可显示的定义内容。"}
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
+            <div className="dialog-actions">
+              {detail.kind === "expert" && experts.find((item) => item.name === detail.name)?.quickPrompts.length ? (
+                <div className="cap-quick-prompts">
+                  {experts
+                    .find((item) => item.name === detail.name)!
+                    .quickPrompts.map((prompt) => (
+                      <span className="cap-badge" key={prompt} title={prompt}>
+                        {prompt.slice(0, 28)}
+                      </span>
+                    ))}
+                </div>
+              ) : null}
+              <button type="button" className="ghost-btn" onClick={() => setDetail(null)}>
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {contentModal && (
+        <div className="modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && setContentModal(null)}>
+          <div className="dialog-card cap-dialog cap-dialog-wide">
+            <div className="dialog-head">
+              <div className="dialog-title">
+                {contentModal.mode === "create" ? "新建" : "编辑"}
+                {KIND_TITLES[contentModal.kind]}
+                {contentModal.name ? ` · ${contentModal.name}` : ""}
+              </div>
+              <button type="button" className="icon-plain" onClick={() => setContentModal(null)}>
+                ×
+              </button>
+            </div>
+            <div className="cap-dialog-body">
+              <div className="cap-form-hint">
+                {contentModal.kind === "skill"
+                  ? "SKILL.md 需要 YAML frontmatter，至少包含 name 和 description。保存前会由 omp 解析校验。"
+                  : "专家定义使用 Markdown + YAML frontmatter，至少包含 name、description 和角色正文。保存前会由 omp 解析校验。"}
+              </div>
+              <textarea
+                className="dialog-editor cap-editor"
+                value={contentModal.content}
+                onChange={(event) => setContentModal({ ...contentModal, content: event.target.value })}
+                spellCheck={false}
+              />
+            </div>
+            <div className="dialog-actions">
+              <button type="button" className="ghost-btn" onClick={() => setContentModal(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={busyKey.startsWith("save:")}
+                onClick={() => void saveContent()}
+              >
+                {busyKey.startsWith("save:") ? "保存中…" : "保存"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {connectorForm && (
+        <div className="modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && setConnectorForm(null)}>
+          <div className="dialog-card cap-dialog cap-dialog-wide">
+            <div className="dialog-head">
+              <div className="dialog-title">
+                {connectorForm.mode === "create" ? "自定义连接器" : `编辑连接器 · ${connectorForm.originalName ?? connectorForm.name}`}
+              </div>
+              <button type="button" className="icon-plain" onClick={() => setConnectorForm(null)}>
+                ×
+              </button>
+            </div>
+            <div className="cap-dialog-body cap-form">
+              <label className="cap-field">
+                <span>名称</span>
+                <input
+                  value={connectorForm.name}
+                  readOnly={connectorForm.mode === "edit"}
+                  onChange={(event) => setConnectorForm({ ...connectorForm, name: event.target.value })}
+                  placeholder="例如 vision-gateway"
+                />
+              </label>
+              <label className="cap-field">
+                <span>描述（可选）</span>
+                <input
+                  value={connectorForm.description}
+                  onChange={(event) => setConnectorForm({ ...connectorForm, description: event.target.value })}
+                  placeholder="显示在能力中心中的说明"
+                />
+              </label>
+              <div className="cap-field-row">
+                <label className="cap-field">
+                  <span>传输方式</span>
+                  <select
+                    value={connectorForm.transport}
+                    onChange={(event) =>
+                      setConnectorForm({ ...connectorForm, transport: event.target.value as ConnectorFormState["transport"] })
+                    }
+                  >
+                    <option value="stdio">stdio（命令）</option>
+                    <option value="http">http（URL）</option>
+                    <option value="sse">sse（旧式 URL）</option>
+                  </select>
+                </label>
+                <label className="cap-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={connectorForm.enabled}
+                    onChange={(event) => setConnectorForm({ ...connectorForm, enabled: event.target.checked })}
+                  />
+                  <span>启用</span>
+                </label>
+              </div>
+              {connectorForm.transport === "stdio" ? (
+                <>
+                  <label className="cap-field">
+                    <span>命令 command</span>
+                    <input
+                      value={connectorForm.command}
+                      onChange={(event) => setConnectorForm({ ...connectorForm, command: event.target.value })}
+                      placeholder="node / python / npx"
+                    />
+                  </label>
+                  <label className="cap-field">
+                    <span>参数 args（每行一个）</span>
+                    <textarea
+                      className="cap-textarea"
+                      value={connectorForm.argsText}
+                      onChange={(event) => setConnectorForm({ ...connectorForm, argsText: event.target.value })}
+                    />
+                  </label>
+                  <label className="cap-field">
+                    <span>工作目录 cwd（可选）</span>
+                    <input
+                      value={connectorForm.cwd}
+                      onChange={(event) => setConnectorForm({ ...connectorForm, cwd: event.target.value })}
+                    />
+                  </label>
+                  <label className="cap-field">
+                    <span>环境变量 env（每行 KEY=VALUE，明文保存于 mcp.json）</span>
+                    <textarea
+                      className="cap-textarea"
+                      value={connectorForm.envText}
+                      onChange={(event) => setConnectorForm({ ...connectorForm, envText: event.target.value })}
+                      placeholder="API_KEY=..."
+                    />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="cap-field">
+                    <span>URL</span>
+                    <input
+                      value={connectorForm.url}
+                      onChange={(event) => setConnectorForm({ ...connectorForm, url: event.target.value })}
+                      placeholder="https://example.com/mcp"
+                    />
+                  </label>
+                  <label className="cap-field">
+                    <span>请求头 headers（每行 KEY=VALUE，明文保存于 mcp.json）</span>
+                    <textarea
+                      className="cap-textarea"
+                      value={connectorForm.headersText}
+                      onChange={(event) => setConnectorForm({ ...connectorForm, headersText: event.target.value })}
+                      placeholder="Authorization=Bearer ..."
+                    />
+                  </label>
+                </>
+              )}
+            </div>
+            <div className="dialog-actions">
+              <button type="button" className="ghost-btn" onClick={() => setConnectorForm(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                disabled={busyKey.startsWith("save:")}
+                onClick={() => void saveConnector()}
+              >
+                {busyKey.startsWith("save:") ? "保存中…" : "保存"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmDelete && (
+        <div className="modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && setConfirmDelete(null)}>
+          <div className="dialog-card dialog-small">
+            <div className="dialog-head">
+              <div className="dialog-title">删除{KIND_TITLES[confirmDelete.kind]}？</div>
+            </div>
+            <div className="dialog-message">
+              <p>
+                将删除「{confirmDelete.label}」。{confirmDelete.detail}
+              </p>
+              {confirmDelete.ownedSkills && confirmDelete.ownedSkills.length > 0 && (
+                <p className="cap-warn-text">将同时移除随包安装的技能：{confirmDelete.ownedSkills.join("、")}</p>
+              )}
+            </div>
+            <div className="dialog-actions">
+              <button type="button" className="ghost-btn" onClick={() => setConfirmDelete(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="primary-btn primary-danger"
+                disabled={busyKey.startsWith("remove:")}
+                onClick={() => void remove(confirmDelete)}
+              >
+                {busyKey.startsWith("remove:") ? "删除中…" : "删除"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingTest && (
+        <div className="modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && setPendingTest(null)}>
+          <div className="dialog-card dialog-small">
+            <div className="dialog-head">
+              <div className="dialog-title">运行连接器测试？</div>
+            </div>
+            <div className="dialog-message">
+              <p>测试将启动以下本地进程：</p>
+              <pre className="cap-code cap-code-compact">
+                {[pendingTest.command ?? "", ...(pendingTest.args ?? [])].filter(Boolean).join(" ")}
+              </pre>
+              {pendingTest.cwd && <p className="cap-row-sub">工作目录：{pendingTest.cwd}</p>}
+              {pendingTest.envKeys.length > 0 && (
+                <p className="cap-row-sub">传入环境变量：{pendingTest.envKeys.join(", ")}</p>
+              )}
+            </div>
+            <div className="dialog-actions">
+              <button type="button" className="ghost-btn" onClick={() => setPendingTest(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => {
+                  const connector = pendingTest;
+                  setConfirmedTests((prev) => ({ ...prev, [connectorTestSignature(connector)]: true }));
+                  setPendingTest(null);
+                  void runTest(connector.name);
+                }}
+              >
+                确认测试
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {conflict && (
+        <div className="modal-overlay" onMouseDown={(event) => event.target === event.currentTarget && setConflict(null)}>
+          <div className="dialog-card dialog-small">
+            <div className="dialog-head">
+              <div className="dialog-title">{conflict.title}</div>
+            </div>
+            <div className="dialog-message">{conflict.message}</div>
+            <div className="dialog-actions">
+              <button type="button" className="ghost-btn" onClick={() => setConflict(null)}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => {
+                  const retry = conflict.retry;
+                  setConflict(null);
+                  void retry().catch((err) => handleFailure(err, undefined, "操作失败"));
+                }}
+              >
+                覆盖
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

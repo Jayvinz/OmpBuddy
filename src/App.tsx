@@ -18,8 +18,9 @@ import { SubagentDock } from "./components/SubagentDock";
 import { SubagentPanel } from "./components/SubagentPanel";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
+import { CapabilitiesView, type CapabilityTab } from "./components/CapabilitiesView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
-import { SessionsView, SkillsView } from "./components/Views";
+import { SessionsView } from "./components/Views";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import {
@@ -35,9 +36,10 @@ import {
 } from "./lib/subagents";
 import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
 import type {
-  AgentAssets,
   AppInfo,
   ApprovalMode,
+  CapabilityMutationResult,
+  CapabilitySnapshot,
   BackgroundJob,
   DraftAttachment,
   ExtensionUiRequest,
@@ -247,7 +249,10 @@ export default function App() {
   const [newTaskCategory, setNewTaskCategory] = useState<string | null>(null);
   const [newTaskWorkspace, setNewTaskWorkspace] = useState<string | null>(null);
   const [newTaskAsk, setNewTaskAsk] = useState(false);
-  const [assets, setAssets] = useState<AgentAssets | null>(null);
+  const [capabilities, setCapabilities] = useState<CapabilitySnapshot | null>(null);
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState(false);
+  const [capabilitiesError, setCapabilitiesError] = useState("");
+  const [capabilitiesTab, setCapabilitiesTab] = useState<CapabilityTab>("skills");
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupBusy, setGroupBusy] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentEntry>>({});
@@ -275,6 +280,9 @@ export default function App() {
   const subagentsRef = useRef<Record<string, SubagentEntry>>({});
   const subagentEpochRef = useRef(0);
   const subagentLiveSeqRef = useRef(0);
+  const pendingCapabilitySyncRef = useRef<{ workspace: string; mode: "reload" | "restart" } | null>(null);
+  const runningRef = useRef(false);
+  const capabilitiesRequestSeqRef = useRef(0);
 
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
@@ -303,18 +311,30 @@ export default function App() {
   useEffect(() => {
     pendingUiRef.current = pendingUi;
   }, [pendingUi]);
+  useEffect(() => {
+    runningRef.current = running;
+  }, [running]);
 
   const isNewTaskView = view === "chat" && messages.length === 0 && !running && !loadingSession;
   useEffect(() => {
     isNewTaskViewRef.current = isNewTaskView;
   }, [isNewTaskView]);
 
-  const refreshAssets = useCallback(async () => {
+  const refreshCapabilities = useCallback(async () => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "";
+    if (!ws) return;
+    const seq = ++capabilitiesRequestSeqRef.current;
+    setCapabilitiesLoading(true);
     try {
-      const data = await unwrap(api.getAgentAssets());
-      setAssets(data);
-    } catch {
-      /* assets stay as last loaded */
+      const data = await unwrap(api.listCapabilities(ws));
+      if (seq !== capabilitiesRequestSeqRef.current) return;
+      setCapabilities(data);
+      setCapabilitiesError("");
+    } catch (err) {
+      if (seq !== capabilitiesRequestSeqRef.current) return;
+      setCapabilitiesError(errorText(err));
+    } finally {
+      if (seq === capabilitiesRequestSeqRef.current) setCapabilitiesLoading(false);
     }
   }, []);
 
@@ -1208,33 +1228,119 @@ export default function App() {
     [applyThinkingDefault, cmd, loadSessionHistory, loadSessionSubagents, resetSubagents],
   );
 
+  const applyCapabilityKernelSync = useCallback(
+    async (ws: string, mode: "reload" | "restart") => {
+      if (!ws) return;
+      await api.syncCapabilityKernels(ws, mode).catch(() => undefined);
+      const isCurrent = samePath(ws, currentRef.current.workspace || activeWorkspaceRef.current);
+      if (!isCurrent || kernelStatusRef.current !== "ready") return;
+      if (runningRef.current || activeTurnsRef.current.has(normalizePath(ws))) {
+        pendingCapabilitySyncRef.current = { workspace: ws, mode };
+        pushToast("info", mode === "restart" ? "连接器配置已保存，当前任务结束后将重启内核使其生效" : "能力配置已保存，当前任务结束后将重载技能与专家");
+        return;
+      }
+      if (mode === "reload") {
+        try {
+          await cmd(ws, { type: "prompt", message: "/reload" });
+          const [cmdData, stData] = await Promise.all([
+            cmd(ws, { type: "get_available_commands" }),
+            cmd(ws, { type: "get_state" }),
+          ]);
+          setCommands(parseCommands(cmdData));
+          const st = parseState(stData);
+          setKernelState(st);
+          kernelStateRef.current = st;
+          pushToast("success", "技能与专家已重载");
+        } catch (err) {
+          pushToast("error", `重载失败：${errorText(err)}`, "能力中心");
+        }
+        return;
+      }
+      const key = normalizePath(ws);
+      disposingWorkspacesRef.current.add(key);
+      restartingRef.current = true;
+      try {
+        await api.disposeKernel(ws).catch(() => undefined);
+        setKernelStatus("idle");
+        kernelStatusRef.current = "idle";
+        setKernelState(null);
+        kernelStateRef.current = null;
+        const modelSetting = settingsRef.current?.defaultModel;
+        if (!isNewTaskViewRef.current && modelSetting) {
+          const ready = await ensureKernel(ws);
+          if (ready) await reopenCurrent(ws);
+        }
+        pushToast("success", "内核已重启，连接器配置已生效");
+      } catch (err) {
+        pushToast("error", errorText(err), "重启内核失败");
+      } finally {
+        window.setTimeout(() => {
+          restartingRef.current = false;
+        }, 600);
+      }
+    },
+    [cmd, ensureKernel, pushToast, reopenCurrent],
+  );
+
+  const onCapabilityMutation = useCallback(
+    async (result: CapabilityMutationResult) => {
+      capabilitiesRequestSeqRef.current += 1;
+      setCapabilities(result.snapshot);
+      setCapabilitiesError("");
+      setCapabilitiesLoading(false);
+      if (result.reload !== "none") {
+        const ws = currentRef.current.workspace || activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "";
+        await applyCapabilityKernelSync(ws, result.reload);
+      }
+    },
+    [applyCapabilityKernelSync],
+  );
+
   useEffect(() => {
-    const onFocus = () => void refreshAssets();
+    if (running) return;
+    const pending = pendingCapabilitySyncRef.current;
+    if (!pending) return;
+    pendingCapabilitySyncRef.current = null;
+    if (!samePath(pending.workspace, currentRef.current.workspace || activeWorkspaceRef.current)) {
+      void api.disposeKernel(pending.workspace).catch(() => undefined);
+      return;
+    }
+    void applyCapabilityKernelSync(pending.workspace, pending.mode);
+  }, [running, applyCapabilityKernelSync]);
+
+  useEffect(() => {
+    const off = api.onCapabilitiesChanged(() => {
+      void refreshCapabilities();
+    });
+    return off;
+  }, [refreshCapabilities]);
+
+  useEffect(() => {
+    const onFocus = () => void refreshCapabilities();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refreshAssets]);
+  }, [refreshCapabilities]);
 
   useEffect(() => {
     let canceled = false;
     const seq = ++switchSeqRef.current;
     void (async () => {
       try {
-        const [info, loadedSettings, list, loadedAssets] = await Promise.all([
+        const [info, loadedSettings, list] = await Promise.all([
           unwrap(api.appInfo()),
           unwrap(api.getSettings()),
           unwrap(api.listSessions()),
-          unwrap(api.getAgentAssets()),
         ]);
         if (canceled || seq !== switchSeqRef.current) return;
         setAppInfo(info);
         setSettings(loadedSettings);
         settingsRef.current = loadedSettings;
         setSessions(list);
-        setAssets(loadedAssets);
         const ws = loadedSettings.defaultWorkspace || loadedSettings.workspaces[0] || "";
         setActiveWorkspace(ws);
         activeWorkspaceRef.current = ws;
         setNewTaskWorkspace(ws);
+        void refreshCapabilities();
         newTaskWorkspaceRef.current = ws;
         const blank: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
         setCurrent(blank);
@@ -2277,7 +2383,7 @@ export default function App() {
                 input={newTaskInput}
                 askMode={newTaskAsk}
                 showInspector={showInspector}
-                assets={assets}
+                capabilities={capabilities}
                 attachments={newTaskAttachments}
                 onAttachmentsChange={setNewTaskAttachments}
                 onInputChange={setNewTaskInput}
@@ -2292,9 +2398,10 @@ export default function App() {
                 queryModels={queryModels}
                 onOpenSettings={openSettings}
                 onOpenLibrary={() => setView("sessions")}
-                onOpenSkillsView={() => {
+                onOpenCapabilities={(tab) => {
+                  setCapabilitiesTab(tab);
                   setView("skills");
-                  void refreshAssets();
+                  void refreshCapabilities();
                 }}
                 onToggleInspector={() => setShowInspector((v) => !v)}
                 onToast={pushToast}
@@ -2365,7 +2472,7 @@ export default function App() {
                   customProviderIds={customProviderIds}
                   approvalMode={settings?.approvalMode ?? "yolo"}
                   onApprovalChange={changeApproval}
-                  assets={assets}
+                  capabilities={capabilities}
                   askMode={kernelState?.planModeEnabled === true}
                   onToggleAsk={(enabled) => void handleSessionToggleAsk(enabled)}
                   contextUsage={kernelState?.contextUsage}
@@ -2373,20 +2480,32 @@ export default function App() {
                   onSelectModel={selectModel}
                   onOpenSettings={openSettings}
                   onOpenLibrary={() => setView("sessions")}
-                  onOpenSkillsView={() => {
+                  onOpenCapabilities={(tab) => {
+                    setCapabilitiesTab(tab);
                     setView("skills");
-                    void refreshAssets();
+                    void refreshCapabilities();
                   }}
                   onToast={pushToast}
                 />
               </ChatView>
             )
           ) : view === "skills" ? (
-            <SkillsView
-              commands={commands}
-              appInfo={appInfo}
-              onOpenPath={(p) => void api.openPath(p)}
-              onInsertCommand={handleInsertCommand}
+            <CapabilitiesView
+              workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
+              snapshot={capabilities}
+              loading={capabilitiesLoading}
+              error={capabilitiesError}
+              focusTab={capabilitiesTab}
+              onFocusTab={setCapabilitiesTab}
+              onRefresh={refreshCapabilities}
+              onMutation={onCapabilityMutation}
+              onSyncKernel={() =>
+                void applyCapabilityKernelSync(
+                  current.workspace || activeWorkspace || settings?.defaultWorkspace || "",
+                  "restart",
+                )
+              }
+              onToast={pushToast}
             />
           ) : (
             <SessionsView

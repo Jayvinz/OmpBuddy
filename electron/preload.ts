@@ -36,8 +36,17 @@ contextBridge.exposeInMainWorld("pibuddy", {
   createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),
   pickFiles: () => ipcRenderer.invoke("pibuddy:files:pick"),
   captureScreen: () => ipcRenderer.invoke("pibuddy:capture-screen"),
-  getAgentAssets: () => ipcRenderer.invoke("pibuddy:agent-assets"),
-  openAgentSubdir: (kind: "skills" | "agents") => ipcRenderer.invoke("pibuddy:agent-subdir:open", kind),
+  listCapabilities: (workspace: string) => ipcRenderer.invoke("pibuddy:capabilities:list", workspace),
+  readCapabilityDetail: (workspace: string, kind: string, name: string) =>
+    ipcRenderer.invoke("pibuddy:capabilities:detail", workspace, kind, name),
+  pickCapabilitySource: (mode: "folder" | "zip") => ipcRenderer.invoke("pibuddy:capabilities:pick-source", mode),
+  installCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:install", input),
+  saveCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:save", input),
+  toggleCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:toggle", input),
+  removeCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:remove", input),
+  testConnector: (workspace: string, name: string) => ipcRenderer.invoke("pibuddy:capabilities:test", workspace, name),
+  syncCapabilityKernels: (activeWorkspace: string, mode: "reload" | "restart") =>
+    ipcRenderer.invoke("pibuddy:capabilities:sync-kernels", activeWorkspace, mode),
   ensureKernel: (workspace: string) => ipcRenderer.invoke("pibuddy:kernel:ensure", workspace),
   kernelCommand: (workspace: string, command: Record<string, unknown>) =>
     ipcRenderer.invoke("pibuddy:kernel:command", workspace, command),
@@ -57,6 +66,11 @@ contextBridge.exposeInMainWorld("pibuddy", {
       callback(payload);
     ipcRenderer.on("pibuddy:frame", listener);
     return () => ipcRenderer.removeListener("pibuddy:frame", listener);
+  },
+  onCapabilitiesChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("pibuddy:capabilities:changed", listener);
+    return () => ipcRenderer.removeListener("pibuddy:capabilities:changed", listener);
   },
   onKernelExit: (callback: (payload: { workspace: string; code: number | null; signal: string | null }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { workspace: string; code: number | null; signal: string | null }) =>

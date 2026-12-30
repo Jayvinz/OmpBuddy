@@ -33,6 +33,24 @@ import {
 } from "./sessions";
 import { resolveAppPaths, resolveVariant } from "./paths";
 import { SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
+import {
+  createCapabilitiesDeps,
+  installCapability,
+  invalidateCapabilitiesCache,
+  listCapabilities,
+  readCapabilityDetail,
+  recoverCapabilityTransactions,
+  removeCapability,
+  saveCapability,
+  startCapabilitiesWatcher,
+  testConnector,
+  toggleCapability,
+  type CapabilityKind,
+  type InstallCapabilityInput,
+  type RemoveCapabilityInput,
+  type SaveCapabilityInput,
+  type ToggleCapabilityInput,
+} from "./capabilities";
 
 /** out/<variant> (unpackaged) or resources/app (packaged). */
 const BUNDLE_ROOT = path.resolve(__dirname, "..");
@@ -72,6 +90,9 @@ let statusStore: SessionStatusStore;
 let mainWindow: BrowserWindow | null = null;
 const kernels = new Map<string, OmpKernel>();
 const kernelStarts = new Map<string, Promise<void>>();
+const kernelBusyKeys = new Set<string>();
+const kernelPendingSyncKeys = new Set<string>();
+let stopCapabilitiesWatcher: (() => void) | undefined;
 
 type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -173,6 +194,27 @@ function firstExisting(candidates: string[]): string {
     if (fs.existsSync(candidate)) return candidate;
   }
   return candidates[0];
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function capabilityKindOf(value: unknown): CapabilityKind | null {
+  return value === "skill" || value === "expert" || value === "connector" ? value : null;
+}
+
+function capabilityDeps(workspace?: string) {
+  const settings = store.get();
+  const cwd = workspace?.trim() ? path.resolve(workspace) : settings.defaultWorkspace || store.userDataDir;
+  return createCapabilitiesDeps({
+    agentDir: store.agentDir,
+    userDataDir: store.userDataDir,
+    cwd,
+    ompRoot: store.ompRoot,
+    env: settings.env,
+    paths: kernelPaths(),
+  });
 }
 
 function ompCliCandidates(): string[] {
@@ -510,10 +552,23 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   });
   kernel.on("frame", (frame: unknown) => {
     if (kernels.get(key) !== kernel) return;
+    if (isRecordValue(frame)) {
+      if (frame.type === "agent_start") kernelBusyKeys.add(key);
+      else if (frame.type === "agent_end" || frame.type === "prompt_result" || frame.type === "session_settled") {
+        kernelBusyKeys.delete(key);
+        if (kernelPendingSyncKeys.has(key)) {
+          kernelPendingSyncKeys.delete(key);
+          kernel.kill();
+          kernels.delete(key);
+        }
+      }
+    }
     mainWindow?.webContents.send("pibuddy:frame", { workspace: resolved, frame });
   });
   kernel.on("exit", (code: number | null, signal: string | null) => {
     if (kernels.get(key) === kernel) kernels.delete(key);
+    kernelBusyKeys.delete(key);
+    kernelPendingSyncKeys.delete(key);
     mainWindow?.webContents.send("pibuddy:kernel-exit", { workspace: resolved, code, signal });
   });
   kernels.set(key, kernel);
@@ -894,63 +949,131 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:agent-assets", () => {
+  ipcMain.handle("pibuddy:capabilities:list", async (_event, workspace?: string) => {
     try {
-      store.ensureDirs();
-      const agentDir = store.agentDir;
-      const agents: Array<{ name: string; description?: string }> = [];
-      try {
-        for (const file of fs.readdirSync(path.join(agentDir, "agents"))) {
-          if (!file.endsWith(".md")) continue;
-          const text = fs.readFileSync(path.join(agentDir, "agents", file), "utf8").slice(0, 8192);
-          let name = file.replace(/\.md$/i, "");
-          let description = "";
-          const fm = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-          if (fm) {
-            const nameMatch = fm[1].match(/^name:\s*(.+)$/m);
-            const descMatch = fm[1].match(/^description:\s*(.+)$/m);
-            if (nameMatch) name = nameMatch[1].trim().replace(/^["']|["']$/g, "");
-            if (descMatch) description = descMatch[1].trim().replace(/^["']|["']$/g, "");
-          }
-          agents.push({ name, description });
-        }
-      } catch {
-        /* agents directory missing */
-      }
-      const mcpServers: Array<{ name: string; detail?: string }> = [];
-      try {
-        const raw = JSON.parse(fs.readFileSync(path.join(agentDir, "mcp.json"), "utf8")) as unknown;
-        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-          const servers = (raw as Record<string, unknown>).mcpServers;
-          if (servers && typeof servers === "object" && !Array.isArray(servers)) {
-            for (const [name, cfg] of Object.entries(servers as Record<string, unknown>)) {
-              let detail = "";
-              if (cfg && typeof cfg === "object" && !Array.isArray(cfg)) {
-                const rec = cfg as Record<string, unknown>;
-                if (typeof rec.url === "string") detail = rec.url;
-                else if (typeof rec.command === "string") detail = rec.command;
-              }
-              mcpServers.push({ name, detail });
-            }
-          }
-        }
-      } catch {
-        /* mcp.json missing or invalid */
-      }
-      return ok({ agents, mcpServers, skillsDir: path.join(agentDir, "skills"), agentsDir: path.join(agentDir, "agents") });
+      return ok(await listCapabilities(capabilityDeps(typeof workspace === "string" ? workspace : undefined)));
     } catch (err) {
       return fail(err);
     }
   });
 
-  ipcMain.handle("pibuddy:agent-subdir:open", async (_event, kind: "skills" | "agents") => {
+  ipcMain.handle("pibuddy:capabilities:detail", async (_event, workspace: string, kind: string, name: string) => {
     try {
-      if (kind !== "skills" && kind !== "agents") return fail("unsupported subdirectory");
-      store.ensureDirs();
-      const dir = path.join(store.agentDir, kind);
-      fs.mkdirSync(dir, { recursive: true });
-      const error = await shell.openPath(dir);
-      return error ? fail(error) : ok(null);
+      const parsedKind = capabilityKindOf(kind);
+      if (!parsedKind || typeof name !== "string" || !name.trim()) return fail("无效的能力参数");
+      return ok(await readCapabilityDetail(capabilityDeps(workspace), parsedKind, name));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capabilities:pick-source", async (_event, mode: "folder" | "zip") => {
+    try {
+      const options: Electron.OpenDialogOptions =
+        mode === "zip"
+          ? {
+              title: "选择 ZIP 压缩包",
+              properties: ["openFile"],
+              filters: [{ name: "ZIP 压缩包", extensions: ["zip"] }],
+            }
+          : { title: "选择文件夹", properties: ["openDirectory"] };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true });
+      return ok({ canceled: false, path: result.filePaths[0] });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capabilities:install", async (_event, raw: unknown) => {
+    try {
+      if (!isRecordValue(raw)) return fail("无效的安装参数");
+      const kind = capabilityKindOf(raw.kind);
+      const sourcePath = typeof raw.sourcePath === "string" ? raw.sourcePath.trim() : "";
+      if (!kind || !sourcePath) return fail("无效的安装参数");
+      const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
+      const input: InstallCapabilityInput = { kind, sourcePath, overwrite: raw.overwrite === true };
+      return ok(await installCapability(capabilityDeps(workspace), input));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capabilities:save", async (_event, raw: unknown) => {
+    try {
+      if (!isRecordValue(raw)) return fail("无效的保存参数");
+      const kind = capabilityKindOf(raw.kind);
+      if (!kind) return fail("无效的能力类型");
+      const input: SaveCapabilityInput = {
+        kind,
+        ...(typeof raw.name === "string" ? { name: raw.name } : {}),
+        ...(typeof raw.content === "string" ? { content: raw.content } : {}),
+        ...(isRecordValue(raw.config) ? { config: raw.config } : {}),
+        ...(typeof raw.description === "string" ? { description: raw.description } : {}),
+        ...(typeof raw.enabled === "boolean" ? { enabled: raw.enabled } : {}),
+      };
+      const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
+      return ok(await saveCapability(capabilityDeps(workspace), input));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capabilities:toggle", async (_event, raw: unknown) => {
+    try {
+      if (!isRecordValue(raw)) return fail("无效的切换参数");
+      const kind = capabilityKindOf(raw.kind);
+      const name = typeof raw.name === "string" ? raw.name.trim() : "";
+      if (!kind || !name) return fail("无效的切换参数");
+      const input: ToggleCapabilityInput = {
+        kind,
+        name,
+        ...(typeof raw.enabled === "boolean" ? { enabled: raw.enabled } : {}),
+        ...(typeof raw.manualOnly === "boolean" ? { manualOnly: raw.manualOnly } : {}),
+      };
+      const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
+      return ok(await toggleCapability(capabilityDeps(workspace), input));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capabilities:remove", async (_event, raw: unknown) => {
+    try {
+      if (!isRecordValue(raw)) return fail("无效的删除参数");
+      const kind = capabilityKindOf(raw.kind);
+      const name = typeof raw.name === "string" ? raw.name.trim() : "";
+      if (!kind || !name) return fail("无效的删除参数");
+      const input: RemoveCapabilityInput = { kind, name };
+      const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
+      return ok(await removeCapability(capabilityDeps(workspace), input));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capabilities:test", async (_event, workspace: string, name: string) => {
+    try {
+      if (typeof name !== "string" || !name.trim()) return fail("无效的连接器名称");
+      return ok(await testConnector(capabilityDeps(workspace), name.trim()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:capabilities:sync-kernels", async (_event, activeWorkspace: string, mode: "reload" | "restart") => {
+    try {
+      const activeKey = activeWorkspace ? kernelKey(activeWorkspace) : "";
+      for (const [key, kernel] of [...kernels.entries()]) {
+        if (key === activeKey) continue;
+        if (kernelBusyKeys.has(key)) {
+          kernelPendingSyncKeys.add(key);
+          continue;
+        }
+        kernel.kill();
+        kernels.delete(key);
+      }
+      return ok(null);
     } catch (err) {
       return fail(err);
     }
@@ -1194,7 +1317,7 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
     store.writeOmpConfig();
@@ -1207,8 +1330,13 @@ if (!gotLock) {
       fs.mkdirSync(APP_PATHS.defaultWorkspace, { recursive: true });
     }
     statusStore = new SessionStatusStore(store.userDataDir);
+    await recoverCapabilityTransactions(capabilityDeps());
     registerIpc();
     createWindow();
+    stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
+      invalidateCapabilitiesCache();
+      mainWindow?.webContents.send("pibuddy:capabilities:changed");
+    });
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -1216,9 +1344,14 @@ if (!gotLock) {
   });
 
   app.on("window-all-closed", () => {
+    stopCapabilitiesWatcher?.();
+    stopCapabilitiesWatcher = undefined;
     disposeKernel();
     if (process.platform !== "darwin") app.quit();
   });
 
-  app.on("before-quit", () => disposeKernel());
+  app.on("before-quit", () => {
+    stopCapabilitiesWatcher?.();
+    disposeKernel();
+  });
 }

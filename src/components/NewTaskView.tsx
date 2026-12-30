@@ -31,7 +31,7 @@ import {
   X,
 } from "lucide-react";
 import type {
-  AgentAssets,
+  CapabilitySnapshot,
   ApprovalMode,
   DraftAttachment,
   GitBranchInfo,
@@ -73,7 +73,7 @@ interface NewTaskViewProps {
   input: string;
   askMode: boolean;
   showInspector: boolean;
-  assets: AgentAssets | null;
+  capabilities: CapabilitySnapshot | null;
   attachments: DraftAttachment[];
   onAttachmentsChange: Dispatch<SetStateAction<DraftAttachment[]>>;
   onInputChange: (value: string) => void;
@@ -93,7 +93,7 @@ interface NewTaskViewProps {
   queryModels: () => Promise<ModelPickerResult>;
   onOpenSettings: (section?: string) => void;
   onOpenLibrary: () => void;
-  onOpenSkillsView: () => void;
+  onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToggleInspector: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRefreshSessions: () => void | Promise<void>;
@@ -132,7 +132,7 @@ export function NewTaskView({
   input,
   askMode,
   showInspector,
-  assets,
+  capabilities,
   attachments,
   onAttachmentsChange,
   onInputChange,
@@ -147,7 +147,7 @@ export function NewTaskView({
   queryModels,
   onOpenSettings,
   onOpenLibrary,
-  onOpenSkillsView,
+  onOpenCapabilities,
   onToggleInspector,
   onToast,
   onRefreshSessions,
@@ -589,7 +589,7 @@ export function NewTaskView({
                         <div className="nt-toolbar-left">
                           <PlusMenu
                             commands={commands}
-                            assets={assets}
+                            capabilities={capabilities}
                             askMode={askMode}
                             onToggleAsk={onToggleAsk}
                             onAddAttachment={addAttachment}
@@ -598,7 +598,7 @@ export function NewTaskView({
                               requestAnimationFrame(() => textareaRef.current?.focus());
                             }}
                             onOpenLibrary={onOpenLibrary}
-                            onOpenSkillsView={onOpenSkillsView}
+                            onOpenCapabilities={onOpenCapabilities}
                             onToast={onToast}
                             buttonClassName="nt-icon-btn"
                           />

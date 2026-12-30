@@ -348,7 +348,7 @@ export function Sidebar({
 
   const navItems: Array<{ id: ViewMode | "new"; label: string; icon: ReactNode; badge?: string; action: () => void }> = [
     { id: "new", label: "新建任务", icon: <SquarePen size={16} />, action: () => onNewTask(activeWorkspace) },
-    { id: "skills", label: "技能与指令", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
+    { id: "skills", label: "能力中心", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
     { id: "sessions", label: "全部会话", icon: <BookOpen size={16} />, action: () => onSetView("sessions") },
   ];
 

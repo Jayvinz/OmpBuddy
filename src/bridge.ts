@@ -1,6 +1,14 @@
 import type {
-  AgentAssets,
   AppInfo,
+  CapabilityDetail,
+  CapabilityMutationResult,
+  CapabilityKind,
+  CapabilitySnapshot,
+  ConnectorTestResult,
+  InstallCapabilityInput,
+  RemoveCapabilityInput,
+  SaveCapabilityInput,
+  ToggleCapabilityInput,
   DiagnosticsReport,
   EditCommand,
   GitDirtyAction,
@@ -77,8 +85,15 @@ export interface PiBuddyApi {
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
   pickFiles(): Promise<IpcResult<{ items: PickedFileItem[] }>>;
   captureScreen(): Promise<IpcResult<{ name: string; mimeType: string; data: string }>>;
-  getAgentAssets(): Promise<IpcResult<AgentAssets>>;
-  openAgentSubdir(kind: "skills" | "agents"): Promise<IpcResult<null>>;
+  listCapabilities(workspace: string): Promise<IpcResult<CapabilitySnapshot>>;
+  readCapabilityDetail(workspace: string, kind: CapabilityKind, name: string): Promise<IpcResult<CapabilityDetail>>;
+  pickCapabilitySource(mode: "folder" | "zip"): Promise<IpcResult<{ canceled: boolean; path?: string }>>;
+  installCapability(input: InstallCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
+  saveCapability(input: SaveCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
+  toggleCapability(input: ToggleCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
+  removeCapability(input: RemoveCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
+  testConnector(workspace: string, name: string): Promise<IpcResult<ConnectorTestResult>>;
+  syncCapabilityKernels(activeWorkspace: string, mode: "reload" | "restart"): Promise<IpcResult<null>>;
   ensureKernel(workspace: string): Promise<IpcResult<{ workspace: string }>>;
   kernelCommand(workspace: string, command: Record<string, unknown>): Promise<IpcResult<unknown>>;
   uiResponse(workspace: string, response: Record<string, unknown>): Promise<IpcResult<null>>;
@@ -92,6 +107,7 @@ export interface PiBuddyApi {
   writeClipboard(text: string): Promise<IpcResult<null>>;
   onFrame(callback: (payload: FramePayload) => void): () => void;
   onKernelExit(callback: (payload: KernelExitPayload) => void): () => void;
+  onCapabilitiesChanged(callback: () => void): () => void;
 }
 
 declare global {
