@@ -1,4 +1,14 @@
-import type { ContentBlock, RawMessage, TextBlock, ThinkingBlock, ToolCallBlock, TodoPhase, UiMessage } from "../types";
+import type {
+  ContentBlock,
+  ImageBlock,
+  RawMessage,
+  TextBlock,
+  ThinkingBlock,
+  ToolCallBlock,
+  ToolResultSummary,
+  TodoPhase,
+  UiMessage,
+} from "../types";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -207,6 +217,54 @@ export function groupChatMessages(messages: UiMessage[], lastAssistantIndex: num
     i++;
   }
   return items;
+}
+
+const imageDataUrlCache = new WeakMap<ImageBlock, string | null>();
+
+export function imageDataUrl(block: ImageBlock): string | null {
+  const cached = imageDataUrlCache.get(block);
+  if (cached !== undefined) return cached;
+  const data = block.data;
+  let result: string | null = null;
+  if (typeof data === "string" && data && !data.startsWith("blob:sha256:")) {
+    if (data.startsWith("data:")) {
+      result = data;
+    } else {
+      const mime =
+        typeof block.mimeType === "string" && /^image\/[a-z0-9.+-]+$/i.test(block.mimeType)
+          ? block.mimeType
+          : "image/png";
+      result = `data:${mime};base64,${data}`;
+    }
+  }
+  imageDataUrlCache.set(block, result);
+  return result;
+}
+
+export function resultImages(result: unknown): ImageBlock[] {
+  const blocks = Array.isArray(result)
+    ? normalizeContent(result)
+    : isRecord(result) && Array.isArray(result.content)
+      ? normalizeContent(result.content)
+      : [];
+  return blocks.filter((block): block is ImageBlock => {
+    if (block.type !== "image") return false;
+    const data = (block as ImageBlock).data;
+    return typeof data === "string" && data.length > 0 && !data.startsWith("blob:sha256:");
+  });
+}
+
+export function collectToolResults(messages: UiMessage[]): Map<string, ToolResultSummary> {
+  const map = new Map<string, ToolResultSummary>();
+  for (const msg of messages) {
+    if (msg.role !== "toolResult" || !msg.toolCallId) continue;
+    map.set(msg.toolCallId, {
+      text: resultText(msg.content),
+      isError: !!msg.isError,
+      images: resultImages(msg.content),
+    });
+  }
+  return map;
 }
 
 export function resultText(result: unknown): string {

@@ -799,6 +799,18 @@ export interface ToolRunState {
   intent?: string;
 }
 
+export interface ToolResultSummary {
+  text: string;
+  isError: boolean;
+  images: ImageBlock[];
+}
+
+export interface ImagePreviewInput {
+  src: string;
+  name: string;
+  path?: string;
+}
+
 export interface ExtensionUiRequest {
   id: string;
   method: string;

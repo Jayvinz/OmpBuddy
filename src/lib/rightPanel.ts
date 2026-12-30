@@ -1,4 +1,4 @@
-import type { BtwRecord, BtwStatus, BtwTurn } from "../types";
+import type { BtwRecord, BtwStatus, BtwTurn, ImagePreviewInput } from "../types";
 import { isRecord } from "./messages";
 
 export type RightTab =
@@ -6,6 +6,7 @@ export type RightTab =
   | { id: string; kind: "files"; expanded: string[] }
   | { id: string; kind: "changes"; selectedPath?: string }
   | { id: string; kind: "file"; path: string }
+  | ({ id: string; kind: "image" } & ImagePreviewInput)
   | { id: string; kind: "browser"; url: string; title?: string }
   | { id: string; kind: "terminal"; termId: string; title: string }
   | { id: string; kind: "tempChat"; recordId: string | null; sessionId: string; title: string };
@@ -95,7 +96,8 @@ export function loadPanelState(workspace: string): { tabs: RightTab[]; activeTab
 export function savePanelState(workspace: string, tabs: RightTab[], activeTabId: string | null): void {
   if (!workspace) return;
   try {
-    const persisted = tabs.filter((tab) => tab.kind !== "terminal");
+    // Image tabs hold base64 data URLs, which are too large for localStorage.
+    const persisted = tabs.filter((tab) => tab.kind !== "terminal" && tab.kind !== "image");
     window.localStorage.setItem(panelStorageKey(workspace), JSON.stringify({ tabs: persisted, activeTabId }));
   } catch {
     /* localStorage may be unavailable or full */
@@ -112,6 +114,8 @@ export function tabLabel(tab: RightTab): string {
       return "文件变更";
     case "file":
       return tab.path.split("/").pop() || tab.path;
+    case "image":
+      return tab.name || "图片";
     case "browser":
       return tab.title || "新标签页";
     case "terminal":
@@ -131,6 +135,8 @@ export function tabIconKind(tab: RightTab): string {
       return "changes";
     case "file":
       return "file";
+    case "image":
+      return "image";
     case "browser":
       return "browser";
     case "terminal":

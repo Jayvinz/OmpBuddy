@@ -1302,11 +1302,36 @@ code,
   object-fit: cover;
 }
 
+.msg-user-bubble > .msg-images:last-child {
+  margin-bottom: 0;
+}
+
+.msg-image-btn {
+  display: block;
+  line-height: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+
+.msg-image-btn img {
+  display: block;
+}
+
+.msg-image-btn:hover img {
+  box-shadow: 0 0 0 2px rgba(40, 184, 148, 0.35);
+}
+
+.msg-inline-image-btn {
+  margin: 6px 0;
+  border-radius: 10px;
+}
+
 .msg-inline-image {
   max-width: 420px;
   max-height: 320px;
   border-radius: 10px;
-  margin: 6px 0;
+  display: block;
 }
 
 .msg-assistant {
@@ -1448,6 +1473,42 @@ code,
   border-radius: 5px;
   padding: 1.5px 5px;
   color: #254334;
+}
+
+.markdown-image-link {
+  font: inherit;
+  cursor: zoom-in;
+}
+
+.markdown-image-link code {
+  color: var(--wb-info);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+
+.markdown-image-link:hover code {
+  background: #e7f1ea;
+}
+
+.markdown-image-button {
+  display: inline-block;
+  line-height: 0;
+  vertical-align: top;
+  cursor: zoom-in;
+}
+
+.markdown-image-button img {
+  display: block;
+  max-width: min(100%, 420px);
+  max-height: 320px;
+  margin: 6px 0;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.markdown-image-missing {
+  font-size: 12px;
+  color: var(--wb-text-tertiary);
 }
 
 .markdown pre {
@@ -1851,6 +1912,36 @@ code,
   background: #fdf5f5;
   border-color: #f3cfcf;
   color: #b42c3f;
+}
+
+.tool-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 10px;
+}
+
+.tool-media-item {
+  display: block;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 8px;
+  background: #f6f8f6;
+  overflow: hidden;
+  line-height: 0;
+  cursor: zoom-in;
+}
+
+.tool-media-item img {
+  display: block;
+  max-width: 260px;
+  max-height: 150px;
+  object-fit: contain;
+}
+
+.tool-media-item:hover {
+  border-color: rgba(40, 184, 148, 0.45);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
 }
 
 /* Todo panel (WorkBuddy plan-task card) */

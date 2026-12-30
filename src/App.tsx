@@ -46,6 +46,7 @@ import type {
   DraftAttachment,
   ExtensionUiRequest,
   ImageContentInput,
+  ImagePreviewInput,
   KernelModel,
   KernelState,
   ModelPickerResult,
@@ -251,6 +252,11 @@ export default function App() {
     const raw = window.localStorage.getItem("pibuddy:rightPanelWidth");
     return raw ? clampPanelWidth(Number(raw)) : RIGHT_PANEL_DEFAULT_WIDTH;
   });
+  const [panelImageRequest, setPanelImageRequest] = useState<{
+    id: number;
+    workspace: string;
+    image: ImagePreviewInput;
+  } | null>(null);
   const [fsRevision, setFsRevision] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
@@ -269,6 +275,7 @@ export default function App() {
 
   const activeWorkspaceRef = useRef("");
   const currentRef = useRef<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
+  const panelImageSeqRef = useRef(0);
   const settingsRef = useRef<Settings | null>(null);
   const defaultModelRef = useRef<string | null>(null);
   const prefSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
@@ -2390,6 +2397,45 @@ export default function App() {
     window.localStorage.setItem("pibuddy:rightPanelOpen", "0");
   }, []);
 
+  const openImageInPanel = useCallback((image: ImagePreviewInput) => {
+    const workspace = currentRef.current.workspace || activeWorkspaceRef.current || "";
+    if (!workspace) return;
+    panelImageSeqRef.current += 1;
+    setShowInspector(false);
+    setPanelImageRequest({ id: panelImageSeqRef.current, workspace, image });
+    setRightPanelOpen(true);
+    window.localStorage.setItem("pibuddy:rightPanelOpen", "1");
+  }, []);
+
+  const openImagePathInPanel = useCallback(
+    (rawPath: string) => {
+      const path = rawPath.trim();
+      const workspace = currentRef.current.workspace || activeWorkspaceRef.current || "";
+      if (!workspace || !path) return;
+      void (async () => {
+        try {
+          const result = await unwrap(api.fsRead(workspace, path));
+          if (result.kind === "image") {
+            openImageInPanel({
+              src: result.dataUrl,
+              name: path.replace(/\\/g, "/").split("/").pop() || path,
+              path,
+            });
+            return;
+          }
+          if (result.kind === "too-large") {
+            pushToast("warning", "图片过大，无法预览", "无法预览图片");
+          } else {
+            pushToast("info", "该文件不是可预览的图片", "无法预览图片");
+          }
+        } catch (err) {
+          pushToast("error", err instanceof Error ? err.message : String(err), "无法预览图片");
+        }
+      })();
+    },
+    [openImageInPanel, pushToast],
+  );
+
   const modelConfigured = !!defaultModel || !!kernelState?.model;
   const defaultModelId = defaultModel ? defaultModel.replace(/^[^/]+\//, "") : "";
   const newTaskModelLabel = defaultModelId || kernelState?.model?.id || "选择模型";
@@ -2550,6 +2596,8 @@ export default function App() {
                   title: current.title,
                   worktree: current.worktree,
                 }}
+                onOpenImage={openImageInPanel}
+                onOpenImagePath={openImagePathInPanel}
                 onToggleInspector={toggleInspector}
                 onToast={pushToast}
                 onRetryKernel={() => void handleRetryKernel()}
@@ -2572,6 +2620,9 @@ export default function App() {
                       messages={selectedSubagent.messages}
                       toolStates={selectedSubagent.toolStates}
                       loading={selectedSubagent.transcriptLoading}
+                      workspace={current.workspace || activeWorkspace || ""}
+                      onOpenImage={openImageInPanel}
+                      onOpenImagePath={openImagePathInPanel}
                       onClose={closeSubagent}
                     />
                   ) : null
@@ -2643,6 +2694,7 @@ export default function App() {
           sessionId={panelSessionId}
           kernelReady={kernelStatus === "ready" && !loadingSession}
           fsRevision={fsRevision}
+          imageRequest={panelImageRequest}
           onClose={closeRightPanel}
           onWidthChange={updateRightPanelWidth}
           onToast={pushToast}

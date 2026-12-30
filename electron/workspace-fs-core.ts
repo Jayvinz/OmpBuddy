@@ -96,11 +96,20 @@ function normalizeRelative(rel: string): string {
   return parts.filter((part) => part && part !== ".").join("/");
 }
 
-/** Resolve a workspace-relative path, rejecting lexical escapes (absolute paths, drive letters, `..`). */
+/** Resolve a workspace-relative path or an absolute path inside the workspace; lexical escapes are rejected. */
 export function resolveWorkspacePath(workspace: string, rel: string): string {
   const root = path.resolve(workspace);
-  const normalized = normalizeRelative(rel);
-  const target = path.resolve(root, normalized);
+  const raw = String(rel ?? "");
+  if (raw.includes("\0")) throw new Error("非法路径");
+  const windowsAbsolute = /^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith("\\\\");
+  if (path.isAbsolute(raw) || windowsAbsolute) {
+    if (process.platform !== "win32" && windowsAbsolute && !path.isAbsolute(raw)) throw new Error("路径超出工作区");
+    const target = path.resolve(raw);
+    const relative = path.relative(root, target);
+    if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error("路径超出工作区");
+    return target;
+  }
+  const target = path.resolve(root, normalizeRelative(raw));
   const relative = path.relative(root, target);
   if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error("路径超出工作区");
   return target;
