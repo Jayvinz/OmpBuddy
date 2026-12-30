@@ -12,7 +12,6 @@ export interface KernelConfig {
   workspace: string;
   ompRoot: string;
   agentDir: string;
-  model?: string;
   approvalMode?: string;
   env?: Record<string, string>;
   paths: KernelPaths;
@@ -151,9 +150,8 @@ export class OmpKernel extends EventEmitter {
   }
 
   private spawnChild(): void {
-    const { paths, workspace, ompRoot, agentDir, model, approvalMode } = this.config;
+    const { paths, workspace, ompRoot, agentDir, approvalMode } = this.config;
     const args = [paths.cli, "--mode", "rpc-ui"];
-    if (model) args.push("--model", model);
     if (approvalMode) args.push("--approval-mode", approvalMode);
 
     const env = buildKernelEnv(this.config);

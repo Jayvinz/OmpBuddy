@@ -4,6 +4,10 @@ contextBridge.exposeInMainWorld("pibuddy", {
   appInfo: () => ipcRenderer.invoke("pibuddy:app-info"),
   getSettings: () => ipcRenderer.invoke("pibuddy:settings:get"),
   saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:save", patch),
+  runOmpModels: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:omp-models:run", request),
+  getDefaultModel: (workspace?: string) => ipcRenderer.invoke("pibuddy:models:default:get", workspace),
+  setDefaultModel: (workspace: string | undefined, selector: string | null) =>
+    ipcRenderer.invoke("pibuddy:models:default:set", workspace, selector),
   listOmpSettings: (workspace: string) => ipcRenderer.invoke("pibuddy:omp-settings:list", workspace),
   applyOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
     ipcRenderer.invoke("pibuddy:omp-settings:apply", workspace, changes),

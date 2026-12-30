@@ -84,6 +84,313 @@ test("renderModelsYml quotes provider ids and preserves reasoning=false", () => 
   assert.match(yml, /reasoning: false/);
 });
 
+test("normalizeProvider keeps native models.yml fields and renderModelsYml emits them", () => {
+  const settings = normalizeSettings({
+    providers: [
+      {
+        id: "gateway",
+        name: "Display Only",
+        baseUrl: "https://api.example.test/v1",
+        apiKey: "DEEPSEEK_API_KEY",
+        auth: "apiKey",
+        headers: { "X-Title": "PiBuddy" },
+        discovery: { type: "openai-models-list", timeoutMs: 8000, injectV1: false },
+        compat: { supportsStore: true },
+        extra: { authHeader: true, remoteCompaction: { enabled: true } },
+        models: [
+          {
+            id: "m1",
+            input: ["text"],
+            cost: { input: 0.1, output: 0.2 },
+            compat: { reasoningDisableMode: "none" },
+            imageCountBudget: 4,
+            kind: "chat",
+            extra: { maxContextWindow: 200000 },
+          },
+        ],
+      },
+      {
+        id: "ollama-local",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        type: "ollama",
+        auth: "none",
+        discovery: { type: "ollama" },
+        models: [],
+      },
+      {
+        id: "openai",
+        baseUrl: "https://proxy.example.test/v1",
+        modelOverrides: { "gpt-5": { contextWindow: 400000 } },
+      },
+    ],
+  });
+  assert.equal(settings.providers.length, 3);
+  const gateway = settings.providers[0];
+  assert.equal(gateway.apiKey, "DEEPSEEK_API_KEY");
+  assert.deepEqual(gateway.headers, { "X-Title": "PiBuddy" });
+  assert.deepEqual(gateway.discovery, { type: "openai-models-list", timeoutMs: 8000, injectV1: false });
+  assert.deepEqual(gateway.models[0].input, ["text"]);
+  assert.deepEqual(gateway.models[0].cost, { input: 0.1, output: 0.2 });
+  assert.equal(gateway.models[0].imageCountBudget, 4);
+  // Defaults still applied for missing fields.
+  const plain = normalizeSettings({
+    providers: [{ id: "p", baseUrl: "https://x.test/v1", models: [{ id: "m" }] }],
+  });
+  assert.deepEqual(plain.providers[0].models[0].input, ["text", "image"]);
+
+  const yml = renderModelsYml(settings);
+  assert.match(yml, /^  "gateway":$/m);
+  assert.match(yml, /^  "ollama-local":$/m);
+  assert.match(yml, /^  "openai":$/m);
+  assert.match(yml, /apiKey: "DEEPSEEK_API_KEY"/);
+  assert.match(yml, /headers: \{"X-Title":"PiBuddy"\}/);
+  assert.match(yml, /discovery: \{"type":"openai-models-list","timeoutMs":8000,"injectV1":false\}/);
+  assert.match(yml, /authHeader: true/);
+  assert.match(yml, /input: \["text"\]/);
+  assert.match(yml, /cost: \{"input":0\.1,"output":0\.2\}/);
+  assert.match(yml, /maxContextWindow: 200000/);
+  assert.match(yml, /^    auth: "none"$/m);
+  assert.match(yml, /^    type: "ollama"$/m);
+  assert.match(yml, /modelOverrides: \{"gpt-5":\{"contextWindow":400000\}\}/);
+  assert.doesNotMatch(yml, /Display Only/);
+  // Override-only provider has no models list and does not invent an api.
+  const overrideBlock = yml.slice(yml.indexOf('  "openai":'));
+  assert.doesNotMatch(overrideBlock, /models:/);
+  assert.doesNotMatch(overrideBlock, /api:/);
+});
+
+test("parseOmpModelsOutput extracts models, warnings, discovery failures and redacts secrets", () => {
+  const { parseOmpModelsOutput, sanitizeModelText } = require("../out/debug/electron/omp/models.js");
+  const stdout = [
+    "some log",
+    JSON.stringify({
+      models: [
+        { provider: "gateway", id: "m1", name: "M1", contextWindow: 128000, maxTokens: 16384, reasoning: true, input: ["text"], selector: "gateway/m1" },
+        { provider: "openai", id: "gpt-5" },
+        { bad: true },
+      ],
+    }),
+  ].join("\n");
+  // Real `omp models --json` stderr: detail lines from configError.message are not indented.
+  const stderr = [
+    "Warning: models.yml validation failed — the entries named below were skipped",
+    "Provider broken: \"baseUrl\" is required when defining custom models. The provider entry was skipped.",
+    "Warning: gateway model discovery failed (unauthenticated): HTTP 401 from https://x.test/models Bearer sk-secret123456",
+  ].join("\n");
+  const parsed = parseOmpModelsOutput(stdout, stderr, ["sk-secret123456"]);
+  assert.equal(parsed.models.length, 2);
+  assert.equal(parsed.models[0].selector, "gateway/m1");
+  assert.equal(parsed.configInvalid, true);
+  assert.equal(parsed.warnings.length, 1);
+  assert.match(parsed.warnings[0], /skipped/);
+  assert.match(parsed.warnings[0], /baseUrl/);
+  assert.match(parsed.warnings[0], /Provider broken/);
+  assert.equal(parsed.discoveryFailures.length, 1);
+  assert.equal(parsed.discoveryFailures[0].provider, "gateway");
+  assert.equal(parsed.discoveryFailures[0].status, "unauthenticated");
+  assert.doesNotMatch(parsed.discoveryFailures[0].error, /sk-secret123456/);
+  assert.doesNotMatch(parsed.stderr, /sk-secret123456/);
+  assert.equal(
+    sanitizeModelText("Authorization: Bearer abc.def token=xyz sk-1234567890"),
+    "Authorization: Bearer [REDACTED] token=[REDACTED] [REDACTED]",
+  );
+});
+
+test("isModelConfigStartupFailure ignores unrelated path matches and catches config errors", () => {
+  const { isModelConfigStartupFailure } = require("../out/debug/electron/omp/models.js");
+  assert.equal(
+    isModelConfigStartupFailure("Cannot find module '@oh-my-pi/pi-utils/dirs' from 'G:\\repo\\model-config\\vendor'"),
+    false,
+  );
+  assert.equal(isModelConfigStartupFailure("spawn ENOENT"), false);
+  assert.equal(isModelConfigStartupFailure("models.yml validation failed — custom providers disabled"), true);
+  assert.equal(isModelConfigStartupFailure("ConfigError: config.yml has invalid syntax"), true);
+  assert.equal(isModelConfigStartupFailure("validateProviderFields: missing baseUrl"), true);
+});
+
+test("resolveProbeApiKey and probeProviderEndpoint follow omp credential resolution and HTTP states", async () => {
+  const { probeProviderEndpoint, resolveProbeApiKey } = require("../out/debug/electron/omp/models.js");
+  assert.deepEqual(resolveProbeApiKey("!secret-tool", undefined, {}), { skipped: true });
+  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, { MY_KEY: "sk-env" }), { key: "sk-env" });
+  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, {}), { key: "MY_KEY" });
+  assert.deepEqual(resolveProbeApiKey("sk-literal", undefined, {}), { key: "sk-literal" });
+  assert.deepEqual(resolveProbeApiKey(undefined, "none", { MY_KEY: "sk-env" }), {});
+
+  const calls = [];
+  const fetchWith = (...responses) => async (url, init) => {
+    calls.push({ url, headers: init.headers });
+    const next = responses.shift();
+    if (next instanceof Error) throw next;
+    return { ok: next.status >= 200 && next.status < 300, status: next.status };
+  };
+  const provider = {
+    id: "p",
+    baseUrl: "https://api.example.test/v1",
+    apiKey: "MY_KEY",
+    models: [{ id: "m1" }],
+  };
+  const ok = await probeProviderEndpoint(provider, { MY_KEY: "sk-env" }, 2000, fetchWith({ status: 200 }));
+  assert.equal(ok.status, "ok");
+  assert.equal(ok.httpStatus, 200);
+  assert.equal(calls[0].url, "https://api.example.test/v1/models");
+  assert.equal(calls[0].headers.Authorization, "Bearer sk-env");
+
+  const denied = await probeProviderEndpoint(provider, {}, 2000, fetchWith({ status: 401 }));
+  assert.equal(denied.status, "failed");
+  assert.equal(denied.errorKind, "auth");
+
+  const unsupported = await probeProviderEndpoint(provider, {}, 2000, fetchWith({ status: 404 }));
+  assert.equal(unsupported.status, "unsupported");
+  assert.equal(unsupported.httpStatus, 404);
+
+  const dnsError = new Error("fetch failed");
+  dnsError.cause = { code: "ENOTFOUND" };
+  const dns = await probeProviderEndpoint(provider, {}, 2000, fetchWith(dnsError));
+  assert.equal(dns.status, "failed");
+  assert.equal(dns.errorKind, "dns");
+
+  const before = calls.length;
+  const skipped = await probeProviderEndpoint({ ...provider, apiKey: "!op read secret" }, {}, 2000, fetchWith({ status: 200 }));
+  assert.equal(skipped.status, "skipped");
+  assert.equal(calls.length, before);
+
+  const anthropicCalls = [];
+  const anthropicFetch = async (url, init) => {
+    anthropicCalls.push({ url, headers: init.headers });
+    return { ok: true, status: 200 };
+  };
+  await probeProviderEndpoint(
+    { id: "a", api: "anthropic-messages", baseUrl: "https://api.anthropic.com", apiKey: "sk-ant", models: [] },
+    {},
+    2000,
+    anthropicFetch,
+  );
+  assert.equal(anthropicCalls[0].url, "https://api.anthropic.com/v1/models");
+  assert.equal(anthropicCalls[0].headers["x-api-key"], "sk-ant");
+});
+
+test("runOmpModels validates in a temp agent dir and caps discovery timeout only for validate", async () => {
+  const { runOmpModels } = require("../out/debug/electron/omp/models.js");
+  const dir = tempDir("models-run");
+  const realOmpRoot = path.join(dir, "real-omp");
+  const realAgentDir = path.join(realOmpRoot, "agent");
+  const cwd = path.join(dir, "cwd");
+  fs.mkdirSync(realAgentDir, { recursive: true });
+  fs.mkdirSync(cwd, { recursive: true });
+  const fakeCli = path.join(dir, "fake-cli.cjs");
+  fs.writeFileSync(
+    fakeCli,
+    `const fs = require("fs"), path = require("path");
+const dir = process.env.PI_CODING_AGENT_DIR || "";
+const file = path.join(dir, "models.yml");
+const yml = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+const capped = /"timeoutMs":1500/.test(yml);
+console.log(JSON.stringify({ models: [{ provider: "cand", id: "m1", name: capped ? "capped" : "uncapped", selector: "cand/m1" }] }));`,
+    "utf8",
+  );
+  const options = {
+    cwd,
+    ompRoot: realOmpRoot,
+    agentDir: realAgentDir,
+    env: { CAND_KEY: "secret-value-123" },
+    paths: { bun: process.execPath, cli: fakeCli },
+  };
+  const candidates = [
+    {
+      id: "cand",
+      baseUrl: "http://127.0.0.1:9/v1",
+      apiKey: "CAND_KEY",
+      discovery: { type: "ollama", timeoutMs: 60000 },
+      models: [],
+    },
+  ];
+  try {
+    const validated = await runOmpModels(options, { mode: "validate", providers: candidates });
+    assert.equal(validated.ok, true);
+    assert.equal(validated.models[0].name, "capped");
+    assert.equal(fs.existsSync(path.join(realAgentDir, "models.yml")), false);
+
+    const empty = await runOmpModels(options, { mode: "validate", providers: [] });
+    assert.equal(empty.ok, true);
+    assert.equal(empty.models.length, 0);
+    assert.equal(empty.configInvalid, false);
+
+    const tested = await runOmpModels(options, { mode: "test", providers: candidates, targetProvider: "cand" });
+    assert.equal(tested.ok, true);
+    assert.equal(tested.models[0].name, "uncapped");
+    assert.equal(tested.probe, undefined);
+    assert.equal(fs.existsSync(path.join(realAgentDir, "models.yml")), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("envRecordToEntries and envEntriesToRecord round-trip trimmed key/value pairs", () => {
+  const { envRecordToEntries, envEntriesToRecord } = loadRendererModule("src/lib/modelConfig.ts");
+  const entries = envRecordToEntries({ DEEPSEEK_API_KEY: "sk-a", OPENAI_API_KEY: "sk-b" });
+  assert.deepEqual(entries, [
+    { key: "DEEPSEEK_API_KEY", value: "sk-a" },
+    { key: "OPENAI_API_KEY", value: "sk-b" },
+  ]);
+  assert.deepEqual(
+    envEntriesToRecord([
+      { key: " DEEPSEEK_API_KEY ", value: " sk-a " },
+      { key: "", value: "orphan" },
+      { key: "EMPTY_VALUE", value: "   " },
+      { key: "OPENAI_API_KEY", value: "sk-b" },
+    ]),
+    { DEEPSEEK_API_KEY: "sk-a", OPENAI_API_KEY: "sk-b" },
+  );
+});
+
+test("clearDanglingDefaultModel clears defaults whose custom provider or declared model was removed", () => {
+  const { clearDanglingDefaultModel } = loadRendererModule("src/lib/modelConfig.ts");
+  const previous = [
+    { id: "mygw", models: [{ id: "m1" }, { id: "m2" }] },
+    { id: "other", models: [] },
+  ];
+  assert.deepEqual(clearDanglingDefaultModel("openai/gpt-5", previous, previous), {
+    defaultModel: "openai/gpt-5",
+    cleared: false,
+  });
+  assert.deepEqual(clearDanglingDefaultModel("mygw/m1", previous, previous), {
+    defaultModel: "mygw/m1",
+    cleared: false,
+  });
+  assert.deepEqual(clearDanglingDefaultModel("mygw/m1", previous, [{ id: "mygw", models: [{ id: "m2" }] }]), {
+    defaultModel: null,
+    cleared: true,
+  });
+  assert.deepEqual(clearDanglingDefaultModel("mygw/m1", previous, [{ id: "other", models: [] }]), {
+    defaultModel: null,
+    cleared: true,
+  });
+  assert.deepEqual(clearDanglingDefaultModel("other/discovered", previous, []), {
+    defaultModel: null,
+    cleared: true,
+  });
+});
+
+test("SettingsStore backs up model config and prunes to ten snapshots", () => {
+  const dir = tempDir("backup");
+  const ws = path.join(dir, "workspace");
+  fs.mkdirSync(ws);
+  const store = new SettingsStore(dir, ws);
+  store.save({ providers: [{ id: "p", baseUrl: "https://x.test/v1", models: [{ id: "m" }] }] });
+  for (let i = 0; i < 12; i += 1) {
+    assert.ok(store.backupModelsConfig());
+  }
+  const files = fs.readdirSync(path.join(dir, "backups", "models")).filter((name) => name.endsWith(".json"));
+  assert.equal(files.length, 10);
+  const snapshot = store.get();
+  store.save({ providers: [] });
+  assert.equal(store.get().providers.length, 0);
+  store.restoreSnapshot(snapshot);
+  assert.equal(store.get().providers.length, 1);
+  assert.match(fs.readFileSync(store.modelsFile, "utf8"), /"p":/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("SettingsStore recovers from backup when settings.json is corrupted", () => {
   const dir = tempDir("settings");
   const ws = path.join(dir, "workspace");

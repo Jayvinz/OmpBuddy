@@ -67,6 +67,7 @@ interface NewTaskViewProps {
   kernelState: KernelState | null;
   approvalMode: ApprovalMode;
   currentModel?: KernelModel;
+  defaultModelId?: string | null;
   modelLabel: string;
   workspace: string | null;
   selectedCategory: string | null;
@@ -126,6 +127,7 @@ export function NewTaskView({
   kernelState,
   approvalMode,
   currentModel,
+  defaultModelId,
   modelLabel,
   workspace,
   selectedCategory,
@@ -866,7 +868,7 @@ export function NewTaskView({
                     <ModelPicker
                       className="mp-home"
                       currentModel={currentModel}
-                      currentModelId={settings?.defaultModel}
+                      currentModelId={defaultModelId ?? undefined}
                       customProviderIds={settings?.providers.map((p) => p.id) ?? []}
                       queryModels={queryModels}
                       onSelect={onSelectModel}

@@ -152,7 +152,7 @@ export function ModelPicker({
           }}
         >
           <Wrench size={14} />
-          <span>配置自定义模型</span>
+          <span>管理模型…</span>
         </button>
       </div>
     </div>

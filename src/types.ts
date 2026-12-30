@@ -238,15 +238,103 @@ export interface CustomModelConfig {
   reasoning?: boolean;
   contextWindow?: number;
   maxTokens?: number;
+  input?: string[];
+  cost?: Record<string, number>;
+  compat?: Record<string, unknown>;
+  imageCountBudget?: number;
+  kind?: string;
+  extra?: Record<string, unknown>;
+}
+
+export interface EnvEntry {
+  key: string;
+  value: string;
+}
+
+export interface ProviderDiscovery {
+  type: string;
+  timeoutMs?: number;
+  injectV1?: boolean;
+  advertisedReasoning?: boolean;
 }
 
 export interface CustomProvider {
   id: string;
   name?: string;
-  baseUrl: string;
   api?: string;
+  type?: string;
+  baseUrl?: string;
   apiKey?: string;
+  auth?: "apiKey" | "none" | "oauth";
+  headers?: Record<string, string>;
+  discovery?: ProviderDiscovery;
+  modelOverrides?: Record<string, unknown>;
+  compat?: Record<string, unknown>;
+  extra?: Record<string, unknown>;
   models: CustomModelConfig[];
+}
+
+export type OmpModelsMode = "list" | "refresh" | "validate" | "test";
+
+export interface OmpModelsRunRequest {
+  mode: OmpModelsMode;
+  providers?: CustomProvider[];
+  targetProvider?: string;
+  timeoutMs?: number;
+}
+
+export interface OmpModelRow {
+  provider: string;
+  id: string;
+  selector?: string;
+  name?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+  reasoning?: boolean;
+  input?: string[];
+  cost?: Record<string, number>;
+  kind?: string;
+}
+
+export interface OmpDiscoveryFailure {
+  provider: string;
+  status: string;
+  error: string;
+}
+
+export type OmpModelsErrorKind =
+  | "config"
+  | "timeout"
+  | "spawn"
+  | "unknown"
+  | "auth"
+  | "network"
+  | "dns"
+  | "tls"
+  | "bad-url"
+  | "rate-limit"
+  | "server"
+  | "not-found";
+
+export interface EndpointProbeResult {
+  status: "ok" | "unsupported" | "failed" | "skipped";
+  latencyMs: number;
+  httpStatus?: number;
+  errorKind?: OmpModelsErrorKind;
+  message?: string;
+}
+
+export interface OmpModelsRunResult {
+  ok: boolean;
+  durationMs: number;
+  models: OmpModelRow[];
+  warnings: string[];
+  discoveryFailures: OmpDiscoveryFailure[];
+  configInvalid: boolean;
+  stderr: string;
+  probe?: EndpointProbeResult;
+  errorKind?: OmpModelsErrorKind;
+  message?: string;
 }
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";

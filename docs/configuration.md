@@ -117,7 +117,7 @@
 | `groupSortMode` | `"updatedAt" \| "manual"` | 非 `manual` 时均为 `updatedAt` |
 | `groupOrder` | `string[]` | 仅保留已登记工作区，未列出的工作区按 `workspaces` 顺序补齐 |
 | `defaultWorkspace` | `string?` | 解析为绝对路径；缺失或不在 `workspaces` 中时取 `workspaces[0]` |
-| `defaultModel` | `string?` | `provider/model`，传给 `--model` |
+| `defaultModel` | `string?` | 仅旧版兼容：启动时一次性迁移到 `<agentDir>/config.yml` 的 `modelRoles.default` 后清除；内核不再接收 `--model` |
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | 默认 `yolo`；非法值回退 `yolo`；传给 `--approval-mode` |
 | `thinkingLevel` | `string?` | 传给内核的思考强度设置 |
 | `providers` | `CustomProvider[]` | 见 5.2 |
@@ -128,16 +128,21 @@
 
 | 字段 | 类型 | 默认/规则 |
 |---|---|---|
-| `id` | `string` | 必填；不能包含 `\r`、`\n`、`\0` |
-| `name` | `string` | 默认同 `id` |
-| `baseUrl` | `string` | 必填 |
-| `api` | `string` | 默认 `openai-completions` |
-| `apiKey` | `string?` | 可选 |
-| `models` | `CustomModelConfig[]` | 仅保留 `id` 非空的条目 |
+| `id` | `string` | 必填；不能包含 `\r`、`\n`、`\0`；可与内置服务商同 id（覆盖内置配置） |
+| `name` | `string?` | 仅 PiBuddy 展示，不写入 `models.yml` |
+| `api` | `string?` | 省略时：定义模型或 `type` 时写 `openai-completions`，覆盖型条目省略 |
+| `type` | `string?` | 原生 provider endpoint type（serving engine，如 `ollama`、`lm-studio`） |
+| `baseUrl` | `string?` | 定义 `models` 时必填；仅覆盖型条目可省略 |
+| `apiKey` | `string?` | 原生 `apiKey` 值：字面量 / 环境变量名（整串匹配，omp 运行时解析）/ `!command` |
+| `auth` | `"apiKey" \| "none" \| "oauth"`? | 原生 `auth`；`none` 不需要 Key |
+| `headers` | `Record<string,string>`? | 原生 `headers` |
+| `discovery` | `{type, timeoutMs?, injectV1?, advertisedReasoning?}`? | 原生 `discovery`（类型枚举见 omp schema） |
+| `modelOverrides` / `compat` / `extra` | `object?` | 原生字段透传（`extra` 承载其余 ProviderConfig 字段） |
+| `models` | `CustomModelConfig[]` | 可为空（依赖 discovery / 覆盖配置） |
 
-`CustomModelConfig`：`id`（必填）、`name`（默认 `id`）、`reasoning`（默认 `true`）、`contextWindow`（正整数，默认 `128000`）、`maxTokens`（正整数，默认 `16384`）。
+`CustomModelConfig`：`id`、`name`（默认 `id`）、`reasoning`（默认 `true`）、`input`（`text|image|audio|video`，默认 `["text","image"]`）、`contextWindow`（默认 `128000`）、`maxTokens`（默认 `16384`）、`cost`、`compat`、`imageCountBudget`、`kind`、`extra`（其余原生模型字段透传）。
 
-缺少 `id`、`baseUrl` 或含换行的 provider 会被整体丢弃。
+缺少 `id` 或含换行的 provider 会被丢弃；其余合法性由保存前原生 `omp models --json` 校验（见 `electron/omp/models.ts`）。
 
 ### 5.3 `<agentDir>/models.yml`（生成文件）
 
@@ -146,19 +151,25 @@
 ```yaml
 providers:
   "<provider.id>":
+    type: "<type>"            # 可选
     baseUrl: "<baseUrl>"
-    api: "<api>"
-    apiKey: "<apiKey>"        # 可选
-    models:
+    api: "openai-completions"
+    apiKey: "DEEPSEEK_API_KEY" # 字面量 / 环境变量名 / !command
+    auth: "none"               # apiKey | none | oauth（可选）
+    headers: {"X-Title":"PiBuddy"}
+    discovery: {"type":"ollama"}   # 可选
+    compat: {...}
+    modelOverrides: {...}
+    models:                    # 可省略（discovery / 覆盖型条目）
       - id: "<id>"
         name: "<name>"
         reasoning: true|false
-        input:
-          - text
-          - image
+        input: ["text","image"]
         contextWindow: 128000
         maxTokens: 16384
 ```
+
+保存前主进程把候选 `providers` 渲染进临时 `PI_CODING_AGENT_DIR` 并运行原生 `omp models --json`，出现 `models.yml validation failed` 类告警时阻止保存；保存时备份到 `<profile>/backups/models/`（保留 10 份），内核首次启动失败时自动回滚上一份配置。服务商启用/停用写入 `config.yml` 的 `disabledProviders`，默认模型写入 `modelRoles.default`。
 
 ### 5.4 `<profile>/session-status.json`
 

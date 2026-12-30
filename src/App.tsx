@@ -212,6 +212,7 @@ interface SubagentEntry extends SubagentInfo {
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [defaultModel, setDefaultModel] = useState<string | null>(null);
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState("");
   const [view, setView] = useState<ViewMode>("chat");
@@ -261,6 +262,7 @@ export default function App() {
   const activeWorkspaceRef = useRef("");
   const currentRef = useRef<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
   const settingsRef = useRef<Settings | null>(null);
+  const defaultModelRef = useRef<string | null>(null);
   const prefSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const kernelStateRef = useRef<KernelState | null>(null);
   const messagesRef = useRef<UiMessage[]>([]);
@@ -293,6 +295,9 @@ export default function App() {
   useEffect(() => {
     settingsRef.current = settings;
   }, [settings]);
+  useEffect(() => {
+    defaultModelRef.current = defaultModel;
+  }, [defaultModel]);
   useEffect(() => {
     kernelStateRef.current = kernelState;
   }, [kernelState]);
@@ -1265,7 +1270,7 @@ export default function App() {
         kernelStatusRef.current = "idle";
         setKernelState(null);
         kernelStateRef.current = null;
-        const modelSetting = settingsRef.current?.defaultModel;
+        const modelSetting = defaultModelRef.current;
         if (!isNewTaskViewRef.current && modelSetting) {
           const ready = await ensureKernel(ws);
           if (ready) await reopenCurrent(ws);
@@ -1326,15 +1331,23 @@ export default function App() {
     const seq = ++switchSeqRef.current;
     void (async () => {
       try {
-        const [info, loadedSettings, list] = await Promise.all([
+        const [info, loadedSettings, list, defaultRes] = await Promise.all([
           unwrap(api.appInfo()),
           unwrap(api.getSettings()),
           unwrap(api.listSessions()),
+          unwrap(
+            api
+              .getDefaultModel()
+              .then((res) => (res.ok ? res : { ok: true as const, data: { defaultModel: null } }))
+              .catch(() => ({ ok: true as const, data: { defaultModel: null } })),
+          ),
         ]);
         if (canceled || seq !== switchSeqRef.current) return;
         setAppInfo(info);
         setSettings(loadedSettings);
         settingsRef.current = loadedSettings;
+        setDefaultModel(defaultRes.defaultModel);
+        defaultModelRef.current = defaultRes.defaultModel;
         setSessions(list);
         const ws = loadedSettings.defaultWorkspace || loadedSettings.workspaces[0] || "";
         setActiveWorkspace(ws);
@@ -1345,7 +1358,7 @@ export default function App() {
         const blank: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
         setCurrent(blank);
         currentRef.current = blank;
-        if (ws && loadedSettings.defaultModel) {
+        if (ws && defaultRes.defaultModel) {
           void (async () => {
             const ready = await ensureKernel(ws);
             if (!ready || canceled || seq !== switchSeqRef.current) return;
@@ -1452,8 +1465,7 @@ export default function App() {
       const cur = currentRef.current;
       const ws = cur.workspace || activeWorkspaceRef.current;
       if (!ws) return false;
-      const s = settingsRef.current;
-      const hasModel = !!s?.defaultModel || !!kernelStateRef.current?.model;
+      const hasModel = !!defaultModelRef.current || !!kernelStateRef.current?.model;
       if (!hasModel) {
         setSettingsSection("models");
         setSettingsOpen(true);
@@ -1485,7 +1497,7 @@ export default function App() {
         s?.defaultWorkspace ||
         "";
       if (!groupWs) return false;
-      const hasModel = !!s?.defaultModel || !!kernelStateRef.current?.model;
+      const hasModel = !!defaultModelRef.current || !!kernelStateRef.current?.model;
       if (!hasModel) {
         setSettingsSection("models");
         setSettingsOpen(true);
@@ -1547,6 +1559,22 @@ export default function App() {
         }
       }
 
+      const desiredModel = defaultModelRef.current;
+      const existingKernelModel = kernelStateRef.current?.model;
+      const sameWorkspace = samePath(runWs, activeWorkspaceRef.current || currentRef.current.workspace);
+      if (
+        desiredModel &&
+        existingKernelModel &&
+        sameWorkspace &&
+        `${existingKernelModel.provider}/${existingKernelModel.id}` !== desiredModel
+      ) {
+        disposingWorkspacesRef.current.add(normalizePath(runWs));
+        await api.disposeKernel(runWs).catch(() => undefined);
+        setKernelStatus("idle");
+        kernelStatusRef.current = "idle";
+        setKernelState(null);
+        kernelStateRef.current = null;
+      }
       setActiveWorkspace(groupWs);
       activeWorkspaceRef.current = groupWs;
       const ready = await ensureKernel(runWs);
@@ -1795,6 +1823,52 @@ export default function App() {
     [cmd, pushToast],
   );
 
+  const refreshDefaultModel = useCallback(async (workspace?: string): Promise<string | null> => {
+    try {
+      const res = await unwrap(api.getDefaultModel(workspace));
+      setDefaultModel(res.defaultModel);
+      defaultModelRef.current = res.defaultModel;
+      return res.defaultModel;
+    } catch {
+      return defaultModelRef.current;
+    }
+  }, []);
+
+  const saveDefaultModel = useCallback(async (selector: string | null, workspace?: string): Promise<string | null> => {
+    const res = await unwrap(api.setDefaultModel(workspace, selector));
+    setDefaultModel(res.defaultModel);
+    defaultModelRef.current = res.defaultModel;
+    return res.defaultModel;
+  }, []);
+
+  const applyDefaultModelFromSettings = useCallback(
+    async (selector: string | null): Promise<string | null> => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace;
+      const before = defaultModelRef.current ?? null;
+      const next = await saveDefaultModel(selector, ws);
+      if (before !== next && ws && !runningRef.current) {
+        restartingRef.current = true;
+        try {
+          await api.disposeKernel(ws).catch(() => undefined);
+          setKernelStatus("idle");
+          kernelStatusRef.current = "idle";
+          setKernelState(null);
+          kernelStateRef.current = null;
+          if (!isNewTaskViewRef.current && currentRef.current.id) {
+            const ok = await ensureKernel(ws);
+            if (ok) await reopenCurrent(ws);
+          }
+        } finally {
+          window.setTimeout(() => {
+            restartingRef.current = false;
+          }, 600);
+        }
+      }
+      return next;
+    },
+    [ensureKernel, reopenCurrent, saveDefaultModel],
+  );
+
   const queryModels = useCallback(async (): Promise<ModelPickerResult> => {
     const s = settingsRef.current;
     const ws =
@@ -1804,7 +1878,14 @@ export default function App() {
       s?.defaultWorkspace ||
       "";
     if (!ws) return { rows: [], recent: 0, total: 0 };
-    if (!s?.defaultModel && !kernelStateRef.current?.model) return { rows: [], recent: 0, total: 0 };
+    if (
+      !defaultModelRef.current &&
+      !kernelStateRef.current?.model &&
+      (s?.providers.length ?? 0) === 0 &&
+      Object.keys(s?.env ?? {}).length === 0
+    ) {
+      return { rows: [], recent: 0, total: 0 };
+    }
     const ready = await ensureKernel(ws);
     if (!ready) return { rows: [], recent: 0, total: 0 };
     const data = await cmd(ws, { type: "get_model_picker", query: "", limit: 60 });
@@ -1822,18 +1903,18 @@ export default function App() {
         "";
       if (!ws) return;
       if (isNewTaskViewRef.current) {
-        if (!s) return;
         const modelStr = `${row.provider}/${row.id}`;
-        if (s.defaultModel === modelStr) return;
+        if (defaultModelRef.current === modelStr) return;
         restartingRef.current = true;
         try {
-          const saved = await unwrap(api.saveSettings({ ...s, defaultModel: modelStr }));
-          setSettings(saved);
-          settingsRef.current = saved;
+          await saveDefaultModel(modelStr, ws);
+          await api.disposeKernel(ws).catch(() => undefined);
           setKernelStatus("idle");
           kernelStatusRef.current = "idle";
           setKernelState(null);
           kernelStateRef.current = null;
+        } catch (err) {
+          pushToast("error", errorText(err), "设置默认模型失败");
         } finally {
           window.setTimeout(() => {
             restartingRef.current = false;
@@ -1853,7 +1934,7 @@ export default function App() {
         pushToast("error", errorText(err), "切换模型失败");
       }
     },
-    [cmd, ensureKernel, pushToast, refreshState],
+    [cmd, ensureKernel, pushToast, refreshState, saveDefaultModel],
   );
 
   const saveSettings = useCallback(
@@ -1861,8 +1942,7 @@ export default function App() {
       const prev = settingsRef.current;
       const willRestart =
         !!prev &&
-        (prev.defaultModel !== next.defaultModel ||
-          prev.approvalMode !== next.approvalMode ||
+        (prev.approvalMode !== next.approvalMode ||
           JSON.stringify(prev.providers) !== JSON.stringify(next.providers) ||
           JSON.stringify(prev.env) !== JSON.stringify(next.env));
       if (willRestart) restartingRef.current = true;
@@ -1877,7 +1957,7 @@ export default function App() {
           kernelStateRef.current = null;
           if (!isNewTaskViewRef.current) {
             const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-            if (ws && saved.defaultModel) {
+            if (ws) {
               const ok = await ensureKernel(ws);
               if (ok) await reopenCurrent(ws);
             }
@@ -1913,6 +1993,9 @@ export default function App() {
         const res = await unwrap(api.applyOmpSettings(ws, changes));
         setSettings(res.settings);
         settingsRef.current = res.settings;
+        if (changes.some((change) => change.key === "modelRoles" || change.key === "disabledProviders")) {
+          await refreshDefaultModel(ws);
+        }
         if (syncsApproval && prev && prev.approvalMode !== res.settings.approvalMode) {
           setKernelStatus("idle");
           kernelStatusRef.current = "idle";
@@ -1920,7 +2003,7 @@ export default function App() {
           kernelStateRef.current = null;
           if (!isNewTaskViewRef.current) {
             const target = currentRef.current.workspace || activeWorkspaceRef.current;
-            if (target && res.settings.defaultModel) {
+            if (target) {
               const ready = await ensureKernel(target);
               if (ready) await reopenCurrent(target);
             }
@@ -1935,7 +2018,7 @@ export default function App() {
         }
       }
     },
-    [ensureKernel, reopenCurrent],
+    [ensureKernel, reopenCurrent, refreshDefaultModel],
   );
 
   const changeApproval = useCallback(
@@ -2283,16 +2366,16 @@ export default function App() {
     setInput(text);
   }, []);
 
-  const modelConfigured = !!settings?.defaultModel || !!kernelState?.model;
-  const defaultModelId = settings?.defaultModel ? settings.defaultModel.replace(/^[^/]+\//, "") : "";
+  const modelConfigured = !!defaultModel || !!kernelState?.model;
+  const defaultModelId = defaultModel ? defaultModel.replace(/^[^/]+\//, "") : "";
   const newTaskModelLabel = defaultModelId || kernelState?.model?.id || "选择模型";
   const chatModel: KernelModel | undefined =
     kernelState?.model ??
-    (settings?.defaultModel
+    (defaultModel
       ? (() => {
-          const slash = settings.defaultModel.indexOf("/");
-          const provider = slash > 0 ? settings.defaultModel.slice(0, slash) : "";
-          const id = slash > 0 ? settings.defaultModel.slice(slash + 1) : settings.defaultModel;
+          const slash = defaultModel.indexOf("/");
+          const provider = slash > 0 ? defaultModel.slice(0, slash) : "";
+          const id = slash > 0 ? defaultModel.slice(slash + 1) : defaultModel;
           return { provider, id, name: id };
         })()
       : undefined);
@@ -2377,6 +2460,7 @@ export default function App() {
                 kernelState={kernelState}
                 approvalMode={settings?.approvalMode ?? "yolo"}
                 currentModel={chatModel}
+                defaultModelId={defaultModel}
                 modelLabel={newTaskModelLabel}
                 workspace={newTaskWorkspace || activeWorkspace || null}
                 selectedCategory={newTaskCategory}
@@ -2526,9 +2610,13 @@ export default function App() {
           workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
           settings={settings}
           appInfo={appInfo}
+          defaultModel={defaultModel}
           onSelectSection={setSettingsSection}
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettings}
+          onSaveDefaultModel={async (selector) => {
+            await applyDefaultModelFromSettings(selector);
+          }}
           onSaveOmp={applyOmpSettings}
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}

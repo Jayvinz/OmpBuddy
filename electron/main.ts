@@ -18,6 +18,7 @@ import {
 } from "./git";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
+import { isModelConfigStartupFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
 import {
   deleteSession,
   isSessionStatus,
@@ -32,7 +33,7 @@ import {
   type SessionWorktreeMeta,
 } from "./sessions";
 import { resolveAppPaths, resolveVariant } from "./paths";
-import { SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
+import { normalizeSettings, SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
 import {
   createCapabilitiesDeps,
   installCapability,
@@ -255,6 +256,56 @@ function ompSettingsOptions(workspace?: string): OmpSettingsOptions {
     env: settings.env,
     paths: kernelPaths(),
   };
+}
+
+interface PendingModelRollback {
+  settings: PiBuddySettings;
+}
+
+let pendingModelRollback: PendingModelRollback | null = null;
+
+async function readNativeModelRoles(workspace?: string): Promise<Record<string, string | null>> {
+  const snapshot = await listOmpSettings(ompSettingsOptions(workspace));
+  const entry = snapshot.entries.find((item) => item.id === "modelRoles");
+  if (entry && isRecordValue(entry.value)) {
+    const roles: Record<string, string | null> = {};
+    for (const [role, value] of Object.entries(entry.value)) {
+      if (typeof value === "string" || value === null) roles[role] = value;
+    }
+    return roles;
+  }
+  return {};
+}
+
+async function getNativeDefaultModel(workspace?: string): Promise<string | null> {
+  const roles = await readNativeModelRoles(workspace);
+  return typeof roles.default === "string" && roles.default.trim() ? roles.default.trim() : null;
+}
+
+async function setNativeDefaultModel(workspace: string | undefined, selector: string | null): Promise<string | null> {
+  const opts = ompSettingsOptions(workspace);
+  const roles = await readNativeModelRoles(workspace);
+  const next = { ...roles };
+  const trimmed = selector?.trim() ?? "";
+  if (trimmed) next.default = trimmed;
+  else delete next.default;
+  await applyOmpSettings(opts, [{ key: "modelRoles", value: next }]);
+  return trimmed || null;
+}
+
+/** One-time migration: settings.json.defaultModel -> omp config.yml modelRoles.default. */
+async function migrateLegacyDefaultModel(): Promise<void> {
+  const legacy = store.get().defaultModel?.trim();
+  if (!legacy) return;
+  try {
+    const roles = await readNativeModelRoles();
+    if (typeof roles.default !== "string" || !roles.default.trim()) {
+      await setNativeDefaultModel(undefined, legacy);
+    }
+    store.save({ defaultModel: undefined });
+  } catch (err) {
+    console.warn(`[pibuddy] 迁移旧版默认模型失败：${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 function kernelKey(workspace: string): string {
@@ -485,13 +536,19 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
   }
 
   const settings = store.get();
+  let nativeDefault: string | null = null;
+  try {
+    nativeDefault = await getNativeDefaultModel();
+  } catch {
+    /* config.yml unreadable; diagnostics still reports local counts */
+  }
   add({
     id: "model",
     category: "环境信息",
     label: "模型配置",
-    status: settings.defaultModel ? "pass" : "warn",
-    summary: settings.defaultModel ? `默认模型：${settings.defaultModel}` : "尚未配置默认模型",
-    detail: `自定义服务 ${settings.providers.length} 个 · 环境变量 ${Object.keys(settings.env).length} 个`,
+    status: nativeDefault ? "pass" : "warn",
+    summary: nativeDefault ? `默认模型：${nativeDefault}` : "尚未配置默认模型",
+    detail: `自定义服务 ${settings.providers.length} 个 · 环境变量 ${Object.keys(settings.env).length} 个 · 默认角色 modelRoles.default`,
   });
 
   const logsDir = APP_PATHS.logsDir;
@@ -544,7 +601,6 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
     workspace: resolved,
     ompRoot: store.ompRoot,
     agentDir: store.agentDir,
-    model: settings.defaultModel,
     approvalMode: settings.approvalMode,
     env: settings.env,
     paths: kernelPaths(),
@@ -579,9 +635,26 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   kernelStarts.set(key, startPromise);
   try {
     await startPromise;
+    // models.yml/config.yml are profile-global, so any ready kernel proves the saved config loads.
+    pendingModelRollback = null;
   } catch (err) {
     if (kernels.get(key) === kernel) kernels.delete(key);
     kernel.kill();
+    if (pendingModelRollback) {
+      const failure = err instanceof Error ? err.message : String(err);
+      const snapshot = pendingModelRollback.settings;
+      pendingModelRollback = null;
+      if (isModelConfigStartupFailure(failure)) {
+        try {
+          store.restoreSnapshot(snapshot);
+        } catch {
+          /* if rollback write fails the original error still surfaces */
+        }
+        disposeKernel();
+        await ensureKernel(workspace).catch(() => undefined);
+        throw new Error(`模型配置无效，已回滚到上一个可用配置：${failure}`);
+      }
+    }
     throw err;
   }
   return kernel;
@@ -632,12 +705,23 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:settings:save", async (_event, patch: Partial<PiBuddySettings>) => {
     try {
       const before = store.get();
+      const candidate = normalizeSettings({ ...before, ...patch });
+      const providersChanged = JSON.stringify(before.providers) !== JSON.stringify(candidate.providers);
+      const envChanged = JSON.stringify(before.env) !== JSON.stringify(candidate.env);
+      if (providersChanged) {
+        const validation = await runOmpModels(ompSettingsOptions(candidate.defaultWorkspace), {
+          mode: "validate",
+          providers: candidate.providers,
+        });
+        if (!validation.ok) {
+          return fail(`模型配置校验失败：${validation.message || validation.warnings.join("; ") || "无法运行 omp 校验"}`);
+        }
+        if (validation.configInvalid) {
+          return fail(`模型配置无效：\n${validation.warnings.join("\n")}`);
+        }
+      }
+      if (providersChanged) store.backupModelsConfig();
       const next = store.save(patch);
-      const kernelAffecting =
-        before.defaultModel !== next.defaultModel ||
-        before.approvalMode !== next.approvalMode ||
-        JSON.stringify(before.providers) !== JSON.stringify(next.providers) ||
-        JSON.stringify(before.env) !== JSON.stringify(next.env);
       if (before.approvalMode !== next.approvalMode) {
         try {
           // Keep omp's own tools.approvalMode in sync; the --approval-mode flag still governs the kernel.
@@ -648,8 +732,44 @@ function registerIpc(): void {
           /* config.yml write failure must not block the PiBuddy permission setting */
         }
       }
-      if (kernelAffecting) disposeKernel();
+      if (providersChanged || envChanged) {
+        pendingModelRollback = { settings: JSON.parse(JSON.stringify(before)) as PiBuddySettings };
+      }
+      if (before.approvalMode !== next.approvalMode || providersChanged || envChanged) disposeKernel();
       return ok(next);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:models:default:get", async (_event, workspace?: string) => {
+    try {
+      return ok({ defaultModel: await getNativeDefaultModel(workspace) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:models:default:set", async (_event, workspace: string | undefined, selector: string | null) => {
+    try {
+      const defaultModel = await setNativeDefaultModel(workspace, selector);
+      return ok({ defaultModel });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-models:run", async (_event, raw: OmpModelsRunRequest) => {
+    try {
+      if (!raw || typeof raw !== "object" || !["list", "refresh", "validate", "test"].includes(String(raw.mode))) {
+        return fail("无效的模型命令");
+      }
+      const request: OmpModelsRunRequest = { ...raw };
+      if ((request.mode === "validate" || request.mode === "test") && Array.isArray(request.providers)) {
+        request.providers = normalizeSettings({ providers: request.providers }).providers;
+      }
+      const result = await runOmpModels(ompSettingsOptions(), request);
+      return ok(result);
     } catch (err) {
       return fail(err);
     }
@@ -1321,6 +1441,7 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
     store.writeOmpConfig();
+    await migrateLegacyDefaultModel();
     fs.mkdirSync(APP_PATHS.logsDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.worktreesDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.workspaceRoot, { recursive: true });

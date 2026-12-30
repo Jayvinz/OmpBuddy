@@ -2,20 +2,54 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { RESERVED_KERNEL_ENV } from "./omp/kernel";
 
+export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
+export const PROVIDER_AUTH_MODES = ["apiKey", "none", "oauth"] as const;
+export const DISCOVERY_TYPES = [
+  "ollama",
+  "llama.cpp",
+  "lm-studio",
+  "openai-models-list",
+  "proxy",
+  "litellm",
+  "openrouter",
+  "apple-foundation-models",
+] as const;
+
 export interface CustomModelConfig {
   id: string;
   name?: string;
   reasoning?: boolean;
   contextWindow?: number;
   maxTokens?: number;
+  input?: string[];
+  cost?: Record<string, number>;
+  compat?: Record<string, unknown>;
+  imageCountBudget?: number;
+  kind?: string;
+  extra?: Record<string, unknown>;
+}
+
+export interface ProviderDiscovery {
+  type: string;
+  timeoutMs?: number;
+  injectV1?: boolean;
+  advertisedReasoning?: boolean;
 }
 
 export interface CustomProvider {
   id: string;
+  /** PiBuddy display label; never written to models.yml (omp schema has no provider name). */
   name?: string;
-  baseUrl: string;
   api?: string;
+  type?: string;
+  baseUrl?: string;
   apiKey?: string;
+  auth?: "apiKey" | "none" | "oauth";
+  headers?: Record<string, string>;
+  discovery?: ProviderDiscovery;
+  modelOverrides?: Record<string, unknown>;
+  compat?: Record<string, unknown>;
+  extra?: Record<string, unknown>;
   models: CustomModelConfig[];
 }
 
@@ -34,6 +68,7 @@ export interface PiBuddySettings {
   groupSortMode: "updatedAt" | "manual";
   groupOrder: string[];
   defaultWorkspace?: string;
+  /** Legacy: migrated to omp config.yml modelRoles.default on startup. */
   defaultModel?: string;
   approvalMode: ApprovalMode;
   thinkingLevel?: string;
@@ -41,27 +76,125 @@ export interface PiBuddySettings {
   env: Record<string, string>;
 }
 
-function normalizeProvider(provider: CustomProvider): CustomProvider | null {
-  const id = String(provider.id ?? "").trim();
-  const baseUrl = String(provider.baseUrl ?? "").trim();
-  if (!id || !baseUrl || /[\r\n\0]/.test(id)) return null;
-  const models = (provider.models ?? [])
-    .map((m) => ({
-      id: String(m.id ?? "").trim(),
-      name: String(m.name ?? m.id ?? "").trim() || String(m.id ?? "").trim(),
-      reasoning: m.reasoning !== false,
-      contextWindow: Number.isFinite(Number(m.contextWindow)) && Number(m.contextWindow) > 0 ? Number(m.contextWindow) : 128_000,
-      maxTokens: Number.isFinite(Number(m.maxTokens)) && Number(m.maxTokens) > 0 ? Number(m.maxTokens) : 16_384,
-    }))
-    .filter((m) => m.id);
-  return {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function cloneObject(value: unknown): Record<string, unknown> | undefined {
+  if (!isPlainObject(value)) return undefined;
+  try {
+    const copy = JSON.parse(JSON.stringify(value)) as unknown;
+    return isPlainObject(copy) ? copy : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function normalizeInput(value: unknown): string[] {
+  const list = Array.isArray(value) ? value.map((item) => String(item).trim()) : [];
+  const filtered = list.filter((item, index) => (MODEL_INPUT_MODALITIES as readonly string[]).includes(item) && list.indexOf(item) === index);
+  return filtered.length > 0 ? filtered : ["text", "image"];
+}
+
+function normalizeCost(value: unknown): Record<string, number> | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const out: Record<string, number> = {};
+  for (const key of ["input", "output", "cacheRead", "cacheWrite"]) {
+    const num = Number(value[key]);
+    if (Number.isFinite(num) && num >= 0) out[key] = num;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeModel(model: CustomModelConfig): CustomModelConfig | null {
+  const id = String(model.id ?? "").trim();
+  if (!id) return null;
+  const out: CustomModelConfig = {
     id,
-    name: provider.name?.trim() || id,
-    baseUrl,
-    api: provider.api?.trim() || "openai-completions",
-    apiKey: provider.apiKey?.trim() || undefined,
+    name: String(model.name ?? id).trim() || id,
+    reasoning: model.reasoning !== false,
+    contextWindow:
+      Number.isFinite(Number(model.contextWindow)) && Number(model.contextWindow) > 0
+        ? Number(model.contextWindow)
+        : 128_000,
+    maxTokens:
+      Number.isFinite(Number(model.maxTokens)) && Number(model.maxTokens) > 0 ? Number(model.maxTokens) : 16_384,
+    input: normalizeInput(model.input),
+  };
+  const cost = normalizeCost(model.cost);
+  if (cost) out.cost = cost;
+  const compat = cloneObject(model.compat);
+  if (compat) out.compat = compat;
+  const imageCountBudget = Number(model.imageCountBudget);
+  if (Number.isFinite(imageCountBudget) && imageCountBudget > 0) out.imageCountBudget = Math.floor(imageCountBudget);
+  const kind = typeof model.kind === "string" ? model.kind.trim() : "";
+  if (kind) out.kind = kind;
+  const extra = cloneObject(model.extra);
+  if (extra && Object.keys(extra).length > 0) out.extra = extra;
+  return out;
+}
+
+function normalizeHeaders(value: unknown): Record<string, string> | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [rawKey, rawValue] of Object.entries(value)) {
+    const key = String(rawKey ?? "").trim();
+    const val = typeof rawValue === "string" ? rawValue.trim() : String(rawValue ?? "").trim();
+    if (!key || !val) continue;
+    out[key] = val;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeDiscovery(value: unknown): ProviderDiscovery | undefined {
+  if (!isPlainObject(value)) return undefined;
+  const type = String(value.type ?? "").trim();
+  if (!(DISCOVERY_TYPES as readonly string[]).includes(type)) return undefined;
+  const out: ProviderDiscovery = { type };
+  const timeoutMs = Number(value.timeoutMs);
+  if (Number.isFinite(timeoutMs) && timeoutMs > 0) out.timeoutMs = timeoutMs;
+  if (type === "openai-models-list" && typeof value.injectV1 === "boolean") out.injectV1 = value.injectV1;
+  if (["openai-models-list", "lm-studio", "proxy"].includes(type) && typeof value.advertisedReasoning === "boolean") {
+    out.advertisedReasoning = value.advertisedReasoning;
+  }
+  return out;
+}
+
+function normalizeProvider(provider: CustomProvider): CustomProvider | null {
+  if (!isPlainObject(provider)) return null;
+  const id = String(provider.id ?? "").trim();
+  if (!id || /[\r\n\0]/.test(id)) return null;
+  const api = typeof provider.api === "string" ? provider.api.trim() : "";
+  const type = typeof provider.type === "string" ? provider.type.trim() : "";
+  const baseUrl = typeof provider.baseUrl === "string" ? provider.baseUrl.trim() : "";
+  const apiKey = typeof provider.apiKey === "string" ? provider.apiKey.trim() : "";
+  const auth = (PROVIDER_AUTH_MODES as readonly string[]).includes(String(provider.auth))
+    ? (provider.auth as CustomProvider["auth"])
+    : undefined;
+  const models = (Array.isArray(provider.models) ? provider.models : [])
+    .map((model) => normalizeModel(model))
+    .filter((model): model is CustomModelConfig => !!model);
+  const out: CustomProvider = {
+    id,
+    name: typeof provider.name === "string" && provider.name.trim() ? provider.name.trim() : id,
     models,
   };
+  if (api) out.api = api;
+  if (type) out.type = type;
+  if (baseUrl) out.baseUrl = baseUrl;
+  if (apiKey) out.apiKey = apiKey;
+  if (auth) out.auth = auth;
+  const headers = normalizeHeaders(provider.headers);
+  if (headers) out.headers = headers;
+  const discovery = normalizeDiscovery(provider.discovery);
+  if (discovery) out.discovery = discovery;
+  const modelOverrides = cloneObject(provider.modelOverrides);
+  if (modelOverrides && Object.keys(modelOverrides).length > 0) out.modelOverrides = modelOverrides;
+  const compat = cloneObject(provider.compat);
+  if (compat && Object.keys(compat).length > 0) out.compat = compat;
+  const extra = cloneObject(provider.extra);
+  if (extra && Object.keys(extra).length > 0) out.extra = extra;
+  return out;
 }
 
 export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): PiBuddySettings {
@@ -133,6 +266,113 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
 }
 
 const yamlString = (value: string): string => JSON.stringify(value);
+const yamlKey = (key: string): string => (/^[A-Za-z_][A-Za-z0-9_-]*$/.test(key) ? key : JSON.stringify(key));
+const yamlValue = (value: unknown): string | null => {
+  if (value === undefined) return null;
+  if (typeof value === "string") return yamlString(value);
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (value === null) return "null";
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+};
+
+const PROVIDER_KNOWN_KEYS: Record<string, true> = {
+  id: true,
+  name: true,
+  api: true,
+  type: true,
+  baseUrl: true,
+  apiKey: true,
+  auth: true,
+  headers: true,
+  discovery: true,
+  compat: true,
+  modelOverrides: true,
+  models: true,
+};
+const MODEL_KNOWN_KEYS: Record<string, true> = {
+  id: true,
+  name: true,
+  reasoning: true,
+  input: true,
+  contextWindow: true,
+  maxTokens: true,
+  cost: true,
+  compat: true,
+  imageCountBudget: true,
+  kind: true,
+};
+
+function renderExtra(
+  lines: string[],
+  prefix: string,
+  extra: Record<string, unknown> | undefined,
+  known: Record<string, true>,
+): void {
+  if (!extra) return;
+  for (const [key, value] of Object.entries(extra)) {
+    if (known[key] || value === undefined) continue;
+    const rendered = yamlValue(value);
+    if (rendered === null) continue;
+    lines.push(`${prefix}${yamlKey(key)}: ${rendered}`);
+  }
+}
+
+export function renderModelsYml(settings: Pick<PiBuddySettings, "providers">): string {
+  if (settings.providers.length === 0) return "";
+  const lines: string[] = [
+    "# Generated by PiBuddy from settings.json. Manual edits will be overwritten.",
+    "providers:",
+  ];
+  for (const provider of settings.providers) {
+    lines.push(`  ${yamlString(provider.id)}:`);
+    const field = (key: string, value: unknown) => {
+      const rendered = yamlValue(value);
+      if (rendered !== null) lines.push(`    ${key}: ${rendered}`);
+    };
+    field("type", provider.type);
+    field("baseUrl", provider.baseUrl);
+    const api = provider.api || (provider.models.length > 0 || provider.type ? "openai-completions" : undefined);
+    field("api", api);
+    field("apiKey", provider.apiKey);
+    field("auth", provider.auth);
+    if (provider.headers && Object.keys(provider.headers).length > 0) field("headers", provider.headers);
+    if (provider.discovery) field("discovery", provider.discovery);
+    if (provider.compat && Object.keys(provider.compat).length > 0) field("compat", provider.compat);
+    if (provider.modelOverrides && Object.keys(provider.modelOverrides).length > 0) {
+      field("modelOverrides", provider.modelOverrides);
+    }
+    renderExtra(lines, "    ", provider.extra, PROVIDER_KNOWN_KEYS);
+    if (provider.models.length > 0) {
+      lines.push("    models:");
+      for (const model of provider.models) {
+        lines.push(`      - id: ${yamlString(model.id)}`);
+        lines.push(`        name: ${yamlString(model.name || model.id)}`);
+        lines.push(`        reasoning: ${model.reasoning === false ? "false" : "true"}`);
+        lines.push(`        input: ${JSON.stringify(model.input ?? ["text", "image"])}`);
+        lines.push(`        contextWindow: ${model.contextWindow ?? 128_000}`);
+        lines.push(`        maxTokens: ${model.maxTokens ?? 16_384}`);
+        const modelField = (key: string, value: unknown) => {
+          const rendered = yamlValue(value);
+          if (rendered !== null) lines.push(`        ${key}: ${rendered}`);
+        };
+        modelField("kind", model.kind);
+        modelField("imageCountBudget", model.imageCountBudget);
+        if (model.cost) modelField("cost", model.cost);
+        if (model.compat && Object.keys(model.compat).length > 0) modelField("compat", model.compat);
+        renderExtra(lines, "        ", model.extra, MODEL_KNOWN_KEYS);
+      }
+    }
+  }
+  return `${lines.join("\n")}\n`;
+}
 
 function writeFileAtomicSync(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -144,32 +384,6 @@ function writeFileAtomicSync(file: string, content: string): void {
     fs.writeFileSync(file, content, "utf8");
     fs.rmSync(temp, { force: true });
   }
-}
-
-export function renderModelsYml(settings: PiBuddySettings): string {
-  if (settings.providers.length === 0) return "";
-  const lines: string[] = [
-    "# Generated by PiBuddy from settings.json. Manual edits will be overwritten.",
-    "providers:",
-  ];
-  for (const provider of settings.providers) {
-    lines.push(`  ${yamlString(provider.id)}:`);
-    lines.push(`    baseUrl: ${yamlString(provider.baseUrl)}`);
-    lines.push(`    api: ${yamlString(provider.api || "openai-completions")}`);
-    if (provider.apiKey) lines.push(`    apiKey: ${yamlString(provider.apiKey)}`);
-    lines.push("    models:");
-    for (const model of provider.models) {
-      lines.push(`      - id: ${yamlString(model.id)}`);
-      lines.push(`        name: ${yamlString(model.name || model.id)}`);
-      lines.push(`        reasoning: ${model.reasoning === false ? "false" : "true"}`);
-      lines.push("        input:");
-      lines.push("          - text");
-      lines.push("          - image");
-      lines.push(`        contextWindow: ${model.contextWindow ?? 128_000}`);
-      lines.push(`        maxTokens: ${model.maxTokens ?? 16_384}`);
-    }
-  }
-  return `${lines.join("\n")}\n`;
 }
 
 export class SettingsStore {
@@ -231,19 +445,61 @@ export class SettingsStore {
     return path.join(this.ompRoot, "agent");
   }
 
+  get modelsFile(): string {
+    return path.join(this.agentDir, "models.yml");
+  }
+
   ensureDirs(): void {
     fs.mkdirSync(this.agentDir, { recursive: true });
   }
 
   writeOmpConfig(): void {
     this.ensureDirs();
-    const modelsPath = path.join(this.agentDir, "models.yml");
     const yml = renderModelsYml(this.settings);
     try {
-      if (yml) writeFileAtomicSync(modelsPath, yml);
-      else if (fs.existsSync(modelsPath)) fs.rmSync(modelsPath, { force: true });
+      if (yml) writeFileAtomicSync(this.modelsFile, yml);
+      else if (fs.existsSync(this.modelsFile)) fs.rmSync(this.modelsFile, { force: true });
     } catch {
       /* surfaced through kernel errors if config is unusable */
     }
+  }
+
+  /** Snapshot settings.json + models.yml before a model config change; keeps the newest 10 files. */
+  backupModelsConfig(): string | null {
+    try {
+      const dir = path.join(this.userDataDir, "backups", "models");
+      fs.mkdirSync(dir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const target = path.join(dir, `models-${stamp}-${Math.random().toString(36).slice(2, 6)}.json`);
+      const payload = {
+        savedAt: new Date().toISOString(),
+        settings: JSON.parse(JSON.stringify(this.settings)) as PiBuddySettings,
+        hasModelsYml: fs.existsSync(this.modelsFile),
+      };
+      writeFileAtomicSync(target, `${JSON.stringify(payload, null, 2)}\n`);
+      const files = fs
+        .readdirSync(dir)
+        .filter((name) => name.endsWith(".json"))
+        .map((name) => ({ name, mtime: fs.statSync(path.join(dir, name)).mtimeMs }))
+        .sort((a, b) => b.mtime - a.mtime);
+      for (const stale of files.slice(10)) {
+        try {
+          fs.rmSync(path.join(dir, stale.name), { force: true });
+        } catch {
+          /* best-effort pruning */
+        }
+      }
+      return target;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Restore an in-memory snapshot (used to roll back a model config that broke kernel startup). */
+  restoreSnapshot(settings: PiBuddySettings): PiBuddySettings {
+    this.settings = this.withDefaults(normalizeSettings(settings));
+    writeFileAtomicSync(this.file, `${JSON.stringify(this.settings, null, 2)}\n`);
+    this.writeOmpConfig();
+    return this.settings;
   }
 }

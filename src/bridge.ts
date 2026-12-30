@@ -14,6 +14,8 @@ import type {
   GitDirtyAction,
   GitDirtyInfo,
   GitInfo,
+  OmpModelsRunRequest,
+  OmpModelsRunResult,
   OmpSettingChange,
   OmpSettingsSnapshot,
   PickedFileItem,
@@ -47,6 +49,12 @@ export interface PiBuddyApi {
   appInfo(): Promise<IpcResult<AppInfo>>;
   getSettings(): Promise<IpcResult<Settings>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
+  runOmpModels(request: OmpModelsRunRequest): Promise<IpcResult<OmpModelsRunResult>>;
+  getDefaultModel(workspace?: string): Promise<IpcResult<{ defaultModel: string | null }>>;
+  setDefaultModel(
+    workspace: string | undefined,
+    selector: string | null,
+  ): Promise<IpcResult<{ defaultModel: string | null }>>;
   listOmpSettings(workspace: string): Promise<IpcResult<OmpSettingsSnapshot>>;
   applyOmpSettings(
     workspace: string,

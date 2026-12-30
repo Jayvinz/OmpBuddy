@@ -11,12 +11,10 @@ import {
   ListChecks,
   MessageSquare,
   Palette,
-  Plus,
   Server,
   Settings2,
   ShieldCheck,
   Terminal,
-  Trash2,
   Wrench,
   X,
 } from "lucide-react";
@@ -25,6 +23,7 @@ import type {
   AppInfo,
   ApprovalMode,
   CustomProvider,
+  EnvEntry,
   OmpSettingChange,
   OmpSettingsSnapshot,
   Settings,
@@ -32,6 +31,8 @@ import type {
 } from "../types";
 import { Logo } from "./Logo";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
+import { ModelsSettingsPanel } from "./ModelsSettingsPanel";
+import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 
 const BASE_SECTIONS = ["general", "models", "permissions", "data", "about"] as const;
 
@@ -48,9 +49,11 @@ interface SettingsModalProps {
   workspace: string;
   settings: Settings | null;
   appInfo: AppInfo | null;
+  defaultModel: string | null;
   onSelectSection: (section: SettingsSection) => void;
   onClose: () => void;
   onSave: (next: Settings) => Promise<void>;
+  onSaveDefaultModel: (selector: string | null) => Promise<void>;
   onSaveOmp: (changes: OmpSettingChange[]) => Promise<OmpSettingsSnapshot>;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onOpenPath: (target: string) => void;
@@ -97,84 +100,6 @@ const OMP_SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactN
   { id: "omp:advanced", label: "高级键", icon: <Braces size={15} /> },
 ];
 
-function envToText(env: Record<string, string>): string {
-  return Object.entries(env)
-    .map(([k, v]) => `${k}=${v}`)
-    .join("\n");
-}
-
-function textToEnv(text: string): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const value = trimmed.slice(eq + 1).trim();
-    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) && value) env[key] = value;
-  }
-  return env;
-}
-
-interface ProviderDraft {
-  id: string;
-  name: string;
-  baseUrl: string;
-  api: string;
-  apiKey: string;
-  modelsText: string;
-}
-
-function providersToDrafts(providers: CustomProvider[]): ProviderDraft[] {
-  return providers.map((p) => ({
-    id: p.id,
-    name: p.name ?? "",
-    baseUrl: p.baseUrl,
-    api: p.api || "openai-completions",
-    apiKey: p.apiKey ?? "",
-    modelsText: (p.models ?? [])
-      .map((m) =>
-        [m.id, m.name ?? "", m.contextWindow ?? "", m.maxTokens ?? "", m.reasoning === false ? "false" : "true"]
-          .join("|")
-          .replace(/\|+$/, ""),
-      )
-      .join("\n"),
-  }));
-}
-
-function draftsToProviders(drafts: ProviderDraft[]): CustomProvider[] {
-  const providers: CustomProvider[] = [];
-  for (const draft of drafts) {
-    const id = draft.id.trim();
-    const baseUrl = draft.baseUrl.trim();
-    if (!id || !baseUrl) continue;
-    const models = draft.modelsText
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [mId, mName, ctx, max, reasoning] = line.split("|").map((s) => s.trim());
-        return {
-          id: mId,
-          name: mName || mId,
-          reasoning: reasoning ? reasoning.toLowerCase() !== "false" : true,
-          contextWindow: Number(ctx) > 0 ? Number(ctx) : 128000,
-          maxTokens: Number(max) > 0 ? Number(max) : 16384,
-        };
-      })
-      .filter((m) => m.id);
-    providers.push({
-      id,
-      name: draft.name.trim() || id,
-      baseUrl,
-      api: draft.api || "openai-completions",
-      apiKey: draft.apiKey.trim() || undefined,
-      models,
-    });
-  }
-  return providers;
-}
 
 export function SettingsModal({
   open,
@@ -182,16 +107,21 @@ export function SettingsModal({
   workspace,
   settings,
   appInfo,
+  defaultModel,
   onSelectSection,
   onClose,
   onSave,
+  onSaveDefaultModel,
   onSaveOmp,
   onToast,
   onOpenPath,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<Settings | null>(null);
-  const [envText, setEnvText] = useState("");
-  const [providerDrafts, setProviderDrafts] = useState<ProviderDraft[]>([]);
+  const [envEntries, setEnvEntries] = useState<EnvEntry[]>([]);
+  const [providerDrafts, setProviderDrafts] = useState<CustomProvider[]>([]);
+  const [defaultModelDraft, setDefaultModelDraft] = useState("");
+  const [modelErrors, setModelErrors] = useState<string[]>([]);
+  const [modelCatalogTick, setModelCatalogTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const [ompSnapshot, setOmpSnapshot] = useState<OmpSettingsSnapshot | null>(null);
   const [ompLoading, setOmpLoading] = useState(false);
@@ -203,9 +133,11 @@ export function SettingsModal({
   useEffect(() => {
     if (!open || !settings) return;
     setDraft({ ...settings, providers: [...settings.providers], env: { ...settings.env } });
-    setEnvText(envToText(settings.env));
-    setProviderDrafts(providersToDrafts(settings.providers));
-  }, [open, settings]);
+    setEnvEntries(envRecordToEntries(settings.env));
+    setProviderDrafts(JSON.parse(JSON.stringify(settings.providers)) as CustomProvider[]);
+    setDefaultModelDraft(defaultModel ?? "");
+    setModelErrors([]);
+  }, [open, settings, defaultModel]);
 
   useEffect(() => {
     if (!open) {
@@ -260,20 +192,39 @@ export function SettingsModal({
     });
 
   const save = async () => {
+    if (modelErrors.length > 0) {
+      onToast("error", `请先修正模型配置错误：${modelErrors[0]}`);
+      return;
+    }
     setSaving(true);
     try {
       const next: Settings = {
         ...draft,
-        env: textToEnv(envText),
-        providers: draftsToProviders(providerDrafts),
+        env: envEntriesToRecord(envEntries),
+        providers: providerDrafts,
       };
+      const beforeDefault = defaultModel ?? null;
+      let nextDefault = defaultModelDraft.trim() || null;
+      let clearedInvalidDefault = false;
+      if (beforeDefault && nextDefault === beforeDefault) {
+        const reconciled = clearDanglingDefaultModel(beforeDefault, settings?.providers ?? [], providerDrafts);
+        nextDefault = reconciled.defaultModel;
+        clearedInvalidDefault = reconciled.cleared;
+      }
       await onSave(next);
+      if (clearedInvalidDefault || nextDefault !== beforeDefault) {
+        await onSaveDefaultModel(nextDefault);
+      }
+      if (clearedInvalidDefault) {
+        onToast("warning", `默认模型 ${beforeDefault} 已随服务商/模型调整失效，已自动清空`);
+      }
       const pending = Object.values(ompChanges);
       if (pending.length > 0) {
         const snapshot = await onSaveOmp(pending);
         setOmpSnapshot(snapshot);
         setOmpChanges({});
       }
+      setModelCatalogTick((tick) => tick + 1);
       onToast("success", "设置已保存");
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err));
@@ -282,21 +233,9 @@ export function SettingsModal({
     }
   };
 
-  const updateProvider = (index: number, patch: Partial<ProviderDraft>) => {
-    setProviderDrafts((prev) => prev.map((p, i) => (i === index ? { ...p, ...patch } : p)));
-  };
-
-  const modelProviders = providerDrafts.flatMap((p) =>
-    p.modelsText
-      .split("\n")
-      .map((l) => l.split("|")[0]?.trim())
-      .filter(Boolean)
-      .map((m) => `${p.id.trim()}/${m}`),
-  );
-
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="settings-modal">
+      <div className={`settings-modal ${section === "models" ? "settings-modal-wide" : ""}`}>
         <aside className="settings-nav">
           <div className="settings-nav-title">
             <Logo size={22} /> 设置
@@ -389,147 +328,20 @@ export function SettingsModal({
             )}
 
             {section === "models" && (
-              <>
-                <div className="settings-group">
-                  <div className="settings-group-title">默认模型</div>
-                  <div className="settings-row-column">
-                    <input
-                      className="settings-input"
-                      list="pibuddy-model-options"
-                      value={draft.defaultModel ?? ""}
-                      placeholder="provider/model，例如 my-gateway/deepseek-v4.1-flash"
-                      onChange={(e) => patchDraft({ defaultModel: e.target.value })}
-                    />
-                    <datalist id="pibuddy-model-options">
-                      {modelProviders.map((m) => (
-                        <option key={m} value={m} />
-                      ))}
-                    </datalist>
-                    <div className="settings-desc">
-                      保存后内核会以该模型重启。也可以留空，稍后在输入框的模型选择器里挑选。
-                    </div>
-                  </div>
-                </div>
-
-                <div className="settings-group">
-                  <div className="settings-group-title">环境变量</div>
-                  <div className="settings-row-column">
-                    <textarea
-                      className="settings-textarea mono"
-                      rows={4}
-                      value={envText}
-                      placeholder={"DEEPSEEK_API_KEY=sk-...\nOPENAI_API_KEY=sk-..."}
-                      onChange={(e) => setEnvText(e.target.value)}
-                    />
-                    <div className="settings-desc">
-                      每行一个 <code>KEY=VALUE</code>，用于 omp 内置服务商的 API Key 等配置，会注入到内嵌内核进程。
-                    </div>
-                  </div>
-                </div>
-
-                <div className="settings-group">
-                  <div className="settings-group-title settings-group-title-row">
-                    <span>自定义模型服务</span>
-                    <button
-                      type="button"
-                      className="ghost-btn"
-                      onClick={() =>
-                        setProviderDrafts((prev) => [
-                          ...prev,
-                          { id: "", name: "", baseUrl: "", api: "openai-completions", apiKey: "", modelsText: "" },
-                        ])
-                      }
-                    >
-                      <Plus size={14} /> 添加服务
-                    </button>
-                  </div>
-                  {providerDrafts.length === 0 && (
-                    <div className="settings-empty">
-                      还没有自定义服务。添加任意 OpenAI 兼容 / Anthropic 兼容网关后即可在内核中选用。
-                    </div>
-                  )}
-                  {providerDrafts.map((p, index) => (
-                    <div className="provider-card" key={index}>
-                      <div className="provider-card-head">
-                        <span className="provider-card-title">{p.id || "新的模型服务"}</span>
-                        <button
-                          type="button"
-                          className="icon-plain"
-                          title="删除服务"
-                          onClick={() => setProviderDrafts((prev) => prev.filter((_, i) => i !== index))}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                      <div className="provider-grid">
-                        <label className="field">
-                          <span>服务 ID（provider）</span>
-                          <input
-                            className="settings-input"
-                            value={p.id}
-                            placeholder="my-gateway"
-                            onChange={(e) => updateProvider(index, { id: e.target.value })}
-                          />
-                        </label>
-                        <label className="field">
-                          <span>显示名称</span>
-                          <input
-                            className="settings-input"
-                            value={p.name}
-                            placeholder="My Gateway"
-                            onChange={(e) => updateProvider(index, { name: e.target.value })}
-                          />
-                        </label>
-                        <label className="field field-wide">
-                          <span>Base URL</span>
-                          <input
-                            className="settings-input"
-                            value={p.baseUrl}
-                            placeholder="https://api.example.com/v1"
-                            onChange={(e) => updateProvider(index, { baseUrl: e.target.value })}
-                          />
-                        </label>
-                        <label className="field">
-                          <span>API 类型</span>
-                          <select
-                            className="settings-select"
-                            value={p.api}
-                            onChange={(e) => updateProvider(index, { api: e.target.value })}
-                          >
-                            <option value="openai-completions">openai-completions</option>
-                            <option value="openai-responses">openai-responses</option>
-                            <option value="anthropic-messages">anthropic-messages</option>
-                            <option value="google-generative-ai">google-generative-ai</option>
-                          </select>
-                        </label>
-                        <label className="field">
-                          <span>API Key</span>
-                          <input
-                            className="settings-input"
-                            type="password"
-                            value={p.apiKey}
-                            placeholder="留空则使用环境变量"
-                            onChange={(e) => updateProvider(index, { apiKey: e.target.value })}
-                          />
-                        </label>
-                        <label className="field field-wide">
-                          <span>模型列表（每行：模型 ID | 名称 | 上下文窗口 | 最大输出 | 是否推理(true/false)）</span>
-                          <textarea
-                            className="settings-textarea mono"
-                            rows={3}
-                            value={p.modelsText}
-                            placeholder={"deepseek-v4.1-flash|DeepSeek V4.1 Flash|562144|95536|true"}
-                            onChange={(e) => updateProvider(index, { modelsText: e.target.value })}
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  ))}
-                  <div className="settings-desc">
-                    保存后会写入 <code>{appInfo?.agentDir}/models.yml</code>，仅对 PiBuddy 内嵌内核生效。
-                  </div>
-                </div>
-              </>
+              <ModelsSettingsPanel
+                workspace={workspace}
+                providers={providerDrafts}
+                onChangeProviders={setProviderDrafts}
+                envEntries={envEntries}
+                onChangeEnvEntries={setEnvEntries}
+                appInfo={appInfo}
+                defaultModel={defaultModelDraft}
+                refreshTick={modelCatalogTick}
+                onDefaultModelChange={setDefaultModelDraft}
+                onSelectSection={onSelectSection}
+                onToast={onToast}
+                onErrorsChange={setModelErrors}
+              />
             )}
 
             {section === "permissions" && (
