@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Brain,
   Braces,
@@ -33,6 +33,7 @@ import { Logo } from "./Logo";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { ModelsSettingsPanel } from "./ModelsSettingsPanel";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
+import { samePath } from "../lib/workspaces";
 
 const BASE_SECTIONS = ["general", "models", "permissions", "data", "about"] as const;
 
@@ -128,9 +129,11 @@ export function SettingsModal({
   const [ompError, setOmpError] = useState("");
   const [ompChanges, setOmpChanges] = useState<Record<string, OmpSettingChange>>({});
   const [ompReload, setOmpReload] = useState(0);
+  const pickedAddedRef = useRef<string | null>(null);
   const isOmpSection = section.startsWith("omp:");
 
   useEffect(() => {
+    pickedAddedRef.current = null;
     if (!open || !settings) return;
     setDraft({ ...settings, providers: [...settings.providers], env: { ...settings.env } });
     setEnvEntries(envRecordToEntries(settings.env));
@@ -183,6 +186,26 @@ export function SettingsModal({
     "";
   const ompPendingCount = Object.keys(ompChanges).length;
   const patchDraft = (patch: Partial<Settings>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+  const pickDefaultWorkspace = async () => {
+    try {
+      const res = await unwrap(api.pickWorkspace());
+      if (res.canceled || !res.folder) return;
+      const folder = res.folder;
+      const added = pickedAddedRef.current;
+      const base =
+        added && !samePath(added, folder)
+          ? draft.workspaces.filter((ws) => !samePath(ws, added))
+          : draft.workspaces;
+      const existing = base.find((ws) => samePath(ws, folder));
+      pickedAddedRef.current = existing ? null : folder;
+      patchDraft({
+        workspaces: existing ? base : [...base, folder],
+        defaultWorkspace: existing ?? folder,
+      });
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err));
+    }
+  };
   const setOmpChange = (key: string, change: OmpSettingChange | null) =>
     setOmpChanges((prev) => {
       const next = { ...prev };
@@ -294,17 +317,34 @@ export function SettingsModal({
                       <div className="settings-label">默认工作区</div>
                       <div className="settings-desc">新建任务与会话分组默认使用的工作区目录。</div>
                     </div>
-                    <select
-                      className="settings-select"
-                      value={draft.defaultWorkspace ?? ""}
-                      onChange={(e) => patchDraft({ defaultWorkspace: e.target.value })}
-                    >
-                      {workspaces.map((ws) => (
-                        <option key={ws} value={ws}>
-                          {ws}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="settings-row-actions">
+                      <select
+                        className="settings-select"
+                        value={draft.defaultWorkspace ?? ""}
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          const added = pickedAddedRef.current;
+                          if (added && !samePath(value, added)) {
+                            pickedAddedRef.current = null;
+                            patchDraft({
+                              defaultWorkspace: value,
+                              workspaces: draft.workspaces.filter((ws) => !samePath(ws, added)),
+                            });
+                          } else {
+                            patchDraft({ defaultWorkspace: value });
+                          }
+                        }}
+                      >
+                        {workspaces.map((ws) => (
+                          <option key={ws} value={ws}>
+                            {ws}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="ghost-btn" onClick={() => void pickDefaultWorkspace()}>
+                        <FolderOpen size={14} /> 选择文件夹…
+                      </button>
+                    </div>
                   </div>
                   <div className="settings-row">
                     <div className="settings-row-label">

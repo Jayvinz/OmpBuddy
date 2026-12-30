@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld("pibuddy", {
   readClipboard: () => ipcRenderer.invoke("pibuddy:clipboard:read"),
   setSessionStatus: (sessionId: string, status: string, reason?: string) =>
     ipcRenderer.invoke("pibuddy:session-status:set", sessionId, status, reason),
+  pickWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:pick"),
   addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("pibuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),
