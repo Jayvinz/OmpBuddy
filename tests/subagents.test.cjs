@@ -274,6 +274,10 @@ test("readSessionSubagents reads nested task transcripts, infers status, and loa
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`);
   };
+  const blobHash = "a".repeat(64);
+  const blobBytes = Buffer.from([137, 80, 78, 71]);
+  fs.mkdirSync(path.join(agentDir, "blobs"), { recursive: true });
+  fs.writeFileSync(path.join(agentDir, "blobs", blobHash), blobBytes);
   const header = (id) => ({
     type: "session",
     id,
@@ -306,7 +310,15 @@ test("readSessionSubagents reads nested task transcripts, infers status, and loa
     header("sub-huangrong"),
     init("Complete assignment thoroughly:\n\n写 PRD", "amazing-dev-product-manager", "call-1"),
     message("m1", "user", { content: [{ type: "text", text: "Complete assignment thoroughly:\n\n写 PRD" }], timestamp: 1000 }),
-    message("m2", "assistant", { content: [{ type: "text", text: "已完成" }], stopReason: "stop", timestamp: 4000 }),
+    message("m2", "assistant", {
+      content: [
+        { type: "text", text: "已完成" },
+        { type: "image", data: `blob:sha256:${blobHash}`, mimeType: "image/png" },
+        { type: "image", data: `blob:sha256:${"f".repeat(64)}`, mimeType: "image/png" },
+      ],
+      stopReason: "stop",
+      timestamp: 4000,
+    }),
   ]);
 
   const nestedFile = path.join(artifactsDir, "黄蓉", "黄蓉.郭靖.jsonl");
@@ -384,6 +396,9 @@ test("readSessionSubagents reads nested task transcripts, infers status, and loa
   const messages = await readSessionSubagentMessages(agentDir, byId.get("黄蓉").sessionFile);
   assert.equal(messages.length, 2);
   assert.equal(messages[1].content[0].text, "已完成");
+  assert.equal(messages[1].content[1].data, blobBytes.toString("base64"));
+  assert.equal(messages[1].content[1].mimeType, "image/png");
+  assert.equal(messages[1].content[2].data, `blob:sha256:${"f".repeat(64)}`);
 
   const listed = await listSessions(agentDir);
   assert.deepEqual(

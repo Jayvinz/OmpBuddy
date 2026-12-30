@@ -75,6 +75,7 @@ interface ChatSearchProps {
   sessionKey: string;
   containerRef: RefObject<HTMLDivElement | null>;
   scrollRef: RefObject<HTMLDivElement | null>;
+  seed?: { keyword: string; nonce: number } | null;
   onNavigate: () => void;
   onToast?: (kind: Toast["kind"], message: string, title?: string) => void;
 }
@@ -225,6 +226,7 @@ export function ChatSearch({
   sessionKey,
   containerRef,
   scrollRef,
+  seed,
   onNavigate,
   onToast,
 }: ChatSearchProps) {
@@ -244,6 +246,9 @@ export function ChatSearch({
   const cacheRef = useRef(new WeakMap<Element, CachedMatches>());
   const dirtyRef = useRef(new Set<Element>());
   const reindexTimerRef = useRef<number | null>(null);
+  const appliedSeedRef = useRef<number | null>(null);
+  const seedPendingRef = useRef(false);
+  const seedKeywordRef = useRef("");
 
   openRef.current = open;
   queryRef.current = query;
@@ -297,7 +302,9 @@ export function ChatSearch({
       setCurrentIndex(currentIndexRef.current);
     }
     applySearchHighlights(allMatches, currentIndexRef.current);
-    if (keywordChanged && allMatches.length > 0) {
+    const seedPending = seedPendingRef.current && keywordRef.current === seedKeywordRef.current;
+    if ((keywordChanged || seedPending) && allMatches.length > 0) {
+      seedPendingRef.current = false;
       onNavigate();
       scrollRangeIntoView(allMatches[0][0], scrollRef.current);
     }
@@ -321,6 +328,7 @@ export function ChatSearch({
     matchesRef.current = [];
     currentIndexRef.current = 0;
     lastKeywordRef.current = "";
+    seedPendingRef.current = false;
     cacheRef.current = new WeakMap();
     dirtyRef.current.clear();
     setOpen(false);
@@ -384,6 +392,20 @@ export function ChatSearch({
   useEffect(() => {
     closeSearch();
   }, [sessionKey, closeSearch]);
+
+  useEffect(() => {
+    if (!seed || !seed.keyword.trim()) return;
+    if (appliedSeedRef.current === seed.nonce) return;
+    appliedSeedRef.current = seed.nonce;
+    openRef.current = true;
+    queryRef.current = seed.keyword;
+    keywordRef.current = seed.keyword;
+    seedKeywordRef.current = seed.keyword;
+    seedPendingRef.current = true;
+    setOpen(true);
+    setQuery(seed.keyword);
+    setKeyword(seed.keyword);
+  }, [seed]);
 
   const applyQueryNow = useCallback(() => {
     const next = queryRef.current;

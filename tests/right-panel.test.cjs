@@ -56,7 +56,12 @@ test("workspace-fs-core blocks escaping paths and handles text/binary/large/imag
   fs.writeFileSync(path.join(dir, "pixel.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]));
   assert.throws(() => fsCore.resolveWorkspacePath(dir, "../outside"));
   assert.throws(() => fsCore.resolveWorkspacePath(dir, "C:\\Windows\\win.ini"));
+  assert.throws(() => fsCore.resolveWorkspacePath(dir, path.join(path.dirname(dir), "outside.png")));
   assert.throws(() => fsCore.readWorkspaceFile(dir, "../outside"));
+  const absoluteHello = path.join(dir, "sub", "hello.txt");
+  assert.equal(fsCore.resolveWorkspacePath(dir, absoluteHello), absoluteHello);
+  const absoluteImage = fsCore.readWorkspaceFile(dir, path.join(dir, "pixel.png"));
+  assert.equal(absoluteImage.kind, "image");
   const text = fsCore.readWorkspaceFile(dir, "sub/hello.txt");
   assert.equal(text.kind, "text");
   assert.equal(text.content, "hello 世界\n");

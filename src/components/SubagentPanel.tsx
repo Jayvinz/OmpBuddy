@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { AlertCircle, Bot, List, Loader2, X } from "lucide-react";
-import type { SubagentInfo, TextBlock, ToolRunState, UiMessage } from "../types";
-import { formatClock, groupChatMessages, resultText } from "../lib/messages";
+import type { ImagePreviewInput, SubagentInfo, TextBlock, ToolRunState, UiMessage } from "../types";
+import { collectToolResults, formatClock, groupChatMessages } from "../lib/messages";
 import {
   cleanSubagentTaskText,
   isSubagentActive,
@@ -17,10 +17,22 @@ interface SubagentPanelProps {
   messages: UiMessage[];
   toolStates: Record<string, ToolRunState>;
   loading: boolean;
+  workspace?: string;
+  onOpenImage?: (image: ImagePreviewInput) => void;
+  onOpenImagePath?: (path: string) => void;
   onClose: () => void;
 }
 
-export function SubagentPanel({ subagent, messages, toolStates, loading, onClose }: SubagentPanelProps) {
+export function SubagentPanel({
+  subagent,
+  messages,
+  toolStates,
+  loading,
+  workspace,
+  onOpenImage,
+  onOpenImagePath,
+  onClose,
+}: SubagentPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const role = subagentRole(subagent);
@@ -30,14 +42,7 @@ export function SubagentPanel({ subagent, messages, toolStates, loading, onClose
   const duration =
     typeof subagent.durationMs === "number" && subagent.durationMs > 0 ? formatClock(subagent.durationMs) : "";
 
-  const toolResults = useMemo(() => {
-    const map = new Map<string, { text: string; isError: boolean }>();
-    for (const msg of messages) {
-      if (msg.role !== "toolResult" || !msg.toolCallId) continue;
-      map.set(msg.toolCallId, { text: resultText(msg.content), isError: !!msg.isError });
-    }
-    return map;
-  }, [messages]);
+  const toolResults = useMemo(() => collectToolResults(messages), [messages]);
 
   const lastAssistantIndex = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -106,7 +111,12 @@ export function SubagentPanel({ subagent, messages, toolStates, loading, onClose
                     {isDispatch && <span className="subagent-dispatch-tag">下发任务</span>}
                   </div>
                   <div className="subagent-dispatch-body">
-                    <Markdown text={text} />
+                    <Markdown
+                      text={text}
+                      workspace={workspace}
+                      onOpenImage={onOpenImage}
+                      onOpenImagePath={onOpenImagePath}
+                    />
                   </div>
                 </div>
               );
@@ -135,6 +145,9 @@ export function SubagentPanel({ subagent, messages, toolStates, loading, onClose
                   running={item.containsLast && active}
                   toolStates={toolStates}
                   toolResults={toolResults}
+                  workspace={workspace}
+                  onOpenImage={onOpenImage}
+                  onOpenImagePath={onOpenImagePath}
                 />
                 {lastMessage?.errorMessage && (
                   <div className="msg-error">

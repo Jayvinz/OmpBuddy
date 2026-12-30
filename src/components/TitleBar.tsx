@@ -477,7 +477,7 @@ export function TitleBar({
             <button
               type="button"
               className="titlebar-icon-btn"
-              title="搜索"
+              title="搜索 (Ctrl+K)"
               aria-label="搜索"
               onClick={onOpenSearch}
             >

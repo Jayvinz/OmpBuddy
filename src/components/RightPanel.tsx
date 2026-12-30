@@ -5,6 +5,7 @@ import {
   FileDiff,
   Folder,
   Globe,
+  Image as ImageIcon,
   Maximize2,
   MessageSquareDashed,
   Minimize2,
@@ -14,14 +15,21 @@ import {
 } from "lucide-react";
 import { api, unwrap } from "../bridge";
 import { clampPanelWidth, createTabId, loadPanelState, savePanelState, tabLabel, type RightTab } from "../lib/rightPanel";
-import type { Toast } from "../types";
+import type { ImagePreviewInput, Toast } from "../types";
 import { BrowserTab } from "./right-panel/BrowserTab";
 import { ChangesTab } from "./right-panel/ChangesTab";
 import { FilePreviewTab } from "./right-panel/FilePreviewTab";
+import { ImagePreviewTab } from "./right-panel/ImagePreviewTab";
 import { NewTabPage, type NewTabAction } from "./right-panel/NewTabPage";
 import { TempChatTab } from "./right-panel/TempChatTab";
 import { TerminalTab } from "./right-panel/TerminalTab";
 import { WorkspaceFilesTab } from "./right-panel/WorkspaceFilesTab";
+
+interface PanelImageRequest {
+  id: number;
+  workspace: string;
+  image: ImagePreviewInput;
+}
 
 interface RightPanelProps {
   workspace: string;
@@ -31,6 +39,8 @@ interface RightPanelProps {
   sessionId: string | null;
   kernelReady: boolean;
   fsRevision: number;
+  imageRequest: PanelImageRequest | null;
+  openFileRequest?: { path: string; nonce: number } | null;
   onClose: () => void;
   onWidthChange: (width: number) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -46,6 +56,8 @@ function tabIcon(tab: RightTab) {
       return <FileDiff size={14} />;
     case "file":
       return <FileCode size={14} />;
+    case "image":
+      return <ImageIcon size={14} />;
     case "browser":
       return <Globe size={14} />;
     case "terminal":
@@ -63,6 +75,8 @@ interface PanelWorkspaceProps {
   sessionId: string | null;
   kernelReady: boolean;
   fsRevision: number;
+  imageRequest: PanelImageRequest | null;
+  openFileRequest?: { path: string; nonce: number } | null;
   onClose: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
@@ -75,6 +89,8 @@ function PanelWorkspace({
   sessionId,
   kernelReady,
   fsRevision,
+  imageRequest,
+  openFileRequest,
   onClose,
   onToast,
 }: PanelWorkspaceProps) {
@@ -89,6 +105,7 @@ function PanelWorkspace({
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
   const prevSessionRef = useRef<string | null>(null);
+  const handledImageRequestRef = useRef(0);
 
   useEffect(() => {
     savePanelState(workspace, tabs, activeTabId);
@@ -227,6 +244,56 @@ function PanelWorkspace({
     [openResource],
   );
 
+  const openImage = useCallback(
+    (image: ImagePreviewInput) => {
+      const existing = tabsRef.current.find(
+        (tab) =>
+          tab.kind === "image" &&
+          (image.path ? tab.path === image.path : tab.src === image.src && tab.name === image.name),
+      );
+      if (existing && existing.kind === "image") {
+        if (existing.src !== image.src || existing.name !== image.name || (image.path && existing.path !== image.path)) {
+          setTabs((current) =>
+            current.map((tab) =>
+              tab.id === existing.id && tab.kind === "image"
+                ? {
+                    ...tab,
+                    src: image.src,
+                    name: image.name,
+                    ...(image.path ? { path: image.path } : {}),
+                  }
+                : tab,
+            ),
+          );
+        }
+        setActiveTabId(existing.id);
+        return;
+      }
+      openResource({
+        id: createTabId(),
+        kind: "image",
+        src: image.src,
+        name: image.name,
+        ...(image.path ? { path: image.path } : {}),
+      });
+    },
+    [openResource],
+  );
+
+  useEffect(() => {
+    if (!imageRequest || imageRequest.id === handledImageRequestRef.current) return;
+    handledImageRequestRef.current = imageRequest.id;
+    openImage(imageRequest.image);
+  }, [imageRequest, openImage]);
+
+  const handledOpenFileRequestRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active || !openFileRequest) return;
+    if (handledOpenFileRequestRef.current === openFileRequest.nonce) return;
+    handledOpenFileRequestRef.current = openFileRequest.nonce;
+    openFile(openFileRequest.path);
+  }, [active, openFileRequest, openFile]);
+
   const handleNewTabAction = useCallback(
     async (action: NewTabAction) => {
       if (action === "browser") {
@@ -358,6 +425,8 @@ function PanelWorkspace({
         );
       case "file":
         return <FilePreviewTab workspace={workspace} path={tab.path} onToast={onToast} />;
+      case "image":
+        return <ImagePreviewTab src={tab.src} name={tab.name} />;
       case "browser":
         return (
           <BrowserTab
@@ -533,6 +602,8 @@ export function RightPanel({
   sessionId,
   kernelReady,
   fsRevision,
+  imageRequest,
+  openFileRequest,
   onClose,
   onWidthChange,
   onToast,
@@ -597,6 +668,8 @@ export function RightPanel({
           sessionId={ws === workspace ? sessionId : null}
           kernelReady={ws === workspace ? kernelReady : false}
           fsRevision={ws === workspace ? fsRevision : 0}
+          imageRequest={imageRequest && imageRequest.workspace === ws ? imageRequest : null}
+          openFileRequest={ws === workspace ? openFileRequest : null}
           onClose={onClose}
           onToast={onToast}
         />

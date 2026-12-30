@@ -3,6 +3,7 @@ import hljs from "highlight.js/lib/common";
 import { Copy, FolderOpen, Loader2 } from "lucide-react";
 import { api, unwrap } from "../../bridge";
 import type { FsReadResult, Toast } from "../../types";
+import { ImageCanvas } from "./ImagePreviewTab";
 
 interface FilePreviewTabProps {
   workspace: string;
@@ -105,10 +106,10 @@ export function FilePreviewTab({ workspace, path, onToast }: FilePreviewTabProps
           </>
         )}
         {!loading && result?.kind === "image" && (
-          <div className="rp-image-wrap">
-            <img src={result.dataUrl} alt={path} />
+          <>
             <div className="rp-file-meta">{formatBytes(result.size)}</div>
-          </div>
+            <ImageCanvas src={result.dataUrl} alt={path} />
+          </>
         )}
         {!loading && result?.kind === "binary" && (
           <div className="rp-empty">这是二进制文件，无法以文本方式预览（{formatBytes(result.size)}）。</div>

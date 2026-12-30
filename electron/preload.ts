@@ -12,6 +12,10 @@ contextBridge.exposeInMainWorld("pibuddy", {
   applyOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
     ipcRenderer.invoke("pibuddy:omp-settings:apply", workspace, changes),
   listSessions: () => ipcRenderer.invoke("pibuddy:sessions:list"),
+  searchQuery: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:search:query", request),
+  searchRecent: () => ipcRenderer.invoke("pibuddy:search:recent"),
+  searchTrackVisit: (visit: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:search:track-visit", visit),
+  searchClearRecent: () => ipcRenderer.invoke("pibuddy:search:clear-recent"),
   renameSession: (file: string, title: string) => ipcRenderer.invoke("pibuddy:sessions:rename", file, title),
   deleteSession: (file: string) => ipcRenderer.invoke("pibuddy:sessions:delete", file),
   getSessionSubagents: (file: string) => ipcRenderer.invoke("pibuddy:sessions:subagents", file),

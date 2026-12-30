@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { MAX_IMAGE_BYTES } from "./workspace-fs-core";
 
 export interface SessionWorktreeInfo {
   path: string;
@@ -757,6 +758,35 @@ export async function readSessionSubagents(agentDir: string, sessionFile: string
   return out;
 }
 
+const SUBAGENT_BLOB_PREFIX = "blob:sha256:";
+const SUBAGENT_BLOB_HASH_RE = /^[a-f0-9]{64}$/;
+
+async function resolveSubagentBlob(
+  blobsDir: string,
+  data: string,
+  cache: Map<string, Promise<string | null>>,
+): Promise<string | null> {
+  if (!data.startsWith(SUBAGENT_BLOB_PREFIX)) return null;
+  const hash = data.slice(SUBAGENT_BLOB_PREFIX.length);
+  if (!SUBAGENT_BLOB_HASH_RE.test(hash)) return null;
+  let pending = cache.get(hash);
+  if (!pending) {
+    pending = (async () => {
+      try {
+        const blobFile = path.join(blobsDir, hash);
+        const stat = await fsp.stat(blobFile);
+        if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) return null;
+        const buffer = await fsp.readFile(blobFile);
+        return buffer.byteLength > MAX_IMAGE_BYTES ? null : buffer.toString("base64");
+      } catch {
+        return null;
+      }
+    })();
+    cache.set(hash, pending);
+  }
+  return pending;
+}
+
 /** Read the message list of one saved task-subagent transcript. */
 export async function readSessionSubagentMessages(agentDir: string, file: string): Promise<unknown[]> {
   const resolved = sessionFilePath(agentDir, file);
@@ -767,11 +797,33 @@ export async function readSessionSubagentMessages(agentDir: string, file: string
     return [];
   }
   const messages: unknown[] = [];
+  const blobsDir = path.join(agentDir, "blobs");
+  const blobCache = new Map<string, Promise<string | null>>();
   for (const line of text.split("\n")) {
     const entry = parseJsonLine(line);
-    if (entry?.type === "message" && typeof entry.message === "object" && entry.message !== null) {
-      messages.push(entry.message);
+    if (
+      entry?.type !== "message" ||
+      typeof entry.message !== "object" ||
+      entry.message === null ||
+      Array.isArray(entry.message)
+    ) {
+      continue;
     }
+    const message = entry.message as Record<string, unknown>;
+    if (!Array.isArray(message.content)) {
+      messages.push(entry.message);
+      continue;
+    }
+    const content = await Promise.all(
+      message.content.map(async (block) => {
+        if (typeof block !== "object" || block === null || Array.isArray(block)) return block;
+        const record = block as Record<string, unknown>;
+        if (record.type !== "image" || typeof record.data !== "string") return block;
+        const data = await resolveSubagentBlob(blobsDir, record.data, blobCache);
+        return data === null ? block : { ...record, data };
+      }),
+    );
+    messages.push({ ...message, content });
   }
   return messages;
 }

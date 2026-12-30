@@ -27,11 +27,9 @@ import {
   Pencil,
   Pin,
   PinOff,
-  Search,
   Sparkles,
   SquarePen,
   Trash2,
-  X,
 } from "lucide-react";
 import { api } from "../bridge";
 import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
@@ -53,9 +51,8 @@ interface SidebarProps {
   view: ViewMode;
   isNewTask: boolean;
   running: boolean;
-  searchOpen: boolean;
   filter: SessionFilterState;
-  onCloseSearch: () => void;
+  expandWorkspaceToken?: { workspace: string; nonce: number } | null;
   onNewTask: (workspace?: string) => void;
   onOpenSession: (session: SessionInfo) => void;
   onAddWorkspace: () => void;
@@ -95,9 +92,8 @@ export function Sidebar({
   view,
   isNewTask,
   running,
-  searchOpen,
   filter,
-  onCloseSearch,
+  expandWorkspaceToken,
   onNewTask,
   onOpenSession,
   onAddWorkspace,
@@ -114,9 +110,14 @@ export function Sidebar({
   onOpenAbout,
   onToast,
 }: SidebarProps) {
-  const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    if (!expandWorkspaceToken) return;
+    const key = normalizePath(expandWorkspaceToken.workspace);
+    setCollapsed((prev) => (prev[key] ? { ...prev, [key]: false } : prev));
+    setExpandedGroups((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  }, [expandWorkspaceToken]);
   const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
@@ -234,7 +235,6 @@ export function Sidebar({
     return () => window.removeEventListener("keydown", onKey);
   }, [confirm, confirmBusy]);
 
-  const q = query.trim().toLowerCase();
   const hasActiveFilter = filter.status !== null || filter.date !== null;
   const statusDateFilteredSessions = useMemo(() => {
     const now = Date.now();
@@ -258,19 +258,6 @@ export function Sidebar({
     () => statusDateFilteredSessions.filter((s) => s.title.trim()),
     [statusDateFilteredSessions],
   );
-  const filteredSessions = useMemo(() => {
-    if (!q) return titledSessions;
-    return titledSessions.filter((s) => {
-      const label = groupLabel(settings, s.groupCwd || s.cwd).toLowerCase();
-      return (
-        s.title.toLowerCase().includes(q) ||
-        s.cwd.toLowerCase().includes(q) ||
-        (s.groupCwd ?? "").toLowerCase().includes(q) ||
-        label.includes(q)
-      );
-    });
-  }, [titledSessions, q, settings]);
-
   const workspaces = settings?.workspaces ?? [];
   // The default workspace is implicit: its tasks render as flat (first-level) rows, never as a group.
   const groupWorkspaces = useMemo(
@@ -279,8 +266,8 @@ export function Sidebar({
   );
   const workspaceKeys = useMemo(() => new Set(groupWorkspaces.map((ws) => normalizePath(ws))), [groupWorkspaces]);
   const ungroupedSessions = useMemo(
-    () => filteredSessions.filter((s) => !s.groupCwd || !workspaceKeys.has(normalizePath(s.groupCwd))),
-    [filteredSessions, workspaceKeys],
+    () => titledSessions.filter((s) => !s.groupCwd || !workspaceKeys.has(normalizePath(s.groupCwd))),
+    [titledSessions, workspaceKeys],
   );
   const recent = useMemo(() => ungroupedSessions.slice(0, 5), [ungroupedSessions]);
   const pinnedItems = settings?.pinnedItems ?? [];
@@ -289,14 +276,14 @@ export function Sidebar({
   const sessionsByWorkspace = useMemo(() => {
     const map = new Map<string, SessionInfo[]>();
     for (const ws of groupWorkspaces) map.set(normalizePath(ws), []);
-    for (const s of filteredSessions) {
+    for (const s of titledSessions) {
       const groupKey = s.groupCwd ? normalizePath(s.groupCwd) : "";
       if (!groupKey || !map.has(groupKey)) continue;
       map.get(groupKey)!.push(s);
     }
     for (const list of map.values()) list.sort((a, b) => b.updatedAt - a.updatedAt);
     return map;
-  }, [groupWorkspaces, filteredSessions]);
+  }, [groupWorkspaces, titledSessions]);
 
   const orderedWorkspaces = useMemo(() => {
     const wsIndex = new Map(groupWorkspaces.map((ws, index) => [normalizePath(ws), index]));
@@ -335,15 +322,14 @@ export function Sidebar({
     [pinnedItems],
   );
 
-  const visibleWorkspaces =
-    q || hasActiveFilter
-      ? orderedWorkspaces.filter((ws) => (sessionsByWorkspace.get(normalizePath(ws)) ?? []).length > 0)
-      : orderedWorkspaces;
+  const visibleWorkspaces = hasActiveFilter
+    ? orderedWorkspaces.filter((ws) => (sessionsByWorkspace.get(normalizePath(ws)) ?? []).length > 0)
+    : orderedWorkspaces;
   const unpinnedVisibleWorkspaces = visibleWorkspaces.filter(
     (ws) => !pinnedGroupKeys.has(normalizePath(ws)),
   );
 
-  const sessionById = useMemo(() => new Map(filteredSessions.map((s) => [s.id, s])), [filteredSessions]);
+  const sessionById = useMemo(() => new Map(titledSessions.map((s) => [s.id, s])), [titledSessions]);
   const pinnedEntries = useMemo(() => {
     const result: Array<
       | { kind: "group"; token: string; workspace: string; index: number }
@@ -355,12 +341,6 @@ export function Sidebar({
         if (!workspace) return;
         const key = normalizePath(workspace);
         if (hasActiveFilter && (sessionsByWorkspace.get(key) ?? []).length === 0) return;
-        if (q) {
-          const hasMatch =
-            (sessionsByWorkspace.get(key) ?? []).length > 0 ||
-            groupLabel(settings, workspace).toLowerCase().includes(q);
-          if (!hasMatch) return;
-        }
         result.push({ kind: "group", token: `group:${normalizePath(workspace)}`, workspace, index });
       } else {
         const session = sessionById.get(item.id);
@@ -369,12 +349,12 @@ export function Sidebar({
       }
     });
     return result;
-  }, [pinnedItems, groupWorkspaces, q, hasActiveFilter, sessionsByWorkspace, settings, sessionById]);
+  }, [pinnedItems, groupWorkspaces, hasActiveFilter, sessionsByWorkspace, sessionById]);
 
   const isSessionRunning = (session: SessionInfo) => running && samePath(session.file, currentFile);
   const selectableSessions = useMemo(
-    () => filteredSessions.filter((s) => !(running && samePath(s.file, currentFile))),
-    [filteredSessions, running, currentFile],
+    () => titledSessions.filter((s) => !(running && samePath(s.file, currentFile))),
+    [titledSessions, running, currentFile],
   );
   const selectedSessions = useMemo(
     () => titledSessions.filter((s) => batchSelected[s.id]),
@@ -727,9 +707,9 @@ export function Sidebar({
         }${isRunning ? " is-running" : ""}${draggedSession?.id === session.id ? " is-dragging" : ""}`}
         role="button"
         tabIndex={0}
-        draggable={!batchMode && !isRenaming && !q}
+        draggable={!batchMode && !isRenaming}
         onDragStart={(event) => {
-          if (batchMode || isRenaming || q) {
+          if (batchMode || isRenaming) {
             event.preventDefault();
             return;
           }
@@ -844,10 +824,10 @@ export function Sidebar({
     const key = normalizePath(ws);
     const label = groupLabel(settings, ws);
     const list = sessionsByWorkspace.get(key) ?? [];
-    const isCollapsed = !q && !!collapsed[key];
-    const isExpanded = !!expandedGroups[key] || !!q;
+    const isCollapsed = !!collapsed[key];
+    const isExpanded = !!expandedGroups[key];
     const visibleSessions = isExpanded ? list : list.slice(0, GROUP_PREVIEW_COUNT);
-    const hasMore = !q && list.length > GROUP_PREVIEW_COUNT;
+    const hasMore = list.length > GROUP_PREVIEW_COUNT;
     const menuOpen = menu?.kind === "group" && menu.key === key;
     const dropClass = dropGroup?.key === key && !inPinned ? ` is-drop-${dropGroup.position}` : "";
     const scopePrefix = inPinned ? "pinned-group" : "group";
@@ -865,9 +845,9 @@ export function Sidebar({
           role="button"
           tabIndex={0}
           title={label === baseName(ws) ? ws : `${label}\n${ws}`}
-          draggable={!batchMode && !q}
+          draggable={!batchMode}
           onDragStart={(event) => {
-            if (batchMode || q) {
+            if (batchMode) {
               event.preventDefault();
               return;
             }
@@ -974,28 +954,6 @@ export function Sidebar({
         ))}
       </nav>
 
-      {searchOpen && (
-        <div className="sidebar-search">
-          <Search size={13} />
-          <input
-            autoFocus
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索会话"
-          />
-          <button
-            type="button"
-            className="icon-plain"
-            onClick={() => {
-              setQuery("");
-              onCloseSearch();
-            }}
-          >
-            <X size={13} />
-          </button>
-        </div>
-      )}
-
       <div className="sidebar-scroll" onScroll={() => setMenu(null)}>
         {pinnedEntries.length > 0 && (
           <section className="sidebar-section pinned-section">
@@ -1052,7 +1010,7 @@ export function Sidebar({
             {recent.map((session) => renderSessionRow(session, false, "recent"))}
             {recent.length === 0 && (
               <div className="empty-hint">
-                {q ? "没有匹配的未分组会话" : hasActiveFilter ? "没有符合条件的会话" : "没有未分组会话"}
+                {hasActiveFilter ? "没有符合条件的会话" : "没有未分组会话"}
               </div>
             )}
           </div>
@@ -1089,7 +1047,7 @@ export function Sidebar({
           </div>
           {unpinnedVisibleWorkspaces.map((ws) => renderGroupBlock(ws, false))}
           {unpinnedVisibleWorkspaces.length === 0 && (
-            <div className="empty-hint">{q || hasActiveFilter ? "没有匹配的分组" : "暂无分组"}</div>
+            <div className="empty-hint">{hasActiveFilter ? "没有匹配的分组" : "暂无分组"}</div>
           )}
         </section>
       </div>

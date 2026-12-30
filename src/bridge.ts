@@ -33,6 +33,10 @@ import type {
   OmpSettingsSnapshot,
   PickedFileItem,
   ResourceSnapshot,
+  SearchRequest,
+  SearchResponse,
+  SearchVisit,
+  SearchVisitInput,
   SessionDeleteResult,
   SessionInfo,
   SessionMode,
@@ -78,6 +82,10 @@ export interface PiBuddyApi {
     changes: OmpSettingChange[],
   ): Promise<IpcResult<{ snapshot: OmpSettingsSnapshot; settings: Settings }>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
+  searchQuery(request: SearchRequest): Promise<IpcResult<SearchResponse>>;
+  searchRecent(): Promise<IpcResult<SearchVisit[]>>;
+  searchTrackVisit(visit: SearchVisitInput): Promise<IpcResult<null>>;
+  searchClearRecent(): Promise<IpcResult<null>>;
   renameSession(file: string, title: string): Promise<IpcResult<string>>;
   deleteSession(file: string): Promise<IpcResult<SessionDeleteResult>>;
   getSessionSubagents(file: string): Promise<IpcResult<SessionSubagentTranscript[]>>;

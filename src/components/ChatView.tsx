@@ -1,4 +1,4 @@
-import { Children, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Children, Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   ChevronDown,
@@ -13,6 +13,7 @@ import type {
   BackgroundJob,
   ContentBlock,
   ImageBlock,
+  ImagePreviewInput,
   KernelState,
   SessionMeta,
   SessionMode,
@@ -20,10 +21,20 @@ import type {
   ThinkingBlock,
   Toast,
   ToolCallBlock,
+  ToolResultSummary,
   ToolRunState,
   UiMessage,
 } from "../types";
-import { formatClock, groupChatMessages, isRecord, resultText, thinkingOfBlocks } from "../lib/messages";
+import {
+  collectToolResults,
+  describeToolCall,
+  formatClock,
+  groupChatMessages,
+  imageDataUrl,
+  isRecord,
+  resultImages,
+  thinkingOfBlocks,
+} from "../lib/messages";
 import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { ChatSearch } from "./ChatSearch";
 import { Logo } from "./Logo";
@@ -50,6 +61,8 @@ interface ChatViewProps {
   backgroundJobs: BackgroundJob[];
   onCancelBackgroundJob: (jobId: string) => Promise<void> | void;
   sessionMeta: SessionMeta;
+  onOpenImage?: (image: ImagePreviewInput) => void;
+  onOpenImagePath?: (path: string) => void;
   onToggleInspector: () => void;
   onToggleMode: (mode: SessionMode) => void;
   modeBusy?: boolean;
@@ -57,6 +70,7 @@ interface ChatViewProps {
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
   onSuggestion: (text: string) => void;
+  chatSearchSeed?: { keyword: string; nonce: number } | null;
   subagentDock?: ReactNode;
   subagentPanel?: ReactNode;
   children?: ReactNode;
@@ -245,17 +259,56 @@ function computeProcessSummary(calls: ToolCallBlock[], adjacentText?: string): s
   return GROUP_SUMMARY[sortedGroups[0]].noTopic;
 }
 
-function ImageThumbs({ blocks }: { blocks: ContentBlock[] }) {
-  const images = blocks.filter((b): b is ImageBlock => b.type === "image" && typeof b.data === "string");
+function ImageThumbs({
+  blocks,
+  onOpenImage,
+}: {
+  blocks: ContentBlock[];
+  onOpenImage?: (image: ImagePreviewInput) => void;
+}) {
+  const images: ImagePreviewInput[] = [];
+  for (const block of blocks) {
+    if (block.type !== "image") continue;
+    const src = imageDataUrl(block as ImageBlock);
+    if (src) images.push({ src, name: `附件图片 ${images.length + 1}` });
+  }
   if (images.length === 0) return null;
   return (
     <div className="msg-images">
-      {images.map((img, index) => (
-        <img
+      {images.map((image, index) => (
+        <button
           key={index}
-          src={`data:${typeof img.mimeType === "string" ? img.mimeType : "image/png"};base64,${String(img.data)}`}
-          alt="附件图片"
-        />
+          type="button"
+          className="msg-image-btn"
+          title="点击在右侧栏预览"
+          onClick={() => onOpenImage?.(image)}
+        >
+          <img src={image.src} alt="附件图片" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function MediaStrip({
+  images,
+  onOpenImage,
+}: {
+  images: ImagePreviewInput[];
+  onOpenImage?: (image: ImagePreviewInput) => void;
+}) {
+  return (
+    <div className="tool-media">
+      {images.map((image, index) => (
+        <button
+          key={`${index}-${image.name}`}
+          type="button"
+          className="tool-media-item"
+          title={`点击在右侧栏预览 ${image.name}`}
+          onClick={() => onOpenImage?.(image)}
+        >
+          <img src={image.src} alt={image.name || `图片 ${index + 1}`} />
+        </button>
       ))}
     </div>
   );
@@ -324,11 +377,17 @@ export function AssistantTurnBlocks({
   running,
   toolStates,
   toolResults,
+  workspace,
+  onOpenImage,
+  onOpenImagePath,
 }: {
   msgs: UiMessage[];
   running: boolean;
   toolStates: Record<string, ToolRunState>;
-  toolResults: Map<string, { text: string; isError: boolean }>;
+  toolResults: Map<string, ToolResultSummary>;
+  workspace?: string;
+  onOpenImage?: (image: ImagePreviewInput) => void;
+  onOpenImagePath?: (path: string) => void;
 }) {
   const flat = useMemo(() => {
     const result: TurnBlock[] = [];
@@ -392,13 +451,55 @@ export function AssistantTurnBlocks({
     return result;
   }, [flat, turnStreaming]);
 
+  const imagesForCall = (call: ToolCallBlock): ImagePreviewInput[] => {
+    const summary = toolResults.get(call.id);
+    const run = toolStates[call.id];
+    const runResult = resultImages(run?.result);
+    const blocks = summary?.images.length
+      ? summary.images
+      : runResult.length > 0
+        ? runResult
+        : resultImages(run?.partialResult);
+    if (blocks.length === 0) return [];
+    const detail = describeToolCall(call.name, call.arguments).detail;
+    const args = isRecord(call.arguments) ? call.arguments : {};
+    const sourcePath =
+      blocks.length === 1
+        ? typeof args.path === "string"
+          ? args.path
+          : typeof args.file_path === "string"
+            ? args.file_path
+            : undefined
+        : undefined;
+    const images: ImagePreviewInput[] = [];
+    blocks.forEach((block, index) => {
+      const src = imageDataUrl(block);
+      if (!src) return;
+      images.push({
+        src,
+        name: blocks.length === 1 ? detail || "图片" : `${detail || "图片"} ${index + 1}`,
+        ...(sourcePath ? { path: sourcePath } : {}),
+      });
+    });
+    return images;
+  };
+
   const renderBlock = (item: TurnBlock) => {
     const block = item.block;
     if (block.type === "thinking") {
       return <ReasoningView key={item.key} text={(block as ThinkingBlock).thinking} streaming={item.streaming} />;
     }
     if (block.type === "text") {
-      return <Markdown key={item.key} text={(block as TextBlock).text} searchScope="assistant" />;
+      return (
+        <Markdown
+          key={item.key}
+          text={(block as TextBlock).text}
+          searchScope="assistant"
+          workspace={workspace}
+          onOpenImage={onOpenImage}
+          onOpenImagePath={onOpenImagePath}
+        />
+      );
     }
     if (block.type === "toolCall") {
       const call = block as ToolCallBlock;
@@ -411,17 +512,29 @@ export function AssistantTurnBlocks({
         />
       );
     }
-    if (block.type === "image" && typeof block.data === "string") {
+    if (block.type === "image") {
+      const src = imageDataUrl(block as ImageBlock);
+      if (!src) return null;
       return (
-        <img
+        <button
           key={item.key}
-          className="msg-inline-image"
-          src={`data:${typeof block.mimeType === "string" ? block.mimeType : "image/png"};base64,${block.data}`}
-          alt="图片"
-        />
+          type="button"
+          className="msg-image-btn msg-inline-image-btn"
+          title="点击在右侧栏预览"
+          onClick={() => onOpenImage?.({ src, name: "图片" })}
+        >
+          <img className="msg-inline-image" src={src} alt="图片" />
+        </button>
       );
     }
     return null;
+  };
+
+  const renderCallMedia = (item: TurnBlock) => {
+    if (item.block.type !== "toolCall") return null;
+    const images = imagesForCall(item.block as ToolCallBlock);
+    if (images.length === 0) return null;
+    return <MediaStrip images={images} onOpenImage={onOpenImage} />;
   };
 
   if (flat.length === 0) {
@@ -435,7 +548,12 @@ export function AssistantTurnBlocks({
     <div className="assistant-blocks">
       {segments.map((segment) => {
         if (segment.kind === "normal" || !segment.fold) {
-          return segment.items.map(renderBlock);
+          return segment.items.map((item) => (
+            <Fragment key={item.key}>
+              {renderBlock(item)}
+              {renderCallMedia(item)}
+            </Fragment>
+          ));
         }
         const errorCount = segment.items.reduce((count, item) => {
           if (item.block.type !== "toolCall") return count;
@@ -443,14 +561,16 @@ export function AssistantTurnBlocks({
           const status = toolStates[call.id]?.status ?? (toolResults.get(call.id)?.isError ? "error" : "done");
           return status === "error" ? count + 1 : count;
         }, 0);
+        const images = segment.items
+          .filter((item) => item.block.type === "toolCall")
+          .flatMap((item) => imagesForCall(item.block as ToolCallBlock));
         return (
-          <ProcessFold
-            key={`fold-${segment.items[0].key}`}
-            summary={segment.summary}
-            errorCount={errorCount}
-          >
-            {segment.items.map(renderBlock)}
-          </ProcessFold>
+          <Fragment key={`fold-${segment.items[0].key}`}>
+            <ProcessFold summary={segment.summary} errorCount={errorCount}>
+              {segment.items.map(renderBlock)}
+            </ProcessFold>
+            {images.length > 0 && <MediaStrip images={images} onOpenImage={onOpenImage} />}
+          </Fragment>
         );
       })}
     </div>
@@ -475,6 +595,8 @@ export function ChatView({
   backgroundJobs,
   onCancelBackgroundJob,
   sessionMeta,
+  onOpenImage,
+  onOpenImagePath,
   onToggleInspector,
   onToggleMode,
   modeBusy,
@@ -482,6 +604,7 @@ export function ChatView({
   onRetryKernel,
   onOpenSettings,
   onSuggestion,
+  chatSearchSeed,
   subagentDock,
   subagentPanel,
   children,
@@ -494,14 +617,8 @@ export function ChatView({
     stickRef.current = false;
   }, []);
 
-  const toolResults = useMemo(() => {
-    const map = new Map<string, { text: string; isError: boolean }>();
-    for (const msg of messages) {
-      if (msg.role !== "toolResult" || !msg.toolCallId) continue;
-      map.set(msg.toolCallId, { text: resultText(msg.content), isError: !!msg.isError });
-    }
-    return map;
-  }, [messages]);
+  const toolResults = useMemo(() => collectToolResults(messages), [messages]);
+  const workspace = sessionMeta.workspace;
 
   const lastAssistantIndex = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -576,6 +693,7 @@ export function ChatView({
             sessionKey={sessionMeta.id || sessionMeta.file || ""}
             containerRef={searchRootRef}
             scrollRef={scrollRef}
+            seed={chatSearchSeed}
             onNavigate={handleSearchNavigate}
             onToast={onToast}
           />
@@ -662,7 +780,7 @@ export function ChatView({
                 return (
                   <div className="msg-user-row" key={item.msg.key}>
                     <div className="msg-user-bubble">
-                      <ImageThumbs blocks={blocks} />
+                      <ImageThumbs blocks={blocks} onOpenImage={onOpenImage} />
                       {text && (
                         <div className="msg-user-text" data-chat-search-scope="user">
                           {text}
@@ -707,6 +825,9 @@ export function ChatView({
                     running={item.containsLast && running}
                     toolStates={toolStates}
                     toolResults={toolResults}
+                    workspace={workspace}
+                    onOpenImage={onOpenImage}
+                    onOpenImagePath={onOpenImagePath}
                   />
                   {item.msgs.map((msg) => (
                     <div key={msg.key}>

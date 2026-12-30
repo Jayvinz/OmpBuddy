@@ -47,6 +47,30 @@ test("todoPhasesFromFrame reads todo tool results and todo_updated frames", () =
   assert.equal(todoPhasesFromFrame(null), null);
 });
 
+test("image helpers extract tool result images and build data urls", () => {
+  const { imageDataUrl, resultImages, collectToolResults } = loadRendererModule("src/lib/messages.ts");
+  const image = { type: "image", data: "AAAA", mimeType: "image/webp" };
+  assert.equal(imageDataUrl(image), "data:image/webp;base64,AAAA");
+  assert.equal(imageDataUrl({ type: "image", data: "AAAA" }), "data:image/png;base64,AAAA");
+  assert.equal(imageDataUrl({ type: "image", data: "blob:sha256:abc", mimeType: "image/webp" }), null);
+  const result = { content: [{ type: "text", text: "ok" }, image, { type: "image", data: "blob:sha256:bad" }] };
+  assert.deepEqual(resultImages(result), [image]);
+  const messages = [
+    {
+      key: "1",
+      role: "toolResult",
+      toolCallId: "call-1",
+      content: [{ type: "text", text: "hello" }, image],
+      isError: false,
+    },
+    { key: "2", role: "assistant", content: [] },
+  ];
+  const map = collectToolResults(messages);
+  assert.equal(map.get("call-1").text, "hello");
+  assert.deepEqual(map.get("call-1").images, [image]);
+  assert.equal(map.get("call-1").isError, false);
+});
+
 test("background job helpers validate payloads and format elapsed time", () => {
   const { parseBackgroundJobs, sameBackgroundJobs, backgroundJobTitle } = loadRendererModule(
     "src/lib/backgroundJobs.ts",
