@@ -449,6 +449,15 @@ export const stateDefs = {
 		"OMP-native session entries in append order.",
 	),
 	SessionTree: doc({ tree: `${JSON_OBJECT}[]`, leafId: "string | null" }, "Raw session tree roots."),
+	JobSnapshot: doc(
+		{
+			id: "string",
+			label: "string",
+			"intent?": "string",
+			startTime: "number.integer",
+		},
+		"A running background job owned by the session.",
+	),
 	SubagentSnapshot: {
 		id: "string",
 		index: "number.integer",

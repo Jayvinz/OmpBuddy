@@ -38,6 +38,36 @@ test("todoPhasesFromFrame reads todo tool results and todo_updated frames", () =
   assert.equal(todoPhasesFromFrame(null), null);
 });
 
+test("background job helpers validate payloads and format elapsed time", () => {
+  const { parseBackgroundJobs, sameBackgroundJobs, backgroundJobTitle } = loadRendererModule(
+    "src/lib/backgroundJobs.ts",
+  );
+  const { formatClock } = loadRendererModule("src/lib/messages.ts");
+  const jobs = parseBackgroundJobs({
+    jobs: [
+      { id: "job-1", label: "npm run dev", intent: "启动服务（单端口 4826）: 运行开发服务器", startTime: 1000 },
+      { id: "", label: "missing id" },
+      { id: "job-2", label: "bad time", startTime: "soon" },
+      "not-an-object",
+    ],
+  });
+  assert.deepEqual(jobs, [
+    { id: "job-1", label: "npm run dev", intent: "启动服务（单端口 4826）: 运行开发服务器", startTime: 1000 },
+  ]);
+  assert.equal(backgroundJobTitle(jobs[0]), "启动服务（单端口 4826）");
+  assert.equal(backgroundJobTitle({ id: "job-3", label: "sleep 30", startTime: 0 }), "sleep 30");
+  assert.equal(formatClock(85_000, true), "1m25s");
+  assert.equal(formatClock(3_600_000, true), "1h0m");
+  assert.equal(formatClock(-10, true), "0s");
+  assert.equal(formatClock(85_000), "1m 25s");
+  assert.equal(formatClock(3_600_000), "1h 0m");
+  assert.equal(
+    sameBackgroundJobs(jobs, parseBackgroundJobs({ jobs: [{ id: "job-1", label: "npm run dev", intent: "启动服务（单端口 4826）: 运行开发服务器", startTime: 1000 }] })),
+    true,
+  );
+  assert.equal(sameBackgroundJobs(jobs, []), false);
+});
+
 test("renderModelsYml quotes provider ids and preserves reasoning=false", () => {
   const settings = normalizeSettings({
     workspaces: ["C:\\work\\repo"],

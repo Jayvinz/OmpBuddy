@@ -11,12 +11,14 @@ import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
 import { SessionsView, SkillsView } from "./components/Views";
+import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
 import type {
   AgentAssets,
   AppInfo,
   ApprovalMode,
+  BackgroundJob,
   DraftAttachment,
   ExtensionUiRequest,
   ImageContentInput,
@@ -175,6 +177,7 @@ export default function App() {
   const [current, setCurrent] = useState<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [kernelState, setKernelState] = useState<KernelState | null>(null);
+  const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJob[]>([]);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [toolStates, setToolStates] = useState<Record<string, ToolRunState>>({});
   const [running, setRunning] = useState(false);
@@ -366,6 +369,37 @@ export default function App() {
     [cmd],
   );
 
+  useEffect(() => {
+    if (view !== "chat" || isNewTaskView || loadingSession || kernelStatus !== "ready") {
+      setBackgroundJobs((prev) => (prev.length > 0 ? [] : prev));
+      return;
+    }
+    const ws = current.workspace;
+    const sessionId = current.id;
+    if (!ws) return;
+    let canceled = false;
+    const refreshJobs = async () => {
+      try {
+        const data = await cmd(ws, { type: "get_jobs" });
+        if (canceled) return;
+        const cur = currentRef.current;
+        if (!samePath(cur.workspace, ws) || (sessionId && cur.id && cur.id !== sessionId)) return;
+        const jobs = parseBackgroundJobs(data);
+        setBackgroundJobs((prev) => (sameBackgroundJobs(prev, jobs) ? prev : jobs));
+      } catch {
+        /* keep the last known list; a dead kernel clears through its status */
+      }
+    };
+    void refreshJobs();
+    // Fast while a turn or job is active; slower polling still finds jobs after a renderer reload.
+    const pollMs = running || backgroundJobs.length > 0 ? 1000 : 5000;
+    const timer = window.setInterval(() => void refreshJobs(), pollMs);
+    return () => {
+      canceled = true;
+      window.clearInterval(timer);
+    };
+  }, [cmd, current.id, current.workspace, backgroundJobs.length, isNewTaskView, kernelStatus, loadingSession, running, view]);
+
   const loadSessionHistory = useCallback(
     async (ws: string, expectedSeq?: number) => {
       const [stData, msgData, cmdData] = await Promise.all([
@@ -465,6 +499,7 @@ export default function App() {
       setInput("");
       setMessages([]);
       messagesRef.current = [];
+      setBackgroundJobs([]);
       setToolStates({});
       setRunning(false);
       turnStartRef.current = null;
@@ -506,6 +541,7 @@ export default function App() {
       setInput("");
       setMessages([]);
       messagesRef.current = [];
+      setBackgroundJobs([]);
       setToolStates({});
       setRunning(false);
       turnStartRef.current = null;
@@ -826,6 +862,7 @@ export default function App() {
       }
       failActiveTurn(ws, "kernel_exit");
       updatePendingUi((prev) => prev.filter((item) => !samePath(item.workspace, ws)));
+      if (samePath(ws, currentRef.current.workspace)) setBackgroundJobs([]);
       if (restartingRef.current) return;
       const active = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!samePath(ws, active)) return;
@@ -1343,6 +1380,30 @@ export default function App() {
       pushToast("error", errorText(err));
     }
   }, [cmd, pushToast]);
+
+  const cancelBackgroundJob = useCallback(
+    async (jobId: string) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws) return;
+      setBackgroundJobs((prev) => prev.filter((job) => job.id !== jobId));
+      try {
+        await cmd(ws, { type: "cancel_job", jobId });
+      } catch (err) {
+        pushToast("error", errorText(err), "停止后台任务失败");
+      }
+      if (!samePath(currentRef.current.workspace, ws)) return;
+      try {
+        const data = await cmd(ws, { type: "get_jobs" });
+        const jobs = parseBackgroundJobs(data);
+        if (samePath(currentRef.current.workspace, ws)) {
+          setBackgroundJobs((prev) => (sameBackgroundJobs(prev, jobs) ? prev : jobs));
+        }
+      } catch {
+        /* the poll loop refreshes next tick */
+      }
+    },
+    [cmd, pushToast],
+  );
 
   const queryModels = useCallback(async (): Promise<ModelPickerResult> => {
     const s = settingsRef.current;
@@ -1885,6 +1946,8 @@ export default function App() {
                 kernelError={kernelError}
                 modelConfigured={modelConfigured}
                 showInspector={showInspector}
+                backgroundJobs={backgroundJobs}
+                onCancelBackgroundJob={cancelBackgroundJob}
                 sessionMeta={{
                   workspace: current.workspace,
                   groupWorkspace: current.groupWorkspace,

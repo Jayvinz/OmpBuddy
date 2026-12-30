@@ -100,6 +100,19 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 
 	{ name: "get_state", doc: "Snapshot the session state.", result: "SessionState" },
 	{
+		name: "get_jobs",
+		doc: "List the session's running background jobs.",
+		result: { jobs: "JobSnapshot[]" },
+		unwrap: "jobs",
+	},
+	{
+		name: "cancel_job",
+		doc: "Cancel one running background job this session owns; false when it is not running.",
+		params: { jobId: "string" },
+		result: { cancelled: "boolean" },
+		unwrap: "cancelled",
+	},
+	{
 		name: "set_fast_mode",
 		doc: "Enable or disable fast mode for the session.",
 		params: { enabled: "boolean" },

@@ -78,15 +78,16 @@ export function deriveTitle(prompt: string): string {
   return base.length > 24 ? `${base.slice(0, 24)}…` : base;
 }
 
-export function formatClock(ms: number): string {
+export function formatClock(ms: number, compact = false): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
+  const gap = compact ? "" : " ";
   if (m >= 60) {
     const h = Math.floor(m / 60);
-    return `${h}h ${m % 60}m`;
+    return `${h}h${gap}${m % 60}m`;
   }
-  return m > 0 ? `${m}m ${s.toString().padStart(2, "0")}s` : `${s}s`;
+  return m > 0 ? `${m}m${gap}${s.toString().padStart(2, "0")}s` : `${s}s`;
 }
 
 export function formatRelative(ts: number): string {

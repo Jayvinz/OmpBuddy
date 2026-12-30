@@ -318,6 +318,13 @@ export interface ContextUsage {
   [key: string]: unknown;
 }
 
+export interface BackgroundJob {
+  id: string;
+  label: string;
+  intent?: string;
+  startTime: number;
+}
+
 export interface TodoTask {
   content?: string;
   status?: string;

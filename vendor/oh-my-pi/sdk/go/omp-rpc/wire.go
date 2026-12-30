@@ -3768,6 +3768,32 @@ func (v *SessionTree) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+// A running background job owned by the session.
+type JobSnapshot struct {
+	ID        string  `json:"id"`
+	Label     string  `json:"label"`
+	StartTime int64   `json:"startTime"`
+	Intent    *string `json:"intent,omitempty"`
+}
+
+func (v *JobSnapshot) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "JobSnapshot", v.decodeFrom)
+}
+
+func (v *JobSnapshot) decodeFrom(raw map[string]json.RawMessage) error {
+	var out JobSnapshot
+	d := fieldDecoder{raw: raw, owner: "JobSnapshot"}
+	d.required("id", &out.ID)
+	d.required("label", &out.Label)
+	d.required("startTime", &out.StartTime)
+	d.optional("intent", &out.Intent)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type SubagentSnapshot struct {
 	ID          string         `json:"id"`
 	Index       int64          `json:"index"`
@@ -8097,6 +8123,44 @@ func (v *ClearContextResult) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type GetJobsResult struct {
+	Jobs []JobSnapshot `json:"jobs"`
+}
+
+func (v *GetJobsResult) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "GetJobsResult", v.decodeFrom)
+}
+
+func (v *GetJobsResult) decodeFrom(raw map[string]json.RawMessage) error {
+	var out GetJobsResult
+	d := fieldDecoder{raw: raw, owner: "GetJobsResult"}
+	d.required("jobs", &out.Jobs)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+type CancelJobResult struct {
+	Cancelled bool `json:"cancelled"`
+}
+
+func (v *CancelJobResult) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "CancelJobResult", v.decodeFrom)
+}
+
+func (v *CancelJobResult) decodeFrom(raw map[string]json.RawMessage) error {
+	var out CancelJobResult
+	d := fieldDecoder{raw: raw, owner: "CancelJobResult"}
+	d.required("cancelled", &out.Cancelled)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type SetSlowModeResult struct {
 	Enabled bool `json:"enabled"`
 }
@@ -8829,6 +8893,25 @@ func (c Commands) GetState(ctx context.Context) (SessionState, error) {
 	var out SessionState
 	err := c.call(ctx, "get_state", nil, 0, &out)
 	return out, err
+}
+
+// GetJobs sends "get_jobs": List the session's running background jobs.
+func (c Commands) GetJobs(ctx context.Context) ([]JobSnapshot, error) {
+	var out GetJobsResult
+	err := c.call(ctx, "get_jobs", nil, 0, &out)
+	return out.Jobs, err
+}
+
+// CancelJobCommand holds the parameters of "cancel_job".
+type CancelJobCommand struct {
+	JobID string `json:"jobId"`
+}
+
+// CancelJob sends "cancel_job": Cancel one running background job this session owns; false when it is not running.
+func (c Commands) CancelJob(ctx context.Context, p CancelJobCommand) (bool, error) {
+	var out CancelJobResult
+	err := c.call(ctx, "cancel_job", p, 0, &out)
+	return out.Cancelled, err
 }
 
 // SetFastModeCommand holds the parameters of "set_fast_mode".

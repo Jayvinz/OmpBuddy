@@ -886,6 +886,14 @@ export interface SessionTree {
 	leafId: string | null;
 }
 
+/** A running background job owned by the session. */
+export interface JobSnapshot {
+	id: string;
+	label: string;
+	startTime: number;
+	intent?: string;
+}
+
 export interface SubagentSnapshot {
 	id: string;
 	index: number;
@@ -1857,6 +1865,18 @@ export interface OpenSessionParams {
 	modelId?: string;
 }
 
+export interface GetJobsResult {
+	jobs: JobSnapshot[];
+}
+
+export interface CancelJobParams {
+	jobId: string;
+}
+
+export interface CancelJobResult {
+	cancelled: boolean;
+}
+
 export interface SetFastModeParams {
 	enabled: boolean;
 }
@@ -2215,6 +2235,8 @@ export interface RpcWireCommands {
 	clear_context: { params: undefined; result: ClearContextResult };
 	open_session: { params: OpenSessionParams; result: OpenSessionResult };
 	get_state: { params: undefined; result: SessionState };
+	get_jobs: { params: undefined; result: GetJobsResult };
+	cancel_job: { params: CancelJobParams; result: CancelJobResult };
 	set_fast_mode: { params: SetFastModeParams; result: FastModeResult };
 	set_slow_mode: { params: SetSlowModeParams; result: SetSlowModeResult };
 	goal: { params: GoalParams; result: GoalResult };

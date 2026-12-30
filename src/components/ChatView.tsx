@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import type {
+  BackgroundJob,
   ContentBlock,
   ImageBlock,
   KernelState,
@@ -22,6 +23,7 @@ import type {
   UiMessage,
 } from "../types";
 import { formatClock, isRecord, resultText, thinkingOfBlocks } from "../lib/messages";
+import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
 import { TodoPanel } from "./TodoPanel";
@@ -40,6 +42,8 @@ interface ChatViewProps {
   kernelError: string;
   modelConfigured: boolean;
   showInspector: boolean;
+  backgroundJobs: BackgroundJob[];
+  onCancelBackgroundJob: (jobId: string) => Promise<void> | void;
   sessionMeta: SessionMeta;
   onToggleInspector: () => void;
   onExport: () => void;
@@ -458,6 +462,8 @@ export function ChatView({
   kernelError,
   modelConfigured,
   showInspector,
+  backgroundJobs,
+  onCancelBackgroundJob,
   sessionMeta,
   onToggleInspector,
   onExport,
@@ -810,6 +816,7 @@ export function ChatView({
       </div>
 
       <div className="chat-composer-area">
+        <BackgroundTaskPanel jobs={backgroundJobs} onCancel={onCancelBackgroundJob} />
         {children}
         <div className="chat-disclaimer">内容由 AI 生成，请核实重要信息</div>
       </div>

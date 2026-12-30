@@ -139,6 +139,7 @@ import type {
 	RpcHostUriCancelRequest,
 	RpcHostUriRequest,
 	RpcHostUriResult,
+	RpcJobSnapshot,
 	RpcOpenSessionResult,
 	RpcRemoveQueuedMessageResult,
 	RpcResponse,
@@ -2894,6 +2895,24 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 					loop: loopController.state,
 				};
 				return success(id, "get_state", state);
+			}
+
+			case "get_jobs": {
+				const snapshot = session.getAsyncJobSnapshot({ recentLimit: 0 });
+				const jobs: RpcJobSnapshot[] = (snapshot?.running ?? []).map(job => ({
+					id: job.id,
+					label: job.label,
+					...(job.intent ? { intent: job.intent } : {}),
+					startTime: job.startTime,
+				}));
+				return success(id, "get_jobs", { jobs });
+			}
+
+			case "cancel_job": {
+				if (typeof command.jobId !== "string" || command.jobId.length === 0) {
+					return error(id, "cancel_job", "`jobId` must be a non-empty string.");
+				}
+				return success(id, "cancel_job", { cancelled: session.cancelAsyncJob(command.jobId) });
 			}
 
 			case "set_fast_mode": {

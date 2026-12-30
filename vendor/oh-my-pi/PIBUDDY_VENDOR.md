@@ -18,5 +18,10 @@
 1. `packages/utils/src/dirs.ts` — `getBaseConfigRoot()` honors an absolute `PI_CONFIG_ROOT`
    environment variable so the embedded kernel's config root can live under PiBuddy's userData
    instead of `~/.omp`. Forced by `electron/omp/kernel.ts` after all user env vars.
+2. `packages/coding-agent/src/modes/rpc/` — added the `get_jobs` and `cancel_job` RPC commands
+   (`rpc-mode.ts`, `rpc-types.ts`, `rpc-client.ts`, `wire/commands.ts`, `wire/state.ts`, plus
+   regenerated `rpc-wire.*` and SDK wire files) so PiBuddy can list and stop the session's
+   running background jobs via `session.getAsyncJobSnapshot()` / `session.cancelAsyncJob()`.
+   Covered by `test/rpc-jobs.test.ts` and `test/fixtures/jobs-rpc-agent.ts`.
 
 No other upstream files were modified.

@@ -45,6 +45,7 @@ import type {
 	RpcHostToolDefinition,
 	RpcHostToolResult,
 	RpcHostToolUpdate,
+	RpcJobSnapshot,
 	RpcLiveFrame,
 	RpcLoopUpdatedFrame,
 	RpcNavigateTreeResult,
@@ -909,6 +910,23 @@ export class RpcClient {
 					? state.tokensPerSecond
 					: null,
 		};
+	}
+
+	/**
+	 * List the session's running background jobs.
+	 */
+	async getJobs(): Promise<RpcJobSnapshot[]> {
+		const response = await this.#send({ type: "get_jobs" });
+		return this.#getData<{ jobs: RpcJobSnapshot[] }>(response).jobs;
+	}
+
+	/**
+	 * Cancel one running background job this session owns. Resolves `false`
+	 * when the job is unknown or already finished.
+	 */
+	async cancelJob(jobId: string): Promise<boolean> {
+		const response = await this.#send({ type: "cancel_job", jobId });
+		return this.#getData<{ cancelled: boolean }>(response).cancelled;
 	}
 
 	/**

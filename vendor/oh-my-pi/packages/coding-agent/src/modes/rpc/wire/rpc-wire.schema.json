@@ -175,6 +175,28 @@
 				"clientOmit": []
 			},
 			{
+				"name": "get_jobs",
+				"doc": "List the session's running background jobs.",
+				"params": null,
+				"result": "GetJobsResult",
+				"nullable": false,
+				"unwrap": "jobs",
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
+				"name": "cancel_job",
+				"doc": "Cancel one running background job this session owns; false when it is not running.",
+				"params": "CancelJobParams",
+				"result": "CancelJobResult",
+				"nullable": false,
+				"unwrap": "cancelled",
+				"timeoutMs": null,
+				"completion": null,
+				"clientOmit": []
+			},
+			{
 				"name": "set_fast_mode",
 				"doc": "Enable or disable fast mode for the session.",
 				"params": "SetFastModeParams",
@@ -3889,6 +3911,29 @@
 			],
 			"description": "Raw session tree roots."
 		},
+		"JobSnapshot": {
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"label": {
+					"type": "string"
+				},
+				"startTime": {
+					"type": "integer"
+				},
+				"intent": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"id",
+				"label",
+				"startTime"
+			],
+			"description": "A running background job owned by the session."
+		},
 		"SubagentSnapshot": {
 			"type": "object",
 			"properties": {
@@ -7065,6 +7110,42 @@
 					"type": "string"
 				}
 			}
+		},
+		"GetJobsResult": {
+			"type": "object",
+			"properties": {
+				"jobs": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/JobSnapshot"
+					}
+				}
+			},
+			"required": [
+				"jobs"
+			]
+		},
+		"CancelJobParams": {
+			"type": "object",
+			"properties": {
+				"jobId": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"jobId"
+			]
+		},
+		"CancelJobResult": {
+			"type": "object",
+			"properties": {
+				"cancelled": {
+					"type": "boolean"
+				}
+			},
+			"required": [
+				"cancelled"
+			]
 		},
 		"SetFastModeParams": {
 			"type": "object",

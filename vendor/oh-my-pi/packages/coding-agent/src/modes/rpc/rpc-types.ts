@@ -77,6 +77,8 @@ export type RpcCommand =
 
 	// State
 	| { id?: string; type: "get_state" }
+	| { id?: string; type: "get_jobs" }
+	| { id?: string; type: "cancel_job"; jobId: string }
 	| { id?: string; type: "set_fast_mode"; enabled: boolean }
 	| { id?: string; type: "set_slow_mode"; enabled: boolean }
 	| {
@@ -477,6 +479,13 @@ export interface RpcSubagentSnapshot {
 	parentToolCallId?: string;
 }
 
+export interface RpcJobSnapshot {
+	id: string;
+	label: string;
+	intent?: string;
+	startTime: number;
+}
+
 export interface RpcSubagentMessagesResult {
 	sessionFile: string;
 	fromByte: number;
@@ -530,6 +539,8 @@ export type RpcResponse =
 
 	// State
 	| { id?: string; type: "response"; command: "get_state"; success: true; data: RpcSessionState }
+	| { id?: string; type: "response"; command: "get_jobs"; success: true; data: { jobs: RpcJobSnapshot[] } }
+	| { id?: string; type: "response"; command: "cancel_job"; success: true; data: { cancelled: boolean } }
 	| {
 			id?: string;
 			type: "response";

@@ -1081,6 +1081,15 @@ class SessionTree:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class JobSnapshot:
+    """A running background job owned by the session."""
+    id: str
+    label: str
+    start_time: int
+    intent: str | None = None
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class SubagentSnapshot:
     id: str
     index: int
@@ -2741,6 +2750,16 @@ def parse_session_tree(value: object, path: str = "SessionTree") -> SessionTree:
     )
 
 
+def parse_job_snapshot(value: object, path: str = "JobSnapshot") -> JobSnapshot:
+    payload = expect_object(value, path)
+    return JobSnapshot(
+        id=required(payload, "id", decode_str, path),
+        label=required(payload, "label", decode_str, path),
+        start_time=required(payload, "startTime", decode_int, path),
+        intent=optional(payload, "intent", decode_str, path),
+    )
+
+
 def parse_subagent_snapshot(value: object, path: str = "SubagentSnapshot") -> SubagentSnapshot:
     payload = expect_object(value, path)
     return SubagentSnapshot(
@@ -3973,6 +3992,17 @@ class WireClient:
         params: dict[str, object] = {}
         return parse_session_state(self._command("get_state", params), "get_state")
 
+    def get_jobs(self) -> tuple[JobSnapshot, ...]:
+        """List the session's running background jobs."""
+        params: dict[str, object] = {}
+        return required(expect_object(self._command("get_jobs", params), "get_jobs"), "jobs", array(parse_job_snapshot), "get_jobs")
+
+    def cancel_job(self, job_id: str) -> bool:
+        """Cancel one running background job this session owns; false when it is not running."""
+        params: dict[str, object] = {}
+        params["jobId"] = job_id
+        return required(expect_object(self._command("cancel_job", params), "cancel_job"), "cancelled", decode_bool, "cancel_job")
+
     def set_fast_mode(self, enabled: bool) -> FastModeResult:
         """Enable or disable fast mode for the session."""
         params: dict[str, object] = {}
@@ -4718,6 +4748,7 @@ __all__ = [
     "InputUiRequest",
     "InterruptMode",
     "IrcMessageEvent",
+    "JobSnapshot",
     "LineRange",
     "LiveConnectResult",
     "LiveEndEvent",
@@ -4930,6 +4961,7 @@ __all__ = [
     "parse_image_content",
     "parse_input_ui_request",
     "parse_irc_message_event",
+    "parse_job_snapshot",
     "parse_line_range",
     "parse_live_connect_result",
     "parse_live_end_event",
