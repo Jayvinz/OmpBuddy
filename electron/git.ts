@@ -585,3 +585,343 @@ export async function cleanupWorktrees(
   if (cleanedPaths.length > 0) await runGit(preview.repoCwd, ["worktree", "prune"]).catch(() => undefined);
   return { entries: results, cleanedPaths };
 }
+
+// ---------------------------------------------------------------------------
+// Right-panel file changes: status, numstat, diff and safe write actions.
+// Pure Node (no Electron imports) so tests can require this compiled module.
+// ---------------------------------------------------------------------------
+
+export type GitChangeStatus =
+  | "added"
+  | "modified"
+  | "deleted"
+  | "renamed"
+  | "copied"
+  | "untracked"
+  | "conflicted"
+  | "other";
+
+export interface GitChangeFile {
+  path: string;
+  origPath?: string;
+  status: GitChangeStatus;
+  statusText: string;
+  staged: boolean;
+  unstaged: boolean;
+  untracked: boolean;
+  additions: number;
+  deletions: number;
+  binary?: boolean;
+}
+
+export interface GitChangesInfo {
+  isGit: boolean;
+  branch?: string;
+  files: GitChangeFile[];
+}
+
+export type GitFileDiff =
+  | { kind: "diff"; unified: string }
+  | { kind: "none" }
+  | { kind: "binary" }
+  | { kind: "too-large" };
+
+const MAX_DIFF_BYTES = 1_500_000;
+const MAX_UNTRACKED_LINES = 20_000;
+
+function statusKind(xy: string): GitChangeStatus {
+  if (xy === "??") return "untracked";
+  if (xy.includes("U") || xy === "AA" || xy === "DD") return "conflicted";
+  const code = xy[0] !== " " ? xy[0] : xy[1];
+  switch (code) {
+    case "A":
+      return "added";
+    case "D":
+      return "deleted";
+    case "R":
+      return "renamed";
+    case "C":
+      return "copied";
+    case "M":
+    case "T":
+      return "modified";
+    default:
+      return "other";
+  }
+}
+
+/** Parse `git status --porcelain=v1 -z` (rename entries carry the original path in the next NUL field). */
+export function parsePorcelainStatus(output: string): GitChangeFile[] {
+  const parts = output.split("\0");
+  const files: GitChangeFile[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const entry = parts[i];
+    if (!entry || entry.length < 4) continue;
+    const xy = entry.slice(0, 2);
+    const filePath = entry.slice(3);
+    if (!filePath) continue;
+    let origPath: string | undefined;
+    if (xy[0] === "R" || xy[0] === "C" || xy[1] === "R" || xy[1] === "C") {
+      origPath = parts[i + 1] || undefined;
+      i += 1;
+    }
+    const untracked = xy === "??";
+    files.push({
+      path: filePath,
+      ...(origPath ? { origPath } : {}),
+      status: statusKind(xy),
+      statusText: xy.trim() || xy,
+      staged: !untracked && xy[0] !== " ",
+      unstaged: !untracked && xy[1] !== " ",
+      untracked,
+      additions: 0,
+      deletions: 0,
+    });
+  }
+  return files;
+}
+
+export interface NumstatEntry {
+  path: string;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+}
+
+/** Parse `git diff --numstat -z`; rename entries are `add\tdel\t\0old\0new\0`. */
+export function parseNumstat(output: string): NumstatEntry[] {
+  const parts = output.split("\0");
+  const entries: NumstatEntry[] = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    const token = parts[i];
+    if (!token) continue;
+    const fields = token.split("\t");
+    if (fields.length < 3) continue;
+    const [rawAdd, rawDel, rawPath] = fields;
+    let filePath = rawPath;
+    if (!filePath) {
+      const oldPath = parts[i + 1] ?? "";
+      const newPath = parts[i + 2] ?? "";
+      i += 2;
+      filePath = newPath || oldPath;
+    }
+    if (!filePath) continue;
+    const binary = rawAdd === "-" || rawDel === "-";
+    entries.push({
+      path: filePath,
+      additions: binary ? 0 : Number.parseInt(rawAdd, 10) || 0,
+      deletions: binary ? 0 : Number.parseInt(rawDel, 10) || 0,
+      binary,
+    });
+  }
+  return entries;
+}
+
+function countUntrackedFile(repoRoot: string, filePath: string): { additions: number; binary: boolean } {
+  try {
+    const full = path.join(repoRoot, filePath);
+    const stat = fs.statSync(full);
+    if (!stat.isFile() || stat.size > MAX_DIFF_BYTES) return { additions: 0, binary: stat.size > MAX_DIFF_BYTES };
+    const buffer = fs.readFileSync(full);
+    if (buffer.subarray(0, Math.min(buffer.length, 8192)).includes(0)) return { additions: 0, binary: true };
+    const text = buffer.toString("utf8");
+    if (text.includes("\uFFFD")) return { additions: 0, binary: true };
+    const lines = text.length === 0 ? 0 : text.split(/\r?\n/).length - (text.endsWith("\n") ? 1 : 0);
+    return { additions: Math.min(lines, MAX_UNTRACKED_LINES), binary: false };
+  } catch {
+    return { additions: 0, binary: false };
+  }
+}
+
+export async function getGitChanges(workspace: string): Promise<GitChangesInfo> {
+  const cwd = path.resolve(workspace);
+  const repoRoot = await repoRootOf(cwd);
+  if (!repoRoot) return { isGit: false, files: [] };
+  const [branch, statusOut, worktreeStats, stagedStats] = await Promise.all([
+    currentBranchOf(repoRoot),
+    runGit(repoRoot, ["status", "--porcelain=v1", "-z"]).catch(() => ""),
+    runGit(repoRoot, ["diff", "--numstat", "-z"]).catch(() => ""),
+    runGit(repoRoot, ["diff", "--cached", "--numstat", "-z"]).catch(() => ""),
+  ]);
+  const files = parsePorcelainStatus(statusOut);
+  const byPath = new Map<string, NumstatEntry>();
+  for (const entry of [...parseNumstat(worktreeStats), ...parseNumstat(stagedStats)]) {
+    const existing = byPath.get(entry.path);
+    if (existing) {
+      existing.additions += entry.additions;
+      existing.deletions += entry.deletions;
+      existing.binary = existing.binary || entry.binary;
+    } else {
+      byPath.set(entry.path, { ...entry });
+    }
+  }
+  for (const file of files) {
+    const stats = byPath.get(file.path);
+    if (stats) {
+      file.additions = stats.additions;
+      file.deletions = stats.deletions;
+      if (stats.binary) file.binary = true;
+    } else if (file.untracked) {
+      const counted = countUntrackedFile(repoRoot, file.path);
+      file.additions = counted.additions;
+      if (counted.binary) file.binary = true;
+    }
+  }
+  return { isGit: true, ...(branch ? { branch } : {}), files };
+}
+
+async function requireChange(workspace: string, filePath: string): Promise<{ repoRoot: string; file: GitChangeFile }> {
+  const cwd = path.resolve(workspace);
+  const repoRoot = await repoRootOf(cwd);
+  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  const info = await getGitChanges(cwd);
+  const file = info.files.find((item) => item.path === filePath);
+  if (!file) throw new Error("文件已不在变更列表中，请刷新后重试");
+  return { repoRoot, file };
+}
+
+function syntheticAddedDiff(filePath: string, content: string): string {
+  const lines = content.length === 0 ? [] : content.replace(/\r\n/g, "\n").split("\n");
+  if (content.endsWith("\n")) lines.pop();
+  const body = lines.map((line) => `+${line}`).join("\n");
+  const count = lines.length;
+  return [
+    `diff --git a/${filePath} b/${filePath}`,
+    "new file mode 100644",
+    "--- /dev/null",
+    `+++ b/${filePath}`,
+    `@@ -0,0 +1,${count || 1} @@`,
+    ...(count ? [body] : ["+"]),
+    "",
+  ].join("\n");
+}
+
+export async function getGitFileDiff(workspace: string, filePath: string, staged: boolean): Promise<GitFileDiff> {
+  const { repoRoot, file } = await requireChange(workspace, filePath);
+  if (file.untracked) {
+    if (file.binary) return { kind: "binary" };
+    try {
+      const stat = fs.statSync(path.join(repoRoot, file.path));
+      if (stat.size > MAX_DIFF_BYTES) return { kind: "too-large" };
+      const buffer = fs.readFileSync(path.join(repoRoot, file.path));
+      if (buffer.subarray(0, Math.min(buffer.length, 8192)).includes(0)) return { kind: "binary" };
+      const content = buffer.toString("utf8");
+      if (content.includes("\uFFFD")) return { kind: "binary" };
+      return { kind: "diff", unified: syntheticAddedDiff(file.path, content) };
+    } catch {
+      return { kind: "none" };
+    }
+  }
+  const args = [
+    "--literal-pathspecs",
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--unified=3",
+    ...(staged ? ["--cached"] : []),
+    "--",
+    file.path,
+  ];
+  let output = "";
+  try {
+    output = await runGit(repoRoot, args);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (/binary/i.test(message)) return { kind: "binary" };
+    throw err;
+  }
+  if (!output.trim()) return { kind: "none" };
+  if (Buffer.byteLength(output, "utf8") > MAX_DIFF_BYTES) return { kind: "too-large" };
+  if (/^Binary files .* differ$/m.test(output) || output.includes("GIT binary patch")) return { kind: "binary" };
+  return { kind: "diff", unified: output };
+}
+
+async function validatePaths(workspace: string, paths: string[]): Promise<string[]> {
+  const unique = Array.from(new Set(paths.map((item) => String(item ?? "")).filter(Boolean)));
+  if (unique.length === 0) throw new Error("未选择文件");
+  const info = await getGitChanges(workspace);
+  const known = new Set(info.files.map((file) => file.path));
+  const invalid = unique.find((file) => !known.has(file));
+  if (invalid) throw new Error(`文件已不在变更列表中：${invalid}`);
+  return unique;
+}
+
+export async function stageGitFiles(workspace: string, paths: string[]): Promise<GitChangesInfo> {
+  const valid = await validatePaths(workspace, paths);
+  const repoRoot = await repoRootOf(path.resolve(workspace));
+  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  await runGit(repoRoot, ["--literal-pathspecs", "add", "-A", "--", ...valid]);
+  return getGitChanges(workspace);
+}
+
+export async function unstageGitFiles(workspace: string, paths: string[]): Promise<GitChangesInfo> {
+  const valid = await validatePaths(workspace, paths);
+  const repoRoot = await repoRootOf(path.resolve(workspace));
+  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  let hasHead = true;
+  try {
+    await runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]);
+  } catch {
+    hasHead = false;
+  }
+  if (hasHead) {
+    await runGit(repoRoot, ["--literal-pathspecs", "restore", "--staged", "--", ...valid]);
+  } else {
+    await runGit(repoRoot, ["--literal-pathspecs", "rm", "--cached", "-r", "--ignore-unmatch", "--", ...valid]);
+  }
+  return getGitChanges(workspace);
+}
+
+export async function discardGitFile(workspace: string, filePath: string): Promise<GitChangesInfo> {
+  const { repoRoot, file } = await requireChange(workspace, filePath);
+  if (file.untracked) throw new Error("未跟踪文件请使用删除");
+  if (!file.unstaged) throw new Error("该文件没有未暂存的改动");
+  await runGit(repoRoot, ["--literal-pathspecs", "restore", "--worktree", "--", file.path]);
+  return getGitChanges(workspace);
+}
+
+export async function restoreGitFile(workspace: string, filePath: string): Promise<GitChangesInfo> {
+  const { repoRoot, file } = await requireChange(workspace, filePath);
+  if (file.untracked) throw new Error("未跟踪文件无法恢复，请删除");
+  let hasHead = true;
+  try {
+    await runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]);
+  } catch {
+    hasHead = false;
+  }
+  if (!hasHead) throw new Error("仓库尚无提交，无法恢复到 HEAD");
+  await runGit(repoRoot, ["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", file.path]);
+  return getGitChanges(workspace);
+}
+
+/** Validate an untracked file and return its absolute path for the main process to move to the trash. */
+export async function resolveUntrackedForTrash(workspace: string, filePath: string): Promise<string> {
+  const { repoRoot, file } = await requireChange(workspace, filePath);
+  if (!file.untracked) throw new Error("只能删除未跟踪文件");
+  return path.join(repoRoot, file.path);
+}
+
+export async function commitGitChanges(workspace: string, paths: string[], message: string): Promise<GitChangesInfo> {
+  const text = String(message ?? "").trim();
+  if (!text) throw new Error("请输入提交信息");
+  const valid = await validatePaths(workspace, paths);
+  const repoRoot = await repoRootOf(path.resolve(workspace));
+  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  await runGit(repoRoot, ["--literal-pathspecs", "add", "-A", "--", ...valid]);
+  try {
+    await runGit(repoRoot, ["--literal-pathspecs", "commit", "-m", text, "--", ...valid], GIT_CLEANUP_TIMEOUT_MS);
+  } catch (err) {
+    const messageText = err instanceof Error ? err.message : String(err);
+    if (/Please tell me who you are|unable to auto-detect email|empty ident name/i.test(messageText)) {
+      throw new Error("未配置 Git 提交身份，请先设置 user.name 和 user.email");
+    }
+    throw err;
+  }
+  return getGitChanges(workspace);
+}
+
+export async function pushGitChanges(workspace: string): Promise<string> {
+  const repoRoot = await repoRootOf(path.resolve(workspace));
+  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  return (await runGit(repoRoot, ["push"], GIT_FETCH_TIMEOUT_MS)).trim();
+}

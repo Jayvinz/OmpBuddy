@@ -21,7 +21,9 @@ import { Toasts } from "./components/Toasts";
 import { CapabilitiesView, type CapabilityTab } from "./components/CapabilitiesView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
 import { SessionsView } from "./components/Views";
+import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
+import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import {
   isSubagentActive,
@@ -243,6 +245,12 @@ export default function App() {
   const [sessionFilter, setSessionFilter] = useState<SessionFilterState>({ status: null, date: null });
   const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
   const [showInspector, setShowInspector] = useState(false);
+  const [rightPanelOpen, setRightPanelOpen] = useState(() => window.localStorage.getItem("pibuddy:rightPanelOpen") === "1");
+  const [rightPanelWidth, setRightPanelWidth] = useState(() => {
+    const raw = window.localStorage.getItem("pibuddy:rightPanelWidth");
+    return raw ? clampPanelWidth(Number(raw)) : RIGHT_PANEL_DEFAULT_WIDTH;
+  });
+  const [fsRevision, setFsRevision] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
   const [newTaskInput, setNewTaskInput] = useState("");
@@ -1093,12 +1101,14 @@ export default function App() {
           if (status === "error" && err) pushToast("error", err, "请求失败");
           finishTurn();
           scheduleSessionsRefresh();
+          setFsRevision((value) => value + 1);
           void refreshState(ws, switchSeqRef.current).catch(() => {});
           break;
         }
         case "session_settled":
           finishTurn();
           scheduleSessionsRefresh();
+          setFsRevision((value) => value + 1);
           void refreshState(ws, switchSeqRef.current).catch(() => {});
           break;
         case "notice": {
@@ -2266,6 +2276,37 @@ export default function App() {
     setInput(text);
   }, []);
 
+  const toggleRightPanel = useCallback(() => {
+    setRightPanelOpen((value) => {
+      const next = !value;
+      if (next) setShowInspector(false);
+      window.localStorage.setItem("pibuddy:rightPanelOpen", next ? "1" : "0");
+      return next;
+    });
+  }, []);
+
+  const toggleInspector = useCallback(() => {
+    setShowInspector((value) => {
+      const next = !value;
+      if (next) {
+        setRightPanelOpen(false);
+        window.localStorage.setItem("pibuddy:rightPanelOpen", "0");
+      }
+      return next;
+    });
+  }, []);
+
+  const updateRightPanelWidth = useCallback((width: number) => {
+    const next = clampPanelWidth(width);
+    setRightPanelWidth(next);
+    window.localStorage.setItem("pibuddy:rightPanelWidth", String(next));
+  }, []);
+
+  const closeRightPanel = useCallback(() => {
+    setRightPanelOpen(false);
+    window.localStorage.setItem("pibuddy:rightPanelOpen", "0");
+  }, []);
+
   const modelConfigured = !!settings?.defaultModel || !!kernelState?.model;
   const defaultModelId = settings?.defaultModel ? settings.defaultModel.replace(/^[^/]+\//, "") : "";
   const newTaskModelLabel = defaultModelId || kernelState?.model?.id || "选择模型";
@@ -2286,6 +2327,13 @@ export default function App() {
     groupDialog && settings
       ? groupLabels(settings, groupDialog.mode === "rename" ? groupDialog.workspace : undefined)
       : [];
+  const panelWorkspace =
+    view === "chat"
+      ? isNewTaskView
+        ? newTaskWorkspace || activeWorkspace || settings?.defaultWorkspace || ""
+        : current.workspace || activeWorkspace || ""
+      : current.workspace || activeWorkspace || "";
+  const panelSessionId = view === "chat" && !isNewTaskView ? current.id ?? null : null;
 
   return (
     <div className="app" style={{ "--wb-sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
@@ -2366,6 +2414,8 @@ export default function App() {
                 input={newTaskInput}
                 askMode={newTaskAsk}
                 showInspector={showInspector}
+                rightPanelOpen={rightPanelOpen}
+                onToggleRightPanel={toggleRightPanel}
                 capabilities={capabilities}
                 attachments={newTaskAttachments}
                 onAttachmentsChange={setNewTaskAttachments}
@@ -2386,7 +2436,7 @@ export default function App() {
                   setView("skills");
                   void refreshCapabilities();
                 }}
-                onToggleInspector={() => setShowInspector((v) => !v)}
+                onToggleInspector={toggleInspector}
                 onToast={pushToast}
                 onRefreshSessions={refreshSessions}
               />
@@ -2404,6 +2454,8 @@ export default function App() {
                 kernelError={kernelError}
                 modelConfigured={modelConfigured}
                 showInspector={showInspector}
+                rightPanelOpen={rightPanelOpen}
+                onToggleRightPanel={toggleRightPanel}
                 backgroundJobs={backgroundJobs}
                 onCancelBackgroundJob={cancelBackgroundJob}
                 sessionMeta={{
@@ -2414,7 +2466,7 @@ export default function App() {
                   title: current.title,
                   worktree: current.worktree,
                 }}
-                onToggleInspector={() => setShowInspector((v) => !v)}
+                onToggleInspector={toggleInspector}
                 onToast={pushToast}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
@@ -2499,6 +2551,18 @@ export default function App() {
             />
           )}
         </main>
+        <RightPanel
+          workspace={panelWorkspace}
+          open={rightPanelOpen}
+          visible={view === "chat"}
+          width={rightPanelWidth}
+          sessionId={panelSessionId}
+          kernelReady={kernelStatus === "ready" && !loadingSession}
+          fsRevision={fsRevision}
+          onClose={closeRightPanel}
+          onWidthChange={updateRightPanelWidth}
+          onToast={pushToast}
+        />
       </div>
 
       {settingsOpen && (

@@ -5,17 +5,40 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  attachBrowserGuest,
+  captureBrowser,
+  clearBrowserData,
+  findInBrowser,
+  hardenWebview,
+  setBrowserZoom,
+  setupBrowserSession,
+  stopBrowserFind,
+  type BrowserNotice,
+} from "./browser";
+import {
   checkoutGitBranch,
   cleanupWorktrees,
+  commitGitChanges,
   createWorktree,
+  discardGitFile,
   fetchGitInfo,
+  getGitChanges,
   getGitDirtyInfo,
+  getGitFileDiff,
   getGitInfo,
   previewWorktreeCleanup,
+  pushGitChanges,
   removeCreatedWorktree,
+  resolveUntrackedForTrash,
+  restoreGitFile,
+  stageGitFiles,
+  unstageGitFiles,
   type GitDirtyAction,
   type WorktreeCleanupCriteria,
 } from "./git";
+import { PtyManager } from "./terminal";
+import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
+import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
 import {
@@ -93,6 +116,21 @@ const kernelStarts = new Map<string, Promise<void>>();
 const kernelBusyKeys = new Set<string>();
 const kernelPendingSyncKeys = new Set<string>();
 let stopCapabilitiesWatcher: (() => void) | undefined;
+let ptyManager: PtyManager | null = null;
+
+function terminalManager(): PtyManager {
+  if (!ptyManager) {
+    ptyManager = new PtyManager(
+      (id, data) => mainWindow?.webContents.send("pibuddy:terminal:data", { id, data }),
+      (payload) => mainWindow?.webContents.send("pibuddy:terminal:exit", payload),
+    );
+  }
+  return ptyManager;
+}
+
+function isMainSender(event: { sender: Electron.WebContents }): boolean {
+  return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
+}
 
 type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
 
@@ -1158,6 +1196,250 @@ function registerIpc(): void {
     return ok(null);
   });
 
+  ipcMain.handle("pibuddy:fs:list", (event, workspace: string, relPath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(listWorkspaceDir(String(workspace ?? ""), String(relPath ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:fs:read", (event, workspace: string, relPath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(readWorkspaceFile(String(workspace ?? ""), String(relPath ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:fs:reveal", async (event, workspace: string, relPath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      await revealWorkspaceItem(String(workspace ?? ""), String(relPath ?? ""));
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:fs:watch-start", (event, workspace: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const started = startWorkspaceWatch(String(workspace ?? ""), (ws) => {
+        mainWindow?.webContents.send("pibuddy:fs:changed", { workspace: ws });
+      });
+      return ok(started);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:fs:watch-stop", (event, workspace: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      stopWorkspaceWatch(String(workspace ?? ""));
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:changes", async (event, workspace: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await getGitChanges(String(workspace ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:file-diff", async (event, workspace: string, filePath: string, staged?: boolean) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await getGitFileDiff(String(workspace ?? ""), String(filePath ?? ""), staged === true));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:stage", async (event, workspace: string, paths: string[]) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await stageGitFiles(String(workspace ?? ""), Array.isArray(paths) ? paths.map(String) : []));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:unstage", async (event, workspace: string, paths: string[]) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await unstageGitFiles(String(workspace ?? ""), Array.isArray(paths) ? paths.map(String) : []));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:discard", async (event, workspace: string, filePath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await discardGitFile(String(workspace ?? ""), String(filePath ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:restore", async (event, workspace: string, filePath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await restoreGitFile(String(workspace ?? ""), String(filePath ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:delete", async (event, workspace: string, filePath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const absPath = await resolveUntrackedForTrash(String(workspace ?? ""), String(filePath ?? ""));
+      await shell.trashItem(absPath);
+      return ok(await getGitChanges(String(workspace ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:commit", async (event, workspace: string, paths: string[], message: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(
+        await commitGitChanges(
+          String(workspace ?? ""),
+          Array.isArray(paths) ? paths.map(String) : [],
+          String(message ?? ""),
+        ),
+      );
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:git:push", async (event, workspace: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await pushGitChanges(String(workspace ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:terminal:create", (event, workspace: string, cols: number, rows: number) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(terminalManager().create(String(workspace ?? ""), Number(cols) || 80, Number(rows) || 24));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:terminal:write", (event, id: string, data: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      terminalManager().write(String(id ?? ""), String(data ?? ""));
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:terminal:resize", (event, id: string, cols: number, rows: number) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      terminalManager().resize(String(id ?? ""), Number(cols) || 80, Number(rows) || 24);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:terminal:buffer", (event, id: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    return ok(terminalManager().getBuffer(String(id ?? "")));
+  });
+
+  ipcMain.handle("pibuddy:terminal:kill", (event, id: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      terminalManager().kill(String(id ?? ""));
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:browser:clear-data", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      await clearBrowserData();
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:browser:find", (event, webContentsId: number, text: string, options?: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const opts = options && typeof options === "object" ? (options as Record<string, unknown>) : {};
+      return ok(
+        findInBrowser(Number(webContentsId), String(text ?? ""), {
+          forward: opts.forward !== false,
+          findNext: opts.findNext === true,
+          matchCase: opts.matchCase === true,
+        }),
+      );
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:browser:stop-find", (event, webContentsId: number) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      stopBrowserFind(Number(webContentsId));
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:browser:zoom", (event, webContentsId: number, factor: number) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      setBrowserZoom(Number(webContentsId), Number(factor));
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:browser:capture", async (event, webContentsId: number) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      await captureBrowser(Number(webContentsId));
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:clipboard:read", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    return ok(clipboard.readText());
+  });
+
   ipcMain.handle("pibuddy:open-path", async (_event, target: string) => {
     try {
       const resolved = path.resolve(String(target ?? ""));
@@ -1267,7 +1549,17 @@ function createWindow(): void {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: true,
     },
+  });
+
+  mainWindow.webContents.on("will-attach-webview", (event, webPreferences, params) => {
+    if (!hardenWebview(webPreferences, params)) event.preventDefault();
+  });
+  mainWindow.webContents.on("did-attach-webview", (_event, guest) => {
+    attachBrowserGuest(guest, (channel, payload) => {
+      mainWindow?.webContents.send(channel, payload);
+    });
   });
 
   const devUrl = resolveDevUrl();
@@ -1331,6 +1623,9 @@ if (!gotLock) {
     }
     statusStore = new SessionStatusStore(store.userDataDir);
     await recoverCapabilityTransactions(capabilityDeps());
+    setupBrowserSession((notice: BrowserNotice) => {
+      mainWindow?.webContents.send("pibuddy:browser:notice", notice);
+    });
     registerIpc();
     createWindow();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
@@ -1346,12 +1641,16 @@ if (!gotLock) {
   app.on("window-all-closed", () => {
     stopCapabilitiesWatcher?.();
     stopCapabilitiesWatcher = undefined;
+    ptyManager?.disposeAll();
+    stopAllWorkspaceWatches();
     disposeKernel();
     if (process.platform !== "darwin") app.quit();
   });
 
   app.on("before-quit", () => {
     stopCapabilitiesWatcher?.();
+    ptyManager?.disposeAll();
+    stopAllWorkspaceWatches();
     disposeKernel();
   });
 }

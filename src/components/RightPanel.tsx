@@ -1,0 +1,607 @@
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  File,
+  FileCode,
+  FileDiff,
+  Folder,
+  Globe,
+  Maximize2,
+  MessageSquareDashed,
+  Minimize2,
+  Plus,
+  SquareTerminal,
+  X,
+} from "lucide-react";
+import { api, unwrap } from "../bridge";
+import { clampPanelWidth, createTabId, loadPanelState, savePanelState, tabLabel, type RightTab } from "../lib/rightPanel";
+import type { Toast } from "../types";
+import { BrowserTab } from "./right-panel/BrowserTab";
+import { ChangesTab } from "./right-panel/ChangesTab";
+import { FilePreviewTab } from "./right-panel/FilePreviewTab";
+import { NewTabPage, type NewTabAction } from "./right-panel/NewTabPage";
+import { TempChatTab } from "./right-panel/TempChatTab";
+import { TerminalTab } from "./right-panel/TerminalTab";
+import { WorkspaceFilesTab } from "./right-panel/WorkspaceFilesTab";
+
+interface RightPanelProps {
+  workspace: string;
+  open: boolean;
+  visible: boolean;
+  width: number;
+  sessionId: string | null;
+  kernelReady: boolean;
+  fsRevision: number;
+  onClose: () => void;
+  onWidthChange: (width: number) => void;
+  onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+}
+
+function tabIcon(tab: RightTab) {
+  switch (tab.kind) {
+    case "newTab":
+      return <File size={14} />;
+    case "files":
+      return <Folder size={14} />;
+    case "changes":
+      return <FileDiff size={14} />;
+    case "file":
+      return <FileCode size={14} />;
+    case "browser":
+      return <Globe size={14} />;
+    case "terminal":
+      return <SquareTerminal size={14} />;
+    case "tempChat":
+      return <MessageSquareDashed size={14} />;
+  }
+}
+
+interface PanelWorkspaceProps {
+  workspace: string;
+  active: boolean;
+  open: boolean;
+  width: number;
+  sessionId: string | null;
+  kernelReady: boolean;
+  fsRevision: number;
+  onClose: () => void;
+  onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+}
+
+function PanelWorkspace({
+  workspace,
+  active,
+  open,
+  width,
+  sessionId,
+  kernelReady,
+  fsRevision,
+  onClose,
+  onToast,
+}: PanelWorkspaceProps) {
+  const [initialState] = useState(() => loadPanelState(workspace));
+  const [tabs, setTabs] = useState<RightTab[]>(initialState.tabs);
+  const [activeTabId, setActiveTabId] = useState<string | null>(initialState.activeTabId);
+  const [hasGit, setHasGit] = useState<boolean | null>(null);
+  const [maximized, setMaximized] = useState(false);
+  const [contextTabId, setContextTabId] = useState<string | null>(null);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const activeTabIdRef = useRef(activeTabId);
+  activeTabIdRef.current = activeTabId;
+  const prevSessionRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    savePanelState(workspace, tabs, activeTabId);
+  }, [workspace, tabs, activeTabId]);
+
+  useEffect(() => {
+    if (open && tabs.length === 0) {
+      const id = createTabId();
+      setTabs([{ id, kind: "newTab" }]);
+      setActiveTabId(id);
+    }
+  }, [open, tabs.length]);
+
+  useEffect(() => {
+    if (!active || !workspace) return;
+    let canceled = false;
+    unwrap(api.gitInfo(workspace))
+      .then((info) => {
+        if (!canceled) setHasGit(info.isGit);
+      })
+      .catch(() => {
+        if (!canceled) setHasGit(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [active, workspace, fsRevision]);
+
+  useEffect(() => {
+    if (!sessionId) return;
+    const previous = prevSessionRef.current;
+    prevSessionRef.current = sessionId;
+    const current = tabsRef.current;
+    const stale = current.filter(
+      (tab): tab is Extract<RightTab, { kind: "tempChat" }> =>
+        tab.kind === "tempChat" && tab.sessionId !== sessionId,
+    );
+    if (stale.length === 0) return;
+    for (const tab of stale) {
+      if (tab.recordId) {
+        void api.kernelCommand(workspace, { type: "btw_cancel", recordId: tab.recordId }).catch(() => undefined);
+      }
+    }
+    if (previous && previous !== sessionId) {
+      onToast("info", "主会话已切换，已关闭临时对话", "临时对话");
+    }
+    const staleIds = new Set(stale.map((tab) => tab.id));
+    const remaining = current.filter((tab) => !staleIds.has(tab.id));
+    setTabs(remaining);
+    if (activeTabIdRef.current && staleIds.has(activeTabIdRef.current)) {
+      setActiveTabId(remaining[0]?.id ?? null);
+    }
+  }, [sessionId, workspace, onToast]);
+
+  const updateTab = useCallback((id: string, patch: Partial<RightTab>) => {
+    setTabs((current) =>
+      current.map((tab) => (tab.id === id ? ({ ...tab, ...patch } as RightTab) : tab)),
+    );
+  }, []);
+
+  const activateTab = useCallback((id: string) => {
+    setActiveTabId(id);
+  }, []);
+
+  const closeTab = useCallback(
+    (id: string) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab) return;
+      if (tab.kind === "terminal") {
+        void api.terminalKill(tab.termId).catch(() => undefined);
+      } else if (tab.kind === "tempChat" && tab.recordId) {
+        void api.kernelCommand(workspace, { type: "btw_cancel", recordId: tab.recordId }).catch(() => undefined);
+      }
+      const remaining = tabsRef.current.filter((item) => item.id !== id);
+      if (remaining.length === 0) {
+        setTabs([]);
+        setActiveTabId(null);
+        onClose();
+        return;
+      }
+      setTabs(remaining);
+      if (activeTabIdRef.current === id) {
+        const index = tabsRef.current.findIndex((item) => item.id === id);
+        const next = remaining[Math.min(index, remaining.length - 1)];
+        setActiveTabId(next?.id ?? null);
+      }
+    },
+    [workspace, onClose],
+  );
+
+  const openResource = useCallback(
+    (tab: RightTab) => {
+      const current = tabsRef.current;
+      const activeId = activeTabIdRef.current;
+      const activeTab = current.find((item) => item.id === activeId);
+      if (activeTab?.kind === "newTab") {
+        setTabs(current.map((item) => (item.id === activeTab.id ? tab : item)));
+        setActiveTabId(tab.id);
+        return;
+      }
+      setTabs([...current, tab]);
+      setActiveTabId(tab.id);
+    },
+    [],
+  );
+
+  const openSingleton = useCallback(
+    (kind: "files" | "changes") => {
+      const existing = tabsRef.current.find((tab) => tab.kind === kind);
+      if (existing) {
+        const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
+        if (activeTab?.kind === "newTab") {
+          setTabs(tabsRef.current.filter((tab) => tab.id !== activeTab.id));
+        }
+        setActiveTabId(existing.id);
+        return;
+      }
+      openResource(
+        kind === "files"
+          ? { id: createTabId(), kind: "files", expanded: [] }
+          : { id: createTabId(), kind: "changes" },
+      );
+    },
+    [openResource],
+  );
+
+  const openFile = useCallback(
+    (path: string) => {
+      const existing = tabsRef.current.find((tab) => tab.kind === "file" && tab.path === path);
+      if (existing) {
+        setActiveTabId(existing.id);
+        return;
+      }
+      openResource({ id: createTabId(), kind: "file", path });
+    },
+    [openResource],
+  );
+
+  const handleNewTabAction = useCallback(
+    async (action: NewTabAction) => {
+      if (action === "browser") {
+        openResource({ id: createTabId(), kind: "browser", url: "about:blank", title: "新标签页" });
+        return;
+      }
+      if (action === "files") {
+        openSingleton("files");
+        return;
+      }
+      if (action === "changes") {
+        if (!hasGit) {
+          onToast("warning", "当前工作区不是 Git 仓库", "文件变更");
+          return;
+        }
+        openSingleton("changes");
+        return;
+      }
+      if (action === "terminal") {
+        try {
+          const created = await unwrap(api.terminalCreate(workspace, 80, 24));
+          openResource({ id: createTabId(), kind: "terminal", termId: created.id, title: created.title || "终端" });
+        } catch (err) {
+          onToast("error", err instanceof Error ? err.message : String(err), "打开终端失败");
+        }
+        return;
+      }
+      if (action === "tempChat") {
+        if (!sessionId || !kernelReady) {
+          onToast("warning", "进入会话并等待内核就绪后才能使用临时对话", "临时对话");
+          return;
+        }
+        openResource({
+          id: createTabId(),
+          kind: "tempChat",
+          recordId: null,
+          sessionId,
+          title: "临时对话",
+        });
+      }
+    },
+    [hasGit, kernelReady, onToast, openResource, openSingleton, sessionId, workspace],
+  );
+
+  useEffect(() => {
+    if (!active) return;
+    const offOpen = api.onBrowserOpenTab((payload) => {
+      if (!payload.url) return;
+      const tab: RightTab = { id: createTabId(), kind: "browser", url: payload.url, title: "新标签页" };
+      setTabs((current) => [...current, tab]);
+      setActiveTabId(tab.id);
+    });
+    const offNotice = api.onBrowserNotice((notice) => {
+      onToast(notice.kind === "download-blocked" ? "warning" : "info", notice.message, "浏览器");
+    });
+    return () => {
+      offOpen();
+      offNotice();
+    };
+  }, [active, onToast]);
+
+  useEffect(() => {
+    if (!contextTabId) return;
+    const close = () => setContextTabId(null);
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, [contextTabId]);
+
+  const closeOthers = (id: string) => {
+    const kept = tabsRef.current.filter((tab) => tab.id === id);
+    for (const tab of tabsRef.current) {
+      if (tab.id === id) continue;
+      if (tab.kind === "terminal") void api.terminalKill(tab.termId).catch(() => undefined);
+      if (tab.kind === "tempChat" && tab.recordId) {
+        void api.kernelCommand(workspace, { type: "btw_cancel", recordId: tab.recordId }).catch(() => undefined);
+      }
+    }
+    setTabs(kept);
+    setActiveTabId(id);
+  };
+
+  const closeToRight = (id: string) => {
+    const index = tabsRef.current.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const removed = tabsRef.current.slice(index + 1);
+    for (const tab of removed) {
+      if (tab.kind === "terminal") void api.terminalKill(tab.termId).catch(() => undefined);
+      if (tab.kind === "tempChat" && tab.recordId) {
+        void api.kernelCommand(workspace, { type: "btw_cancel", recordId: tab.recordId }).catch(() => undefined);
+      }
+    }
+    if (activeTabIdRef.current && removed.some((tab) => tab.id === activeTabIdRef.current)) {
+      setActiveTabId(id);
+    }
+    setTabs(tabsRef.current.slice(0, index + 1));
+  };
+
+  const renderPane = (tab: RightTab) => {
+    const isActive = active && open && tab.id === activeTabId;
+    switch (tab.kind) {
+      case "newTab":
+        return (
+          <NewTabPage
+            workspace={workspace}
+            hasGit={hasGit === true}
+            hasSession={!!sessionId && kernelReady}
+            onOpen={(action) => void handleNewTabAction(action)}
+          />
+        );
+      case "files":
+        return (
+          <WorkspaceFilesTab
+            workspace={workspace}
+            active={isActive}
+            fsRevision={fsRevision}
+            onOpenFile={openFile}
+            onToast={onToast}
+          />
+        );
+      case "changes":
+        return (
+          <ChangesTab
+            workspace={workspace}
+            active={isActive}
+            fsRevision={fsRevision}
+            onOpenFile={openFile}
+            onToast={onToast}
+          />
+        );
+      case "file":
+        return <FilePreviewTab workspace={workspace} path={tab.path} onToast={onToast} />;
+      case "browser":
+        return (
+          <BrowserTab
+            initialUrl={tab.url}
+            active={isActive}
+            onUpdateTab={(patch) => updateTab(tab.id, patch)}
+            onToast={onToast}
+          />
+        );
+      case "terminal":
+        return (
+          <TerminalTab
+            workspace={workspace}
+            termId={tab.termId}
+            title={tab.title}
+            active={isActive}
+            onTermChange={(termId, title) => updateTab(tab.id, { termId, title })}
+            onToast={onToast}
+          />
+        );
+      case "tempChat":
+        return (
+          <TempChatTab
+            workspace={workspace}
+            sessionId={tab.sessionId}
+            recordId={tab.recordId}
+            kernelReady={kernelReady}
+            onUpdateTab={(patch) => updateTab(tab.id, patch)}
+            onToast={onToast}
+          />
+        );
+    }
+  };
+
+  const style = active && open ? { width: maximized ? undefined : width } : undefined;
+
+  return (
+    <div
+      className={`rp-panel${maximized && active && open ? " is-maximized" : ""}`}
+      style={style}
+      hidden={!active || !open}
+    >
+      <div className="rp-tabbar">
+        <div className="rp-tabs" role="tablist">
+          {tabs.map((tab) => (
+            <div
+              key={tab.id}
+              className={`rp-tab${tab.id === activeTabId ? " is-active" : ""}`}
+              role="tab"
+              aria-selected={tab.id === activeTabId}
+              tabIndex={0}
+              title={tabLabel(tab)}
+              onClick={() => activateTab(tab.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  activateTab(tab.id);
+                }
+              }}
+              onAuxClick={(event) => {
+                if (event.button === 1) {
+                  event.preventDefault();
+                  closeTab(tab.id);
+                }
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setContextTabId(tab.id);
+              }}
+              onDoubleClick={() => {
+                if (tab.kind === "terminal" || tab.kind === "tempChat") {
+                  const next = window.prompt("重命名标签页", tab.title);
+                  if (next?.trim()) updateTab(tab.id, { title: next.trim() });
+                }
+              }}
+            >
+              <span className="rp-tab-icon">{tabIcon(tab)}</span>
+              <span className="rp-tab-title">{tabLabel(tab)}</span>
+              <button
+                type="button"
+                className="rp-tab-close"
+                title="关闭标签页"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  closeTab(tab.id);
+                }}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="rp-tabbar-actions">
+          <button
+            type="button"
+            className="rp-icon-btn"
+            title="新标签页"
+            onClick={() => {
+              const id = createTabId();
+              setTabs((current) => [...current, { id, kind: "newTab" }]);
+              setActiveTabId(id);
+            }}
+          >
+            <Plus size={16} />
+          </button>
+          <button
+            type="button"
+            className="rp-icon-btn"
+            title={maximized ? "还原面板" : "最大化面板"}
+            onClick={() => setMaximized((value) => !value)}
+          >
+            {maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+          <button type="button" className="rp-icon-btn" title="收起右侧面板" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+      </div>
+      {contextTabId && (
+        <div
+          className="rp-tab-context"
+          style={{ left: 12 }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              closeTab(contextTabId);
+              setContextTabId(null);
+            }}
+          >
+            关闭标签页
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              closeOthers(contextTabId);
+              setContextTabId(null);
+            }}
+          >
+            关闭其他标签页
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              closeToRight(contextTabId);
+              setContextTabId(null);
+            }}
+          >
+            关闭右侧标签页
+          </button>
+        </div>
+      )}
+      <div className="rp-panes">
+        {tabs.length === 0 && (
+          <div className="rp-empty">点击右上角 + 打开新标签页</div>
+        )}
+        {tabs.map((tab) => (
+          <div key={tab.id} className="rp-pane" hidden={tab.id !== activeTabId}>
+            {renderPane(tab)}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function RightPanel({
+  workspace,
+  open,
+  visible,
+  width,
+  sessionId,
+  kernelReady,
+  fsRevision,
+  onClose,
+  onWidthChange,
+  onToast,
+}: RightPanelProps) {
+  const [visited, setVisited] = useState<string[]>(() => (workspace ? [workspace] : []));
+  const resizingRef = useRef(false);
+  const startXRef = useRef(0);
+  const startWidthRef = useRef(width);
+  const widthRef = useRef(width);
+  widthRef.current = width;
+
+  useEffect(() => {
+    if (!workspace) return;
+    setVisited((current) => (current.includes(workspace) ? current : [...current, workspace]));
+  }, [workspace]);
+
+  const onResizeStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    resizingRef.current = true;
+    startXRef.current = event.clientX;
+    startWidthRef.current = widthRef.current;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!resizingRef.current) return;
+    const next = clampPanelWidth(startWidthRef.current + (startXRef.current - event.clientX));
+    onWidthChange(next);
+  };
+  const onResizeEnd = (event: ReactPointerEvent<HTMLDivElement>) => {
+    resizingRef.current = false;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const showPanel = open && visible && !!workspace;
+
+  return (
+    <div className={`rp-host${showPanel ? "" : " is-hidden"}`} aria-hidden={!showPanel}>
+      {showPanel && (
+        <div
+          className="rp-resizer"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="调整右侧面板宽度"
+          onPointerDown={onResizeStart}
+          onPointerMove={onResizeMove}
+          onPointerUp={onResizeEnd}
+          onPointerCancel={onResizeEnd}
+          onDoubleClick={() => onWidthChange(480)}
+        />
+      )}
+      {visited.map((ws) => (
+        <PanelWorkspace
+          key={ws}
+          workspace={ws}
+          active={ws === workspace && visible}
+          open={open && ws === workspace && visible}
+          width={width}
+          sessionId={ws === workspace ? sessionId : null}
+          kernelReady={ws === workspace ? kernelReady : false}
+          fsRevision={ws === workspace ? fsRevision : 0}
+          onClose={onClose}
+          onToast={onToast}
+        />
+      ))}
+      {!workspace && showPanel && <div className="rp-panel rp-empty">请选择工作区</div>}
+    </div>
+  );
+}

@@ -29,6 +29,37 @@ contextBridge.exposeInMainWorld("pibuddy", {
     ipcRenderer.invoke("pibuddy:git:preview-worktree-cleanup", workspace, criteria),
   gitCleanupWorktrees: (workspace: string, criteria: unknown, selectedPaths: string[]) =>
     ipcRenderer.invoke("pibuddy:git:cleanup-worktrees", workspace, criteria, selectedPaths),
+  fsList: (workspace: string, relPath: string) => ipcRenderer.invoke("pibuddy:fs:list", workspace, relPath),
+  fsRead: (workspace: string, relPath: string) => ipcRenderer.invoke("pibuddy:fs:read", workspace, relPath),
+  fsReveal: (workspace: string, relPath: string) => ipcRenderer.invoke("pibuddy:fs:reveal", workspace, relPath),
+  fsWatchStart: (workspace: string) => ipcRenderer.invoke("pibuddy:fs:watch-start", workspace),
+  fsWatchStop: (workspace: string) => ipcRenderer.invoke("pibuddy:fs:watch-stop", workspace),
+  gitChanges: (workspace: string) => ipcRenderer.invoke("pibuddy:git:changes", workspace),
+  gitFileDiff: (workspace: string, filePath: string, staged?: boolean) =>
+    ipcRenderer.invoke("pibuddy:git:file-diff", workspace, filePath, staged === true),
+  gitStage: (workspace: string, paths: string[]) => ipcRenderer.invoke("pibuddy:git:stage", workspace, paths),
+  gitUnstage: (workspace: string, paths: string[]) => ipcRenderer.invoke("pibuddy:git:unstage", workspace, paths),
+  gitDiscard: (workspace: string, filePath: string) => ipcRenderer.invoke("pibuddy:git:discard", workspace, filePath),
+  gitRestore: (workspace: string, filePath: string) => ipcRenderer.invoke("pibuddy:git:restore", workspace, filePath),
+  gitDelete: (workspace: string, filePath: string) => ipcRenderer.invoke("pibuddy:git:delete", workspace, filePath),
+  gitCommit: (workspace: string, paths: string[], message: string) =>
+    ipcRenderer.invoke("pibuddy:git:commit", workspace, paths, message),
+  gitPush: (workspace: string) => ipcRenderer.invoke("pibuddy:git:push", workspace),
+  terminalCreate: (workspace: string, cols: number, rows: number) =>
+    ipcRenderer.invoke("pibuddy:terminal:create", workspace, cols, rows),
+  terminalWrite: (id: string, data: string) => ipcRenderer.invoke("pibuddy:terminal:write", id, data),
+  terminalResize: (id: string, cols: number, rows: number) =>
+    ipcRenderer.invoke("pibuddy:terminal:resize", id, cols, rows),
+  terminalBuffer: (id: string) => ipcRenderer.invoke("pibuddy:terminal:buffer", id),
+  terminalKill: (id: string) => ipcRenderer.invoke("pibuddy:terminal:kill", id),
+  browserClearData: () => ipcRenderer.invoke("pibuddy:browser:clear-data"),
+  browserFind: (webContentsId: number, text: string, options?: unknown) =>
+    ipcRenderer.invoke("pibuddy:browser:find", webContentsId, text, options),
+  browserStopFind: (webContentsId: number) => ipcRenderer.invoke("pibuddy:browser:stop-find", webContentsId),
+  browserZoom: (webContentsId: number, factor: number) =>
+    ipcRenderer.invoke("pibuddy:browser:zoom", webContentsId, factor),
+  browserCapture: (webContentsId: number) => ipcRenderer.invoke("pibuddy:browser:capture", webContentsId),
+  readClipboard: () => ipcRenderer.invoke("pibuddy:clipboard:read"),
   setSessionStatus: (sessionId: string, status: string, reason?: string) =>
     ipcRenderer.invoke("pibuddy:session-status:set", sessionId, status, reason),
   addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
@@ -61,6 +92,49 @@ contextBridge.exposeInMainWorld("pibuddy", {
   diagnostics: () => ipcRenderer.invoke("pibuddy:diagnostics"),
   resourceMonitor: () => ipcRenderer.invoke("pibuddy:resource-monitor"),
   writeClipboard: (text: string) => ipcRenderer.invoke("pibuddy:clipboard:write", text),
+  onFsChanged: (callback: (payload: { workspace: string }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { workspace: string }) => callback(payload);
+    ipcRenderer.on("pibuddy:fs:changed", listener);
+    return () => ipcRenderer.removeListener("pibuddy:fs:changed", listener);
+  },
+  onTerminalData: (callback: (payload: { id: string; data: string }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { id: string; data: string }) => callback(payload);
+    ipcRenderer.on("pibuddy:terminal:data", listener);
+    return () => ipcRenderer.removeListener("pibuddy:terminal:data", listener);
+  },
+  onTerminalExit: (callback: (payload: { id: string; exitCode: number; signal?: number }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { id: string; exitCode: number; signal?: number }) =>
+      callback(payload);
+    ipcRenderer.on("pibuddy:terminal:exit", listener);
+    return () => ipcRenderer.removeListener("pibuddy:terminal:exit", listener);
+  },
+  onBrowserOpenTab: (callback: (payload: { url: string }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { url: string }) => callback(payload);
+    ipcRenderer.on("pibuddy:browser:open-tab", listener);
+    return () => ipcRenderer.removeListener("pibuddy:browser:open-tab", listener);
+  },
+  onBrowserFindResult: (
+    callback: (payload: {
+      webContentsId: number;
+      requestId: number;
+      activeMatchOrdinal: number;
+      matches: number;
+      finalUpdate: boolean;
+    }) => void,
+  ) => {
+    const listener = (
+      _event: IpcRendererEvent,
+      payload: { webContentsId: number; requestId: number; activeMatchOrdinal: number; matches: number; finalUpdate: boolean },
+    ) => callback(payload);
+    ipcRenderer.on("pibuddy:browser:find-result", listener);
+    return () => ipcRenderer.removeListener("pibuddy:browser:find-result", listener);
+  },
+  onBrowserNotice: (callback: (payload: { kind: "download-blocked" | "info"; message: string }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { kind: "download-blocked" | "info"; message: string }) =>
+      callback(payload);
+    ipcRenderer.on("pibuddy:browser:notice", listener);
+    return () => ipcRenderer.removeListener("pibuddy:browser:notice", listener);
+  },
   onFrame: (callback: (payload: { workspace: string; frame: Record<string, unknown> }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { workspace: string; frame: Record<string, unknown> }) =>
       callback(payload);

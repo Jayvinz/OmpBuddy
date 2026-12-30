@@ -10,9 +10,16 @@ import type {
   SaveCapabilityInput,
   ToggleCapabilityInput,
   DiagnosticsReport,
+  BrowserFindResultEvent,
+  BrowserNoticeEvent,
+  BrowserOpenTabEvent,
   EditCommand,
+  FsListResult,
+  FsReadResult,
+  GitChangesInfo,
   GitDirtyAction,
   GitDirtyInfo,
+  GitFileDiff,
   GitInfo,
   OmpSettingChange,
   OmpSettingsSnapshot,
@@ -24,6 +31,9 @@ import type {
   SessionSubagentTranscript,
   SessionWorktreeMeta,
   Settings,
+  TerminalCreateResult,
+  TerminalDataEvent,
+  TerminalExitEvent,
   WorktreeCleanupCriteria,
   WorktreeCleanupPreview,
   WorktreeCleanupResult,
@@ -79,6 +89,35 @@ export interface PiBuddyApi {
     criteria: WorktreeCleanupCriteria,
     selectedPaths: string[],
   ): Promise<IpcResult<WorktreeCleanupResult>>;
+  fsList(workspace: string, relPath: string): Promise<IpcResult<FsListResult>>;
+  fsRead(workspace: string, relPath: string): Promise<IpcResult<FsReadResult>>;
+  fsReveal(workspace: string, relPath: string): Promise<IpcResult<null>>;
+  fsWatchStart(workspace: string): Promise<IpcResult<boolean>>;
+  fsWatchStop(workspace: string): Promise<IpcResult<null>>;
+  gitChanges(workspace: string): Promise<IpcResult<GitChangesInfo>>;
+  gitFileDiff(workspace: string, filePath: string, staged?: boolean): Promise<IpcResult<GitFileDiff>>;
+  gitStage(workspace: string, paths: string[]): Promise<IpcResult<GitChangesInfo>>;
+  gitUnstage(workspace: string, paths: string[]): Promise<IpcResult<GitChangesInfo>>;
+  gitDiscard(workspace: string, filePath: string): Promise<IpcResult<GitChangesInfo>>;
+  gitRestore(workspace: string, filePath: string): Promise<IpcResult<GitChangesInfo>>;
+  gitDelete(workspace: string, filePath: string): Promise<IpcResult<GitChangesInfo>>;
+  gitCommit(workspace: string, paths: string[], message: string): Promise<IpcResult<GitChangesInfo>>;
+  gitPush(workspace: string): Promise<IpcResult<string>>;
+  terminalCreate(workspace: string, cols: number, rows: number): Promise<IpcResult<TerminalCreateResult>>;
+  terminalWrite(id: string, data: string): Promise<IpcResult<null>>;
+  terminalResize(id: string, cols: number, rows: number): Promise<IpcResult<null>>;
+  terminalBuffer(id: string): Promise<IpcResult<string>>;
+  terminalKill(id: string): Promise<IpcResult<null>>;
+  browserClearData(): Promise<IpcResult<null>>;
+  browserFind(
+    webContentsId: number,
+    text: string,
+    options?: { forward?: boolean; findNext?: boolean; matchCase?: boolean },
+  ): Promise<IpcResult<number>>;
+  browserStopFind(webContentsId: number): Promise<IpcResult<null>>;
+  browserZoom(webContentsId: number, factor: number): Promise<IpcResult<null>>;
+  browserCapture(webContentsId: number): Promise<IpcResult<null>>;
+  readClipboard(): Promise<IpcResult<string>>;
   setSessionStatus(sessionId: string, status: SessionStatus, reason?: string): Promise<IpcResult<null>>;
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
@@ -108,6 +147,12 @@ export interface PiBuddyApi {
   onFrame(callback: (payload: FramePayload) => void): () => void;
   onKernelExit(callback: (payload: KernelExitPayload) => void): () => void;
   onCapabilitiesChanged(callback: () => void): () => void;
+  onFsChanged(callback: (payload: { workspace: string }) => void): () => void;
+  onTerminalData(callback: (payload: TerminalDataEvent) => void): () => void;
+  onTerminalExit(callback: (payload: TerminalExitEvent) => void): () => void;
+  onBrowserOpenTab(callback: (payload: BrowserOpenTabEvent) => void): () => void;
+  onBrowserFindResult(callback: (payload: BrowserFindResultEvent) => void): () => void;
+  onBrowserNotice(callback: (payload: BrowserNoticeEvent) => void): () => void;
 }
 
 declare global {

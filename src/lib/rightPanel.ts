@@ -1,0 +1,221 @@
+import type { BtwRecord, BtwStatus, BtwTurn } from "../types";
+import { isRecord } from "./messages";
+
+export type RightTab =
+  | { id: string; kind: "newTab" }
+  | { id: string; kind: "files"; expanded: string[] }
+  | { id: string; kind: "changes"; selectedPath?: string }
+  | { id: string; kind: "file"; path: string }
+  | { id: string; kind: "browser"; url: string; title?: string }
+  | { id: string; kind: "terminal"; termId: string; title: string }
+  | { id: string; kind: "tempChat"; recordId: string | null; sessionId: string; title: string };
+
+export const RIGHT_PANEL_DEFAULT_WIDTH = 480;
+export const RIGHT_PANEL_MIN_WIDTH = 340;
+export const RIGHT_PANEL_MAX_WIDTH = 900;
+const STORAGE_PREFIX = "pibuddy:rightPanel:v1:";
+
+export function clampPanelWidth(width: number): number {
+  if (!Number.isFinite(width)) return RIGHT_PANEL_DEFAULT_WIDTH;
+  const viewportMax = typeof window !== "undefined" ? Math.max(RIGHT_PANEL_MIN_WIDTH, window.innerWidth - 360) : RIGHT_PANEL_MAX_WIDTH;
+  return Math.max(RIGHT_PANEL_MIN_WIDTH, Math.min(Math.min(RIGHT_PANEL_MAX_WIDTH, viewportMax), Math.round(width)));
+}
+
+export function createTabId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `t-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function panelStorageKey(workspace: string): string {
+  return `${STORAGE_PREFIX}${workspace.replace(/\\/g, "/").toLowerCase()}`;
+}
+
+function parseTab(raw: unknown): RightTab | null {
+  if (!isRecord(raw) || typeof raw.id !== "string") return null;
+  switch (raw.kind) {
+    case "newTab":
+      return { id: raw.id, kind: "newTab" };
+    case "files":
+      return {
+        id: raw.id,
+        kind: "files",
+        expanded: Array.isArray(raw.expanded) ? raw.expanded.filter((item): item is string => typeof item === "string") : [],
+      };
+    case "changes":
+      return {
+        id: raw.id,
+        kind: "changes",
+        ...(typeof raw.selectedPath === "string" ? { selectedPath: raw.selectedPath } : {}),
+      };
+    case "file":
+      return typeof raw.path === "string" ? { id: raw.id, kind: "file", path: raw.path } : null;
+    case "browser":
+      return {
+        id: raw.id,
+        kind: "browser",
+        url: typeof raw.url === "string" ? raw.url : "about:blank",
+        ...(typeof raw.title === "string" ? { title: raw.title } : {}),
+      };
+    case "tempChat":
+      return {
+        id: raw.id,
+        kind: "tempChat",
+        recordId: typeof raw.recordId === "string" ? raw.recordId : null,
+        sessionId: typeof raw.sessionId === "string" ? raw.sessionId : "",
+        title: typeof raw.title === "string" ? raw.title : "临时对话",
+      };
+    case "terminal":
+      // Terminal processes are not restored across reloads.
+      return null;
+    default:
+      return null;
+  }
+}
+
+export function loadPanelState(workspace: string): { tabs: RightTab[]; activeTabId: string | null } {
+  if (!workspace) return { tabs: [], activeTabId: null };
+  try {
+    const raw = window.localStorage.getItem(panelStorageKey(workspace));
+    if (!raw) return { tabs: [], activeTabId: null };
+    const parsed = JSON.parse(raw) as unknown;
+    if (!isRecord(parsed)) return { tabs: [], activeTabId: null };
+    const tabs = Array.isArray(parsed.tabs)
+      ? parsed.tabs.map(parseTab).filter((tab): tab is RightTab => tab !== null)
+      : [];
+    const activeTabId =
+      typeof parsed.activeTabId === "string" && tabs.some((tab) => tab.id === parsed.activeTabId)
+        ? parsed.activeTabId
+        : tabs[0]?.id ?? null;
+    return { tabs, activeTabId };
+  } catch {
+    return { tabs: [], activeTabId: null };
+  }
+}
+
+export function savePanelState(workspace: string, tabs: RightTab[], activeTabId: string | null): void {
+  if (!workspace) return;
+  try {
+    const persisted = tabs.filter((tab) => tab.kind !== "terminal");
+    window.localStorage.setItem(panelStorageKey(workspace), JSON.stringify({ tabs: persisted, activeTabId }));
+  } catch {
+    /* localStorage may be unavailable or full */
+  }
+}
+
+export function tabLabel(tab: RightTab): string {
+  switch (tab.kind) {
+    case "newTab":
+      return "新标签页";
+    case "files":
+      return "工作空间";
+    case "changes":
+      return "文件变更";
+    case "file":
+      return tab.path.split("/").pop() || tab.path;
+    case "browser":
+      return tab.title || "新标签页";
+    case "terminal":
+      return tab.title || "终端";
+    case "tempChat":
+      return tab.title || "临时对话";
+  }
+}
+
+export function tabIconKind(tab: RightTab): string {
+  switch (tab.kind) {
+    case "newTab":
+      return "newTab";
+    case "files":
+      return "files";
+    case "changes":
+      return "changes";
+    case "file":
+      return "file";
+    case "browser":
+      return "browser";
+    case "terminal":
+      return "terminal";
+    case "tempChat":
+      return "tempChat";
+  }
+}
+
+function isBtwStatus(value: unknown): value is BtwStatus {
+  return value === "running" || value === "complete" || value === "cancelled" || value === "error";
+}
+
+function parseBtwTurn(raw: unknown): BtwTurn | null {
+  if (!isRecord(raw)) return null;
+  if (typeof raw.question !== "string" || typeof raw.answer !== "string" || !isBtwStatus(raw.status)) return null;
+  return {
+    question: raw.question,
+    answer: raw.answer,
+    status: raw.status,
+    createdAt: typeof raw.createdAt === "number" ? raw.createdAt : 0,
+    updatedAt: typeof raw.updatedAt === "number" ? raw.updatedAt : 0,
+    ...(typeof raw.error === "string" ? { error: raw.error } : {}),
+  };
+}
+
+export function parseBtwRecord(raw: unknown): BtwRecord | null {
+  const base = parseBtwTurn(raw);
+  if (!base || !isRecord(raw) || typeof raw.id !== "string") return null;
+  const followUps = Array.isArray(raw.followUps)
+    ? raw.followUps.map(parseBtwTurn).filter((turn): turn is BtwTurn => turn !== null)
+    : undefined;
+  return {
+    ...base,
+    id: raw.id,
+    ...(typeof raw.leafId === "string" || raw.leafId === null ? { leafId: raw.leafId as string | null } : {}),
+    ...(followUps && followUps.length > 0 ? { followUps } : {}),
+  };
+}
+
+export function btwTurns(record: BtwRecord): BtwTurn[] {
+  return [record, ...(record.followUps ?? [])];
+}
+
+function latestBtwTurn(record: BtwRecord): BtwTurn {
+  const followUps = record.followUps;
+  return followUps && followUps.length > 0 ? followUps[followUps.length - 1] : record;
+}
+
+export function applyBtwDelta(record: BtwRecord | null, recordId: string, delta: string): BtwRecord | null {
+  if (!record || record.id !== recordId || !delta) return record;
+  const followUps = record.followUps;
+  if (followUps && followUps.length > 0) {
+    const last = followUps[followUps.length - 1];
+    return {
+      ...record,
+      status: last.status,
+      updatedAt: Date.now(),
+      followUps: [...followUps.slice(0, -1), { ...last, answer: last.answer + delta, status: "running", updatedAt: Date.now() }],
+    };
+  }
+  return { ...record, answer: record.answer + delta, status: "running", updatedAt: Date.now() };
+}
+
+/** Keep the richer snapshot when a command response and a streaming frame race. */
+export function mergeBtwRecord(current: BtwRecord | null, incoming: BtwRecord): BtwRecord {
+  if (!current || current.id !== incoming.id) return incoming;
+  const currentTurns = btwTurns(current);
+  const incomingTurns = btwTurns(incoming);
+  if (incomingTurns.length < currentTurns.length) return current;
+  if (incomingTurns.length === currentTurns.length) {
+    const currentLast = latestBtwTurn(current);
+    const incomingLast = latestBtwTurn(incoming);
+    if (incomingLast.answer.length < currentLast.answer.length && incomingLast.status === "running") {
+      return { ...incoming, followUps: current.followUps ?? incoming.followUps };
+    }
+  }
+  return incoming;
+}
+
+export function openBtwRecordFromHistory(records: unknown, recordId: string): BtwRecord | null {
+  if (!Array.isArray(records)) return null;
+  for (const raw of records) {
+    const record = parseBtwRecord(raw);
+    if (record && record.id === recordId) return record;
+  }
+  return null;
+}
