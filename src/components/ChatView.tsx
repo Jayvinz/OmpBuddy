@@ -66,6 +66,7 @@ interface ChatViewProps {
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
   onSuggestion: (text: string) => void;
+  chatSearchSeed?: { keyword: string; nonce: number } | null;
   subagentDock?: ReactNode;
   subagentPanel?: ReactNode;
   children?: ReactNode;
@@ -597,6 +598,7 @@ export function ChatView({
   onRetryKernel,
   onOpenSettings,
   onSuggestion,
+  chatSearchSeed,
   subagentDock,
   subagentPanel,
   children,
@@ -684,6 +686,7 @@ export function ChatView({
             sessionKey={sessionMeta.id || sessionMeta.file || ""}
             containerRef={searchRootRef}
             scrollRef={scrollRef}
+            seed={chatSearchSeed}
             onNavigate={handleSearchNavigate}
             onToast={onToast}
           />

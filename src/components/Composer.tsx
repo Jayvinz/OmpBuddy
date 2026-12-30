@@ -4,6 +4,7 @@ import type {
   ApprovalMode,
   CapabilitySnapshot,
   ContextUsage,
+  ContextUsageDetails,
   DraftAttachment,
   ImageContentInput,
   InputAttachment,
@@ -13,6 +14,7 @@ import type {
   SlashCommand,
   Toast,
 } from "../types";
+import { ContextUsageControl } from "./ContextUsage";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
@@ -34,6 +36,7 @@ interface ComposerProps {
   askMode: boolean;
   onToggleAsk: (enabled: boolean) => void;
   contextUsage?: ContextUsage;
+  onLoadContextUsage?: () => Promise<ContextUsageDetails | null>;
   queryModels: () => Promise<ModelPickerResult>;
   onSelectModel: (row: PickerRow) => Promise<void>;
   onOpenSettings: (section?: string) => void;
@@ -43,46 +46,6 @@ interface ComposerProps {
 }
 
 type Attachment = DraftAttachment;
-
-function formatTokenCount(count: number): string {
-  return count >= 1000 ? `${(count / 1000).toFixed(1)}K` : String(count);
-}
-
-function ContextRing({ usage }: { usage: ContextUsage }) {
-  const { tokens, contextWindow } = usage;
-  if (typeof tokens !== "number" || tokens < 0 || typeof contextWindow !== "number" || contextWindow <= 0) return null;
-  const percent =
-    typeof usage.percent === "number" && Number.isFinite(usage.percent)
-      ? usage.percent
-      : (tokens / contextWindow) * 100;
-  const clamped = Math.min(100, Math.max(0, percent));
-  const size = 16;
-  const stroke = 2;
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (clamped / 100) * circumference;
-  const title = `${percent.toFixed(1)}% · ${formatTokenCount(tokens)} / ${formatTokenCount(contextWindow)} 上下文已使用`;
-  return (
-    <span className="composer-ring" title={title}>
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="rgba(0, 0, 0, 0.2)" strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          stroke="rgba(0, 0, 0, 0.7)"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          className="composer-ring-progress"
-        />
-      </svg>
-    </span>
-  );
-}
 
 function readFileAsBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -113,6 +76,7 @@ export function Composer({
   askMode,
   onToggleAsk,
   contextUsage,
+  onLoadContextUsage,
   queryModels,
   onSelectModel,
   onOpenSettings,
@@ -334,7 +298,13 @@ export function Composer({
             <PermissionControl approvalMode={approvalMode} onChange={onApprovalChange} onToast={onToast} />
           </div>
           <div className="composer-right">
-            {contextUsage && <ContextRing usage={contextUsage} />}
+            {contextUsage && (
+              <ContextUsageControl
+                usage={contextUsage}
+                running={running}
+                onLoadDetails={onLoadContextUsage}
+              />
+            )}
             {(busy || running) && <Loader2 size={15} className="spin composer-spinner" />}
             <button
               type="button"

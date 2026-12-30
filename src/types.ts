@@ -25,6 +25,79 @@ export interface SessionFilterState {
   date: SessionFilterDate | null;
 }
 
+export type SearchCategory = "task" | "group" | "file" | "capability";
+export type SearchMatchLevel = 1 | 2 | 3 | 4 | 5 | 6;
+export type SearchHighlightRange = [number, number];
+
+export interface SearchAnchor {
+  sessionId?: string;
+  sessionFile?: string;
+  cwd?: string;
+  groupCwd?: string;
+  messageId?: string;
+  matchKeyword?: string;
+  workspace?: string;
+  path?: string;
+  capabilityKind?: "skill" | "expert" | "connector";
+  name?: string;
+}
+
+export interface SearchMeta {
+  updatedAt?: number;
+  status?: string;
+  workspace?: string;
+  groupCwd?: string;
+  taskCount?: number;
+}
+
+export interface SearchResult {
+  category: SearchCategory;
+  id: string;
+  title: string;
+  summary?: string;
+  matchLevel: SearchMatchLevel;
+  score: number;
+  titleHighlights?: SearchHighlightRange[];
+  summaryHighlights?: SearchHighlightRange[];
+  anchor: SearchAnchor;
+  meta?: SearchMeta;
+}
+
+export interface SearchGroup {
+  category: SearchCategory;
+  total: number;
+  items: SearchResult[];
+  hasMore: boolean;
+  displayTotalFloor?: number;
+}
+
+export interface SearchResponse {
+  groups: SearchGroup[];
+  bestMatch?: SearchResult;
+}
+
+export interface SearchRequest {
+  keyword: string;
+  category?: SearchCategory;
+  limit?: number;
+  currentSessionId?: string;
+  currentWorkspace?: string;
+}
+
+export interface SearchVisitInput {
+  category: SearchCategory;
+  id: string;
+  title: string;
+  summary?: string;
+  anchor?: SearchAnchor;
+  meta?: SearchMeta;
+}
+
+export interface SearchVisit extends SearchVisitInput {
+  visitedAt: number;
+  visitCount?: number;
+}
+
 export interface SessionWorktreeInfo {
   path: string;
   branch: string;
@@ -655,6 +728,29 @@ export interface ContextUsage {
   [key: string]: unknown;
 }
 
+export interface ContextUsageByCategory {
+  systemPrompt: number;
+  tools: number;
+  conversation: number;
+  mcp: number;
+  skills: number;
+  version: 1;
+}
+
+export interface ContextUsageDetails {
+  tokens: number;
+  contextWindow: number;
+  byCategory: ContextUsageByCategory;
+}
+
+export interface KernelToolDump {
+  name?: string;
+  description?: string;
+  parameters?: unknown;
+  examples?: unknown;
+  [key: string]: unknown;
+}
+
 export interface BackgroundJob {
   id: string;
   label: string;
@@ -684,6 +780,8 @@ export interface KernelState {
   sessionId?: string;
   sessionName?: string;
   contextUsage?: ContextUsage;
+  systemPrompt?: string[];
+  dumpTools?: KernelToolDump[];
   todoPhases?: TodoPhase[];
   queuedMessages?: { steering: string[]; followUp: string[] };
   planModeEnabled?: boolean;

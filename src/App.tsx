@@ -10,6 +10,7 @@ import { api, unwrap } from "./bridge";
 import { ChatView } from "./components/ChatView";
 import { Composer } from "./components/Composer";
 import { ExtensionDialog } from "./components/ExtensionDialog";
+import { GlobalSearch } from "./components/GlobalSearch";
 import { GroupDialog } from "./components/GroupDialog";
 import { NewTaskView } from "./components/NewTaskView";
 import { SettingsModal, isSettingsSection, type SettingsSection } from "./components/SettingsModal";
@@ -23,6 +24,7 @@ import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./comp
 import { SessionsView } from "./components/Views";
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
+import { buildContextUsageDetails } from "./lib/contextUsage";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import {
@@ -40,9 +42,11 @@ import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } f
 import type {
   AppInfo,
   ApprovalMode,
+  CapabilityKind,
   CapabilityMutationResult,
   CapabilitySnapshot,
   BackgroundJob,
+  ContextUsageDetails,
   DraftAttachment,
   ExtensionUiRequest,
   ImageContentInput,
@@ -56,6 +60,7 @@ import type {
   OmpSettingsSnapshot,
   PickerRow,
   RawMessage,
+  SearchResult,
   SessionFilterState,
   SessionInfo,
   SessionStatus,
@@ -243,8 +248,16 @@ export default function App() {
     return Number.isFinite(saved) ? clampSidebarWidth(saved) : SIDEBAR_EXPANDED_WIDTH;
   });
   const [sidebarResizing, setSidebarResizing] = useState(false);
-  const [sidebarSearch, setSidebarSearch] = useState(false);
+  const [sidebarExpandToken, setSidebarExpandToken] = useState<{ workspace: string; nonce: number } | null>(null);
   const [sessionFilter, setSessionFilter] = useState<SessionFilterState>({ status: null, date: null });
+  const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
+  const [chatSearchSeed, setChatSearchSeed] = useState<{ keyword: string; nonce: number } | null>(null);
+  const [rightPanelOpenFileRequest, setRightPanelOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [capabilityFocusRequest, setCapabilityFocusRequest] = useState<{
+    kind: CapabilityKind;
+    name: string;
+    nonce: number;
+  } | null>(null);
   const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
   const [showInspector, setShowInspector] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(() => window.localStorage.getItem("pibuddy:rightPanelOpen") === "1");
@@ -403,6 +416,27 @@ export default function App() {
   const cmd = useCallback(async (ws: string, command: Record<string, unknown>): Promise<unknown> => {
     return unwrap(api.kernelCommand(ws, command));
   }, []);
+
+  const loadContextUsageDetails = useCallback(async (): Promise<ContextUsageDetails | null> => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    if (!ws) return null;
+    const seq = switchSeqRef.current;
+    const [stData, msgData] = await Promise.all([
+      cmd(ws, { type: "get_state" }),
+      cmd(ws, { type: "get_messages" }),
+    ]);
+    if (seq !== switchSeqRef.current) return null;
+    const st = parseState(stData);
+    if (!st?.contextUsage) return null;
+    const messages = isRecord(msgData) && Array.isArray(msgData.messages) ? msgData.messages : [];
+    return buildContextUsageDetails({
+      systemPrompt: st.systemPrompt,
+      tools: st.dumpTools,
+      messages,
+      tokens: st.contextUsage.tokens,
+      contextWindow: st.contextUsage.contextWindow,
+    });
+  }, [cmd]);
 
   const commitSubagents = useCallback((next: Record<string, SubagentEntry>) => {
     subagentsRef.current = next;
@@ -2312,14 +2346,8 @@ export default function App() {
     [sidebarWidth],
   );
 
-  const openSearch = useCallback(() => {
-    setSidebarVisible(true);
-    setSidebarSearch(true);
-    requestAnimationFrame(() => {
-      const input = document.querySelector<HTMLInputElement>(".sidebar-search input");
-      input?.focus();
-      input?.select();
-    });
+  const openGlobalSearch = useCallback(() => {
+    setGlobalSearchOpen(true);
   }, []);
 
   useEffect(() => {
@@ -2328,7 +2356,7 @@ export default function App() {
       const key = event.key.toLowerCase();
       if (key === "k") {
         event.preventDefault();
-        openSearch();
+        openGlobalSearch();
       } else if (key === "b") {
         event.preventDefault();
         setSidebarVisible((visible) => !visible);
@@ -2342,7 +2370,7 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [openSearch, openSettings]);
+  }, [openGlobalSearch, openSettings]);
 
   const handleInsertCommand = useCallback((command: string) => {
     const goesToNewTask = messagesRef.current.length === 0 && !running && !loadingSession;
@@ -2464,6 +2492,65 @@ export default function App() {
       : current.workspace || activeWorkspace || "";
   const panelSessionId = view === "chat" && !isNewTaskView ? current.id ?? null : null;
 
+  const handleGlobalSearchOpenResult = useCallback(
+    async (result: SearchResult) => {
+      if (result.category === "task") {
+        const sessionId = result.anchor.sessionId ?? result.id;
+        let session = sessions.find((item) => item.id === sessionId);
+        if (!session) {
+          try {
+            const list = await unwrap(api.listSessions());
+            setSessions(list);
+            session = list.find((item) => item.id === sessionId);
+          } catch {
+            /* fall through to error toast */
+          }
+        }
+        if (!session) {
+          pushToast("error", "会话不存在或已被删除", "打开失败");
+          return;
+        }
+        setChatSearchSeed(null);
+        await openSession(session);
+        if (currentRef.current.id === session.id && result.anchor.matchKeyword) {
+          setChatSearchSeed({ keyword: result.anchor.matchKeyword, nonce: Date.now() });
+        }
+        return;
+      }
+      if (result.category === "group") {
+        const workspace = result.anchor.workspace ?? result.id;
+        setSidebarVisible(true);
+        handleSelectWorkspace(workspace);
+        setSidebarExpandToken({ workspace, nonce: Date.now() });
+        return;
+      }
+      if (result.category === "file") {
+        const workspace = result.anchor.workspace ?? "";
+        const relPath = result.anchor.path ?? "";
+        if (!workspace || !relPath) return;
+        if (!samePath(workspace, panelWorkspace)) {
+          pushToast("info", "请在对应工作区中打开该文件", "打开文件");
+          return;
+        }
+        if (view !== "chat") setView("chat");
+        setRightPanelOpen(true);
+        window.localStorage.setItem("pibuddy:rightPanelOpen", "1");
+        setRightPanelOpenFileRequest({ path: relPath, nonce: Date.now() });
+        return;
+      }
+      if (result.category === "capability") {
+        const kind = result.anchor.capabilityKind;
+        const name = result.anchor.name;
+        if (!kind || !name) return;
+        setCapabilitiesTab(kind === "skill" ? "skills" : kind === "expert" ? "experts" : "connectors");
+        setCapabilityFocusRequest({ kind, name, nonce: Date.now() });
+        setView("skills");
+        void refreshCapabilities();
+      }
+    },
+    [sessions, openSession, pushToast, handleSelectWorkspace, panelWorkspace, view, refreshCapabilities],
+  );
+
   return (
     <div className="app" style={{ "--wb-sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
       <TitleBar
@@ -2472,7 +2559,7 @@ export default function App() {
         logsDir={appInfo?.logsDir ?? ""}
         onToggleSidebar={() => setSidebarVisible((v) => !v)}
         onNewTask={() => startNewTask()}
-        onOpenSearch={openSearch}
+        onOpenSearch={openGlobalSearch}
         onOpenAbout={() => openSettings("about")}
         onOpenSettings={() => openSettings("general")}
         onOpenDiagnostics={() => setTopbarDialog("diagnostics")}
@@ -2492,9 +2579,8 @@ export default function App() {
             view={view}
             isNewTask={isNewTaskView}
             running={running}
-            searchOpen={sidebarSearch}
             filter={sessionFilter}
-            onCloseSearch={() => setSidebarSearch(false)}
+            expandWorkspaceToken={sidebarExpandToken}
             onNewTask={(ws) => startNewTask(ws)}
             onOpenSession={(info) => void openSession(info)}
             onAddWorkspace={() => void handleAddWorkspace()}
@@ -2600,6 +2686,7 @@ export default function App() {
                 onOpenImagePath={openImagePathInPanel}
                 onToggleInspector={toggleInspector}
                 onToast={pushToast}
+                chatSearchSeed={chatSearchSeed}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
                 onSuggestion={handleSuggestion}
@@ -2645,6 +2732,7 @@ export default function App() {
                   askMode={kernelState?.planModeEnabled === true}
                   onToggleAsk={(enabled) => void handleSessionToggleAsk(enabled)}
                   contextUsage={kernelState?.contextUsage}
+                  onLoadContextUsage={loadContextUsageDetails}
                   queryModels={queryModels}
                   onSelectModel={selectModel}
                   onOpenSettings={openSettings}
@@ -2665,6 +2753,7 @@ export default function App() {
               loading={capabilitiesLoading}
               error={capabilitiesError}
               focusTab={capabilitiesTab}
+              focusRequest={capabilityFocusRequest}
               onFocusTab={setCapabilitiesTab}
               onRefresh={refreshCapabilities}
               onMutation={onCapabilityMutation}
@@ -2695,11 +2784,20 @@ export default function App() {
           kernelReady={kernelStatus === "ready" && !loadingSession}
           fsRevision={fsRevision}
           imageRequest={panelImageRequest}
+          openFileRequest={rightPanelOpenFileRequest}
           onClose={closeRightPanel}
           onWidthChange={updateRightPanelWidth}
           onToast={pushToast}
         />
       </div>
+
+      <GlobalSearch
+        open={globalSearchOpen}
+        onClose={() => setGlobalSearchOpen(false)}
+        currentWorkspace={panelWorkspace}
+        currentSessionId={panelSessionId ?? undefined}
+        onOpenResult={handleGlobalSearchOpenResult}
+      />
 
       {settingsOpen && (
         <SettingsModal

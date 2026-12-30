@@ -42,6 +42,7 @@ import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
 import { isModelConfigStartupFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
+import { SearchService } from "./search";
 import {
   deleteSession,
   isSessionStatus,
@@ -111,6 +112,7 @@ function resolveDevUrl(): string | undefined {
 
 let store: SettingsStore;
 let statusStore: SessionStatusStore;
+let searchService: SearchService | null = null;
 let mainWindow: BrowserWindow | null = null;
 const kernels = new Map<string, OmpKernel>();
 const kernelStarts = new Map<string, Promise<void>>();
@@ -254,6 +256,18 @@ function capabilityDeps(workspace?: string) {
     env: settings.env,
     paths: kernelPaths(),
   });
+}
+
+function getSearchService(): SearchService {
+  if (!searchService) {
+    searchService = new SearchService({
+      userDataDir: store.userDataDir,
+      getSettings: () => store.get(),
+      listSessions: () => listSessions(store.agentDir, store.userDataDir, (sessionId) => statusStore.get(sessionId)),
+      listCapabilities: (workspace) => listCapabilities(capabilityDeps(workspace)),
+    });
+  }
+  return searchService;
 }
 
 function ompCliCandidates(): string[] {
@@ -850,6 +864,40 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("pibuddy:search:query", async (_event, raw: unknown) => {
+    try {
+      return ok(await getSearchService().query(raw));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:search:recent", async () => {
+    try {
+      return ok(await getSearchService().recent());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:search:track-visit", async (_event, raw: unknown) => {
+    try {
+      await getSearchService().trackVisit(raw);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:search:clear-recent", async () => {
+    try {
+      await getSearchService().clearRecent();
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("pibuddy:sessions:list", async () => {
     try {
       const sessions = await listSessions(
@@ -870,6 +918,7 @@ function registerIpc(): void {
         if (typeof sessionId !== "string" || !sessionId.trim()) return fail("invalid session id");
         if (!isSessionStatus(status)) return fail("invalid session status");
         statusStore.set(sessionId.trim(), status, typeof reason === "string" ? reason : undefined);
+        searchService?.invalidate();
         return ok(null);
       } catch (err) {
         return fail(err);
@@ -879,7 +928,9 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:sessions:rename", async (_event, file: string, title: string) => {
     try {
-      return ok(await renameSession(store.agentDir, file, title));
+      const result = await renameSession(store.agentDir, file, title);
+      searchService?.invalidate();
+      return ok(result);
     } catch (err) {
       return fail(err);
     }
@@ -887,7 +938,9 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:sessions:delete", async (_event, file: string) => {
     try {
-      return ok(await deleteSession(store.agentDir, file, store.userDataDir));
+      const result = await deleteSession(store.agentDir, file, store.userDataDir);
+      searchService?.invalidate();
+      return ok(result);
     } catch (err) {
       return fail(err);
     }
@@ -935,6 +988,7 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:sessions:set-group", async (_event, sessionId: string, groupCwd: string | null) => {
     try {
       await setSessionGroup(store.userDataDir, String(sessionId ?? ""), groupCwd ? path.resolve(groupCwd) : null);
+      searchService?.invalidate();
       return ok(null);
     } catch (err) {
       return fail(err);
