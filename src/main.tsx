@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles/tokens.css";
 import "./styles/app.css";
+import "./styles/global-search.css";
 import "./styles/right-panel.css";
 
 const SCROLLBAR_VISIBLE_MS = 700;

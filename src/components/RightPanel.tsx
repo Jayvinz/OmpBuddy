@@ -31,6 +31,7 @@ interface RightPanelProps {
   sessionId: string | null;
   kernelReady: boolean;
   fsRevision: number;
+  openFileRequest?: { path: string; nonce: number } | null;
   onClose: () => void;
   onWidthChange: (width: number) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -63,6 +64,7 @@ interface PanelWorkspaceProps {
   sessionId: string | null;
   kernelReady: boolean;
   fsRevision: number;
+  openFileRequest?: { path: string; nonce: number } | null;
   onClose: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
@@ -75,6 +77,7 @@ function PanelWorkspace({
   sessionId,
   kernelReady,
   fsRevision,
+  openFileRequest,
   onClose,
   onToast,
 }: PanelWorkspaceProps) {
@@ -226,6 +229,14 @@ function PanelWorkspace({
     },
     [openResource],
   );
+
+  const handledOpenFileRequestRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active || !openFileRequest) return;
+    if (handledOpenFileRequestRef.current === openFileRequest.nonce) return;
+    handledOpenFileRequestRef.current = openFileRequest.nonce;
+    openFile(openFileRequest.path);
+  }, [active, openFileRequest, openFile]);
 
   const handleNewTabAction = useCallback(
     async (action: NewTabAction) => {
@@ -533,6 +544,7 @@ export function RightPanel({
   sessionId,
   kernelReady,
   fsRevision,
+  openFileRequest,
   onClose,
   onWidthChange,
   onToast,
@@ -597,6 +609,7 @@ export function RightPanel({
           sessionId={ws === workspace ? sessionId : null}
           kernelReady={ws === workspace ? kernelReady : false}
           fsRevision={ws === workspace ? fsRevision : 0}
+          openFileRequest={ws === workspace ? openFileRequest : null}
           onClose={onClose}
           onToast={onToast}
         />

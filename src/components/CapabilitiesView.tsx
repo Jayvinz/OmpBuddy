@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Bot,
@@ -36,6 +36,7 @@ interface CapabilitiesViewProps {
   loading: boolean;
   error: string;
   focusTab: CapabilityTab;
+  focusRequest?: { kind: CapabilityKind; name: string; nonce: number } | null;
   onFocusTab: (tab: CapabilityTab) => void;
   onRefresh: () => Promise<void> | void;
   onMutation: (result: CapabilityMutationResult) => Promise<void> | void;
@@ -154,6 +155,7 @@ export function CapabilitiesView({
   loading,
   error,
   focusTab,
+  focusRequest,
   onFocusTab,
   onRefresh,
   onMutation,
@@ -333,6 +335,17 @@ export function CapabilitiesView({
     },
     [workspace, handleFailure],
   );
+
+  const handledFocusRequestRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!focusRequest) return;
+    if (handledFocusRequestRef.current === focusRequest.nonce) return;
+    handledFocusRequestRef.current = focusRequest.nonce;
+    setTab(
+      focusRequest.kind === "skill" ? "skills" : focusRequest.kind === "expert" ? "experts" : "connectors",
+    );
+    void openDetail(focusRequest.kind, focusRequest.name);
+  }, [focusRequest, openDetail]);
 
   const openContentEditor = useCallback(
     async (kind: "skill" | "expert", mode: "create" | "edit", name?: string) => {

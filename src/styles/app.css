@@ -511,28 +511,6 @@ code,
   margin-left: 2px;
 }
 
-.sidebar-search {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 4px 2px;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(12, 90, 40, 0.1);
-  color: #5f7065;
-}
-
-.sidebar-search input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: 12.5px;
-}
-
 .sidebar-scroll {
   flex: 1;
   min-height: 0;
