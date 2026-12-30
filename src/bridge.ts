@@ -148,6 +148,7 @@ export interface PiBuddyApi {
   browserCapture(webContentsId: number): Promise<IpcResult<null>>;
   readClipboard(): Promise<IpcResult<string>>;
   setSessionStatus(sessionId: string, status: SessionStatus, reason?: string): Promise<IpcResult<null>>;
+  pickWorkspace(): Promise<IpcResult<{ canceled: boolean; folder?: string }>>;
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;

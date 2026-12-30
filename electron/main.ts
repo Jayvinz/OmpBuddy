@@ -1133,6 +1133,20 @@ function registerIpc(): void {
     },
   );
 
+  ipcMain.handle("pibuddy:workspaces:pick", async () => {
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: "选择默认工作区文件夹",
+        properties: ["openDirectory", "createDirectory"],
+      };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true });
+      return ok({ canceled: false, folder: path.resolve(result.filePaths[0]) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("pibuddy:workspaces:add", async () => {
     try {
       const options: Electron.OpenDialogOptions = {

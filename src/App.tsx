@@ -2647,6 +2647,25 @@ export default function App() {
         const saved = await unwrap(api.saveSettings(next));
         setSettings(saved);
         settingsRef.current = saved;
+        const defaultChanged =
+          !!prev && !!saved.defaultWorkspace && !samePath(prev.defaultWorkspace, saved.defaultWorkspace);
+        if (defaultChanged && saved.defaultWorkspace && samePath(activeWorkspaceRef.current, prev.defaultWorkspace)) {
+          const defaultWs = saved.defaultWorkspace;
+          setActiveWorkspace(defaultWs);
+          activeWorkspaceRef.current = defaultWs;
+          if (
+            isNewTaskViewRef.current &&
+            (!newTaskWorkspaceRef.current || samePath(newTaskWorkspaceRef.current, prev.defaultWorkspace))
+          ) {
+            setNewTaskWorkspace(defaultWs);
+            newTaskWorkspaceRef.current = defaultWs;
+            setCurrent((cur) => {
+              const next = { ...cur, workspace: defaultWs, groupWorkspace: defaultWs };
+              currentRef.current = next;
+              return next;
+            });
+          }
+        }
         if (willRestart) {
           setKernelStatus("idle");
           kernelStatusRef.current = "idle";
