@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { api } from "./bridge";
 import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/global-search.css";
@@ -25,6 +26,18 @@ document.addEventListener(
   },
   true,
 );
+
+// Native window controls paint above the page; hide them while a modal backdrop is up.
+const MODAL_SELECTOR = ".modal-overlay, .dialog-overlay";
+let modalOpen: boolean | null = null;
+const syncModalState = () => {
+  const open = document.querySelector(MODAL_SELECTOR) !== null;
+  if (open === modalOpen) return;
+  modalOpen = open;
+  void api.setModalOpen(open);
+};
+new MutationObserver(syncModalState).observe(document.body, { childList: true, subtree: true });
+syncModalState();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

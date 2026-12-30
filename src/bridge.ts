@@ -81,6 +81,10 @@ export interface PiBuddyApi {
     workspace: string,
     changes: OmpSettingChange[],
   ): Promise<IpcResult<{ snapshot: OmpSettingsSnapshot; settings: Settings }>>;
+  validateOmpSettings(
+    workspace: string,
+    changes: OmpSettingChange[],
+  ): Promise<IpcResult<null>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
   searchQuery(request: SearchRequest): Promise<IpcResult<SearchResponse>>;
   searchRecent(): Promise<IpcResult<SearchVisit[]>>;
@@ -148,9 +152,12 @@ export interface PiBuddyApi {
   browserCapture(webContentsId: number): Promise<IpcResult<null>>;
   readClipboard(): Promise<IpcResult<string>>;
   setSessionStatus(sessionId: string, status: SessionStatus, reason?: string): Promise<IpcResult<null>>;
+  pickWorkspace(): Promise<IpcResult<{ canceled: boolean; folder?: string }>>;
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
+  generateTaskDir(): Promise<IpcResult<{ path: string }>>;
+  discardTaskDir(target: string): Promise<IpcResult<null>>;
   pickFiles(): Promise<IpcResult<{ items: PickedFileItem[] }>>;
   captureScreen(): Promise<IpcResult<{ name: string; mimeType: string; data: string }>>;
   listCapabilities(workspace: string): Promise<IpcResult<CapabilitySnapshot>>;
@@ -169,6 +176,7 @@ export interface PiBuddyApi {
   openPath(target: string): Promise<IpcResult<null>>;
   openExternal(url: string): Promise<IpcResult<null>>;
   windowControl(action: "minimize" | "toggle-maximize" | "close" | "quit"): Promise<IpcResult<null>>;
+  setModalOpen(open: boolean): Promise<IpcResult<null>>;
   editCommand(command: EditCommand): Promise<IpcResult<null>>;
   diagnostics(): Promise<IpcResult<DiagnosticsReport>>;
   resourceMonitor(): Promise<IpcResult<ResourceSnapshot>>;

@@ -23,7 +23,6 @@ import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { CapabilitiesView, type CapabilityTab } from "./components/CapabilitiesView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
-import { SessionsView } from "./components/Views";
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { buildContextUsageDetails } from "./lib/contextUsage";
@@ -42,7 +41,14 @@ import {
   subagentInfoFromTranscript,
 } from "./lib/subagents";
 import { CliStartToken } from "./lib/cliStartToken";
-import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
+import {
+  groupLabel,
+  groupLabels,
+  normalizePath,
+  samePath,
+  shouldGenerateTaskDir,
+  validateGroupName,
+} from "./lib/workspaces";
 import type {
   AppInfo,
   ApprovalMode,
@@ -89,11 +95,12 @@ const SIDEBAR_COLLAPSE_THRESHOLD = 120;
 const SIDEBAR_EXPAND_THRESHOLD = 150;
 const CLI_START_CANCELED = "CLI 启动已取消";
 
-type NewTaskWorktreeResult =
+type NewTaskWorkspaceResult =
   | {
       ok: true;
       runWs: string;
       worktree?: SessionWorktreeInfo;
+      taskDir?: string;
       rollback: () => Promise<void>;
     }
   | { ok: false; kind: "warning" | "error"; message: string; title?: string };
@@ -937,10 +944,32 @@ export default function App() {
     window.setTimeout(() => disposingWorkspacesRef.current.delete(key), 3000);
   }, []);
 
-  const prepareNewTaskWorktree = useCallback(
-    async (groupWs: string, gitOptions?: NewTaskGitOptions): Promise<NewTaskWorktreeResult> => {
+  const prepareNewTaskWorkspace = useCallback(
+    async (groupWs: string, gitOptions?: NewTaskGitOptions): Promise<NewTaskWorkspaceResult> => {
       if (!gitOptions?.useWorktree) {
-        return { ok: true, runWs: groupWs, rollback: async () => undefined };
+        if (!shouldGenerateTaskDir(settingsRef.current, groupWs, false)) {
+          return { ok: true, runWs: groupWs, rollback: async () => undefined };
+        }
+        let created: string | undefined;
+        try {
+          const result = await unwrap(api.generateTaskDir());
+          created = result.path;
+          return {
+            ok: true,
+            runWs: result.path,
+            taskDir: result.path,
+            rollback: async () => {
+              if (!created) return;
+              const current = created;
+              created = undefined;
+              markDisposing(normalizePath(current));
+              await api.disposeKernel(current).catch(() => undefined);
+              await api.discardTaskDir(current).catch(() => undefined);
+            },
+          };
+        } catch (err) {
+          return { ok: false, kind: "error", title: "无法创建任务文件夹", message: errorText(err) };
+        }
       }
       if (!gitOptions.baseBranch) {
         return { ok: false, kind: "warning", message: "请选择 Worktree 的基础分支" };
@@ -2183,23 +2212,24 @@ export default function App() {
       const seq = ++switchSeqRef.current;
       modeBusyRef.current = false;
       setPendingModeSwitch(null);
-      const prepared = await prepareNewTaskWorktree(groupWs, gitOptions);
+      const prepared = await prepareNewTaskWorkspace(groupWs, gitOptions);
       if (!prepared.ok) {
         pushToast(prepared.kind, prepared.message, prepared.title);
         return false;
       }
       const runWs = prepared.runWs;
       const worktree = prepared.worktree;
-      const rollbackWorktree = prepared.rollback;
+      const taskDir = prepared.taskDir;
+      const rollbackPrepared = prepared.rollback;
       if (seq !== switchSeqRef.current) {
-        await rollbackWorktree();
+        await rollbackPrepared();
         return false;
       }
       await stopCli();
       markDisposing(normalizePath(runWs));
       await api.disposeKernel(runWs).catch(() => undefined);
       if (seq !== switchSeqRef.current) {
-        await rollbackWorktree();
+        await rollbackPrepared();
         return false;
       }
       const sessionId = randomSessionId();
@@ -2230,7 +2260,7 @@ export default function App() {
         });
         if (seq !== switchSeqRef.current) {
           if (cliRuntimeRef.current?.id === started.id) await stopCli();
-          await rollbackWorktree();
+          await rollbackPrepared();
           return false;
         }
         if (worktree) {
@@ -2242,6 +2272,8 @@ export default function App() {
               createdAt: Date.now(),
             }),
           );
+        } else if (taskDir) {
+          await unwrap(api.setSessionGroup(sessionId, groupWs));
         }
         await rememberSessionMode(sessionId, "cli");
         scheduleSessionsRefresh();
@@ -2260,14 +2292,14 @@ export default function App() {
           setCurrent(blank);
           currentRef.current = blank;
           setNewTaskActive(true);
-          await rollbackWorktree();
         }
+        await rollbackPrepared();
         return false;
       }
     },
     [
       markDisposing,
-      prepareNewTaskWorktree,
+      prepareNewTaskWorkspace,
       pushToast,
       rememberSessionMode,
       resetChatForCli,
@@ -2304,14 +2336,15 @@ export default function App() {
 
       const seq = ++switchSeqRef.current;
       let rollbackSessionFile: string | undefined;
-      const prepared = await prepareNewTaskWorktree(groupWs, gitOptions);
+      const prepared = await prepareNewTaskWorkspace(groupWs, gitOptions);
       if (!prepared.ok) {
         pushToast(prepared.kind, prepared.message, prepared.title);
         return false;
       }
       const runWs = prepared.runWs;
       const worktree = prepared.worktree;
-      const rollbackWorktree = prepared.rollback;
+      const taskDir = prepared.taskDir;
+      const rollbackPrepared = prepared.rollback;
       const rollbackNewTask = async () => {
         if (rollbackSessionFile) {
           try {
@@ -2320,7 +2353,7 @@ export default function App() {
             /* best-effort rollback */
           }
         }
-        await rollbackWorktree();
+        await rollbackPrepared();
       };
       const resetBlankSession = () => {
         const blank: CurrentSession = { workspace: groupWs, groupWorkspace: groupWs, title: "" };
@@ -2403,6 +2436,8 @@ export default function App() {
               createdAt: Date.now(),
             }),
           );
+        } else if (taskDir) {
+          await unwrap(api.setSessionGroup(st.sessionId, groupWs));
         }
         await applyThinkingDefault(runWs);
         if (newTaskAskRef.current) {
@@ -2430,7 +2465,7 @@ export default function App() {
       const message = `${text}${fileBlock}`.trim();
       const sent = await sendPromptTo(runWs, message || "请阅读附带的文件并说明内容。", images, { planning: planEnabled }, seq);
       if (!sent) {
-        if (worktree) await rollbackNewTask();
+        if (worktree || taskDir) await rollbackNewTask();
         resetBlankSession();
         return false;
       }
@@ -2443,7 +2478,7 @@ export default function App() {
       cmd,
       ensureKernel,
       handleNewTaskCliSend,
-      prepareNewTaskWorktree,
+      prepareNewTaskWorkspace,
       pushToast,
       refreshState,
       resetSubagents,
@@ -2741,6 +2776,25 @@ export default function App() {
         const saved = await unwrap(api.saveSettings(next));
         setSettings(saved);
         settingsRef.current = saved;
+        const defaultChanged =
+          !!prev && !!saved.defaultWorkspace && !samePath(prev.defaultWorkspace, saved.defaultWorkspace);
+        if (defaultChanged && saved.defaultWorkspace && samePath(activeWorkspaceRef.current, prev.defaultWorkspace)) {
+          const defaultWs = saved.defaultWorkspace;
+          setActiveWorkspace(defaultWs);
+          activeWorkspaceRef.current = defaultWs;
+          if (
+            isNewTaskViewRef.current &&
+            (!newTaskWorkspaceRef.current || samePath(newTaskWorkspaceRef.current, prev.defaultWorkspace))
+          ) {
+            setNewTaskWorkspace(defaultWs);
+            newTaskWorkspaceRef.current = defaultWs;
+            setCurrent((cur) => {
+              const next = { ...cur, workspace: defaultWs, groupWorkspace: defaultWs };
+              currentRef.current = next;
+              return next;
+            });
+          }
+        }
         if (willRestart) {
           setKernelStatus("idle");
           kernelStatusRef.current = "idle";
@@ -3399,7 +3453,7 @@ export default function App() {
                 settings={settings}
                 commands={commands}
                 kernelState={kernelState}
-                approvalMode={settings?.approvalMode ?? "yolo"}
+                approvalMode={settings?.approvalMode ?? "write"}
                 currentModel={chatModel}
                 defaultModelId={defaultModel}
                 modelLabel={newTaskModelLabel}
@@ -3426,7 +3480,6 @@ export default function App() {
                 onSelectModel={selectModel}
                 queryModels={queryModels}
                 onOpenSettings={openSettings}
-                onOpenLibrary={() => setView("sessions")}
                 onOpenCapabilities={(tab) => {
                   setCapabilitiesTab(tab);
                   setView("skills");
@@ -3532,7 +3585,7 @@ export default function App() {
                   model={chatModel}
                   commands={commands}
                   customProviderIds={customProviderIds}
-                  approvalMode={settings?.approvalMode ?? "yolo"}
+                  approvalMode={settings?.approvalMode ?? "write"}
                   onApprovalChange={changeApproval}
                   capabilities={capabilities}
                   askMode={kernelState?.planModeEnabled === true}
@@ -3542,7 +3595,6 @@ export default function App() {
                   queryModels={queryModels}
                   onSelectModel={selectModel}
                   onOpenSettings={openSettings}
-                  onOpenLibrary={() => setView("sessions")}
                   onOpenCapabilities={(tab) => {
                     setCapabilitiesTab(tab);
                     setView("skills");
@@ -3552,7 +3604,7 @@ export default function App() {
                 />
               </ChatView>
             )
-          ) : view === "skills" ? (
+          ) : (
             <CapabilitiesView
               workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
               snapshot={capabilities}
@@ -3570,14 +3622,6 @@ export default function App() {
                 )
               }
               onToast={pushToast}
-            />
-          ) : (
-            <SessionsView
-              sessions={sessions}
-              appInfo={appInfo}
-              onOpenPath={(p) => void api.openPath(p)}
-              onOpenSession={(info) => void openSession(info)}
-              onRefresh={() => void refreshSessions()}
             />
           )}
         </main>

@@ -12,7 +12,10 @@ export interface OmpModelsRunRequest {
   kind?: "chat" | "all";
   providers?: CustomProvider[];
   targetProvider?: string;
+  targetCredentialMode?: "key" | "env" | "command" | "none" | "oauth";
   timeoutMs?: number;
+  workspace?: string;
+  env?: Record<string, string>;
 }
 
 export interface OmpModelRow {
@@ -191,19 +194,32 @@ export function isModelConfigStartupFailure(message: string): boolean {
   );
 }
 
+/** Settings/models rollback restores settings.json + models.yml; config.yml failures are not fixed by it. */
+export function isRollbackableModelConfigFailure(message: string): boolean {
+  return /models\.yml|models-config|validateDeclaredModelsRoute|validateProviderFields|validateEndpointType/i.test(message);
+}
+
 /** Resolve a provider apiKey the same way omp's resolveConfigValue does for env-name values. */
 export function resolveProbeApiKey(
   apiKey: string | undefined,
   auth: string | undefined,
   env: Record<string, string | undefined>,
-): { key?: string; skipped?: boolean } {
+  credentialMode?: string,
+): { key?: string; skipped?: boolean; missingEnv?: string } {
   if (auth === "none") return {};
   const value = apiKey?.trim();
   if (!value) return {};
   if (value.startsWith("!")) return { skipped: true };
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(value)) {
+    if (credentialMode === "env") {
+      const fromEnv = env[value];
+      if (fromEnv && fromEnv.trim()) return { key: fromEnv.trim() };
+      return { missingEnv: value };
+    }
+    if (credentialMode === "key") return { key: value };
     const fromEnv = env[value];
     if (fromEnv && fromEnv.trim()) return { key: fromEnv.trim() };
+    return { key: value };
   }
   return { key: value };
 }
@@ -256,6 +272,7 @@ export async function probeProviderEndpoint(
   env: Record<string, string | undefined>,
   timeoutMs = 12_000,
   fetchImpl: typeof fetch = fetch,
+  credentialMode?: string,
 ): Promise<EndpointProbeResult> {
   const startedAt = Date.now();
   const baseUrl = provider.baseUrl?.trim() ?? "";
@@ -270,12 +287,20 @@ export async function probeProviderEndpoint(
   } catch {
     return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: `Base URL 格式不正确：${baseUrl}` };
   }
-  const resolved = resolveProbeApiKey(provider.apiKey, provider.auth, env);
+  const resolved = resolveProbeApiKey(provider.apiKey, provider.auth, env, credentialMode);
   if (resolved.skipped) {
     return {
       status: "skipped",
       latencyMs: 0,
       message: "命令型凭据（!command）不会在测试连接中执行，仅完成了配置校验",
+    };
+  }
+  if (resolved.missingEnv) {
+    return {
+      status: "failed",
+      latencyMs: 0,
+      errorKind: "auth",
+      message: `环境变量 ${resolved.missingEnv} 未设置或为空`,
     };
   }
   const headers: Record<string, string> = { ...(provider.headers ?? {}) };
@@ -510,7 +535,13 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
     if (mode === "test" && request.targetProvider && request.providers) {
       const target = request.providers.find((provider) => provider.id === request.targetProvider);
       if (target && !target.discovery) {
-        const probe = await probeProviderEndpoint(target, env as Record<string, string | undefined>, Math.min(timeoutMs, 12_000));
+        const probe = await probeProviderEndpoint(
+          target,
+          env as Record<string, string | undefined>,
+          Math.min(timeoutMs, 12_000),
+          fetch,
+          request.targetCredentialMode,
+        );
         const warningText = probe.message ? sanitizeModelText(probe.message, secrets) : undefined;
         if (probe.status === "failed") {
           return {

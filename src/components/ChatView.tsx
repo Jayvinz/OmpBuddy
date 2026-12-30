@@ -24,6 +24,7 @@ import type {
   ToolRunState,
   UiMessage,
 } from "../types";
+import { samePath } from "../lib/workspaces";
 import {
   collectToolResults,
   describeToolCall,
@@ -622,6 +623,8 @@ export function ChatView({
 
   const toolResults = useMemo(() => collectToolResults(messages), [messages]);
   const workspace = sessionMeta.workspace;
+  const showGroupField =
+    !!sessionMeta.groupWorkspace && !samePath(sessionMeta.groupWorkspace, sessionMeta.workspace);
 
   const lastAssistantIndex = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -758,7 +761,7 @@ export function ChatView({
             <PanelRightOpen size={17} />
           </button>
           <SessionInfoPopover open={showInspector} onClose={onToggleInspector}>
-            {sessionMeta.worktree && (
+            {(sessionMeta.worktree || showGroupField) && (
               <>
                 <div className="inspector-field">
                   <div className="inspector-label">分组</div>
@@ -766,14 +769,18 @@ export function ChatView({
                     {sessionMeta.groupWorkspace || "—"}
                   </div>
                 </div>
-                <div className="inspector-field">
-                  <div className="inspector-label">Worktree 分支</div>
-                  <div className="inspector-value mono">{sessionMeta.worktree.branch}</div>
-                </div>
+                {sessionMeta.worktree && (
+                  <div className="inspector-field">
+                    <div className="inspector-label">Worktree 分支</div>
+                    <div className="inspector-value mono">{sessionMeta.worktree.branch}</div>
+                  </div>
+                )}
               </>
             )}
             <div className="inspector-field">
-              <div className="inspector-label">{sessionMeta.worktree ? "Worktree 路径" : "工作区"}</div>
+              <div className="inspector-label">
+                {sessionMeta.worktree ? "Worktree 路径" : showGroupField ? "任务文件夹" : "工作区"}
+              </div>
               <div className="inspector-value" title={sessionMeta.workspace}>
                 {sessionMeta.workspace || "—"}
               </div>

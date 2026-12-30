@@ -17,10 +17,23 @@ interface HelperChange {
 }
 
 interface HelperRequest {
-  action: "list" | "apply";
+  action: "list" | "apply" | "validate" | "model-role";
   cwd: string;
   agentDir: string;
   changes?: HelperChange[];
+  role?: string;
+  value?: string | null;
+}
+
+function applyChange(instance: OmpSettingsInstance, setting: OmpSetting, change: HelperChange): void {
+  if (change.reset) {
+    setting.unset(instance);
+  } else if (typeof change.text === "string") {
+    if (change.text === "") setting.unset(instance);
+    else setting.set(instance, setting.parse(change.text));
+  } else {
+    setting.set(instance, change.value);
+  }
 }
 
 interface OmpUiMetadata {
@@ -53,7 +66,9 @@ interface OmpSetting {
 
 interface OmpSettingsInstance {
   flush(): Promise<void>;
+  cancelPendingSaves?(): void;
   getGlobalSettings?(): unknown;
+  setModelRole?(role: string, modelId: string | undefined): void;
 }
 
 interface OmpSettingsModule {
@@ -252,27 +267,54 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (request.action === "apply") {
+  if (request.action === "apply" || request.action === "validate") {
     const changes = Array.isArray(request.changes) ? request.changes : [];
     const instance = await Settings.loadIsolated({ cwd: request.cwd, agentDir: request.agentDir });
     const byId = new Map<string, OmpSetting>(mods.orderedSettings().map((setting) => [setting.id, setting]));
-    for (const change of changes) {
-      try {
-        const setting = byId.get(change.key);
-        if (!setting) throw new Error(`Unknown setting: ${change.key}`);
-        if (change.reset) {
-          setting.unset(instance);
-        } else if (typeof change.text === "string") {
-          if (change.text === "") setting.unset(instance);
-          else setting.set(instance, setting.parse(change.text));
-        } else {
-          setting.set(instance, change.value);
+    const applyChanges = (): { ok: true } | { ok: false; key: string; error: string } => {
+      for (const change of changes) {
+        try {
+          const setting = byId.get(change.key);
+          if (!setting) throw new Error(`Unknown setting: ${change.key}`);
+          applyChange(instance, setting, change);
+        } catch (err) {
+          return { ok: false, key: change.key, error: errorMessage(err) };
         }
-      } catch (err) {
-        result({ ok: false, key: change.key, error: errorMessage(err) });
+      }
+      return { ok: true };
+    };
+    if (request.action === "apply") {
+      const applied = applyChanges();
+      if (!applied.ok) {
+        instance.cancelPendingSaves?.();
+        result(applied);
         return;
       }
+      await instance.flush();
+      const fresh = await Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
+      result({ ok: true, snapshot: describe(fresh, mods, request.agentDir) });
+      return;
     }
+    try {
+      const validated = applyChanges();
+      if (!validated.ok) {
+        result(validated);
+        return;
+      }
+      result({ ok: true });
+    } finally {
+      instance.cancelPendingSaves?.();
+    }
+    return;
+  }
+
+  if (request.action === "model-role") {
+    const role = typeof request.role === "string" ? request.role.trim() : "";
+    if (!role) throw new Error("missing model role");
+    const value = request.value === null || request.value === undefined ? null : String(request.value).trim() || null;
+    const instance = await Settings.loadIsolated({ cwd: request.cwd, agentDir: request.agentDir });
+    if (typeof instance.setModelRole !== "function") throw new Error("omp Settings does not support setModelRole");
+    instance.setModelRole(role, value ?? undefined);
     await instance.flush();
     const fresh = await Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
     result({ ok: true, snapshot: describe(fresh, mods, request.agentDir) });

@@ -15,6 +15,7 @@ export interface AppInfo {
   username?: string;
   electronVersion?: string;
   logsDir: string;
+  settingsRecoveryWarning?: string | null;
 }
 
 export type SessionMode = "chat" | "cli";
@@ -500,7 +501,10 @@ export interface OmpModelsRunRequest {
   kind?: "chat" | "all";
   providers?: CustomProvider[];
   targetProvider?: string;
+  targetCredentialMode?: "key" | "env" | "command" | "none" | "oauth";
   timeoutMs?: number;
+  workspace?: string;
+  env?: Record<string, string>;
 }
 
 export interface OmpModelRow {

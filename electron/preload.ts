@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
   listOmpSettings: (workspace: string) => ipcRenderer.invoke("pibuddy:omp-settings:list", workspace),
   applyOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
     ipcRenderer.invoke("pibuddy:omp-settings:apply", workspace, changes),
+  validateOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
+    ipcRenderer.invoke("pibuddy:omp-settings:validate", workspace, changes),
   listSessions: () => ipcRenderer.invoke("pibuddy:sessions:list"),
   searchQuery: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:search:query", request),
   searchRecent: () => ipcRenderer.invoke("pibuddy:search:recent"),
@@ -78,9 +80,12 @@ contextBridge.exposeInMainWorld("pibuddy", {
   readClipboard: () => ipcRenderer.invoke("pibuddy:clipboard:read"),
   setSessionStatus: (sessionId: string, status: string, reason?: string) =>
     ipcRenderer.invoke("pibuddy:session-status:set", sessionId, status, reason),
+  pickWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:pick"),
   addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("pibuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),
+  generateTaskDir: () => ipcRenderer.invoke("pibuddy:workspaces:generate-task-dir"),
+  discardTaskDir: (target: string) => ipcRenderer.invoke("pibuddy:workspaces:discard-task-dir", target),
   pickFiles: () => ipcRenderer.invoke("pibuddy:files:pick"),
   captureScreen: () => ipcRenderer.invoke("pibuddy:capture-screen"),
   listCapabilities: (workspace: string) => ipcRenderer.invoke("pibuddy:capabilities:list", workspace),
@@ -104,6 +109,7 @@ contextBridge.exposeInMainWorld("pibuddy", {
   openExternal: (url: string) => ipcRenderer.invoke("pibuddy:open-external", url),
   windowControl: (action: "minimize" | "toggle-maximize" | "close" | "quit") =>
     ipcRenderer.invoke("pibuddy:window-control", action),
+  setModalOpen: (open: boolean) => ipcRenderer.invoke("pibuddy:modal-open", open),
   editCommand: (command: string) => ipcRenderer.invoke("pibuddy:edit-command", command),
   diagnostics: () => ipcRenderer.invoke("pibuddy:diagnostics"),
   resourceMonitor: () => ipcRenderer.invoke("pibuddy:resource-monitor"),

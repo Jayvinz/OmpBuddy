@@ -41,8 +41,15 @@ import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stop
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { OmpCli } from "./omp/cli";
-import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
-import { isModelConfigStartupFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
+import {
+  applyOmpSettings,
+  listOmpSettings,
+  setOmpModelRole,
+  validateOmpSettings,
+  type OmpSettingChange,
+  type OmpSettingsOptions,
+} from "./omp/settings";
+import { isRollbackableModelConfigFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
 import { SearchService } from "./search";
 import {
   deleteSession,
@@ -61,7 +68,15 @@ import {
   type SessionWorktreeMeta,
 } from "./sessions";
 import { resolveAppPaths, resolveVariant } from "./paths";
-import { normalizeSettings, SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
+import { createTaskDir, discardTaskDir } from "./task-workspace";
+import {
+  normalizeSettings,
+  sameWorkspacePath,
+  SettingsStore,
+  validateSettingsInput,
+  type ApprovalMode,
+  type PiBuddySettings,
+} from "./store";
 import {
   createCapabilitiesDeps,
   installCapability,
@@ -113,6 +128,10 @@ function resolveDevUrl(): string | undefined {
   console.warn("[pibuddy] 忽略非本机的 PB_DEV_URL");
   return undefined;
 }
+
+const TITLEBAR_OVERLAY = { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 };
+// Native caption buttons paint above web content; transparent colors let modal backdrops cover them.
+const TITLEBAR_OVERLAY_HIDDEN = { color: "#00000000", symbolColor: "#00000000", height: 30 };
 
 let store: SettingsStore;
 let statusStore: SessionStatusStore;
@@ -301,16 +320,27 @@ function kernelPaths(): KernelPaths {
   };
 }
 
-function ompSettingsOptions(workspace?: string): OmpSettingsOptions {
+function existingDirectory(candidates: Array<string | undefined>): string | undefined {
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      if (fs.statSync(candidate).isDirectory()) return candidate;
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  return undefined;
+}
+
+function ompSettingsOptions(workspace?: string, envOverride?: Record<string, string>): OmpSettingsOptions {
   store.ensureDirs();
   const settings = store.get();
   const candidate = workspace?.trim() ? path.resolve(workspace) : settings.defaultWorkspace;
-  const existing = [candidate, settings.defaultWorkspace].find((dir) => !!dir && fs.existsSync(dir));
   return {
-    cwd: existing ?? store.userDataDir,
+    cwd: existingDirectory([candidate, settings.defaultWorkspace]) ?? store.userDataDir,
     ompRoot: store.ompRoot,
     agentDir: store.agentDir,
-    env: settings.env,
+    env: envOverride ?? settings.env,
     paths: kernelPaths(),
   };
 }
@@ -339,18 +369,29 @@ async function getNativeDefaultModel(workspace?: string): Promise<string | null>
   return typeof roles.default === "string" && roles.default.trim() ? roles.default.trim() : null;
 }
 
-async function setNativeDefaultModel(workspace: string | undefined, selector: string | null): Promise<string | null> {
-  const opts = ompSettingsOptions(workspace);
-  const roles = await readNativeModelRoles(workspace);
-  const next = { ...roles };
-  const trimmed = selector?.trim() ?? "";
-  if (trimmed) next.default = trimmed;
-  else delete next.default;
-  await applyOmpSettings(opts, [{ key: "modelRoles", value: next }]);
-  return trimmed || null;
+ async function setNativeDefaultModel(workspace: string | undefined, selector: string | null): Promise<string | null> {
+   const opts = ompSettingsOptions(workspace);
+   const trimmed = selector?.trim() ?? "";
+   await setOmpModelRole(opts, "default", trimmed || null);
+   return trimmed || null;
+ }
+
+/** Keep config.yml tools.approvalMode aligned with PiBuddy's authoritative setting after startup. */
+async function syncNativeApprovalMode(): Promise<void> {
+  try {
+    const opts = ompSettingsOptions();
+    const snapshot = await listOmpSettings(opts);
+    const desired = store.get().approvalMode;
+    const entry = snapshot.entries.find((item) => item.id === "tools.approvalMode");
+    if (!entry) return;
+    if (entry.hasGlobal && entry.globalValue === desired) return;
+    await applyOmpSettings(opts, [{ key: "tools.approvalMode", value: desired }]);
+  } catch (err) {
+    console.warn(`[pibuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
-/** One-time migration: settings.json.defaultModel -> omp config.yml modelRoles.default. */
+ /** One-time migration: settings.json.defaultModel -> omp config.yml modelRoles.default. */
 async function migrateLegacyDefaultModel(): Promise<void> {
   const legacy = store.get().defaultModel?.trim();
   if (!legacy) return;
@@ -697,22 +738,28 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
     await startPromise;
     // models.yml/config.yml are profile-global, so any ready kernel proves the saved config loads.
     pendingModelRollback = null;
+    store.clearLastGoodSnapshot();
   } catch (err) {
     if (kernels.get(key) === kernel) kernels.delete(key);
     kernel.kill();
-    if (pendingModelRollback) {
-      const failure = err instanceof Error ? err.message : String(err);
-      const snapshot = pendingModelRollback.settings;
-      pendingModelRollback = null;
-      if (isModelConfigStartupFailure(failure)) {
+    const failure = err instanceof Error ? err.message : String(err);
+    const pending = pendingModelRollback?.settings ?? null;
+    pendingModelRollback = null;
+    if (isRollbackableModelConfigFailure(failure)) {
+      const candidate = pending ?? store.readLastGoodSnapshot();
+      if (candidate && JSON.stringify(normalizeSettings(candidate)) !== JSON.stringify(store.get())) {
+        let restored = false;
         try {
-          store.restoreSnapshot(snapshot);
+          store.restoreSnapshot(candidate);
+          restored = true;
         } catch {
           /* if rollback write fails the original error still surfaces */
         }
-        await disposeKernel();
-        await ensureKernel(workspace).catch(() => undefined);
-        throw new Error(`模型配置无效，已回滚到上一个可用配置：${failure}`);
+        if (restored) {
+          await disposeKernel();
+          await ensureKernel(workspace).catch(() => undefined);
+          throw new Error(`模型配置无效，已回滚到上一个可用配置：${failure}`);
+        }
       }
     }
     throw err;
@@ -765,6 +812,7 @@ function registerIpc(): void {
       username: os.userInfo().username,
       electronVersion: process.versions.electron,
       logsDir: APP_PATHS.logsDir,
+      settingsRecoveryWarning: store.recoveryWarning,
     }),
   );
 
@@ -773,11 +821,14 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:settings:save", async (_event, patch: Partial<PiBuddySettings>) => {
     try {
       const before = store.get();
-      const candidate = normalizeSettings({ ...before, ...patch });
+      const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
+      const errors = validateSettingsInput({ ...before, ...rawPatch });
+      if (errors.length > 0) return fail(`设置校验失败：\n${errors.join("\n")}`);
+      const candidate = normalizeSettings({ ...before, ...rawPatch });
       const providersChanged = JSON.stringify(before.providers) !== JSON.stringify(candidate.providers);
       const envChanged = JSON.stringify(before.env) !== JSON.stringify(candidate.env);
       if (providersChanged) {
-        const validation = await runOmpModels(ompSettingsOptions(candidate.defaultWorkspace), {
+        const validation = await runOmpModels(ompSettingsOptions(candidate.defaultWorkspace, candidate.env), {
           mode: "validate",
           providers: candidate.providers,
         });
@@ -788,16 +839,24 @@ function registerIpc(): void {
           return fail(`模型配置无效：\n${validation.warnings.join("\n")}`);
         }
       }
-      if (providersChanged) store.backupModelsConfig();
-      const next = store.save(patch);
+      if (providersChanged || envChanged) {
+        try {
+          store.writeLastGoodSnapshot(before);
+        } catch (err) {
+          console.warn(`[pibuddy] 写入回滚快照失败：${err instanceof Error ? err.message : String(err)}`);
+        }
+        store.backupModelsConfig();
+      }
+      const next = store.save(rawPatch);
       if (before.approvalMode !== next.approvalMode) {
         try {
           // Keep omp's own tools.approvalMode in sync; the --approval-mode flag still governs the kernel.
           await applyOmpSettings(ompSettingsOptions(next.defaultWorkspace), [
             { key: "tools.approvalMode", value: next.approvalMode },
           ]);
-        } catch {
-          /* config.yml write failure must not block the PiBuddy permission setting */
+        } catch (err) {
+          // Keep PiBuddy usable; startup sync retries the config.yml update.
+          console.warn(`[pibuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (providersChanged || envChanged) {
@@ -839,7 +898,12 @@ function registerIpc(): void {
       if ((request.mode === "validate" || request.mode === "test") && Array.isArray(request.providers)) {
         request.providers = normalizeSettings({ providers: request.providers }).providers;
       }
-      const result = await runOmpModels(ompSettingsOptions(), request);
+      const envOverride =
+        raw.env && typeof raw.env === "object" && !Array.isArray(raw.env)
+          ? normalizeSettings({ env: raw.env as Record<string, string> }).env
+          : undefined;
+      const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
+      const result = await runOmpModels(ompSettingsOptions(workspace, envOverride), request);
       return ok(result);
     } catch (err) {
       return fail(err);
@@ -848,14 +912,17 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:omp-settings:list", async (_event, workspace?: string) => {
     try {
-      const opts = ompSettingsOptions(workspace);
-      let snapshot = await listOmpSettings(opts);
-      const desired = store.get().approvalMode;
-      const approval = snapshot.entries.find((entry) => entry.id === "tools.approvalMode");
-      if (approval && approval.globalValue !== desired) {
-        snapshot = await applyOmpSettings(opts, [{ key: "tools.approvalMode", value: desired }]);
-      }
-      return ok(snapshot);
+      return ok(await listOmpSettings(ompSettingsOptions(workspace)));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-settings:validate", async (_event, workspace: string, changes: OmpSettingChange[]) => {
+    try {
+      if (!Array.isArray(changes) || changes.length === 0) return fail("没有需要校验的 omp 设置");
+      await validateOmpSettings(ompSettingsOptions(workspace), changes);
+      return ok(null);
     } catch (err) {
       return fail(err);
     }
@@ -1136,6 +1203,20 @@ function registerIpc(): void {
     },
   );
 
+  ipcMain.handle("pibuddy:workspaces:pick", async () => {
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: "选择默认工作区文件夹",
+        properties: ["openDirectory", "createDirectory"],
+      };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true });
+      return ok({ canceled: false, folder: path.resolve(result.filePaths[0]) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("pibuddy:workspaces:add", async () => {
     try {
       const options: Electron.OpenDialogOptions = {
@@ -1146,11 +1227,12 @@ function registerIpc(): void {
       if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true, settings: store.get() });
       const folder = path.resolve(result.filePaths[0]);
       const settings = store.get();
-      if (!settings.workspaces.includes(folder)) {
+      const existing = settings.workspaces.find((ws) => sameWorkspacePath(ws, folder));
+      if (!existing) {
         const next = store.save({ workspaces: [...settings.workspaces, folder] });
         return ok({ canceled: false, settings: next, folder });
       }
-      return ok({ canceled: false, settings, folder });
+      return ok({ canceled: false, settings, folder: existing });
     } catch (err) {
       return fail(err);
     }
@@ -1159,7 +1241,7 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:workspaces:remove", (_event, folder: string) => {
     try {
       const settings = store.get();
-      const next = store.save({ workspaces: settings.workspaces.filter((w) => w !== folder) });
+      const next = store.save({ workspaces: settings.workspaces.filter((w) => !sameWorkspacePath(w, folder)) });
       return ok(next);
     } catch (err) {
       return fail(err);
@@ -1175,16 +1257,41 @@ function registerIpc(): void {
       if (name === "." || name === ".." || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) {
         return fail("该名称为系统保留名，请换一个");
       }
-      const base = APP_PATHS.workspaceRoot;
+      const base = path.resolve(APP_PATHS.workspaceRoot);
       const folder = path.resolve(base, name);
-      if (!folder.startsWith(path.resolve(base))) return fail("无效的分组路径");
+      if (folder !== base && !folder.startsWith(`${base}${path.sep}`)) return fail("无效的分组路径");
       fs.mkdirSync(folder, { recursive: true });
       const settings = store.get();
-      if (!settings.workspaces.includes(folder)) {
+      const existing = settings.workspaces.find((ws) => sameWorkspacePath(ws, folder));
+      if (!existing) {
         const next = store.save({ workspaces: [...settings.workspaces, folder] });
         return ok({ settings: next, folder });
       }
-      return ok({ settings, folder });
+      return ok({ settings, folder: existing });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:workspaces:generate-task-dir", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const root = store.get().defaultWorkspace;
+      if (!root || !path.isAbsolute(root)) return fail("默认工作区未配置");
+      return ok(await createTaskDir(root));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:workspaces:discard-task-dir", async (event, target: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const root = store.get().defaultWorkspace;
+      if (!root || !path.isAbsolute(root)) return fail("默认工作区未配置");
+      if (typeof target !== "string" || !target.trim()) return fail("无效的任务文件夹路径");
+      await discardTaskDir(root, target);
+      return ok(null);
     } catch (err) {
       return fail(err);
     }
@@ -1788,6 +1895,13 @@ function registerIpc(): void {
     return ok(null);
   });
 
+  ipcMain.handle("pibuddy:modal-open", (event, open: boolean) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win) return fail("window not found");
+    win.setTitleBarOverlay(open ? TITLEBAR_OVERLAY_HIDDEN : TITLEBAR_OVERLAY);
+    return ok(null);
+  });
+
   ipcMain.handle("pibuddy:edit-command", (event, action: EditCommand) => {
     const contents = event.sender;
     switch (action) {
@@ -1851,7 +1965,7 @@ function createWindow(): void {
     backgroundColor: "#ffffff",
     title: "PiBuddy",
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 },
+    titleBarOverlay: TITLEBAR_OVERLAY,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -1920,8 +2034,13 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
-    store.writeOmpConfig();
+    try {
+      store.writeOmpConfig();
+    } catch (err) {
+      console.warn(`[pibuddy] 写入 models.yml 失败：${err instanceof Error ? err.message : String(err)}`);
+    }
     await migrateLegacyDefaultModel();
+    await syncNativeApprovalMode();
     fs.mkdirSync(APP_PATHS.logsDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.worktreesDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.workspaceRoot, { recursive: true });

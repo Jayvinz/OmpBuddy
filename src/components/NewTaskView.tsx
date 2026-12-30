@@ -101,7 +101,6 @@ interface NewTaskViewProps {
   onSelectModel: (row: PickerRow) => Promise<void>;
   queryModels: () => Promise<ModelPickerResult>;
   onOpenSettings: (section?: string) => void;
-  onOpenLibrary: () => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToggleInspector: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -161,7 +160,6 @@ export function NewTaskView({
   onSelectModel,
   queryModels,
   onOpenSettings,
-  onOpenLibrary,
   onOpenCapabilities,
   onToggleInspector,
   onToast,
@@ -663,7 +661,6 @@ export function NewTaskView({
                                 onInputChange(text);
                                 requestAnimationFrame(() => textareaRef.current?.focus());
                               }}
-                              onOpenLibrary={onOpenLibrary}
                               onOpenCapabilities={onOpenCapabilities}
                               onToast={onToast}
                               buttonClassName="nt-icon-btn"

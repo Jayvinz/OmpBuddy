@@ -22,7 +22,9 @@
 | 路径 | 归属 | 内容 |
 |---|---|---|
 | `<profile>/settings.json` | PiBuddy | 主配置，见第 5 节 |
-| `<profile>/settings.json.bak` | PiBuddy | 上次成功写入的备份（best-effort，读取失败时回退） |
+| `<profile>/settings.json.bak` | PiBuddy | 上一版成功配置备份（best-effort，读取失败时回退） |
+| `<profile>/last-good.json` | PiBuddy | 最近一次模型/环境变量变更前的可用配置快照；内核启动成功后清除，仅用于未验证保存的跨重启回滚 |
+| `<profile>/settings.json.corrupt-*` | PiBuddy | 无法解析时保留的损坏主文件，避免被默认配置覆盖 |
 | `<profile>/session-status.json` | PiBuddy | 会话运行状态，见第 5.4 节 |
 | `<profile>/sessions-meta.json` | PiBuddy | 会话分组与 Worktree 元数据，见第 5.5 节 |
 | `<profile>/logs/kernel.log` | PiBuddy | 内核 stderr 追加日志 |
@@ -76,9 +78,9 @@
 
 构造顺序：
 
-1. 复制宿主进程环境，删除所有 `PB_*`、`PI_*`、`OMP_*` 以及 `ELECTRON_RUN_AS_NODE`；
+1. 复制宿主进程环境，删除所有 `PB_*`、`PI_*`、`OMP_*` 以及 `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`；
 2. 写入 `NO_COLOR=1`、`FORCE_COLOR=0`；
-3. 合并 `settings.json` 的 `env` 字段（合法键：`^[A-Za-z_][A-Za-z0-9_]*$`；丢弃 `PB_*` 与保留键；空值不保存）；
+3. 合并 `settings.json` 的 `env` 字段（合法键：`^[A-Za-z_][A-Za-z0-9_]*$`；丢弃 `PB_*` 与保留键；空白值不保存，值本身保留原样不做 trim）；
 4. 强制写入隔离变量。
 
 保留键（宿主环境被清除、`settings.json` 保存时被拒绝、内核注入时最终覆盖）：
@@ -90,6 +92,7 @@
 | `PI_NO_PTY` | `1` |
 | `PI_CONFIG_DIR` | 不设置（防止改写 omp 默认配置目录名） |
 | `PI_PROFILE` / `OMP_PROFILE` | 不设置（防止 omp 切到 `<PI_CONFIG_ROOT>/profiles/<name>`，导致 agent 目录与 PiBuddy 的假设不一致） |
+| `NODE_OPTIONS` / `ELECTRON_RUN_AS_NODE` | 不设置（防止用户环境变量注入运行时选项） |
 
 同样的环境规则用于内核子进程与 omp 设置辅助进程（`settings-helper`）。
 
@@ -99,27 +102,27 @@
 
 - 协议：omp JSONL RPC v2（`rpc_chunk` 重组，上限采用 ready 帧声明的 `maxReassembledFrameBytes`，默认 64 MiB）。
 - 超时：内核启动 90s；普通 RPC 请求 60s；IPC 请求 90s；`get_available_models` 120s；omp 设置辅助进程 60s。
-- `--approval-mode` 取值：`yolo`（允许完全访问）/ `write`（默认权限）/ `always-ask`（写入与执行前询问）/ `always-ask-cached`（记住授权）。修改 `settings.json.approvalMode` 时会同步写入 omp 的 `tools.approvalMode`。
+- `--approval-mode` 取值：`yolo`（允许完全访问）/ `write`（默认权限）/ `always-ask`（写入与执行前询问）/ `always-ask-cached`（记住授权）。未配置或非法值默认 `write`。修改 `settings.json.approvalMode` 时会同步写入 omp 的 `tools.approvalMode`，并在启动时补齐缺失或不一致的全局值；读取 omp 设置不产生写入副作用。
 - 每个工作区一个内核进程；内核 key 在 win32 下按小写路径归一化。
 
 ## 5. PiBuddy 配置文件
 
-所有写入均为原子写：先写 `<file>.tmp` 再 rename，失败时直接覆盖；`settings.json` 额外维护 `.bak`（尽力而为）。
+所有写入均为原子写：写唯一临时文件并 `fsync` 后 rename，失败时直接覆盖；`settings.json` 额外维护 `.bak`（保留上一版成功配置，尽力而为）。`settings.json` 与 `models.yml` 写入失败时回滚 `settings.json` 并返回错误。主文件与 `.bak` 均损坏时保留 `settings.json.corrupt-*` 并使用默认设置，通过 `appInfo.settingsRecoveryWarning` 在设置页提示。
 
 ### 5.1 `<profile>/settings.json`
 
 | 字段 | 类型 | 默认/规则 |
 |---|---|---|
 | `version` | `1` | 固定为 1 |
-| `workspaces` | `string[]` | 每个路径 `path.resolve` 并去重；为空时写入默认工作区 |
+| `workspaces` | `string[]` | 去除首尾空白，仅接受绝对路径；Windows 下按大小写不敏感去重；为空时写入默认工作区 |
 | `workspaceNames` | `Record<string,string>` | 键为已登记工作区路径（解析后），值为去空白后的非空名称，否则丢弃 |
 | `pinnedItems` | `{kind:"session"\|"group", id:string}[]` | group 的 id 解析为绝对路径且必须在 `workspaces` 中；按 `kind+id` 去重（group 忽略大小写） |
 | `groupSortMode` | `"updatedAt" \| "manual"` | 非 `manual` 时均为 `updatedAt` |
 | `groupOrder` | `string[]` | 仅保留已登记工作区，未列出的工作区按 `workspaces` 顺序补齐 |
-| `defaultWorkspace` | `string?` | 解析为绝对路径；缺失或不在 `workspaces` 中时取 `workspaces[0]` |
+| `defaultWorkspace` | `string?` | 解析为绝对路径；Windows 下按大小写不敏感匹配 `workspaces`；缺失或不在其中时取 `workspaces[0]` |
 | `defaultModel` | `string?` | 仅旧版兼容：启动时一次性迁移到 `<agentDir>/config.yml` 的 `modelRoles.default` 后清除；内核不再接收 `--model` |
-| `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | 默认 `yolo`；非法值回退 `yolo`；传给 `--approval-mode` |
-| `thinkingLevel` | `string?` | 传给内核的思考强度设置 |
+| `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | 默认 `write`；非法值回退 `write`；传给 `--approval-mode` |
+| `thinkingLevel` | `string?` | 仅接受 `off`/`minimal`/`low`/`medium`/`high`/`xhigh`/`max`/`persistent`/`inherit`；`auto` 等价于未设置 |
 | `providers` | `CustomProvider[]` | 见 5.2 |
 | `env` | `Record<string,string>` | 自定义环境变量；保留键在保存时直接拒绝（见 3.3），`PB_*` 在注入内核时丢弃 |
 | `theme` | `"light" \| "dark"` | 非 `dark` 均为 `light` |
@@ -128,7 +131,7 @@
 
 | 字段 | 类型 | 默认/规则 |
 |---|---|---|
-| `id` | `string` | 必填；不能包含 `\r`、`\n`、`\0`；可与内置服务商同 id（覆盖内置配置） |
+| `id` | `string` | 必填；保存时校验 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 且不能重复（忽略大小写）；可与内置服务商同 id（覆盖内置配置） |
 | `name` | `string?` | 仅 PiBuddy 展示，不写入 `models.yml` |
 | `api` | `string?` | 省略时：定义模型或 `type` 时写 `openai-completions`，覆盖型条目省略 |
 | `type` | `string?` | 原生 provider endpoint type（serving engine，如 `ollama`、`lm-studio`） |
@@ -140,9 +143,9 @@
 | `modelOverrides` / `compat` / `extra` | `object?` | 原生字段透传（`extra` 承载其余 ProviderConfig 字段） |
 | `models` | `CustomModelConfig[]` | 可为空（依赖 discovery / 覆盖配置） |
 
-`CustomModelConfig`：`id`、`name`（默认 `id`）、`reasoning`（默认 `true`）、`input`（`text|image|audio|video`，默认 `["text","image"]`）、`contextWindow`（默认 `128000`）、`maxTokens`（默认 `16384`）、`cost`、`compat`、`imageCountBudget`、`kind`、`extra`（其余原生模型字段透传）。
+`CustomModelConfig`：`id`、`name`（默认 `id`）、`reasoning`（默认 `true`）、`input`（`text|image|audio|video`，默认 `["text","image"]`）、`contextWindow`（默认 `128000`）、`maxTokens`（默认 `16384`）、`cost`、`compat`、`imageCountBudget`、`kind`、`extra`（其余原生模型字段透传）。保存时校验模型 `id` 非空、不含空白字符且同一 provider 内不重复。
 
-缺少 `id` 或含换行的 provider 会被丢弃；其余合法性由保存前原生 `omp models --json` 校验（见 `electron/omp/models.ts`）。
+`settings:save` 在规范化前执行 `validateSettingsInput`：拒绝非法/重复 provider id、非法/重复模型 id、不支持的思考强度、非法或保留的环境变量名；通过后再用候选 `providers` 与候选 `env` 运行原生 `omp models --json` 校验（见 `electron/omp/models.ts`）。
 
 ### 5.3 `<agentDir>/models.yml`（生成文件）
 
@@ -169,7 +172,7 @@ providers:
         maxTokens: 16384
 ```
 
-保存前主进程把候选 `providers` 渲染进临时 `PI_CODING_AGENT_DIR` 并运行原生 `omp models --json`，出现 `models.yml validation failed` 类告警时阻止保存；保存时备份到 `<profile>/backups/models/`（保留 10 份），内核首次启动失败时自动回滚上一份配置。服务商启用/停用写入 `config.yml` 的 `disabledProviders`，默认模型写入 `modelRoles.default`。
+保存前主进程把候选 `providers` 渲染进临时 `PI_CODING_AGENT_DIR`，携带候选 `env` 运行原生 `omp models --json`，出现 `models.yml validation failed` 类告警时阻止保存；模型/环境变量变更前把上一份配置写入 `<profile>/last-good.json` 并备份到 `<profile>/backups/models/`（保留 10 份）。内核启动失败且错误指向 models.yml/provider 配置时，优先使用内存快照、否则使用 `last-good.json` 回滚（`config.yml` 错误不回滚 settings）；任一内核启动成功后清除 `last-good.json`。服务商启用/停用与 omp 设置一起在设置弹窗保存时先通过 `omp-settings:validate` 校验再提交到 `config.yml` 的 `disabledProviders`；默认模型通过单次 `model-role` 辅助动作调用 omp `setModelRole` 写入 `modelRoles.default`。模型测试连接使用草稿中的 `providers`、`env`、当前工作区与所选凭据模式。
 
 ### 5.4 `<profile>/session-status.json`
 
@@ -215,8 +218,10 @@ omp 原生配置文件，由 omp 设置注册表管理，覆盖 `omp config list
 
 - 读写入口：设置弹窗 → omp 设置；PiBuddy 通过 `settings-helper` 调用 omp 的注册表完成校验、规范化、重置与脱敏。
 - 模型角色矩阵与 Advisor 开关：设置弹窗 → 模型与密钥，直接读写 `config.yml` 的 `modelRoles` 与 `advisor.enabled`（不新增 PiBuddy 持久化字段；`default` 行仍走 `onSaveDefaultModel`）。
-- 双向同步键：`tools.approvalMode` ↔ `settings.json.approvalMode`。
-- 修改后内核通过配置文件 watcher 重载生效（`tools.approvalMode` 除外，PiBuddy 会重启内核）。
+- 双向同步键：`tools.approvalMode` ↔ `settings.json.approvalMode`（保存设置/应用 omp 设置时同步，启动时补齐缺失或不一致的全局值；读取列表不写盘）。
+- 保存前通过 `settings-helper` 的 `validate` 动作在内存中校验全部待提交键（不写盘、不返回完整快照），再统一写入。
+- 行内展示 `effective` 与全局值差异，以及 project/env 覆盖提示。
+- 修改后内核会重载/重启以生效（`tools.approvalMode` 等需要重启的变更由 PiBuddy 重启内核；模型角色与 Advisor 由 config watcher 热重载）。
 
 ### 6.3 `mcp.json` 与连接器
 
@@ -291,7 +296,8 @@ omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。PiBuddy 扫描时�
 | 项 | 规则 |
 |---|---|
 | 默认工作区 | `PB_DEFAULT_CWD`（未打包且为绝对路径）否则 `<workspaceRoot>` |
-| 新建分组 | 在 `<workspaceRoot>/<name>` 创建目录并加入 `workspaces`；名称不能含 `\ / : * ? " < > |`、不能超过 255 字符、不能为 `.`/`..` 或 Windows 保留设备名（`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`）；结果必须位于 `<workspaceRoot>` 内 |
+| 新建分组 | 在 `<workspaceRoot>/<name>` 创建目录并加入 `workspaces`；名称不能含 `\ / : * ? " < > |`、不能超过 255 字符、不能为 `.`/`..` 或 Windows 保留设备名（`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`）；结果必须位于 `<workspaceRoot>` 内；Windows 下按大小写不敏感判重并复用已登记路径 |
+| 工作区路径 | 保存与加载时去空白、仅保留绝对路径；Windows 下 `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` 与 `workspaces` 按大小写不敏感匹配 |
 | Worktree 根 | `%LOCALAPPDATA%\<profile>\worktrees`；`LOCALAPPDATA` 缺失/非绝对时回退 `<profile>/worktrees` |
 | Worktree 路径 | `<worktreeRoot>/<repo 目录名>/<base 分支 slug>-<8 位随机 hex>` |
 | 任务分支前缀 | `workbuddy/`；任务分支名 `workbuddy/<slug>-<uid>`；禁止以任务分支作为基础分支；只能通过 PiBuddy 清理任务分支 |

@@ -66,7 +66,11 @@ function serialize<T>(run: () => Promise<T>): Promise<T> {
   return next;
 }
 
-function runHelper(opts: OmpSettingsOptions, request: Record<string, unknown>): Promise<OmpSettingsSnapshot> {
+function runHelper(
+  opts: OmpSettingsOptions,
+  request: Record<string, unknown>,
+  requireSnapshot: boolean,
+): Promise<OmpSettingsSnapshot | null> {
   return new Promise((resolve, reject) => {
     const child = spawn(opts.paths.bun, [HELPER, opts.paths.cli], {
       cwd: opts.cwd,
@@ -113,11 +117,15 @@ function runHelper(opts: OmpSettingsOptions, request: Record<string, unknown>): 
             key?: string;
             snapshot?: OmpSettingsSnapshot;
           };
-          if (!payload.ok || !payload.snapshot) {
+          if (!payload.ok) {
             reject(new Error(payload.key ? `${payload.key}: ${payload.error ?? "invalid value"}` : (payload.error ?? "omp settings helper failed")));
             return;
           }
-          resolve(payload.snapshot);
+          if (requireSnapshot && !payload.snapshot) {
+            reject(new Error("omp settings helper returned no snapshot"));
+            return;
+          }
+          resolve(payload.snapshot ?? null);
         } catch (err) {
           reject(err instanceof Error ? err : new Error(String(err)));
         }
@@ -136,10 +144,37 @@ function runHelper(opts: OmpSettingsOptions, request: Record<string, unknown>): 
   });
 }
 
+function requiredSnapshot(run: Promise<OmpSettingsSnapshot | null>): Promise<OmpSettingsSnapshot> {
+  return run.then((snapshot) => {
+    if (!snapshot) throw new Error("omp settings helper returned no snapshot");
+    return snapshot;
+  });
+}
+
 export function listOmpSettings(opts: OmpSettingsOptions): Promise<OmpSettingsSnapshot> {
-  return serialize(() => runHelper(opts, { action: "list", cwd: opts.cwd, agentDir: opts.agentDir }));
+  return requiredSnapshot(
+    serialize(() => runHelper(opts, { action: "list", cwd: opts.cwd, agentDir: opts.agentDir }, true)),
+  );
 }
 
 export function applyOmpSettings(opts: OmpSettingsOptions, changes: OmpSettingChange[]): Promise<OmpSettingsSnapshot> {
-  return serialize(() => runHelper(opts, { action: "apply", cwd: opts.cwd, agentDir: opts.agentDir, changes }));
+  return requiredSnapshot(
+    serialize(() => runHelper(opts, { action: "apply", cwd: opts.cwd, agentDir: opts.agentDir, changes }, true)),
+  );
+}
+
+export function validateOmpSettings(opts: OmpSettingsOptions, changes: OmpSettingChange[]): Promise<void> {
+  return serialize(() =>
+    runHelper(opts, { action: "validate", cwd: opts.cwd, agentDir: opts.agentDir, changes }, false),
+  ).then(() => undefined);
+}
+
+export function setOmpModelRole(
+  opts: OmpSettingsOptions,
+  role: string,
+  value: string | null,
+): Promise<OmpSettingsSnapshot> {
+  return requiredSnapshot(
+    serialize(() => runHelper(opts, { action: "model-role", cwd: opts.cwd, agentDir: opts.agentDir, role, value }, true)),
+  );
 }
