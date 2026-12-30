@@ -47,6 +47,7 @@ import type {
   NewTaskGitOptions,
   NewTaskTextFile,
   PickerRow,
+  SessionMode,
   Settings as SettingsType,
   SlashCommand,
   Toast,
@@ -56,6 +57,7 @@ import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { isRecord } from "../lib/messages";
 import { baseName, groupLabel, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
+import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
@@ -74,6 +76,9 @@ interface NewTaskViewProps {
   selectedCategory: string | null;
   input: string;
   askMode: boolean;
+  mode: SessionMode;
+  onModeChange: (mode: SessionMode) => void;
+  modeBusy?: boolean;
   showInspector: boolean;
   rightPanelOpen: boolean;
   onToggleRightPanel: () => void;
@@ -136,6 +141,9 @@ export function NewTaskView({
   selectedCategory,
   input,
   askMode,
+  mode,
+  onModeChange,
+  modeBusy,
   showInspector,
   rightPanelOpen,
   onToggleRightPanel,
@@ -159,6 +167,7 @@ export function NewTaskView({
   onToast,
   onRefreshSessions,
 }: NewTaskViewProps) {
+  const cliMode = mode === "cli";
   const [categoryPage, setCategoryPage] = useState(0);
   const [focused, setFocused] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
@@ -328,6 +337,7 @@ export function NewTaskView({
   };
 
   const handlePaste = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    if (cliMode) return;
     const files = Array.from(event.clipboardData.files).filter((f) => f.type.startsWith("image/"));
     if (files.length === 0) return;
     event.preventDefault();
@@ -344,7 +354,7 @@ export function NewTaskView({
   const submit = async () => {
     if (sending || sendingRef.current) return;
     const text = input.trim();
-    if (!text && attachments.length === 0) return;
+    if (!cliMode && !text && attachments.length === 0) return;
     let gitOptions: NewTaskGitOptions | undefined;
     if (useWorktree) {
       if (!effectiveBranchRef) {
@@ -353,12 +363,16 @@ export function NewTaskView({
       }
       gitOptions = { useWorktree: true, baseBranch: effectiveBranchRef };
     }
-    const images: ImageContentInput[] = attachments
-      .filter((a) => a.kind === "image" && a.data)
-      .map((a) => ({ type: "image", data: a.data as string, mimeType: a.mimeType || "image/png" }));
-    const files: NewTaskTextFile[] = attachments
-      .filter((a) => a.kind === "text" && typeof a.content === "string")
-      .map((a) => ({ name: a.name, content: a.content as string }));
+    const images: ImageContentInput[] = cliMode
+      ? []
+      : attachments
+          .filter((a) => a.kind === "image" && a.data)
+          .map((a) => ({ type: "image", data: a.data as string, mimeType: a.mimeType || "image/png" }));
+    const files: NewTaskTextFile[] = cliMode
+      ? []
+      : attachments
+          .filter((a) => a.kind === "text" && typeof a.content === "string")
+          .map((a) => ({ name: a.name, content: a.content as string }));
     sendingRef.current = true;
     setSending(true);
     try {
@@ -504,11 +518,12 @@ export function NewTaskView({
     : workspaceIsDefault
       ? "默认工作区"
       : groupLabel(settings, workspace);
-  const canSend = (input.trim().length > 0 || attachments.length > 0) && !switchingBranch;
+  const canSend = (cliMode ? true : input.trim().length > 0 || attachments.length > 0) && !switchingBranch;
 
   return (
     <div className="new-task-shell">
       <div className="new-task-topbar">
+        <ModeToggle mode={mode} disabled={modeBusy || sending} onChange={onModeChange} />
         <button
           type="button"
           className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
@@ -534,28 +549,30 @@ export function NewTaskView({
               <h1 className="new-task-title">PiBuddy，我帮你</h1>
 
               <div className="home-composer">
-                <div className="home-chips-row">
-                  <div className="home-chips-scroll" ref={chipsRef}>
-                    {QUICK_CATEGORIES.map((cat) => (
-                      <button
-                        type="button"
-                        key={cat.id}
-                        className={`home-chip ${selectedCategory === cat.id ? "is-selected" : ""}`}
-                        onClick={() => onSelectCategory(selectedCategory === cat.id ? null : cat.id)}
-                      >
-                        {cat.label}
-                      </button>
-                    ))}
+                {!cliMode && (
+                  <div className="home-chips-row">
+                    <div className="home-chips-scroll" ref={chipsRef}>
+                      {QUICK_CATEGORIES.map((cat) => (
+                        <button
+                          type="button"
+                          key={cat.id}
+                          className={`home-chip ${selectedCategory === cat.id ? "is-selected" : ""}`}
+                          onClick={() => onSelectCategory(selectedCategory === cat.id ? null : cat.id)}
+                        >
+                          {cat.label}
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      className="home-chip-next"
+                      title="查看更多分类"
+                      onClick={() => chipsRef.current?.scrollBy({ left: 180, behavior: "smooth" })}
+                    >
+                      <ChevronRight size={15} />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="home-chip-next"
-                    title="查看更多分类"
-                    onClick={() => chipsRef.current?.scrollBy({ left: 180, behavior: "smooth" })}
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
+                )}
 
                 {sending && useWorktree && (
                   <div className="nt-worktree-progress">
@@ -566,7 +583,7 @@ export function NewTaskView({
                   <PiMascot />
                   <div className={`nt-input-card ${focused ? "is-focused" : ""}`}>
                     <div className="nt-input-main">
-                      {attachments.length > 0 && (
+                      {!cliMode && attachments.length > 0 && (
                         <div className="nt-attachments">
                           {attachments.map((att) => (
                             <div className="nt-attachment" key={att.key} title={att.name}>
@@ -593,7 +610,11 @@ export function NewTaskView({
                         ref={textareaRef}
                         className="nt-textarea"
                         value={input}
-                        placeholder="今天帮你做些什么？/ 调用技能与指令"
+                        placeholder={
+                          cliMode
+                            ? "可选：输入启动 CLI 后立即发送的初始指令，留空直接进入终端"
+                            : "今天帮你做些什么？/ 调用技能与指令"
+                        }
                         onChange={(e) => onInputChange(e.target.value)}
                         onFocus={() => setFocused(true)}
                         onBlur={() => setFocused(false)}
@@ -602,38 +623,42 @@ export function NewTaskView({
                       />
                       <div className="nt-toolbar">
                         <div className="nt-toolbar-left">
-                          <PlusMenu
-                            commands={commands}
-                            capabilities={capabilities}
-                            askMode={askMode}
-                            onToggleAsk={onToggleAsk}
-                            onAddAttachment={addAttachment}
-                            onInsertText={(text) => {
-                              onInputChange(text);
-                              requestAnimationFrame(() => textareaRef.current?.focus());
-                            }}
-                            onOpenLibrary={onOpenLibrary}
-                            onOpenCapabilities={onOpenCapabilities}
-                            onToast={onToast}
-                            buttonClassName="nt-icon-btn"
-                          />
+                          {!cliMode && (
+                            <PlusMenu
+                              commands={commands}
+                              capabilities={capabilities}
+                              askMode={askMode}
+                              onToggleAsk={onToggleAsk}
+                              onAddAttachment={addAttachment}
+                              onInsertText={(text) => {
+                                onInputChange(text);
+                                requestAnimationFrame(() => textareaRef.current?.focus());
+                              }}
+                              onOpenLibrary={onOpenLibrary}
+                              onOpenCapabilities={onOpenCapabilities}
+                              onToast={onToast}
+                              buttonClassName="nt-icon-btn"
+                            />
+                          )}
                         </div>
 
                         <div className="nt-toolbar-right">
-                          <button
-                            type="button"
-                            className={`nt-model-chip ${modelOpen ? "is-open" : ""}`}
-                            title="切换模型"
-                            onClick={() => setModelOpen((v) => !v)}
-                          >
-                            <Cpu size={16} />
-                            <span className="nt-model-label">{modelLabel}</span>
-                            <ChevronDown size={13} className="nt-model-chevron" />
-                          </button>
+                          {!cliMode && (
+                            <button
+                              type="button"
+                              className={`nt-model-chip ${modelOpen ? "is-open" : ""}`}
+                              title="切换模型"
+                              onClick={() => setModelOpen((v) => !v)}
+                            >
+                              <Cpu size={16} />
+                              <span className="nt-model-label">{modelLabel}</span>
+                              <ChevronDown size={13} className="nt-model-chevron" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             className={`nt-send-btn ${canSend ? "is-ready" : ""}`}
-                            title="发送"
+                            title={cliMode ? "启动 CLI 会话" : "发送"}
                             disabled={!canSend || sending}
                             onClick={() => void submit()}
                           >
@@ -877,7 +902,7 @@ export function NewTaskView({
                     </div>
                   </div>
 
-                  {modelOpen && (
+                  {!cliMode && modelOpen && (
                     <ModelPicker
                       className="mp-home"
                       currentModel={currentModel}
@@ -891,25 +916,27 @@ export function NewTaskView({
                   )}
                 </div>
 
-                <div className={`home-prompt-list ${hideSuggestions ? "is-hidden" : ""}`}>
-                  {suggestions.map((s) => (
-                    <button
-                      type="button"
-                      key={s.label}
-                      className="home-prompt-row"
-                      onClick={() => chooseSuggestion(s.prompt)}
-                    >
-                      <span className="home-prompt-text">{s.label}</span>
-                      <ArrowUpRight size={15} />
+                {!cliMode && (
+                  <div className={`home-prompt-list ${hideSuggestions ? "is-hidden" : ""}`}>
+                    {suggestions.map((s) => (
+                      <button
+                        type="button"
+                        key={s.label}
+                        className="home-prompt-row"
+                        onClick={() => chooseSuggestion(s.prompt)}
+                      >
+                        <span className="home-prompt-text">{s.label}</span>
+                        <ArrowUpRight size={15} />
+                      </button>
+                    ))}
+                    <button type="button" className="home-prompt-refresh" onClick={refreshSuggestions}>
+                      <span className={`home-prompt-refresh-icon ${refreshSpin ? "is-spinning" : ""}`}>
+                        <RefreshCw size={14} />
+                      </span>
+                      <span>换一批</span>
                     </button>
-                  ))}
-                  <button type="button" className="home-prompt-refresh" onClick={refreshSuggestions}>
-                    <span className={`home-prompt-refresh-icon ${refreshSpin ? "is-spinning" : ""}`}>
-                      <RefreshCw size={14} />
-                    </span>
-                    <span>换一批</span>
-                  </button>
-                </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -944,7 +971,9 @@ export function NewTaskView({
               </div>
               <div className="inspector-field">
                 <div className="inspector-label">内核状态</div>
-                <div className="inspector-value">{kernelState?.model ? "已就绪" : "首次发送时启动"}</div>
+                <div className="inspector-value">
+                  {cliMode ? "启动后进入内嵌 CLI 终端" : kernelState?.model ? "已就绪" : "首次发送时启动"}
+                </div>
               </div>
             </div>
           </aside>

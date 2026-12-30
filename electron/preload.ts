@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
     ipcRenderer.invoke("pibuddy:sessions:set-worktree", meta),
   setSessionGroup: (sessionId: string, groupCwd: string | null) =>
     ipcRenderer.invoke("pibuddy:sessions:set-group", sessionId, groupCwd),
+  setSessionMode: (sessionId: string, mode: string) =>
+    ipcRenderer.invoke("pibuddy:sessions:set-mode", sessionId, mode),
   gitInfo: (workspace: string) => ipcRenderer.invoke("pibuddy:git:info", workspace),
   gitFetchBranches: (workspace: string) => ipcRenderer.invoke("pibuddy:git:fetch", workspace),
   gitDirtyInfo: (workspace: string) => ipcRenderer.invoke("pibuddy:git:dirty-info", workspace),
@@ -56,6 +58,12 @@ contextBridge.exposeInMainWorld("pibuddy", {
     ipcRenderer.invoke("pibuddy:terminal:resize", id, cols, rows),
   terminalBuffer: (id: string) => ipcRenderer.invoke("pibuddy:terminal:buffer", id),
   terminalKill: (id: string) => ipcRenderer.invoke("pibuddy:terminal:kill", id),
+  cliStart: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:cli:start", request),
+  cliWrite: (id: string, data: string) => ipcRenderer.invoke("pibuddy:cli:write", id, data),
+  cliResize: (id: string, cols: number, rows: number) =>
+    ipcRenderer.invoke("pibuddy:cli:resize", id, cols, rows),
+  cliBuffer: (id: string) => ipcRenderer.invoke("pibuddy:cli:buffer", id),
+  cliStop: (id: string) => ipcRenderer.invoke("pibuddy:cli:stop", id),
   browserClearData: () => ipcRenderer.invoke("pibuddy:browser:clear-data"),
   browserFind: (webContentsId: number, text: string, options?: unknown) =>
     ipcRenderer.invoke("pibuddy:browser:find", webContentsId, text, options),
@@ -111,6 +119,29 @@ contextBridge.exposeInMainWorld("pibuddy", {
       callback(payload);
     ipcRenderer.on("pibuddy:terminal:exit", listener);
     return () => ipcRenderer.removeListener("pibuddy:terminal:exit", listener);
+  },
+  onCliData: (callback: (payload: { id: string; data: string }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { id: string; data: string }) => callback(payload);
+    ipcRenderer.on("pibuddy:cli:data", listener);
+    return () => ipcRenderer.removeListener("pibuddy:cli:data", listener);
+  },
+  onCliExit: (
+    callback: (payload: { id: string; workspace: string; sessionId: string; exitCode: number | null; signal?: number }) => void,
+  ) => {
+    const listener = (
+      _event: IpcRendererEvent,
+      payload: { id: string; workspace: string; sessionId: string; exitCode: number | null; signal?: number },
+    ) => callback(payload);
+    ipcRenderer.on("pibuddy:cli:exit", listener);
+    return () => ipcRenderer.removeListener("pibuddy:cli:exit", listener);
+  },
+  onCliSessionFile: (callback: (payload: { id: string; workspace: string; sessionId: string; file: string }) => void) => {
+    const listener = (
+      _event: IpcRendererEvent,
+      payload: { id: string; workspace: string; sessionId: string; file: string },
+    ) => callback(payload);
+    ipcRenderer.on("pibuddy:cli:session", listener);
+    return () => ipcRenderer.removeListener("pibuddy:cli:session", listener);
   },
   onBrowserOpenTab: (callback: (payload: { url: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { url: string }) => callback(payload);

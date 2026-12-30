@@ -17,13 +17,20 @@ export interface SessionWorktreeMeta extends SessionWorktreeInfo {
   createdAt: number;
 }
 
+export type SessionMode = "chat" | "cli";
+
 export interface SessionMetaEntry {
   sessionId: string;
   groupCwd?: string;
   worktree?: SessionWorktreeInfo;
+  mode?: SessionMode;
   createdAt: number;
 }
 export type SessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
+
+export function isSessionMode(value: unknown): value is SessionMode {
+  return value === "chat" || value === "cli";
+}
 
 export type SubagentTranscriptStatus = "completed" | "failed" | "aborted";
 
@@ -54,6 +61,7 @@ export interface SessionInfo {
   updatedAt: number;
   worktree?: SessionWorktreeInfo;
   status: SessionStatus;
+  mode: SessionMode;
 }
 
 interface SessionHeader {
@@ -234,6 +242,13 @@ export class SessionStatusStore {
     };
     this.save();
   }
+
+  /** Drop the live record so listSessions falls back to the transcript tail. */
+  clear(sessionId: string): void {
+    if (!(sessionId in this.records)) return;
+    delete this.records[sessionId];
+    this.save();
+  }
 }
 
 function parseSessionHead(text: string): { header: SessionHeader; title?: string } | null {
@@ -272,7 +287,7 @@ async function walkJsonl(dir: string, depth: number, out: string[]): Promise<voi
   }
 }
 
-function sessionFilePath(agentDir: string, file: string): string {
+export function sessionFilePath(agentDir: string, file: string): string {
   const root = path.resolve(agentDir, "sessions");
   const resolved = path.resolve(String(file ?? ""));
   const rel = path.relative(root, resolved);
@@ -280,6 +295,18 @@ function sessionFilePath(agentDir: string, file: string): string {
     throw new Error("无效的会话文件");
   }
   return resolved;
+}
+
+/** Locate a persisted session file by its session id (omp names files `<timestamp>_<id>.jsonl`). */
+export async function findSessionFileById(agentDir: string, sessionId: string): Promise<string | undefined> {
+  const id = String(sessionId ?? "").trim();
+  if (!id) return undefined;
+  const files: string[] = [];
+  await walkJsonl(path.join(agentDir, "sessions"), 3, files);
+  const suffix = `_${id}.jsonl`;
+  const lowered = suffix.toLowerCase();
+  const match = files.find((file) => file.toLowerCase().endsWith(lowered));
+  return match ? path.resolve(match) : undefined;
 }
 
 function metaFile(userDataDir: string): string {
@@ -311,12 +338,14 @@ function normalizeMetaEntry(raw: unknown): SessionMetaEntry | null {
   const worktree = normalizeWorktreeInfo(rec.worktree) ?? normalizeWorktreeInfo(rec);
   const rawGroupCwd = rec.groupCwd;
   const hasGroup = typeof rawGroupCwd === "string";
-  if (!worktree && !hasGroup) return null;
+  const mode = isSessionMode(rec.mode) ? rec.mode : undefined;
+  if (!worktree && !hasGroup && !mode) return null;
   const groupCwd = typeof rawGroupCwd === "string" ? (rawGroupCwd.trim() ? path.resolve(rawGroupCwd) : "") : undefined;
   return {
     sessionId,
     ...(hasGroup ? { groupCwd } : {}),
     ...(worktree ? { worktree } : {}),
+    ...(mode ? { mode } : {}),
     createdAt: typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now(),
   };
 }
@@ -361,12 +390,30 @@ export function setSessionWorktree(userDataDir: string, meta: SessionWorktreeMet
   if (!worktree) return Promise.reject(new Error("无效的 Worktree 元数据"));
   return withMetaLock(async () => {
     const map = await readSessionMeta(userDataDir);
+    const existing = map[meta.sessionId];
     map[meta.sessionId] = {
+      ...existing,
       sessionId: meta.sessionId,
       groupCwd: meta.groupCwd.trim() ? path.resolve(meta.groupCwd) : "",
       worktree,
-      createdAt: Number.isFinite(meta.createdAt) ? meta.createdAt : Date.now(),
+      createdAt: Number.isFinite(meta.createdAt) ? meta.createdAt : existing?.createdAt ?? Date.now(),
     };
+    await writeMetaMap(userDataDir, map);
+  });
+}
+
+export function setSessionMode(
+  userDataDir: string,
+  sessionId: string,
+  mode: SessionMode,
+): Promise<void> {
+  const id = sessionId.trim();
+  if (!id) return Promise.reject(new Error("无效的会话 ID"));
+  if (!isSessionMode(mode)) return Promise.reject(new Error("无效的会话模式"));
+  return withMetaLock(async () => {
+    const map = await readSessionMeta(userDataDir);
+    const existing = map[id] ?? { sessionId: id, createdAt: Date.now() };
+    map[id] = { ...existing, mode };
     await writeMetaMap(userDataDir, map);
   });
 }
@@ -435,6 +482,7 @@ export async function listSessions(
           updatedAt: stat.mtimeMs,
           ...(meta?.worktree ? { worktree: meta.worktree } : {}),
           status,
+          mode: meta?.mode ?? "chat",
         });
       } catch {
         /* unreadable file: skip */

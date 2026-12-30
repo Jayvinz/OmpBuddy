@@ -288,6 +288,8 @@ export function TitleBar({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as Element | null;
+      if (target && typeof target.closest === "function" && target.closest(".xterm")) return;
       if (event.key === "Alt" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         setMnemonicsVisible(true);
         return;

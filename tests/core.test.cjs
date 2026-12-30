@@ -6,8 +6,17 @@ const test = require("node:test");
 const ts = require("typescript");
 
 const { SettingsStore, normalizeSettings, renderModelsYml } = require("../out/debug/electron/store.js");
-const { renameSession } = require("../out/debug/electron/sessions.js");
-const { buildKernelEnv } = require("../out/debug/electron/omp/kernel.js");
+const {
+  findSessionFileById,
+  listSessions,
+  readSessionMeta,
+  renameSession,
+  SessionStatusStore,
+  setSessionMode,
+  setSessionWorktree,
+} = require("../out/debug/electron/sessions.js");
+const { buildKernelEnv, buildTuiEnv } = require("../out/debug/electron/omp/kernel.js");
+const { buildCliArgs, OmpCli } = require("../out/debug/electron/omp/cli.js");
 
 function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
@@ -552,6 +561,317 @@ test("buildKernelEnv filters reserved keys case-insensitively on Windows env nam
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
+  }
+});
+
+test("buildTuiEnv keeps TUI colors and PTY support while isolating omp state", () => {
+  const saved = {
+    NO_COLOR: process.env.NO_COLOR,
+    FORCE_COLOR: process.env.FORCE_COLOR,
+    TERM: process.env.TERM,
+    COLORTERM: process.env.COLORTERM,
+    pi_no_pty: process.env.pi_no_pty,
+    PB_HOME: process.env.PB_HOME,
+  };
+  process.env.NO_COLOR = "1";
+  process.env.FORCE_COLOR = "0";
+  process.env.TERM = "dumb";
+  process.env.COLORTERM = "";
+  process.env.pi_no_pty = "0";
+  process.env.PB_HOME = "/host/pb";
+  try {
+    const env = buildTuiEnv({
+      ompRoot: "/app/omp",
+      agentDir: "/app/omp/agent",
+      env: {
+        NO_COLOR: "1",
+        FORCE_COLOR: "0",
+        PI_NO_PTY: "1",
+        pi_config_root: "/evil",
+        PI_CODING_AGENT_DIR: "/evil",
+        PB_HOME: "/evil",
+        CUSTOM_KEY: "ok",
+      },
+    });
+    const byUpper = new Map();
+    for (const [key, value] of Object.entries(env)) {
+      const upper = key.toUpperCase();
+      byUpper.set(upper, [...(byUpper.get(upper) ?? []), value]);
+    }
+    assert.equal(byUpper.has("NO_COLOR"), false);
+    assert.deepEqual(byUpper.get("FORCE_COLOR"), ["1"]);
+    assert.deepEqual(byUpper.get("TERM"), ["xterm-256color"]);
+    assert.deepEqual(byUpper.get("COLORTERM"), ["truecolor"]);
+    assert.equal(byUpper.has("PI_NO_PTY"), false);
+    assert.equal(byUpper.has("PB_HOME"), false);
+    assert.deepEqual(byUpper.get("PI_CONFIG_ROOT"), ["/app/omp"]);
+    assert.deepEqual(byUpper.get("PI_CODING_AGENT_DIR"), ["/app/omp/agent"]);
+    assert.deepEqual(byUpper.get("CUSTOM_KEY"), ["ok"]);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("buildCliArgs resumes by file or id and keeps a flag-shaped prompt after --", () => {
+  const cli = "C:\\\\vendor\\\\cli.ts";
+  const uuid = "0190f8c4-7a1b-7cde-8f01-0123456789ab";
+  assert.deepEqual(
+    buildCliArgs(cli, {
+      sessionId: uuid,
+      sessionFile: "C:\\\\data\\\\sessions\\\\2026-01-01T00-00-00-000Z_" + uuid + ".jsonl",
+      approvalMode: "yolo",
+      thinkingLevel: "high",
+      prompt: "-fix this bug",
+    }),
+    [
+      cli,
+      "--session",
+      "C:\\\\data\\\\sessions\\\\2026-01-01T00-00-00-000Z_" + uuid + ".jsonl",
+      "--approval-mode",
+      "yolo",
+      "--thinking",
+      "high",
+      "--",
+      "-fix this bug",
+    ],
+  );
+  const fresh = buildCliArgs(cli, { sessionId: uuid, thinkingLevel: "auto" });
+  assert.deepEqual(fresh, [cli, "--session-id", uuid]);
+  assert.equal(fresh.includes("--mode"), false);
+  assert.deepEqual(buildCliArgs(cli, { sessionId: uuid, prompt: "   " }), [cli, "--session-id", uuid]);
+});
+
+test("session mode metadata persists, merges with worktree metadata, and drives listSessions", async () => {
+  const agentDir = tempDir("agent-mode");
+  const userDataDir = tempDir("user-mode");
+  const workspace = tempDir("workspace-mode");
+  const id = "0190f8c4-7a1b-7cde-8f01-0123456789ab";
+  const bucket = path.join(agentDir, "sessions", "test-bucket");
+  fs.mkdirSync(bucket, { recursive: true });
+  const file = path.join(bucket, `2026-01-01T00-00-00-000Z_${id}.jsonl`);
+  const lines = [
+    JSON.stringify({ type: "title", v: 1, title: "示例会话", source: "user", updatedAt: new Date().toISOString(), pad: "" }),
+    JSON.stringify({ type: "session", id, timestamp: new Date().toISOString(), cwd: workspace }),
+    JSON.stringify({
+      type: "message",
+      message: { role: "assistant", content: [{ type: "text", text: "hi" }], stopReason: "stop" },
+    }),
+  ];
+  fs.writeFileSync(file, `${lines.join("\n")}\n`, "utf8");
+
+  await setSessionMode(userDataDir, id, "cli");
+  let meta = await readSessionMeta(userDataDir);
+  assert.equal(meta[id]?.mode, "cli");
+
+  await setSessionWorktree(userDataDir, {
+    sessionId: id,
+    groupCwd: workspace,
+    path: path.join(workspace, "wt"),
+    branch: "task/one",
+    baseBranch: "main",
+    repoCwd: workspace,
+    createdAt: 123,
+  });
+  meta = await readSessionMeta(userDataDir);
+  assert.equal(meta[id]?.mode, "cli");
+  assert.equal(meta[id]?.worktree?.branch, "task/one");
+
+  const found = await findSessionFileById(agentDir, id);
+  assert.equal(found, path.resolve(file));
+  assert.equal(await findSessionFileById(agentDir, "0190f8c4-7a1b-7cde-8f01-000000000000"), undefined);
+
+  const list = await listSessions(agentDir, userDataDir);
+  const row = list.find((session) => session.id === id);
+  assert.ok(row);
+  assert.equal(row.mode, "cli");
+  assert.equal(row.worktree?.branch, "task/one");
+  assert.equal(row.title, "示例会话");
+
+  fs.rmSync(agentDir, { recursive: true, force: true });
+  fs.rmSync(userDataDir, { recursive: true, force: true });
+  fs.rmSync(workspace, { recursive: true, force: true });
+});
+
+test("SessionStatusStore.clear lets transcript inference take over", () => {
+  const userDataDir = tempDir("status-clear");
+  const id = "session-clear";
+  const first = new SessionStatusStore(userDataDir);
+  first.set(id, "working", "running");
+  assert.equal(first.get(id), "working");
+  first.clear(id);
+  assert.equal(first.get(id), undefined);
+  const second = new SessionStatusStore(userDataDir);
+  assert.equal(second.get(id), undefined);
+  fs.rmSync(userDataDir, { recursive: true, force: true });
+});
+
+test("CLI start token cancels older in-flight starts", () => {
+  const { CliStartToken } = loadRendererModule("src/lib/cliStartToken.ts");
+  const token = new CliStartToken();
+  const first = token.next();
+  assert.equal(token.isCurrent(first), true);
+  const second = token.next();
+  assert.equal(token.isCurrent(first), false);
+  assert.equal(token.isCurrent(second), true);
+});
+
+function fakePty() {
+  let onData = null;
+  let onExit = null;
+  const writes = [];
+  const proc = {
+    pid: 1234,
+    onData(callback) {
+      onData = callback;
+    },
+    onExit(callback) {
+      onExit = callback;
+    },
+    write(data) {
+      writes.push(data);
+    },
+    resize() {},
+    kill() {},
+  };
+  return {
+    proc,
+    writes,
+    emitData(data) {
+      onData?.(data);
+    },
+    emitExit(exitCode) {
+      onExit?.({ exitCode });
+    },
+  };
+}
+
+test("OmpCli stop waits for session file discovery after the process exits", async () => {
+  const pty = require("node-pty");
+  const sessions = require("../out/debug/electron/sessions.js");
+  const originalSpawn = pty.spawn;
+  const originalFind = sessions.findSessionFileById;
+  const dir = tempDir("cli-stop");
+  const agentDir = path.join(dir, "agent");
+  const sessionId = "0190f8c4-7a1b-7cde-8f01-0123456789ab";
+  const fake = fakePty();
+  let resolveFile;
+  const discovery = new Promise((resolve) => {
+    resolveFile = resolve;
+  });
+  try {
+    pty.spawn = () => fake.proc;
+    sessions.findSessionFileById = () => discovery;
+    const cli = new OmpCli({
+      workspace: dir,
+      sessionId,
+      ompRoot: dir,
+      agentDir,
+      paths: { bun: "bun", cli: "cli.ts" },
+      cols: 80,
+      rows: 24,
+    });
+    const exits = [];
+    cli.on("exit", (event) => exits.push(event));
+    cli.start();
+    fake.emitExit(0);
+    let stopped = false;
+    const stopPromise = cli.stop().then(() => {
+      stopped = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.equal(stopped, false);
+    const sessionFile = path.join(agentDir, "sessions", "bucket", `2026-01-01T00-00-00-000Z_${sessionId}.jsonl`);
+    resolveFile(sessionFile);
+    await stopPromise;
+    assert.equal(cli.getSessionFile(), path.resolve(sessionFile));
+    assert.equal(exits.length, 1);
+    assert.equal(exits[0].exitCode, 0);
+  } finally {
+    pty.spawn = originalSpawn;
+    sessions.findSessionFileById = originalFind;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("OmpCli discovers a new session file from the watcher before the fallback poll", async () => {
+  const pty = require("node-pty");
+  const originalSpawn = pty.spawn;
+  const dir = tempDir("cli-watch");
+  const agentDir = path.join(dir, "agent");
+  const sessionId = "0190f8c4-7a1b-7cde-8f01-0123456789ab";
+  const bucket = path.join(agentDir, "sessions", "bucket");
+  fs.mkdirSync(bucket, { recursive: true });
+  const fake = fakePty();
+  let watchTimer = null;
+  try {
+    pty.spawn = () => fake.proc;
+    const cli = new OmpCli({
+      workspace: dir,
+      sessionId,
+      ompRoot: dir,
+      agentDir,
+      paths: { bun: "bun", cli: "cli.ts" },
+      cols: 80,
+      rows: 24,
+    });
+    let discovered;
+    const sessionEvent = new Promise((resolve, reject) => {
+      cli.on("session", (file) => {
+        discovered = file;
+        clearTimeout(watchTimer);
+        resolve(file);
+      });
+      watchTimer = setTimeout(() => reject(new Error("session watch did not fire")), 1500);
+    });
+    cli.start();
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const sessionFile = path.join(bucket, `2026-01-01T00-00-00-000Z_${sessionId}.jsonl`);
+    fs.writeFileSync(sessionFile, "{}\n", "utf8");
+    await sessionEvent;
+    assert.equal(discovered, path.resolve(sessionFile));
+    fake.emitExit(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    clearTimeout(watchTimer);
+    pty.spawn = originalSpawn;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("OmpCli replay buffer contains only flushed output", async () => {
+  const pty = require("node-pty");
+  const originalSpawn = pty.spawn;
+  const dir = tempDir("cli-buffer");
+  const fake = fakePty();
+  try {
+    pty.spawn = () => fake.proc;
+    const cli = new OmpCli({
+      workspace: dir,
+      sessionId: "0190f8c4-7a1b-7cde-8f01-0123456789ab",
+      sessionFile: path.join(dir, "seed.jsonl"),
+      ompRoot: dir,
+      agentDir: path.join(dir, "agent"),
+      paths: { bun: "bun", cli: "cli.ts" },
+      cols: 80,
+      rows: 24,
+    });
+    const chunks = [];
+    cli.on("data", (chunk) => chunks.push(chunk));
+    cli.start();
+    fake.emitData("hello");
+    assert.equal(cli.getBuffer(), "");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(cli.getBuffer(), "hello");
+    assert.deepEqual(chunks, ["hello"]);
+    fake.emitExit(0);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(cli.getBuffer(), "hello");
+  } finally {
+    pty.spawn = originalSpawn;
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

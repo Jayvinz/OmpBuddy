@@ -17,6 +17,7 @@ export interface AppInfo {
   logsDir: string;
 }
 
+export type SessionMode = "chat" | "cli";
 export type SessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
 export type SessionFilterDate = "Today" | "Last 7 days" | "Last 30 days";
 
@@ -48,6 +49,7 @@ export interface SessionInfo {
   createdAt: number;
   updatedAt: number;
   status: SessionStatus;
+  mode: SessionMode;
   worktree?: SessionWorktreeInfo;
 }
 
@@ -177,6 +179,45 @@ export interface TerminalExitEvent {
   id: string;
   exitCode: number;
   signal?: number;
+}
+
+export interface CliStartRequest {
+  workspace: string;
+  sessionId: string;
+  sessionFile?: string;
+  prompt?: string;
+  cols?: number;
+  rows?: number;
+}
+
+export interface CliStartResult {
+  id: string;
+  sessionId: string;
+  sessionFile?: string;
+}
+
+export interface CliStopResult {
+  sessionFile?: string;
+}
+
+export interface CliDataEvent {
+  id: string;
+  data: string;
+}
+
+export interface CliExitEvent {
+  id: string;
+  workspace: string;
+  sessionId: string;
+  exitCode: number | null;
+  signal?: number;
+}
+
+export interface CliSessionFileEvent {
+  id: string;
+  workspace: string;
+  sessionId: string;
+  file: string;
 }
 
 export interface BrowserOpenTabEvent {

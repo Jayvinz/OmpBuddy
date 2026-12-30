@@ -126,14 +126,15 @@ export class PtyManager {
     this.sessions.set(id, session);
     proc.onData((data) => {
       if (session.disposed) return;
-      session.output = `${session.output}${data}`.slice(-262144);
       session.buffer += data;
       if (session.flushTimer) return;
       session.flushTimer = setTimeout(() => {
         session.flushTimer = null;
         const chunk = session.buffer;
         session.buffer = "";
-        if (chunk) this.onData(id, chunk);
+        if (!chunk) return;
+        session.output = `${session.output}${chunk}`.slice(-262144);
+        this.onData(id, chunk);
       }, OUTPUT_FLUSH_MS);
     });
     proc.onExit(({ exitCode, signal }) => {
@@ -144,6 +145,7 @@ export class PtyManager {
       if (session.buffer) {
         const chunk = session.buffer;
         session.buffer = "";
+        session.output = `${session.output}${chunk}`.slice(-262144);
         this.onData(id, chunk);
       }
       if (session.disposed) return;

@@ -13,6 +13,12 @@ import type {
   BrowserFindResultEvent,
   BrowserNoticeEvent,
   BrowserOpenTabEvent,
+  CliDataEvent,
+  CliExitEvent,
+  CliSessionFileEvent,
+  CliStartRequest,
+  CliStartResult,
+  CliStopResult,
   EditCommand,
   FsListResult,
   FsReadResult,
@@ -29,6 +35,7 @@ import type {
   ResourceSnapshot,
   SessionDeleteResult,
   SessionInfo,
+  SessionMode,
   SessionStatus,
   SessionSubagentTranscript,
   SessionWorktreeMeta,
@@ -77,6 +84,7 @@ export interface PiBuddyApi {
   getSessionSubagentMessages(file: string): Promise<IpcResult<unknown[]>>;
   setSessionWorktree(meta: SessionWorktreeMeta): Promise<IpcResult<null>>;
   setSessionGroup(sessionId: string, groupCwd: string | null): Promise<IpcResult<null>>;
+  setSessionMode(sessionId: string, mode: SessionMode): Promise<IpcResult<null>>;
   gitInfo(workspace: string): Promise<IpcResult<GitInfo>>;
   gitFetchBranches(workspace: string): Promise<IpcResult<GitInfo>>;
   gitDirtyInfo(workspace: string): Promise<IpcResult<GitDirtyInfo>>;
@@ -116,6 +124,11 @@ export interface PiBuddyApi {
   terminalResize(id: string, cols: number, rows: number): Promise<IpcResult<null>>;
   terminalBuffer(id: string): Promise<IpcResult<string>>;
   terminalKill(id: string): Promise<IpcResult<null>>;
+  cliStart(request: CliStartRequest): Promise<IpcResult<CliStartResult>>;
+  cliWrite(id: string, data: string): Promise<IpcResult<null>>;
+  cliResize(id: string, cols: number, rows: number): Promise<IpcResult<null>>;
+  cliBuffer(id: string): Promise<IpcResult<string>>;
+  cliStop(id: string): Promise<IpcResult<CliStopResult>>;
   browserClearData(): Promise<IpcResult<null>>;
   browserFind(
     webContentsId: number,
@@ -158,6 +171,9 @@ export interface PiBuddyApi {
   onFsChanged(callback: (payload: { workspace: string }) => void): () => void;
   onTerminalData(callback: (payload: TerminalDataEvent) => void): () => void;
   onTerminalExit(callback: (payload: TerminalExitEvent) => void): () => void;
+  onCliData(callback: (payload: CliDataEvent) => void): () => void;
+  onCliExit(callback: (payload: CliExitEvent) => void): () => void;
+  onCliSessionFile(callback: (payload: CliSessionFileEvent) => void): () => void;
   onBrowserOpenTab(callback: (payload: BrowserOpenTabEvent) => void): () => void;
   onBrowserFindResult(callback: (payload: BrowserFindResultEvent) => void): () => void;
   onBrowserNotice(callback: (payload: BrowserNoticeEvent) => void): () => void;

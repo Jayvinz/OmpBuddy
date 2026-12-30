@@ -4162,7 +4162,7 @@ code,
    New task view (matches WorkBuddy home)
    ========================================================================== */
 .new-task-shell { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; background: #fff; }
-.new-task-topbar { position: absolute; top: 16px; right: 16px; z-index: 6; }
+.new-task-topbar { position: absolute; top: 16px; right: 16px; z-index: 6; display: flex; align-items: center; gap: 6px; }
 .new-task-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .new-task-page { width: 100%; max-width: 1008px; min-height: 100%; margin: 0 auto; padding: 0 24px; display: flex; flex-direction: column; position: relative; }
 .new-task-main { width: 100%; max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; align-items: center; padding-top: clamp(64px, 16.3vh, 170px); padding-bottom: 34px; }
@@ -5330,4 +5330,114 @@ code,
   .mdl-hero-side { border-left: none; padding-left: 0; border-top: 1px solid #e8eee9; padding-top: 10px; flex-basis: auto; width: 100%; }
   .mdl-model-card-meta { grid-template-columns: 1fr 1fr; }
   .mdl-model-capabilities { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
+/* Session mode toggle + embedded CLI view */
+.mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 30px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #f2f4f2;
+  border: 1px solid #e4e8e4;
+  flex: none;
+}
+.mode-toggle-btn {
+  height: 25px;
+  padding: 0 8px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1;
+  color: #667067;
+  white-space: nowrap;
+}
+.mode-toggle-btn svg { flex: none; }
+.mode-toggle-btn:hover:not(:disabled) { color: #1f2b23; }
+.mode-toggle-btn.is-active {
+  background: #fff;
+  color: #1f2b23;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(22, 40, 28, 0.14);
+}
+.mode-toggle-btn:disabled { opacity: 0.55; cursor: default; }
+
+.cli-shell { min-height: 0; }
+.cli-main {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  background: #fff;
+}
+.cli-terminal-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  padding: 8px 12px 10px 16px;
+  background: #fff;
+}
+.cli-starting-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #fff;
+  color: #55635a;
+  font-size: 13px;
+}
+.cli-terminal-host {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.cli-terminal-host .xterm { height: 100%; }
+.cli-state {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: #55635a;
+  font-size: 13px;
+  text-align: center;
+}
+.cli-state-title { font-size: 14px; font-weight: 600; color: #1f2b23; }
+.cli-state-detail { max-width: 560px; font-size: 12.5px; line-height: 1.6; color: #8a8a8a; word-break: break-word; }
+.cli-state-actions { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.cli-state-actions .primary-btn { display: inline-flex; align-items: center; gap: 5px; }
+.cli-state-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(1px);
+}
+.cli-state-card {
+  min-width: 300px;
+  max-width: min(520px, calc(100% - 48px));
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--wb-border);
+  background: #fff;
+  box-shadow: var(--wb-shadow-md);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
 }

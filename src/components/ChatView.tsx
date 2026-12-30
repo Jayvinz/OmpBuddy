@@ -15,6 +15,7 @@ import type {
   ImageBlock,
   KernelState,
   SessionMeta,
+  SessionMode,
   TextBlock,
   ThinkingBlock,
   Toast,
@@ -27,6 +28,7 @@ import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { ChatSearch } from "./ChatSearch";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
+import { ModeToggle } from "./ModeToggle";
 import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 
@@ -49,6 +51,8 @@ interface ChatViewProps {
   onCancelBackgroundJob: (jobId: string) => Promise<void> | void;
   sessionMeta: SessionMeta;
   onToggleInspector: () => void;
+  onToggleMode: (mode: SessionMode) => void;
+  modeBusy?: boolean;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
@@ -472,6 +476,8 @@ export function ChatView({
   onCancelBackgroundJob,
   sessionMeta,
   onToggleInspector,
+  onToggleMode,
+  modeBusy,
   onToast,
   onRetryKernel,
   onOpenSettings,
@@ -564,6 +570,7 @@ export function ChatView({
           )}
         </div>
         <div className="chat-header-actions">
+          <ModeToggle mode="chat" disabled={modeBusy} onChange={onToggleMode} />
           <ChatSearch
             messages={messages}
             sessionKey={sessionMeta.id || sessionMeta.file || ""}

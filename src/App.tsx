@@ -8,9 +8,11 @@ import {
 } from "react";
 import { api, unwrap } from "./bridge";
 import { ChatView } from "./components/ChatView";
+import { CliSessionView, type CliRuntimeState } from "./components/CliSessionView";
 import { Composer } from "./components/Composer";
 import { ExtensionDialog } from "./components/ExtensionDialog";
 import { GroupDialog } from "./components/GroupDialog";
+import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
 import { SettingsModal, isSettingsSection, type SettingsSection } from "./components/SettingsModal";
 import { Sidebar, type ViewMode } from "./components/Sidebar";
@@ -36,6 +38,7 @@ import {
   reduceSubagentEvent,
   subagentInfoFromTranscript,
 } from "./lib/subagents";
+import { CliStartToken } from "./lib/cliStartToken";
 import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
 import type {
   AppInfo,
@@ -57,6 +60,7 @@ import type {
   RawMessage,
   SessionFilterState,
   SessionInfo,
+  SessionMode,
   SessionStatus,
   SessionWorktreeInfo,
   Settings,
@@ -75,6 +79,16 @@ const SIDEBAR_MIN_WIDTH = 168;
 const SIDEBAR_MAX_WIDTH = 252;
 const SIDEBAR_COLLAPSE_THRESHOLD = 120;
 const SIDEBAR_EXPAND_THRESHOLD = 150;
+const CLI_START_CANCELED = "CLI 启动已取消";
+
+type NewTaskWorktreeResult =
+  | {
+      ok: true;
+      runWs: string;
+      worktree?: SessionWorktreeInfo;
+      rollback: () => Promise<void>;
+    }
+  | { ok: false; kind: "warning" | "error"; message: string; title?: string };
 
 function clampSidebarWidth(width: number): number {
   return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
@@ -89,6 +103,21 @@ interface GroupDialogState {
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function randomSessionId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 function parseState(data: unknown): KernelState | null {
@@ -258,6 +287,14 @@ export default function App() {
   const [newTaskCategory, setNewTaskCategory] = useState<string | null>(null);
   const [newTaskWorkspace, setNewTaskWorkspace] = useState<string | null>(null);
   const [newTaskAsk, setNewTaskAsk] = useState(false);
+  const [newTaskMode, setNewTaskMode] = useState<SessionMode>("chat");
+  const [newTaskActive, setNewTaskActive] = useState(true);
+  const [sessionMode, setSessionMode] = useState<SessionMode>("chat");
+  const [cliRuntime, setCliRuntime] = useState<CliRuntimeState | null>(null);
+  const [cliStarting, setCliStarting] = useState(false);
+  const [cliError, setCliError] = useState("");
+  const [modeSwitching, setModeSwitching] = useState(false);
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<"cli" | null>(null);
   const [capabilities, setCapabilities] = useState<CapabilitySnapshot | null>(null);
   const [capabilitiesLoading, setCapabilitiesLoading] = useState(false);
   const [capabilitiesError, setCapabilitiesError] = useState("");
@@ -281,6 +318,13 @@ export default function App() {
   const restartingRef = useRef(false);
   const newTaskWorkspaceRef = useRef<string | null>(null);
   const newTaskAskRef = useRef(false);
+  const newTaskModeRef = useRef<SessionMode>("chat");
+  const sessionModeRef = useRef<SessionMode>("chat");
+  const cliRuntimeRef = useRef<CliRuntimeState | null>(null);
+  const cliPendingStartRef = useRef<Promise<CliRuntimeState> | null>(null);
+  const cliStoppingRef = useRef<Set<string>>(new Set());
+  const cliStartTokenRef = useRef(new CliStartToken());
+  const modeBusyRef = useRef(false);
   const isNewTaskViewRef = useRef(true);
   const activeTurnsRef = useRef(new Map<string, ActiveTurnStatus>());
   const statusWriteRef = useRef<Promise<void>>(Promise.resolve());
@@ -322,13 +366,28 @@ export default function App() {
     newTaskAskRef.current = newTaskAsk;
   }, [newTaskAsk]);
   useEffect(() => {
+    newTaskModeRef.current = newTaskMode;
+  }, [newTaskMode]);
+  useEffect(() => {
+    sessionModeRef.current = sessionMode;
+  }, [sessionMode]);
+  useEffect(() => {
+    cliRuntimeRef.current = cliRuntime;
+  }, [cliRuntime]);
+  useEffect(() => {
     pendingUiRef.current = pendingUi;
   }, [pendingUi]);
   useEffect(() => {
     runningRef.current = running;
   }, [running]);
 
-  const isNewTaskView = view === "chat" && messages.length === 0 && !running && !loadingSession;
+  const isNewTaskView =
+    view === "chat" &&
+    sessionMode === "chat" &&
+    newTaskActive &&
+    messages.length === 0 &&
+    !running &&
+    !loadingSession;
   useEffect(() => {
     isNewTaskViewRef.current = isNewTaskView;
   }, [isNewTaskView]);
@@ -359,12 +418,13 @@ export default function App() {
     }, 6000);
   }, []);
 
-  const refreshSessions = useCallback(async () => {
+  const refreshSessions = useCallback(async (): Promise<SessionInfo[] | null> => {
     try {
       const list = await unwrap(api.listSessions());
       setSessions(list);
+      return list;
     } catch {
-      /* keep previous list */
+      return null;
     }
   }, []);
 
@@ -749,9 +809,373 @@ export default function App() {
     window.setTimeout(() => disposingWorkspacesRef.current.delete(key), 3000);
   }, []);
 
+  const prepareNewTaskWorktree = useCallback(
+    async (groupWs: string, gitOptions?: NewTaskGitOptions): Promise<NewTaskWorktreeResult> => {
+      if (!gitOptions?.useWorktree) {
+        return { ok: true, runWs: groupWs, rollback: async () => undefined };
+      }
+      if (!gitOptions.baseBranch) {
+        return { ok: false, kind: "warning", message: "请选择 Worktree 的基础分支" };
+      }
+      let created: WorktreeCreateResult | undefined;
+      try {
+        const result = await unwrap(api.gitCreateWorktree(groupWs, gitOptions.baseBranch));
+        created = result;
+        const worktree: SessionWorktreeInfo = {
+          path: result.worktreePath,
+          branch: result.taskBranch,
+          baseBranch: result.baseBranch,
+          repoCwd: result.repoCwd,
+          ...(result.baseRef ? { baseRef: result.baseRef } : {}),
+        };
+        return {
+          ok: true,
+          runWs: result.worktreePath,
+          worktree,
+          rollback: async () => {
+            if (!created) return;
+            const current = created;
+            created = undefined;
+            markDisposing(normalizePath(current.worktreePath));
+            await api.disposeKernel(current.worktreePath).catch(() => undefined);
+            await api
+              .gitRemoveWorktree(current.repoCwd, current.worktreePath, current.taskBranch)
+              .catch(() => undefined);
+          },
+        };
+      } catch (err) {
+        return { ok: false, kind: "error", title: "无法创建 Worktree", message: errorText(err) };
+      }
+    },
+    [markDisposing],
+  );
+
+  const resetChatForCli = useCallback(() => {
+    cancelPendingUi();
+    resetSubagents();
+    setInput("");
+    setMessages([]);
+    messagesRef.current = [];
+    setBackgroundJobs([]);
+    setToolStates({});
+    setRunning(false);
+    runningRef.current = false;
+    turnStartRef.current = null;
+    setTurnDuration(null);
+    setElapsedMs(0);
+    setKernelState(null);
+    kernelStateRef.current = null;
+    setCommands([]);
+    setKernelError("");
+    setKernelStatus("idle");
+    kernelStatusRef.current = "idle";
+    setShowInspector(false);
+  }, [cancelPendingUi, resetSubagents]);
+
+  const stopCli = useCallback(async () => {
+    const token = cliStartTokenRef.current.next();
+    const pending = cliPendingStartRef.current;
+    if (pending) {
+      try {
+        await pending;
+      } catch {
+        /* failed starts leave nothing to stop */
+      }
+    }
+    const rt = cliRuntimeRef.current;
+    if (!rt) {
+      if (cliStartTokenRef.current.isCurrent(token)) setCliStarting(false);
+      return;
+    }
+    let sessionFile = rt.file;
+    const stopping = !rt.exited;
+    if (stopping) cliStoppingRef.current.add(rt.id);
+    try {
+      const result = await unwrap(api.cliStop(rt.id));
+      if (result.sessionFile) sessionFile = result.sessionFile;
+    } catch {
+      /* stop is best-effort; the PTY exits on its own if the id is gone */
+    } finally {
+      if (stopping) cliStoppingRef.current.delete(rt.id);
+    }
+    const latest = currentRef.current;
+    if (sessionFile && latest.id === rt.sessionId && latest.file !== sessionFile) {
+      const updated = { ...latest, file: sessionFile };
+      currentRef.current = updated;
+      setCurrent((prev) => (prev.id === rt.sessionId ? { ...prev, file: sessionFile } : prev));
+    }
+    if (cliRuntimeRef.current?.id === rt.id) {
+      cliRuntimeRef.current = null;
+      setCliRuntime(null);
+    }
+    if (cliStartTokenRef.current.isCurrent(token)) setCliStarting(false);
+  }, []);
+
+  const rememberSessionMode = useCallback(async (sessionId: string | undefined, mode: SessionMode) => {
+    if (!sessionId) return;
+    setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, mode } : s)));
+    try {
+      await api.setSessionMode(sessionId, mode);
+    } catch {
+      /* session mode persistence is best-effort */
+    }
+  }, []);
+
+  const startCliSession = useCallback(
+    async (request: {
+      workspace: string;
+      sessionId: string;
+      sessionFile?: string;
+      prompt?: string;
+    }): Promise<CliRuntimeState> => {
+      const token = cliStartTokenRef.current.next();
+      const previous = cliPendingStartRef.current;
+      setCliError("");
+      setCliStarting(true);
+      const startTask = (async (): Promise<CliRuntimeState> => {
+        if (previous) {
+          try {
+            await previous;
+          } catch {
+            /* previous start failed or was canceled */
+          }
+        }
+        if (!cliStartTokenRef.current.isCurrent(token)) throw new Error(CLI_START_CANCELED);
+        const existing = cliRuntimeRef.current;
+        if (existing) {
+          if (!existing.exited) {
+            cliStoppingRef.current.add(existing.id);
+            try {
+              await api.cliStop(existing.id);
+            } catch {
+              /* ignore */
+            }
+            cliStoppingRef.current.delete(existing.id);
+          }
+          if (cliRuntimeRef.current?.id === existing.id) {
+            cliRuntimeRef.current = null;
+            setCliRuntime(null);
+          }
+        }
+        if (!cliStartTokenRef.current.isCurrent(token)) throw new Error(CLI_START_CANCELED);
+        const data = await unwrap(
+          api.cliStart({
+            workspace: request.workspace,
+            sessionId: request.sessionId,
+            ...(request.sessionFile ? { sessionFile: request.sessionFile } : {}),
+            ...(request.prompt?.trim() ? { prompt: request.prompt } : {}),
+            cols: 120,
+            rows: 36,
+          }),
+        );
+        if (!cliStartTokenRef.current.isCurrent(token)) {
+          await api.cliStop(data.id).catch(() => undefined);
+          throw new Error(CLI_START_CANCELED);
+        }
+        const runtime: CliRuntimeState = {
+          id: data.id,
+          sessionId: data.sessionId,
+          workspace: request.workspace,
+          ...(data.sessionFile ? { file: data.sessionFile } : {}),
+          exited: false,
+          exitCode: null,
+        };
+        const latest = currentRef.current;
+        if (data.sessionFile && latest.id === data.sessionId && latest.file !== data.sessionFile) {
+          const updated = { ...latest, file: data.sessionFile };
+          currentRef.current = updated;
+          setCurrent((prev) => (prev.id === data.sessionId ? { ...prev, file: data.sessionFile } : prev));
+        }
+        cliRuntimeRef.current = runtime;
+        setCliRuntime(runtime);
+        return runtime;
+      })();
+      cliPendingStartRef.current = startTask;
+      try {
+        return await startTask;
+      } finally {
+        if (cliPendingStartRef.current === startTask) cliPendingStartRef.current = null;
+        if (cliStartTokenRef.current.isCurrent(token)) setCliStarting(false);
+      }
+    },
+    [],
+  );
+
+  const restartCliSession = useCallback(async () => {
+    const cur = currentRef.current;
+    const ws = cur.workspace || activeWorkspaceRef.current;
+    if (!ws || !cur.id) return;
+    try {
+      await startCliSession({ workspace: ws, sessionId: cur.id, ...(cur.file ? { sessionFile: cur.file } : {}) });
+    } catch (err) {
+      if (errorText(err) === CLI_START_CANCELED) return;
+      const msg = errorText(err);
+      setCliError(msg);
+      pushToast("error", msg, "重启 CLI 会话失败");
+    }
+  }, [pushToast, startCliSession]);
+
+  const switchKernelToCurrent = useCallback(
+    async (ws: string, cur: CurrentSession, seq: number): Promise<boolean> => {
+      let switched = false;
+      if (cur.file) {
+        try {
+          await cmd(ws, { type: "switch_session", sessionPath: cur.file });
+          switched = true;
+        } catch {
+          switched = false;
+        }
+      }
+      if (!switched) {
+        if (!cur.id) throw new Error("缺少当前会话标识");
+        await cmd(ws, { type: "new_session", sessionId: cur.id });
+      }
+      if (seq !== switchSeqRef.current) return false;
+      await loadSessionHistory(ws, seq);
+      if (seq !== switchSeqRef.current) return false;
+      void loadSessionSubagents(cur.file, seq);
+      void seedSubagentsFromKernel(ws, seq);
+      return true;
+    },
+    [cmd, loadSessionHistory, loadSessionSubagents, seedSubagentsFromKernel],
+  );
+
+  const switchCliToChat = useCallback(async () => {
+    if (sessionModeRef.current !== "cli" || modeBusyRef.current) return;
+    modeBusyRef.current = true;
+    const seq = ++switchSeqRef.current;
+    setModeSwitching(true);
+    try {
+      await stopCli();
+      const cur = currentRef.current;
+      const ws = cur.workspace || activeWorkspaceRef.current;
+      if (!ws) return;
+      setNewTaskActive(false);
+      setSessionMode("chat");
+      sessionModeRef.current = "chat";
+      setLoadingSession(true);
+      const ok = await ensureKernel(ws);
+      if (!ok || seq !== switchSeqRef.current) return;
+      const loaded = await switchKernelToCurrent(ws, cur, seq);
+      if (!loaded || seq !== switchSeqRef.current) return;
+      await rememberSessionMode(cur.id, "chat");
+      scheduleSessionsRefresh();
+    } catch (err) {
+      if (seq === switchSeqRef.current && errorText(err) !== CLI_START_CANCELED) {
+        pushToast("error", errorText(err), "切换对话模式失败");
+      }
+    } finally {
+      if (seq === switchSeqRef.current) setLoadingSession(false);
+      setModeSwitching(false);
+      modeBusyRef.current = false;
+    }
+  }, [
+    ensureKernel,
+    pushToast,
+    rememberSessionMode,
+    scheduleSessionsRefresh,
+    stopCli,
+    switchKernelToCurrent,
+  ]);
+
+  const switchChatToCli = useCallback(async () => {
+    if (sessionModeRef.current !== "chat" || modeBusyRef.current) return;
+    const cur = currentRef.current;
+    const ws = cur.workspace || activeWorkspaceRef.current;
+    if (!ws || !cur.id) {
+      pushToast("warning", "请先启动或打开一个会话，再切换到 CLI 模式");
+      return;
+    }
+    modeBusyRef.current = true;
+    const seq = ++switchSeqRef.current;
+    setModeSwitching(true);
+    setPendingModeSwitch(null);
+    try {
+      if (runningRef.current) {
+        try {
+          await cmd(ws, { type: "abort" });
+        } catch {
+          /* the kernel is disposed below regardless */
+        }
+        const deadline = Date.now() + 1500;
+        while (runningRef.current && Date.now() < deadline) await sleep(50);
+        const key = normalizePath(ws);
+        const turn = activeTurnsRef.current.get(key);
+        if (turn) {
+          activeTurnsRef.current.delete(key);
+          void persistSessionStatus(turn.sessionId, "failed", "aborted");
+        }
+      }
+      const key = normalizePath(ws);
+      activeTurnsRef.current.delete(key);
+      markDisposing(key);
+      await api.disposeKernel(ws).catch(() => undefined);
+      if (seq !== switchSeqRef.current) return;
+      resetChatForCli();
+      setNewTaskActive(false);
+      setSessionMode("cli");
+      sessionModeRef.current = "cli";
+      let started: CliRuntimeState;
+      try {
+        started = await startCliSession({
+          workspace: ws,
+          sessionId: cur.id,
+          ...(cur.file ? { sessionFile: cur.file } : {}),
+        });
+      } catch (err) {
+        if (seq === switchSeqRef.current && errorText(err) !== CLI_START_CANCELED) {
+          const msg = errorText(err);
+          setCliError(msg);
+          pushToast("error", msg, "启动 CLI 会话失败");
+        }
+        return;
+      }
+      if (seq !== switchSeqRef.current) {
+        if (cliRuntimeRef.current?.id === started.id) await stopCli();
+        return;
+      }
+      await rememberSessionMode(cur.id, "cli");
+      scheduleSessionsRefresh();
+    } finally {
+      if (seq === switchSeqRef.current) setModeSwitching(false);
+      modeBusyRef.current = false;
+    }
+  }, [
+    cmd,
+    markDisposing,
+    persistSessionStatus,
+    pushToast,
+    rememberSessionMode,
+    resetChatForCli,
+    scheduleSessionsRefresh,
+    startCliSession,
+    stopCli,
+  ]);
+
+  const requestModeChange = useCallback(
+    (target: SessionMode) => {
+      if (modeBusyRef.current || target === sessionModeRef.current) return;
+      if (target === "cli") {
+        if (runningRef.current) {
+          setPendingModeSwitch("cli");
+          return;
+        }
+        void switchChatToCli();
+        return;
+      }
+      void switchCliToChat();
+    },
+    [switchChatToCli, switchCliToChat],
+  );
+
   const startNewTask = useCallback(
-    (requestedWorkspace?: string) => {
+    async (requestedWorkspace?: string) => {
       switchSeqRef.current += 1;
+      modeBusyRef.current = false;
+      setModeSwitching(false);
+      setPendingModeSwitch(null);
+      setCliError("");
+      await stopCli();
       const oldWs = currentRef.current.workspace || activeWorkspaceRef.current;
       const oldKey = oldWs ? normalizePath(oldWs) : "";
       const activeTurn = oldKey ? activeTurnsRef.current.get(oldKey) : undefined;
@@ -761,7 +1185,7 @@ export default function App() {
           activeTurnsRef.current.delete(oldKey);
         }
         markDisposing(oldKey);
-        void api.disposeKernel(oldWs).catch(() => undefined);
+        await api.disposeKernel(oldWs).catch(() => undefined);
       }
       cancelPendingUi();
       resetSubagents();
@@ -780,12 +1204,21 @@ export default function App() {
       setBackgroundJobs([]);
       setToolStates({});
       setRunning(false);
+      runningRef.current = false;
       turnStartRef.current = null;
       setTurnDuration(null);
       setElapsedMs(0);
       setKernelState(null);
       kernelStateRef.current = null;
       setKernelError("");
+      setKernelStatus("idle");
+      kernelStatusRef.current = "idle";
+      setLoadingSession(false);
+      setSessionMode("chat");
+      sessionModeRef.current = "chat";
+      setNewTaskMode("chat");
+      newTaskModeRef.current = "chat";
+      setNewTaskActive(true);
       const blank: CurrentSession = { workspace: ws, groupWorkspace: ws, title: "" };
       setCurrent(blank);
       currentRef.current = blank;
@@ -793,12 +1226,19 @@ export default function App() {
       newTaskWorkspaceRef.current = ws;
       isNewTaskViewRef.current = true;
     },
-    [cancelPendingUi, markDisposing, persistSessionStatus, resetSubagents, running],
+    [cancelPendingUi, markDisposing, persistSessionStatus, resetSubagents, running, stopCli],
   );
 
   const openSession = useCallback(
     async (info: SessionInfo) => {
       const seq = ++switchSeqRef.current;
+      modeBusyRef.current = false;
+      setModeSwitching(false);
+      setPendingModeSwitch(null);
+      setCliError("");
+      await stopCli();
+      if (seq !== switchSeqRef.current) return;
+      const targetMode: SessionMode = info.mode === "cli" ? "cli" : "chat";
       const groupCwd = info.groupCwd || info.cwd;
       const s = settingsRef.current;
       const groupWorkspace = s?.workspaces.find((ws) => samePath(ws, groupCwd)) ?? s?.defaultWorkspace ?? groupCwd;
@@ -810,18 +1250,20 @@ export default function App() {
           activeTurnsRef.current.delete(targetKey);
         }
         markDisposing(targetKey);
-        void api.disposeKernel(info.cwd).catch(() => undefined);
+        await api.disposeKernel(info.cwd).catch(() => undefined);
       }
+      if (seq !== switchSeqRef.current) return;
       setView("chat");
       setActiveWorkspace(groupWorkspace);
       activeWorkspaceRef.current = groupWorkspace;
-      setLoadingSession(true);
+      setLoadingSession(targetMode === "chat");
       setInput("");
       setMessages([]);
       messagesRef.current = [];
       setBackgroundJobs([]);
       setToolStates({});
       setRunning(false);
+      runningRef.current = false;
       turnStartRef.current = null;
       setTurnDuration(null);
       setElapsedMs(0);
@@ -831,6 +1273,9 @@ export default function App() {
       cancelPendingUi();
       resetSubagents();
       setKernelError("");
+      setSessionMode(targetMode);
+      sessionModeRef.current = targetMode;
+      setNewTaskActive(false);
       const target: CurrentSession = {
         workspace: info.cwd,
         groupWorkspace: groupCwd,
@@ -841,6 +1286,40 @@ export default function App() {
       };
       setCurrent(target);
       currentRef.current = target;
+      if (targetMode === "cli") {
+        setKernelStatus("idle");
+        kernelStatusRef.current = "idle";
+        setShowInspector(false);
+        const pendingTurn = activeTurnsRef.current.get(targetKey);
+        if (pendingTurn) {
+          void persistSessionStatus(pendingTurn.sessionId, "failed", "aborted");
+          activeTurnsRef.current.delete(targetKey);
+        }
+        try {
+          markDisposing(targetKey);
+          await api.disposeKernel(info.cwd).catch(() => undefined);
+          if (seq !== switchSeqRef.current) return;
+          const started = await startCliSession({
+            workspace: info.cwd,
+            sessionId: info.id,
+            sessionFile: info.file,
+          });
+          if (seq !== switchSeqRef.current) {
+            if (cliRuntimeRef.current?.id === started.id) await stopCli();
+            return;
+          }
+          await rememberSessionMode(info.id, "cli");
+          setFsRevision((value) => value + 1);
+          scheduleSessionsRefresh();
+        } catch (err) {
+          if (seq === switchSeqRef.current && errorText(err) !== CLI_START_CANCELED) {
+            const msg = errorText(err);
+            setCliError(msg);
+            pushToast("error", msg, "打开 CLI 会话失败");
+          }
+        }
+        return;
+      }
       setKernelStatus((prev) => (prev === "ready" ? "ready" : "idle"));
       try {
         const ok = await ensureKernel(info.cwd);
@@ -866,9 +1345,13 @@ export default function App() {
       markDisposing,
       persistSessionStatus,
       pushToast,
+      rememberSessionMode,
       resetSubagents,
       running,
+      scheduleSessionsRefresh,
       seedSubagentsFromKernel,
+      startCliSession,
+      stopCli,
     ],
   );
 
@@ -1205,6 +1688,52 @@ export default function App() {
   ]);
 
   useEffect(() => {
+    const offExit = api.onCliExit((payload) => {
+      const rt = cliRuntimeRef.current;
+      if (!rt || rt.id !== payload.id) return;
+      if (cliStoppingRef.current.has(payload.id)) return;
+      const next: CliRuntimeState = { ...rt, exited: true, exitCode: payload.exitCode };
+      cliRuntimeRef.current = next;
+      setCliRuntime(next);
+      if (payload.exitCode !== null && payload.exitCode !== 0) {
+        pushToast("warning", `CLI 会话已结束（退出码 ${payload.exitCode}）`, "CLI");
+      }
+      void refreshSessions().then((list) => {
+        if (!list) return;
+        const latest = currentRef.current;
+        if (!latest.id) return;
+        const found = list.find((session) => session.id === latest.id);
+        if (!found) return;
+        const title = found.title || latest.title;
+        if (latest.file === found.file && latest.title === title) return;
+        const updated = { ...latest, file: found.file, title };
+        currentRef.current = updated;
+        setCurrent((prev) => (prev.id === found.id ? { ...prev, file: found.file, title: found.title || prev.title } : prev));
+      });
+    });
+    const offSessionFile = api.onCliSessionFile((payload) => {
+      const rt = cliRuntimeRef.current;
+      if (!rt || rt.id !== payload.id) return;
+      if (!rt.file || rt.file !== payload.file) {
+        const next = { ...rt, file: payload.file };
+        cliRuntimeRef.current = next;
+        setCliRuntime(next);
+      }
+      const latest = currentRef.current;
+      if (latest.id === payload.sessionId && latest.file !== payload.file) {
+        const updated = { ...latest, file: payload.file };
+        currentRef.current = updated;
+        setCurrent((prev) => (prev.id === payload.sessionId ? { ...prev, file: payload.file } : prev));
+      }
+      scheduleSessionsRefresh();
+    });
+    return () => {
+      offExit();
+      offSessionFile();
+    };
+  }, [pushToast, refreshSessions, scheduleSessionsRefresh]);
+
+  useEffect(() => {
     if (!running) return;
     const timer = window.setInterval(() => {
       const start = turnStartRef.current;
@@ -1247,6 +1776,15 @@ export default function App() {
     async (ws: string, mode: "reload" | "restart") => {
       if (!ws) return;
       await api.syncCapabilityKernels(ws, mode).catch(() => undefined);
+      if (sessionModeRef.current === "cli") {
+        if (cliRuntimeRef.current && !cliRuntimeRef.current.exited) {
+          await restartCliSession();
+          pushToast("success", "CLI 会话已重启，配置已生效");
+        } else {
+          pushToast("info", "配置将在下次启动 CLI 会话时生效");
+        }
+        return;
+      }
       const isCurrent = samePath(ws, currentRef.current.workspace || activeWorkspaceRef.current);
       if (!isCurrent || kernelStatusRef.current !== "ready") return;
       if (runningRef.current || activeTurnsRef.current.has(normalizePath(ws))) {
@@ -1294,7 +1832,7 @@ export default function App() {
         }, 600);
       }
     },
-    [cmd, ensureKernel, pushToast, reopenCurrent],
+    [cmd, ensureKernel, pushToast, reopenCurrent, restartCliSession],
   );
 
   const onCapabilityMutation = useCallback(
@@ -1491,6 +2029,119 @@ export default function App() {
     [ensureKernel, pushToast, sendPromptTo],
   );
 
+  const handleNewTaskCliSend = useCallback(
+    async (
+      text: string,
+      _images: ImageContentInput[],
+      _files: NewTaskTextFile[],
+      gitOptions?: NewTaskGitOptions,
+    ): Promise<boolean> => {
+      const s = settingsRef.current;
+      const groupWs =
+        newTaskWorkspaceRef.current ||
+        currentRef.current.groupWorkspace ||
+        currentRef.current.workspace ||
+        activeWorkspaceRef.current ||
+        s?.defaultWorkspace ||
+        "";
+      if (!groupWs) return false;
+      const seq = ++switchSeqRef.current;
+      modeBusyRef.current = false;
+      setPendingModeSwitch(null);
+      const prepared = await prepareNewTaskWorktree(groupWs, gitOptions);
+      if (!prepared.ok) {
+        pushToast(prepared.kind, prepared.message, prepared.title);
+        return false;
+      }
+      const runWs = prepared.runWs;
+      const worktree = prepared.worktree;
+      const rollbackWorktree = prepared.rollback;
+      if (seq !== switchSeqRef.current) {
+        await rollbackWorktree();
+        return false;
+      }
+      await stopCli();
+      markDisposing(normalizePath(runWs));
+      await api.disposeKernel(runWs).catch(() => undefined);
+      if (seq !== switchSeqRef.current) {
+        await rollbackWorktree();
+        return false;
+      }
+      const sessionId = randomSessionId();
+      resetChatForCli();
+      setView("chat");
+      setActiveWorkspace(groupWs);
+      activeWorkspaceRef.current = groupWs;
+      setSessionMode("cli");
+      sessionModeRef.current = "cli";
+      setNewTaskActive(false);
+      setCliError("");
+      setLoadingSession(false);
+      const next: CurrentSession = {
+        workspace: runWs,
+        groupWorkspace: groupWs,
+        id: sessionId,
+        title: "",
+        ...(worktree ? { worktree } : {}),
+      };
+      setCurrent(next);
+      currentRef.current = next;
+      setNewTaskInput("");
+      try {
+        const started = await startCliSession({
+          workspace: runWs,
+          sessionId,
+          ...(text.trim() ? { prompt: text } : {}),
+        });
+        if (seq !== switchSeqRef.current) {
+          if (cliRuntimeRef.current?.id === started.id) await stopCli();
+          await rollbackWorktree();
+          return false;
+        }
+        if (worktree) {
+          await unwrap(
+            api.setSessionWorktree({
+              sessionId,
+              groupCwd: groupWs,
+              ...worktree,
+              createdAt: Date.now(),
+            }),
+          );
+        }
+        await rememberSessionMode(sessionId, "cli");
+        scheduleSessionsRefresh();
+        return true;
+      } catch (err) {
+        if (seq === switchSeqRef.current) {
+          if (errorText(err) !== CLI_START_CANCELED) {
+            pushToast("error", errorText(err), worktree ? "创建 Worktree CLI 会话失败" : "启动 CLI 会话失败");
+          }
+          await stopCli();
+          setCliError("");
+          setSessionMode("chat");
+          sessionModeRef.current = "chat";
+          resetChatForCli();
+          const blank: CurrentSession = { workspace: groupWs, groupWorkspace: groupWs, title: "" };
+          setCurrent(blank);
+          currentRef.current = blank;
+          setNewTaskActive(true);
+          await rollbackWorktree();
+        }
+        return false;
+      }
+    },
+    [
+      markDisposing,
+      prepareNewTaskWorktree,
+      pushToast,
+      rememberSessionMode,
+      resetChatForCli,
+      scheduleSessionsRefresh,
+      startCliSession,
+      stopCli,
+    ],
+  );
+
   const handleNewTaskSend = useCallback(
     async (
       text: string,
@@ -1498,6 +2149,7 @@ export default function App() {
       files: NewTaskTextFile[],
       gitOptions?: NewTaskGitOptions,
     ): Promise<boolean> => {
+      if (newTaskModeRef.current === "cli") return handleNewTaskCliSend(text, images, files, gitOptions);
       const s = settingsRef.current;
       const groupWs =
         newTaskWorkspaceRef.current ||
@@ -1516,10 +2168,15 @@ export default function App() {
       }
 
       const seq = ++switchSeqRef.current;
-      let runWs = groupWs;
-      let worktree: SessionWorktreeInfo | undefined;
-      let createdWorktree: WorktreeCreateResult | undefined;
       let rollbackSessionFile: string | undefined;
+      const prepared = await prepareNewTaskWorktree(groupWs, gitOptions);
+      if (!prepared.ok) {
+        pushToast(prepared.kind, prepared.message, prepared.title);
+        return false;
+      }
+      const runWs = prepared.runWs;
+      const worktree = prepared.worktree;
+      const rollbackWorktree = prepared.rollback;
       const rollbackNewTask = async () => {
         if (rollbackSessionFile) {
           try {
@@ -1528,18 +2185,13 @@ export default function App() {
             /* best-effort rollback */
           }
         }
-        if (createdWorktree) {
-          disposingWorkspacesRef.current.add(normalizePath(createdWorktree.worktreePath));
-          await api.disposeKernel(createdWorktree.worktreePath).catch(() => undefined);
-          await api
-            .gitRemoveWorktree(createdWorktree.repoCwd, createdWorktree.worktreePath, createdWorktree.taskBranch)
-            .catch(() => undefined);
-        }
+        await rollbackWorktree();
       };
       const resetBlankSession = () => {
         const blank: CurrentSession = { workspace: groupWs, groupWorkspace: groupWs, title: "" };
         setCurrent(blank);
         currentRef.current = blank;
+        setNewTaskActive(true);
         setMessages([]);
         messagesRef.current = [];
         setToolStates({});
@@ -1547,27 +2199,6 @@ export default function App() {
         kernelStateRef.current = null;
         resetSubagents();
       };
-      if (gitOptions?.useWorktree) {
-        if (!gitOptions.baseBranch) {
-          pushToast("warning", "请选择 Worktree 的基础分支");
-          return false;
-        }
-        try {
-          const created = await unwrap(api.gitCreateWorktree(groupWs, gitOptions.baseBranch));
-          createdWorktree = created;
-          runWs = created.worktreePath;
-          worktree = {
-            path: created.worktreePath,
-            branch: created.taskBranch,
-            baseBranch: created.baseBranch,
-            repoCwd: created.repoCwd,
-            ...(created.baseRef ? { baseRef: created.baseRef } : {}),
-          };
-        } catch (err) {
-          pushToast("error", errorText(err), "无法创建 Worktree");
-          return false;
-        }
-      }
 
       const desiredModel = defaultModelRef.current;
       const existingKernelModel = kernelStateRef.current?.model;
@@ -1668,10 +2299,21 @@ export default function App() {
         resetBlankSession();
         return false;
       }
+      setNewTaskActive(false);
       setNewTaskInput("");
       return true;
     },
-    [applyThinkingDefault, cmd, ensureKernel, pushToast, refreshState, resetSubagents, sendPromptTo],
+    [
+      applyThinkingDefault,
+      cmd,
+      ensureKernel,
+      handleNewTaskCliSend,
+      prepareNewTaskWorktree,
+      pushToast,
+      refreshState,
+      resetSubagents,
+      sendPromptTo,
+    ],
   );
 
   const handleNewTaskPickFolder = useCallback(async () => {
@@ -1859,14 +2501,18 @@ export default function App() {
       if (before !== next && ws && !runningRef.current) {
         restartingRef.current = true;
         try {
-          await api.disposeKernel(ws).catch(() => undefined);
-          setKernelStatus("idle");
-          kernelStatusRef.current = "idle";
-          setKernelState(null);
-          kernelStateRef.current = null;
-          if (!isNewTaskViewRef.current && currentRef.current.id) {
-            const ok = await ensureKernel(ws);
-            if (ok) await reopenCurrent(ws);
+          if (sessionModeRef.current === "cli") {
+            if (cliRuntimeRef.current && !cliRuntimeRef.current.exited) await restartCliSession();
+          } else {
+            await api.disposeKernel(ws).catch(() => undefined);
+            setKernelStatus("idle");
+            kernelStatusRef.current = "idle";
+            setKernelState(null);
+            kernelStateRef.current = null;
+            if (!isNewTaskViewRef.current && currentRef.current.id) {
+              const ok = await ensureKernel(ws);
+              if (ok) await reopenCurrent(ws);
+            }
           }
         } finally {
           window.setTimeout(() => {
@@ -1876,7 +2522,7 @@ export default function App() {
       }
       return next;
     },
-    [ensureKernel, reopenCurrent, saveDefaultModel],
+    [ensureKernel, reopenCurrent, restartCliSession, saveDefaultModel],
   );
 
   const queryModels = useCallback(async (): Promise<ModelPickerResult> => {
@@ -1965,7 +2611,9 @@ export default function App() {
           kernelStatusRef.current = "idle";
           setKernelState(null);
           kernelStateRef.current = null;
-          if (!isNewTaskViewRef.current) {
+          if (sessionModeRef.current === "cli") {
+            if (cliRuntimeRef.current && !cliRuntimeRef.current.exited) await restartCliSession();
+          } else if (!isNewTaskViewRef.current) {
             const ws = currentRef.current.workspace || activeWorkspaceRef.current;
             if (ws) {
               const ok = await ensureKernel(ws);
@@ -1974,7 +2622,16 @@ export default function App() {
           }
         } else if (saved.thinkingLevel && saved.thinkingLevel !== "auto") {
           const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-          if (ws && kernelStatusRef.current === "ready") {
+          if (sessionModeRef.current === "cli") {
+            if (
+              prev &&
+              prev.thinkingLevel !== saved.thinkingLevel &&
+              cliRuntimeRef.current &&
+              !cliRuntimeRef.current.exited
+            ) {
+              await restartCliSession();
+            }
+          } else if (ws && kernelStatusRef.current === "ready") {
             try {
               await cmd(ws, { type: "set_thinking_level", level: saved.thinkingLevel });
               await refreshState(ws);
@@ -1989,7 +2646,7 @@ export default function App() {
         }, 600);
       }
     },
-    [cmd, ensureKernel, refreshState, reopenCurrent],
+    [cmd, ensureKernel, refreshState, reopenCurrent, restartCliSession],
   );
 
   const applyOmpSettings = useCallback(
@@ -2011,7 +2668,9 @@ export default function App() {
           kernelStatusRef.current = "idle";
           setKernelState(null);
           kernelStateRef.current = null;
-          if (!isNewTaskViewRef.current) {
+          if (sessionModeRef.current === "cli") {
+            if (cliRuntimeRef.current && !cliRuntimeRef.current.exited) await restartCliSession();
+          } else if (!isNewTaskViewRef.current) {
             const target = currentRef.current.workspace || activeWorkspaceRef.current;
             if (target) {
               const ready = await ensureKernel(target);
@@ -2028,7 +2687,7 @@ export default function App() {
         }
       }
     },
-    [ensureKernel, reopenCurrent, refreshDefaultModel],
+    [ensureKernel, reopenCurrent, refreshDefaultModel, restartCliSession],
   );
 
   const changeApproval = useCallback(
@@ -2054,7 +2713,7 @@ export default function App() {
       if (!res.canceled && folder) {
         setActiveWorkspace(folder);
         activeWorkspaceRef.current = folder;
-        if (!currentRef.current.file && messagesRef.current.length === 0) {
+        if (isNewTaskViewRef.current) {
           setNewTaskWorkspace(folder);
           newTaskWorkspaceRef.current = folder;
           setCurrent((prev) => {
@@ -2072,7 +2731,7 @@ export default function App() {
   const handleSelectWorkspace = useCallback((ws: string) => {
     setActiveWorkspace(ws);
     activeWorkspaceRef.current = ws;
-    if (!currentRef.current.file && messagesRef.current.length === 0) {
+    if (isNewTaskViewRef.current) {
       setNewTaskWorkspace(ws);
       newTaskWorkspaceRef.current = ws;
       setCurrent((prev) => {
@@ -2103,7 +2762,7 @@ export default function App() {
           newTaskWorkspaceRef.current = fallback;
         }
         const cur = currentRef.current;
-        if (!cur.file && messagesRef.current.length === 0) {
+        if (isNewTaskViewRef.current) {
           const next = { ...cur, workspace: fallback, groupWorkspace: fallback };
           setCurrent(next);
           currentRef.current = next;
@@ -2123,8 +2782,16 @@ export default function App() {
       if (!title) throw new Error("会话名称不能为空");
       if (title === session.title) return;
       try {
+        if (
+          samePath(currentRef.current.file, session.file) &&
+          sessionModeRef.current === "cli" &&
+          cliRuntimeRef.current &&
+          !cliRuntimeRef.current.exited
+        ) {
+          throw new Error("CLI 会话运行中，请先在终端退出或切回对话模式后再重命名");
+        }
         let renamedByKernel = false;
-        if (samePath(currentRef.current.file, session.file)) {
+        if (samePath(currentRef.current.file, session.file) && sessionModeRef.current === "chat") {
           try {
             await cmd(session.cwd, { type: "set_session_name", name: title });
             renamedByKernel = true;
@@ -2151,11 +2818,16 @@ export default function App() {
   const handleDeleteSessions = useCallback(
     async (targets: SessionInfo[]) => {
       if (targets.length === 0) return;
-      const activeTarget = targets.find((session) => samePath(currentRef.current.file, session.file));
+      const activeTarget = targets.find(
+        (session) =>
+          samePath(currentRef.current.file, session.file) ||
+          (!!currentRef.current.id && session.id === currentRef.current.id),
+      );
       const deleted: SessionInfo[] = [];
       const orphanArtifacts: string[] = [];
       try {
-        if (activeTarget && running) {
+        if (activeTarget && sessionModeRef.current === "cli") await stopCli();
+        if (activeTarget && sessionModeRef.current === "chat" && running) {
           try {
             await cmd(activeTarget.cwd, { type: "abort" });
           } catch {
@@ -2172,7 +2844,7 @@ export default function App() {
         if (activeTarget) {
           const groupWs =
             currentRef.current.groupWorkspace || currentRef.current.workspace || activeWorkspaceRef.current;
-          startNewTask(groupWs);
+          await startNewTask(groupWs);
         }
         if (targets.length === 1) {
           pushToast("success", `已删除任务「${targets[0].title || "新会话"}」`);
@@ -2188,7 +2860,7 @@ export default function App() {
         throw err;
       }
     },
-    [cmd, finishTurn, pushToast, refreshSessions, running, startNewTask],
+    [cmd, finishTurn, pushToast, refreshSessions, running, startNewTask, stopCli],
   );
 
   const handleMoveSession = useCallback(
@@ -2230,6 +2902,10 @@ export default function App() {
   );
 
   const handleRetryKernel = useCallback(async () => {
+    if (sessionModeRef.current === "cli") {
+      await restartCliSession();
+      return;
+    }
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
     if (!ws) return;
     setKernelError("");
@@ -2237,7 +2913,7 @@ export default function App() {
     if (!ok) return;
     await applyThinkingDefault(ws);
     await reopenCurrent(ws);
-  }, [applyThinkingDefault, ensureKernel, reopenCurrent]);
+  }, [applyThinkingDefault, ensureKernel, reopenCurrent, restartCliSession]);
 
   const openSettings = useCallback((section = "general") => {
     setSettingsSection(isSettingsSection(section) ? section : "general");
@@ -2317,6 +2993,8 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const target = event.target as Element | null;
+      if (target && typeof target.closest === "function" && target.closest(".xterm")) return;
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       const key = event.key.toLowerCase();
       if (key === "k") {
@@ -2338,7 +3016,7 @@ export default function App() {
   }, [openSearch, openSettings]);
 
   const handleInsertCommand = useCallback((command: string) => {
-    const goesToNewTask = messagesRef.current.length === 0 && !running && !loadingSession;
+    const goesToNewTask = isNewTaskViewRef.current;
     if (goesToNewTask) {
       if (!currentRef.current.workspace) {
         const ws = activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "";
@@ -2353,7 +3031,7 @@ export default function App() {
       setInput(command);
     }
     setView("chat");
-  }, [loadingSession, running]);
+  }, []);
 
   const handleSuggestion = useCallback((text: string) => {
     setInput(text);
@@ -2417,6 +3095,10 @@ export default function App() {
         : current.workspace || activeWorkspace || ""
       : current.workspace || activeWorkspace || "";
   const panelSessionId = view === "chat" && !isNewTaskView ? current.id ?? null : null;
+  const changeNewTaskMode = useCallback((mode: SessionMode) => {
+    setNewTaskMode(mode);
+    newTaskModeRef.current = mode;
+  }, []);
 
   return (
     <div className="app" style={{ "--wb-sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
@@ -2445,7 +3127,7 @@ export default function App() {
             activeWorkspace={activeWorkspace}
             view={view}
             isNewTask={isNewTaskView}
-            running={running}
+            running={running || (sessionMode === "cli" && !!cliRuntime && !cliRuntime.exited)}
             searchOpen={sidebarSearch}
             filter={sessionFilter}
             onCloseSearch={() => setSidebarSearch(false)}
@@ -2497,6 +3179,8 @@ export default function App() {
                 selectedCategory={newTaskCategory}
                 input={newTaskInput}
                 askMode={newTaskAsk}
+                mode={newTaskMode}
+                onModeChange={changeNewTaskMode}
                 showInspector={showInspector}
                 rightPanelOpen={rightPanelOpen}
                 onToggleRightPanel={toggleRightPanel}
@@ -2522,7 +3206,30 @@ export default function App() {
                 }}
                 onToggleInspector={toggleInspector}
                 onToast={pushToast}
-                onRefreshSessions={refreshSessions}
+                onRefreshSessions={async () => {
+                  await refreshSessions();
+                }}
+              />
+            ) : sessionMode === "cli" ? (
+              <CliSessionView
+                title={current.title}
+                sessionMeta={{
+                  workspace: current.workspace,
+                  groupWorkspace: current.groupWorkspace,
+                  file: current.file,
+                  id: current.id,
+                  title: current.title,
+                  worktree: current.worktree,
+                }}
+                runtime={cliRuntime}
+                starting={cliStarting || modeSwitching}
+                startError={cliError}
+                modeBusy={modeSwitching || cliStarting}
+                rightPanelOpen={rightPanelOpen}
+                onToggleRightPanel={toggleRightPanel}
+                onToggleMode={requestModeChange}
+                onRetry={() => void restartCliSession()}
+                onToast={pushToast}
               />
             ) : (
               <ChatView
@@ -2551,6 +3258,8 @@ export default function App() {
                   worktree: current.worktree,
                 }}
                 onToggleInspector={toggleInspector}
+                onToggleMode={requestModeChange}
+                modeBusy={modeSwitching || cliStarting || loadingSession}
                 onToast={pushToast}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
@@ -2641,7 +3350,7 @@ export default function App() {
           visible={view === "chat"}
           width={rightPanelWidth}
           sessionId={panelSessionId}
-          kernelReady={kernelStatus === "ready" && !loadingSession}
+          kernelReady={kernelStatus === "ready" && !loadingSession && sessionMode !== "cli"}
           fsRevision={fsRevision}
           onClose={closeRightPanel}
           onWidthChange={updateRightPanelWidth}
@@ -2666,6 +3375,13 @@ export default function App() {
           onSaveOmp={applyOmpSettings}
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}
+        />
+      )}
+
+      {pendingModeSwitch === "cli" && (
+        <ModeSwitchDialog
+          onCancel={() => setPendingModeSwitch(null)}
+          onConfirm={() => void switchChatToCli()}
         />
       )}
 

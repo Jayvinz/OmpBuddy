@@ -40,18 +40,22 @@ import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
+import { OmpCli } from "./omp/cli";
 import { applyOmpSettings, listOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
 import { isModelConfigStartupFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
 import {
   deleteSession,
+  isSessionMode,
   isSessionStatus,
   listSessions,
   readSessionMeta,
   readSessionSubagentMessages,
   readSessionSubagents,
   renameSession,
+  sessionFilePath,
   SessionStatusStore,
   setSessionGroup,
+  setSessionMode,
   setSessionWorktree,
   type SessionWorktreeMeta,
 } from "./sessions";
@@ -118,6 +122,7 @@ const kernelBusyKeys = new Set<string>();
 const kernelPendingSyncKeys = new Set<string>();
 let stopCapabilitiesWatcher: (() => void) | undefined;
 let ptyManager: PtyManager | null = null;
+let activeCli: OmpCli | null = null;
 
 function terminalManager(): PtyManager {
   if (!ptyManager) {
@@ -623,6 +628,9 @@ function ompVersion(): string {
 async function ensureKernel(workspace: string): Promise<OmpKernel> {
   const resolved = path.resolve(workspace);
   const key = kernelKey(resolved);
+  if (activeCli && !activeCli.isExited && kernelKey(activeCli.workspace) === key) {
+    throw new Error("CLI 会话正在此工作区运行，请先停止 CLI 会话或切回对话模式");
+  }
   const existing = kernels.get(key);
   if (existing?.isAlive) return existing;
   const starting = kernelStarts.get(key);
@@ -688,7 +696,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
         } catch {
           /* if rollback write fails the original error still surfaces */
         }
-        disposeKernel();
+        await disposeKernel();
         await ensureKernel(workspace).catch(() => undefined);
         throw new Error(`模型配置无效，已回滚到上一个可用配置：${failure}`);
       }
@@ -698,13 +706,21 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   return kernel;
 }
 
-function disposeKernel(workspace?: string): void {
+/** Stop one or all kernels gracefully and wait for them to exit (releasing session leases). */
+function disposeKernel(workspace?: string): Promise<void> {
   if (workspace) {
     const key = kernelKey(workspace);
-    kernels.get(key)?.kill();
+    const kernel = kernels.get(key);
     kernels.delete(key);
-    return;
+    return kernel ? kernel.dispose().catch(() => undefined) : Promise.resolve();
   }
+  const all = [...kernels.values()];
+  kernels.clear();
+  return Promise.all(all.map((kernel) => kernel.dispose().catch(() => undefined))).then(() => undefined);
+}
+
+/** Synchronous force cleanup for app shutdown. */
+function killAllKernelsSync(): void {
   for (const kernel of kernels.values()) kernel.kill();
   kernels.clear();
 }
@@ -773,7 +789,7 @@ function registerIpc(): void {
       if (providersChanged || envChanged) {
         pendingModelRollback = { settings: JSON.parse(JSON.stringify(before)) as PiBuddySettings };
       }
-      if (before.approvalMode !== next.approvalMode || providersChanged || envChanged) disposeKernel();
+      if (before.approvalMode !== next.approvalMode || providersChanged || envChanged) await disposeKernel();
       return ok(next);
     } catch (err) {
       return fail(err);
@@ -841,7 +857,7 @@ function registerIpc(): void {
         const nextMode = modes.find((mode) => mode === approval?.value);
         if (nextMode && nextMode !== before.approvalMode) {
           settings = store.save({ approvalMode: nextMode });
-          disposeKernel();
+          await disposeKernel();
         }
       }
       return ok({ snapshot, settings });
@@ -935,6 +951,16 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:sessions:set-group", async (_event, sessionId: string, groupCwd: string | null) => {
     try {
       await setSessionGroup(store.userDataDir, String(sessionId ?? ""), groupCwd ? path.resolve(groupCwd) : null);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:sessions:set-mode", async (_event, sessionId: string, mode: unknown) => {
+    try {
+      if (!isSessionMode(mode)) return fail("无效的会话模式");
+      await setSessionMode(store.userDataDir, String(sessionId ?? "").trim(), mode);
       return ok(null);
     } catch (err) {
       return fail(err);
@@ -1311,9 +1337,13 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:kernel:dispose", (_event, workspace?: string) => {
-    disposeKernel(workspace);
-    return ok(null);
+  ipcMain.handle("pibuddy:kernel:dispose", async (_event, workspace?: string) => {
+    try {
+      await disposeKernel(workspace);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
   });
 
   ipcMain.handle("pibuddy:fs:list", (event, workspace: string, relPath: string) => {
@@ -1494,6 +1524,107 @@ function registerIpc(): void {
     try {
       terminalManager().kill(String(id ?? ""));
       return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:cli:start", async (event, raw: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!isRecordValue(raw)) return fail("无效的 CLI 会话参数");
+      const workspace = path.resolve(String(raw.workspace ?? ""));
+      const sessionId = String(raw.sessionId ?? "").trim();
+      if (!sessionId) return fail("缺少会话 ID");
+      let stat: fs.Stats;
+      try {
+        stat = fs.statSync(workspace);
+      } catch {
+        return fail("工作区目录不存在");
+      }
+      if (!stat.isDirectory()) return fail("工作区目录不存在");
+      if (activeCli && !activeCli.isExited) return fail("已有 CLI 会话正在运行，请先停止当前 CLI 会话");
+      const key = kernelKey(workspace);
+      if (kernels.get(key)?.isAlive || kernelStarts.has(key)) {
+        return fail("请先停止当前对话内核再启动 CLI 会话");
+      }
+      let sessionFile: string | undefined;
+      if (typeof raw.sessionFile === "string" && raw.sessionFile.trim()) {
+        sessionFile = sessionFilePath(store.agentDir, raw.sessionFile);
+        if (!fs.existsSync(sessionFile)) sessionFile = undefined;
+      }
+      if (!sessionFile && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessionId)) {
+        return fail("无效的会话 ID");
+      }
+      store.ensureDirs();
+      store.writeOmpConfig();
+      const settings = store.get();
+      const cli = new OmpCli({
+        workspace,
+        sessionId,
+        ...(sessionFile ? { sessionFile } : {}),
+        ...(typeof raw.prompt === "string" && raw.prompt.trim() ? { prompt: raw.prompt } : {}),
+        ompRoot: store.ompRoot,
+        agentDir: store.agentDir,
+        env: settings.env,
+        paths: kernelPaths(),
+        approvalMode: settings.approvalMode,
+        thinkingLevel: settings.thinkingLevel,
+        cols: Number(raw.cols) || 120,
+        rows: Number(raw.rows) || 36,
+      });
+      const send = (channel: string, payload: unknown) => {
+        mainWindow?.webContents.send(channel, payload);
+      };
+      cli.on("data", (data: string) => send("pibuddy:cli:data", { id: cli.id, data }));
+      cli.on("session", (file: string) => send("pibuddy:cli:session", { id: cli.id, workspace, sessionId, file }));
+      cli.on("exit", (payload: unknown) => send("pibuddy:cli:exit", payload));
+      activeCli = cli;
+      try {
+        cli.start();
+      } catch (err) {
+        activeCli = null;
+        throw err;
+      }
+      try {
+        statusStore.clear(sessionId);
+      } catch {
+        /* status cache is best-effort */
+      }
+      return ok({ id: cli.id, sessionId, ...(sessionFile ? { sessionFile } : {}) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:cli:write", (event, id: string, data: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    const cli = activeCli;
+    if (cli && cli.id === String(id) && !cli.isExited) cli.write(String(data ?? ""));
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:cli:resize", (event, id: string, cols: number, rows: number) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    const cli = activeCli;
+    if (cli && cli.id === String(id) && !cli.isExited) cli.resize(Number(cols) || 120, Number(rows) || 36);
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:cli:buffer", (event, id: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    const cli = activeCli;
+    return ok(cli && cli.id === String(id) ? cli.getBuffer() : "");
+  });
+
+  ipcMain.handle("pibuddy:cli:stop", async (event, id: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const cli = activeCli;
+      if (!cli || cli.id !== String(id)) return ok({});
+      await cli.stop();
+      const sessionFile = cli.getSessionFile();
+      return ok(sessionFile ? { sessionFile } : {});
     } catch (err) {
       return fail(err);
     }
@@ -1762,16 +1893,20 @@ if (!gotLock) {
   app.on("window-all-closed", () => {
     stopCapabilitiesWatcher?.();
     stopCapabilitiesWatcher = undefined;
+    activeCli?.kill();
+    activeCli = null;
     ptyManager?.disposeAll();
     stopAllWorkspaceWatches();
-    disposeKernel();
+    killAllKernelsSync();
     if (process.platform !== "darwin") app.quit();
   });
 
   app.on("before-quit", () => {
     stopCapabilitiesWatcher?.();
+    activeCli?.kill();
+    activeCli = null;
     ptyManager?.disposeAll();
     stopAllWorkspaceWatches();
-    disposeKernel();
+    killAllKernelsSync();
   });
 }

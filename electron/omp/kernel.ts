@@ -38,8 +38,7 @@ export const RESERVED_KERNEL_ENV: Record<string, true> = {
   PI_NO_PTY: true,
 };
 
-/** Environment shared by the omp kernel and the settings helper, keeping config state inside PiBuddy. */
-export function buildKernelEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
+function buildIsolatedOmpEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
@@ -49,8 +48,6 @@ export function buildKernelEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
     if (upper === "ELECTRON_RUN_AS_NODE") continue;
     env[key] = value;
   }
-  env.NO_COLOR = "1";
-  env.FORCE_COLOR = "0";
   for (const [key, value] of Object.entries(config.env ?? {})) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
     const upper = key.toUpperCase();
@@ -59,7 +56,28 @@ export function buildKernelEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
   }
   env.PI_CONFIG_ROOT = config.ompRoot;
   env.PI_CODING_AGENT_DIR = config.agentDir;
+  return env;
+}
+
+/** Environment shared by the omp kernel and the settings helper, keeping config state inside PiBuddy. */
+export function buildKernelEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
+  const env = buildIsolatedOmpEnv(config);
+  env.NO_COLOR = "1";
+  env.FORCE_COLOR = "0";
   env.PI_NO_PTY = "1";
+  return env;
+}
+
+/** Environment for the interactive TUI: same isolation, but colors and bash PTY overlays stay enabled. */
+export function buildTuiEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
+  const env = buildIsolatedOmpEnv(config);
+  for (const key of Object.keys(env)) {
+    const upper = key.toUpperCase();
+    if (upper === "NO_COLOR" || upper === "FORCE_COLOR") delete env[key];
+  }
+  env.TERM = "xterm-256color";
+  env.COLORTERM = "truecolor";
+  env.FORCE_COLOR = "1";
   return env;
 }
 
@@ -351,6 +369,42 @@ export class OmpKernel extends EventEmitter {
 
   respondUi(response: Record<string, unknown>): void {
     this.sendRaw({ ...response, type: "extension_ui_response" });
+  }
+
+  /** Close stdin and wait for the kernel's graceful dispose (which releases the session lease); force-kill on timeout. */
+  async dispose(graceMs = 3000): Promise<void> {
+    const child = this.child;
+    if (!child) return;
+    const gracefulWait = new Promise<void>((resolve) => {
+      let resolved = false;
+      const finishGraceful = () => {
+        if (resolved) return;
+        resolved = true;
+        resolve();
+      };
+      if (this.exited) finishGraceful();
+      else this.once("exit", finishGraceful);
+      setTimeout(finishGraceful, graceMs);
+    });
+    try {
+      child.stdin.end();
+    } catch {
+      /* ignore */
+    }
+    await gracefulWait;
+    if (this.exited) return;
+    const killWait = new Promise<void>((resolve) => {
+      let killed = false;
+      const finishKill = () => {
+        if (killed) return;
+        killed = true;
+        resolve();
+      };
+      this.once("exit", finishKill);
+      setTimeout(finishKill, 1500);
+      this.kill();
+    });
+    await killWait;
   }
 
   kill(): void {
