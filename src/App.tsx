@@ -29,6 +29,7 @@ import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { buildContextUsageDetails } from "./lib/contextUsage";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
+import { resolveRoleAssignments } from "./lib/modelRoles";
 import {
   isSubagentActive,
   mergeSubagentInfo,
@@ -63,6 +64,7 @@ import type {
   OmpSettingsSnapshot,
   PickerRow,
   RawMessage,
+  RoleMatrixData,
   SearchResult,
   SessionFilterState,
   SessionInfo,
@@ -180,6 +182,20 @@ function parsePicker(data: unknown): ModelPickerResult {
     if (typeof item.overContext === "boolean") row.overContext = item.overContext;
     if (typeof item.current === "boolean") row.current = item.current;
     if (Array.isArray(item.thinking)) row.thinking = item.thinking.filter((x): x is string => typeof x === "string");
+    if (Array.isArray(item.roles)) {
+      const roles = item.roles
+        .filter(isRecord)
+        .map((chip) => {
+          const role = typeof chip.role === "string" ? chip.role : "";
+          return {
+            role,
+            label: typeof chip.label === "string" && chip.label ? chip.label : role,
+            ...(chip.auto === true ? { auto: true } : {}),
+          };
+        })
+        .filter((chip) => chip.role);
+      if (roles.length > 0) row.roles = roles;
+    }
     rows.push(row);
   }
   return {
@@ -187,6 +203,25 @@ function parsePicker(data: unknown): ModelPickerResult {
     recent: typeof data.recent === "number" ? data.recent : 0,
     total: typeof data.total === "number" ? data.total : rows.length,
   };
+}
+
+function parseAvailableModels(data: unknown): KernelModel[] {
+  if (!isRecord(data) || !Array.isArray(data.models)) return [];
+  const out: KernelModel[] = [];
+  for (const item of data.models) {
+    if (!isRecord(item) || typeof item.provider !== "string" || typeof item.id !== "string") continue;
+    const model: KernelModel = { provider: item.provider, id: item.id };
+    if (typeof item.name === "string") model.name = item.name;
+    if (typeof item.api === "string") model.api = item.api;
+    if (typeof item.reasoning === "boolean") model.reasoning = item.reasoning;
+    if (typeof item.contextWindow === "number") model.contextWindow = item.contextWindow;
+    if (typeof item.maxTokens === "number") model.maxTokens = item.maxTokens;
+    if (Array.isArray(item.input)) model.input = item.input.filter((x): x is string => typeof x === "string");
+    if (typeof item.kind === "string") model.kind = item.kind;
+    if (item.webSearch !== undefined) model.webSearch = item.webSearch;
+    out.push(model);
+  }
+  return out;
 }
 
 function parseUiRequest(frame: Record<string, unknown>): ExtensionUiRequest | null {
@@ -256,6 +291,7 @@ export default function App() {
   const [current, setCurrent] = useState<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [kernelState, setKernelState] = useState<KernelState | null>(null);
+  const [advisorCatchup, setAdvisorCatchup] = useState(false);
   const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJob[]>([]);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [toolStates, setToolStates] = useState<Record<string, ToolRunState>>({});
@@ -330,6 +366,7 @@ export default function App() {
   const defaultModelRef = useRef<string | null>(null);
   const prefSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const kernelStateRef = useRef<KernelState | null>(null);
+  const advisorRefreshTimerRef = useRef<number | null>(null);
   const messagesRef = useRef<UiMessage[]>([]);
   const kernelStatusRef = useRef<KernelStatus>("idle");
   const turnStartRef = useRef<number | null>(null);
@@ -476,6 +513,29 @@ export default function App() {
   const cmd = useCallback(async (ws: string, command: Record<string, unknown>): Promise<unknown> => {
     return unwrap(api.kernelCommand(ws, command));
   }, []);
+
+  const loadRoleData = useCallback(
+    async (ws: string): Promise<RoleMatrixData> => {
+      const active = currentRef.current.workspace || activeWorkspaceRef.current || "";
+      if (kernelStatusRef.current !== "ready" || !active || !samePath(ws, active)) {
+        return { models: [], assignments: {}, source: "none" };
+      }
+      try {
+        const [available, picker] = await Promise.all([
+          cmd(ws, { type: "get_available_models" }),
+          cmd(ws, { type: "get_model_picker", query: "", limit: 500 }),
+        ]);
+        return {
+          models: parseAvailableModels(available),
+          assignments: resolveRoleAssignments(parsePicker(picker).rows),
+          source: "kernel",
+        };
+      } catch {
+        return { models: [], assignments: {}, source: "none" };
+      }
+    },
+    [cmd],
+  );
 
   const loadContextUsageDetails = useCallback(async (): Promise<ContextUsageDetails | null> => {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -747,6 +807,32 @@ export default function App() {
     [cmd],
   );
 
+  const scheduleAdvisorStateRefresh = useCallback(
+    (ws: string) => {
+      if (advisorRefreshTimerRef.current != null) window.clearTimeout(advisorRefreshTimerRef.current);
+      advisorRefreshTimerRef.current = window.setTimeout(() => {
+        advisorRefreshTimerRef.current = null;
+        if (kernelStatusRef.current !== "ready") return;
+        void refreshState(ws, switchSeqRef.current).catch(() => undefined);
+      }, 350);
+    },
+    [refreshState],
+  );
+
+  useEffect(() => {
+    if (kernelStatus !== "ready") setAdvisorCatchup(false);
+  }, [kernelStatus]);
+
+  useEffect(
+    () => () => {
+      if (advisorRefreshTimerRef.current != null) {
+        window.clearTimeout(advisorRefreshTimerRef.current);
+        advisorRefreshTimerRef.current = null;
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     if (view !== "chat" || isNewTaskView || loadingSession || kernelStatus !== "ready") {
       setBackgroundJobs((prev) => (prev.length > 0 ? [] : prev));
@@ -780,6 +866,7 @@ export default function App() {
 
   const loadSessionHistory = useCallback(
     async (ws: string, expectedSeq?: number) => {
+      setAdvisorCatchup(false);
       const [stData, msgData, cmdData] = await Promise.all([
         cmd(ws, { type: "get_state" }),
         cmd(ws, { type: "get_messages" }),
@@ -1538,6 +1625,12 @@ export default function App() {
       }
       const active = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!samePath(ws, active)) return;
+      if (type === "advisor_catchup_start" || type === "advisor_catchup_end" || type === "advisor_yielded" || type === "advisor_cost_changed") {
+        if (type === "advisor_catchup_start") setAdvisorCatchup(true);
+        else if (type === "advisor_catchup_end") setAdvisorCatchup(false);
+        scheduleAdvisorStateRefresh(ws);
+        return;
+      }
       if (type === "subagent_lifecycle") {
         const info = parseSubagentLifecycle(frame.payload);
         if (info) upsertSubagentInfo(info);
@@ -1722,6 +1815,7 @@ export default function App() {
     markSubagentsInterrupted,
     pushToast,
     refreshState,
+    scheduleAdvisorStateRefresh,
     scheduleSessionsRefresh,
     settleActiveTurn,
     updatePendingUi,
@@ -2704,6 +2798,16 @@ export default function App() {
         if (changes.some((change) => change.key === "modelRoles" || change.key === "disabledProviders")) {
           await refreshDefaultModel(ws);
         }
+        if (changes.some((change) => change.key === "modelRoles" || change.key === "advisor.enabled" || change.key === "retry.fallbackChains")) {
+          if (kernelStatusRef.current === "ready") {
+            void refreshState(ws, switchSeqRef.current).catch(() => undefined);
+            window.setTimeout(() => {
+              if (kernelStatusRef.current === "ready") {
+                void refreshState(ws, switchSeqRef.current).catch(() => undefined);
+              }
+            }, 800);
+          }
+        }
         if (syncsApproval && prev && prev.approvalMode !== res.settings.approvalMode) {
           setKernelStatus("idle");
           kernelStatusRef.current = "idle";
@@ -2728,7 +2832,7 @@ export default function App() {
         }
       }
     },
-    [ensureKernel, reopenCurrent, refreshDefaultModel, restartCliSession],
+    [ensureKernel, refreshState, reopenCurrent, refreshDefaultModel, restartCliSession],
   );
 
   const changeApproval = useCallback(
@@ -3361,6 +3465,7 @@ export default function App() {
                 messages={messages}
                 toolStates={toolStates}
                 state={kernelState}
+                advisorCatchup={advisorCatchup}
                 running={running}
                 elapsedMs={elapsedMs}
                 turnDuration={turnDuration}
@@ -3508,6 +3613,8 @@ export default function App() {
           settings={settings}
           appInfo={appInfo}
           defaultModel={defaultModel}
+          kernelState={kernelState}
+          loadRoleData={loadRoleData}
           onSelectSection={setSettingsSection}
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettings}

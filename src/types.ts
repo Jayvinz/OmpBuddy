@@ -497,6 +497,7 @@ export type OmpModelsMode = "list" | "refresh" | "validate" | "test";
 
 export interface OmpModelsRunRequest {
   mode: OmpModelsMode;
+  kind?: "chat" | "all";
   providers?: CustomProvider[];
   targetProvider?: string;
   timeoutMs?: number;
@@ -760,6 +761,8 @@ export interface KernelModel {
   contextWindow?: number;
   maxTokens?: number;
   input?: string[];
+  kind?: string;
+  webSearch?: unknown;
 }
 
 export interface ContextUsage {
@@ -811,6 +814,25 @@ export interface TodoPhase {
   tasks: TodoTask[];
 }
 
+export interface AdvisorStatusEntry {
+  name: string;
+  status: string;
+  model?: { provider: string; id: string };
+}
+
+export interface RoleAssignment {
+  provider: string;
+  id: string;
+  name: string;
+  auto: boolean;
+}
+
+export interface RoleMatrixData {
+  models: KernelModel[];
+  assignments: Record<string, RoleAssignment>;
+  source: "kernel" | "catalog" | "none";
+}
+
 export interface KernelState {
   model?: KernelModel;
   thinkingLevel?: string;
@@ -831,6 +853,8 @@ export interface KernelState {
   isSettled?: boolean;
   goal?: unknown;
   loop?: unknown;
+  advisorEnabled?: boolean;
+  advisors?: AdvisorStatusEntry[];
 }
 
 export interface SlashCommand {

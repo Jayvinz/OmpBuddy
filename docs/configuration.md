@@ -214,8 +214,9 @@ omp 配置位于 `<profile>/omp/agent`（绝不读写 `~/.omp`）。PiBuddy 只�
 omp 原生配置文件，由 omp 设置注册表管理，覆盖 `omp config list/get/set/reset` 支持的全部键（设置弹窗「omp 设置」分组按外观/模型/交互/上下文/记忆/文件/终端/工具/任务/服务商/高级键展示）。
 
 - 读写入口：设置弹窗 → omp 设置；PiBuddy 通过 `settings-helper` 调用 omp 的注册表完成校验、规范化、重置与脱敏。
+- 模型角色矩阵与 Advisor 开关：设置弹窗 → 模型与密钥，直接读写 `config.yml` 的 `modelRoles` 与 `advisor.enabled`（不新增 PiBuddy 持久化字段；`default` 行仍走 `onSaveDefaultModel`）。
 - 双向同步键：`tools.approvalMode` ↔ `settings.json.approvalMode`。
-- 修改后内核会重载/重启以生效。
+- 修改后内核通过配置文件 watcher 重载生效（`tools.approvalMode` 除外，PiBuddy 会重启内核）。
 
 ### 6.3 `mcp.json` 与连接器
 

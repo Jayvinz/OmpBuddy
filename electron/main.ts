@@ -832,6 +832,9 @@ function registerIpc(): void {
       if (!raw || typeof raw !== "object" || !["list", "refresh", "validate", "test"].includes(String(raw.mode))) {
         return fail("无效的模型命令");
       }
+      if (raw.kind !== undefined && raw.kind !== "chat" && raw.kind !== "all") {
+        return fail("无效的模型种类");
+      }
       const request: OmpModelsRunRequest = { ...raw };
       if ((request.mode === "validate" || request.mode === "test") && Array.isArray(request.providers)) {
         request.providers = normalizeSettings({ providers: request.providers }).providers;

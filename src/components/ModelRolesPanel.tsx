@@ -1,0 +1,539 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { RefreshCw } from "lucide-react";
+import type { KernelModel, KernelState, OmpSettingChange, OmpSettingsSnapshot, RoleMatrixData } from "../types";
+import {
+  CHAT_ROLE_IDS,
+  KIND_ROLE_IDS,
+  ROLE_DEFS,
+  ROLE_DEF_BY_ID,
+  advisorStatusMeta,
+  advisorSummary,
+  applyRoleDraft,
+  isKnownRole,
+  mergeRoleModels,
+  modelsForRole,
+  parseRoleSelector,
+  sameRoleRecord,
+  type RoleDef,
+} from "../lib/modelRoles";
+
+interface ModelRolesPanelProps {
+  workspace: string;
+  snapshot: OmpSettingsSnapshot | null;
+  loading: boolean;
+  error: string;
+  changes: Record<string, OmpSettingChange>;
+  onDraftChange: (key: string, change: OmpSettingChange | null) => void;
+  defaultModel: string;
+  onDefaultModelChange: (selector: string) => void;
+  kernelState: KernelState | null;
+  loadRoleData: (workspace: string) => Promise<RoleMatrixData>;
+  catalogModels: KernelModel[];
+  catalogLoading: boolean;
+  catalogError: string;
+  onRefreshCatalog: () => void;
+}
+
+function stringRecord(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string" && entry.trim()) out[key] = entry.trim();
+  }
+  return out;
+}
+
+function optionLabel(model: KernelModel): string {
+  const selector = `${model.provider}/${model.id}`;
+  return model.name && model.name !== model.id ? `${selector} · ${model.name}` : selector;
+}
+
+function optionGroup(role: string): string {
+  if (role === "tiny" || role === "memory") return "tiny";
+  if (role === "image" || role === "speech" || role === "dictation" || role === "judge" || role === "web") return role;
+  return "chat";
+}
+
+export function ModelRolesPanel({
+  workspace,
+  snapshot,
+  loading,
+  error,
+  changes,
+  onDraftChange,
+  defaultModel,
+  onDefaultModelChange,
+  kernelState,
+  loadRoleData,
+  catalogModels,
+  catalogLoading,
+  catalogError,
+  onRefreshCatalog,
+}: ModelRolesPanelProps) {
+  const [kernelData, setKernelData] = useState<RoleMatrixData>({ models: [], assignments: {}, source: "none" });
+  const [kernelLoading, setKernelLoading] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [rawEdits, setRawEdits] = useState<Record<string, boolean>>({});
+
+  const modelRolesEntry = snapshot?.entries.find((entry) => entry.id === "modelRoles");
+  const globalRoles = useMemo(() => stringRecord(modelRolesEntry?.globalValue), [modelRolesEntry]);
+  const effectiveRoles = useMemo(() => stringRecord(modelRolesEntry?.value), [modelRolesEntry]);
+  const advisorEntry = snapshot?.entries.find((entry) => entry.id === "advisor.enabled");
+  const storageEntry = snapshot?.entries.find((entry) => entry.id === "modelRoleStorage");
+
+  const pendingRolesChange = changes.modelRoles;
+  const pendingRoles = useMemo(() => stringRecord(pendingRolesChange?.value), [pendingRolesChange]);
+  // A pending modelRoles change is already the full next record, including removed keys.
+  const draftRoles = useMemo(() => (pendingRolesChange ? pendingRoles : globalRoles), [pendingRolesChange, pendingRoles, globalRoles]);
+
+  const projectOverrides = useMemo(() => {
+    const ids = new Set([...Object.keys(effectiveRoles), ...Object.keys(globalRoles)]);
+    return [...ids].filter((id) => effectiveRoles[id] !== globalRoles[id]);
+  }, [effectiveRoles, globalRoles]);
+
+  useEffect(() => {
+    let canceled = false;
+    setKernelLoading(true);
+    loadRoleData(workspace)
+      .then((next) => {
+        if (!canceled) setKernelData(next);
+      })
+      .catch(() => {
+        if (!canceled) setKernelData({ models: [], assignments: {}, source: "none" });
+      })
+      .finally(() => {
+        if (!canceled) setKernelLoading(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [
+    workspace,
+    loadRoleData,
+    snapshot,
+    kernelState?.sessionId,
+    kernelState?.model?.provider,
+    kernelState?.model?.id,
+    kernelState?.advisorEnabled,
+    reloadTick,
+  ]);
+
+  const catalogOptions = useMemo(
+    () => catalogModels.filter((model) => typeof model.provider === "string" && typeof model.id === "string" && model.provider && model.id),
+    [catalogModels],
+  );
+
+  const data = useMemo<RoleMatrixData>(() => {
+    if (kernelData.source === "kernel") {
+      return {
+        models: mergeRoleModels(kernelData.models, catalogOptions),
+        assignments: kernelData.assignments,
+        source: "kernel",
+      };
+    }
+    if (catalogOptions.length > 0) return { models: catalogOptions, assignments: {}, source: "catalog" };
+    return { models: [], assignments: {}, source: "none" };
+  }, [kernelData, catalogOptions]);
+
+  const dataLoading = kernelLoading || catalogLoading;
+
+  const roleOptions = useMemo(() => {
+    const groups: Record<string, { values: string[]; nodes: ReactNode[] }> = {};
+    const byRole: Record<string, { values: string[]; nodes: ReactNode[] }> = {};
+    for (const def of ROLE_DEFS) {
+      const group = optionGroup(def.id);
+      if (!groups[group]) {
+        const models = modelsForRole(def.id, data.models, { webSearchUnknown: data.source === "catalog" });
+        groups[group] = {
+          values: models.map((model) => `${model.provider}/${model.id}`),
+          nodes: models.map((model) => (
+            <option key={`${model.provider}/${model.id}`} value={`${model.provider}/${model.id}`}>
+              {optionLabel(model)}
+            </option>
+          )),
+        };
+      }
+      byRole[def.id] = groups[group];
+    }
+    return byRole;
+  }, [data.models, data.source]);
+
+  const setRoleValue = (role: string, next: string | null) => {
+    if (role === "default") {
+      onDefaultModelChange(next ?? "");
+      return;
+    }
+    const record = applyRoleDraft(draftRoles, { [role]: next });
+    if (sameRoleRecord(record, globalRoles)) onDraftChange("modelRoles", null);
+    else onDraftChange("modelRoles", { key: "modelRoles", value: record });
+  };
+
+  const effectiveText = (role: string): { text: string; auto: boolean; missing: boolean } => {
+    const assignment = data.assignments[role];
+    if (assignment) {
+      return { text: `${assignment.provider}/${assignment.id}`, auto: assignment.auto, missing: false };
+    }
+    const configured = role === "default" ? defaultModel : (draftRoles[role] ?? "");
+    if (configured && data.source === "kernel" && !dataLoading) {
+      return { text: "未解析到可用模型", auto: false, missing: true };
+    }
+    if (dataLoading) return { text: "读取中…", auto: false, missing: false };
+    if (configured) return { text: "启动会话后解析", auto: false, missing: false };
+    return { text: data.source === "none" ? "启动会话后解析" : "—", auto: false, missing: false };
+  };
+
+  const renderRoleControl = (def: RoleDef) => {
+    const role = def.id;
+    const controlLabel = `${role} · ${def.label} 模型`;
+    if (role === "default") {
+      const options = roleOptions[role] ?? { values: [], nodes: [] };
+      const current = defaultModel;
+      const hasCurrent = current !== "" && !options.values.includes(current);
+      return (
+        <select
+          className="mdl-select mr-select"
+          aria-label={controlLabel}
+          value={current}
+          onChange={(event) => setRoleValue(role, event.target.value || null)}
+        >
+          <option value="">（未设置，由 omp 自动选择）</option>
+          {hasCurrent && <option value={current}>{current}（当前值）</option>}
+          {options.nodes}
+        </select>
+      );
+    }
+
+    const current = draftRoles[role] ?? "";
+    const parsed = parseRoleSelector(current);
+    const rawFlag = rawEdits[role];
+    const raw = rawFlag === true || (rawFlag !== false && parsed.complex);
+
+    if (raw) {
+      return (
+        <div className="mr-control-row">
+          <input
+            className="mdl-input mono mr-select"
+            aria-label={`${role} · ${def.label} 原始 selector`}
+            value={current}
+            placeholder="provider/model 或原始 selector（@role、逗号列表…）"
+            spellCheck={false}
+            onChange={(event) => {
+              setRawEdits((prev) => ({ ...prev, [role]: true }));
+              setRoleValue(role, event.target.value || null);
+            }}
+          />
+          <button
+            type="button"
+            className="mr-link"
+            onClick={() => setRawEdits((prev) => ({ ...prev, [role]: false }))}
+          >
+            选择模型
+          </button>
+          <button
+            type="button"
+            className="mr-link"
+            onClick={() => {
+              setRoleValue(role, null);
+              setRawEdits((prev) => ({ ...prev, [role]: false }));
+            }}
+          >
+            清空
+          </button>
+        </div>
+      );
+    }
+
+    const options = roleOptions[role] ?? { values: [], nodes: [] };
+    const hasCurrent = current !== "" && !options.values.includes(current);
+    const autoOptionSuffix = data.assignments[role] ? `，自动解析：${data.assignments[role].provider}/${data.assignments[role].id}` : "";
+    return (
+      <div className="mr-control-row">
+        <select
+          className="mdl-select mr-select"
+          aria-label={controlLabel}
+          value={current}
+          onChange={(event) => setRoleValue(role, event.target.value || null)}
+        >
+          <option value="">（未设置{autoOptionSuffix}）</option>
+          {hasCurrent && (
+            <option value={current}>
+              {current}
+              {parsed.thinking ? `（当前值 · thinking ${parsed.thinking}）` : "（当前值）"}
+            </option>
+          )}
+          {options.nodes}
+        </select>
+        <button type="button" className="mr-link" onClick={() => setRawEdits((prev) => ({ ...prev, [role]: true }))}>
+          手动输入
+        </button>
+        {current !== "" && (
+          <button
+            type="button"
+            className="mr-link"
+            title="删除该角色配置，恢复 omp 自动解析"
+            onClick={() => setRoleValue(role, null)}
+          >
+            清空
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderRoleRow = (def: RoleDef) => {
+    const role = def.id;
+    const current = role === "default" ? defaultModel : (draftRoles[role] ?? "");
+    const parsed = parseRoleSelector(current);
+    const effective = effectiveText(role);
+    const pending =
+      role === "default"
+        ? defaultModel.trim() !== (globalRoles.default ?? "")
+        : pendingRolesChange !== undefined && draftRoles[role] !== globalRoles[role];
+    const project = projectOverrides.includes(role);
+    return (
+      <div className="mr-row" key={role}>
+        <div className="mr-role">
+          <div className="mr-role-head">
+            <span className="mr-role-id" title={`@${def.tag.toLowerCase()}`}>
+              {role}
+            </span>
+            <span className="mr-role-label">{def.label}</span>
+          </div>
+          <div className="mr-role-desc">{def.description}</div>
+        </div>
+        <div className="mr-control">
+          {renderRoleControl(def)}
+          <div className="mr-badges">
+            {pending && <span className="mr-badge is-warn">待保存</span>}
+            {project && <span className="mr-badge is-warn">项目覆盖</span>}
+            {current && parsed.thinking && !parsed.complex && (
+              <span className="mr-badge">thinking {parsed.thinking}</span>
+            )}
+            {current && parsed.complex && role !== "default" && <span className="mr-badge">原始 selector</span>}
+            {current ? (
+              effective.missing ? (
+                <span className="mr-badge is-err">不可用</span>
+              ) : (
+                <span className="mr-badge is-ok">已配置</span>
+              )
+            ) : (
+              <span className="mr-badge">未设置</span>
+            )}
+          </div>
+        </div>
+        <div className="mr-effective">
+          <span>{effective.auto ? "自动解析" : effective.missing ? "解析结果" : "生效模型"}</span>
+          <code>{effective.text}</code>
+        </div>
+      </div>
+    );
+  };
+
+  const customRoleIds = Object.keys(draftRoles).filter((id) => !isKnownRole(id));
+  const chatRoles = CHAT_ROLE_IDS.filter((id) => id !== "advisor").map((id) => ROLE_DEF_BY_ID[id]);
+  const kindRoles = KIND_ROLE_IDS.map((id) => ROLE_DEF_BY_ID[id]);
+
+  const advisorHasGlobal = advisorEntry?.hasGlobal === true;
+  const advisorGlobal = advisorEntry?.globalValue === true;
+  const advisorEffective = advisorEntry?.value === true;
+  const advisorProjectOverride = !!advisorEntry && (advisorEntry.provenance === "project" || advisorEffective !== advisorGlobal);
+  const advisorPending = changes["advisor.enabled"];
+  const advisorReset = advisorPending?.reset === true;
+  const advisorValue = advisorReset ? false : advisorPending?.value !== undefined ? Boolean(advisorPending.value) : advisorGlobal;
+  const setAdvisorValue = (next: boolean) => {
+    if (advisorHasGlobal && next === advisorGlobal) {
+      onDraftChange("advisor.enabled", null);
+      return;
+    }
+    if (!advisorHasGlobal && next === false) {
+      onDraftChange("advisor.enabled", null);
+      return;
+    }
+    onDraftChange("advisor.enabled", { key: "advisor.enabled", value: next });
+  };
+  const summary = advisorSummary(kernelState);
+  const storageValue = typeof storageEntry?.value === "string" ? storageEntry.value : "";
+  const advisorModelDef = ROLE_DEF_BY_ID.advisor;
+  const sourceLabel =
+    data.source === "kernel"
+      ? "内核 RPC（可用 chat 模型与角色解析）+ omp models --kind all（模型种类）"
+      : data.source === "catalog"
+        ? "omp models --json --kind all（启动会话后显示自动解析）"
+        : "不可用";
+
+  return (
+    <>
+      <section className="mdl-card">
+        <div className="mdl-card-head">
+          <div>
+            <div className="mdl-card-title">模型角色</div>
+            <p className="mdl-hint">
+              每个功能位单独配模型，写入 <code>config.yml</code> 的 <code>modelRoles</code>；保存后后续子代理与回退立即生效，
+              不切换当前会话正在使用的模型。未设置的角色由 omp 按内置优先级自动解析；Advisor 的审稿模型在下方卡片配置。
+            </p>
+          </div>
+          <div className="mr-head-actions">
+            {pendingRolesChange && <span className="mr-badge is-warn">待保存</span>}
+            <button
+              type="button"
+              className="mdl-btn mdl-btn-outline"
+              disabled={dataLoading}
+              onClick={() => {
+                onRefreshCatalog();
+                setReloadTick((tick) => tick + 1);
+              }}
+            >
+              <RefreshCw size={13} className={dataLoading ? "mdl-spin" : ""} /> 刷新模型列表
+            </button>
+          </div>
+        </div>
+        {error && <div className="mdl-alert is-error">{error}</div>}
+        {loading && !snapshot && <div className="mdl-hint">正在读取 omp 设置…</div>}
+        {catalogError && <div className="mdl-alert is-warn">模型目录读取失败：{catalogError}</div>}
+        {projectOverrides.length > 0 && (
+          <div className="mdl-alert is-warn">
+            项目 <code>.omp/config.yml</code> 覆盖了以下角色：<code>{projectOverrides.join(", ")}</code>
+            ；此处保存写入全局 config.yml，被项目层覆盖的角色不会改变生效值。
+          </div>
+        )}
+        {(storageValue === "project" || storageValue === "session") && (
+          <div className="mdl-alert is-warn">
+            omp 角色存储策略为 <code>{storageValue}</code>：PiBuddy 固定写全局 config.yml，项目/会话层覆盖以上方提示为准。
+          </div>
+        )}
+        {snapshot ? (
+          <>
+            <div className="mr-list">{chatRoles.map(renderRoleRow)}</div>
+            {kindRoles.length > 0 && (
+              <details className="mr-kind-group">
+                <summary>模型种类角色（生图 / 搜索 / 语音 / 转写 / 判定）· {kindRoles.length}</summary>
+                <div className="mr-list">{kindRoles.map(renderRoleRow)}</div>
+              </details>
+            )}
+            {customRoleIds.length > 0 && (
+              <details className="mr-kind-group">
+                <summary>未识别角色（保留原值不修改）· {customRoleIds.length}</summary>
+                <div className="mr-list">
+                  {customRoleIds.map((id) => (
+                    <div className="mr-row" key={id}>
+                      <div className="mr-role">
+                        <div className="mr-role-head">
+                          <span className="mr-role-id">{id}</span>
+                        </div>
+                      </div>
+                      <div className="mr-control">
+                        <code>{draftRoles[id]}</code>
+                      </div>
+                      <div className="mr-effective" />
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+          </>
+        ) : (
+          !loading && <div className="mdl-hint">omp 设置暂不可用，无法编辑模型角色。</div>
+        )}
+        <p className="mdl-hint mdl-hint-foot">
+          数据源：{sourceLabel}
+          {data.source === "catalog" && "；未启动会话时无法识别联网搜索能力，web 角色列出全部 chat/search 模型"}
+          · 思考后缀（如 <code>:high</code>）保留展示；改选模型时清空后缀。
+        </p>
+      </section>
+
+      <section className="mdl-card">
+        <div className="mdl-card-head">
+          <div>
+            <div className="mdl-card-title">Advisor 审稿</div>
+            <p className="mdl-hint">
+              第二模型每轮审阅主对话并注入建议。开关写入 <code>advisor.enabled</code>；RPC 会话默认关闭，这里显式开启。
+            </p>
+          </div>
+          <div className="mr-head-actions">
+            {changes["advisor.enabled"] && <span className="mr-badge is-warn">待保存</span>}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={advisorValue}
+              aria-label="启用 Advisor"
+              className={`omp-switch ${advisorValue ? "is-on" : ""}`}
+              onClick={() => setAdvisorValue(!advisorValue)}
+            >
+              <span className="omp-switch-knob" />
+            </button>
+          </div>
+        </div>
+        {advisorEntry ? (
+          <>
+            {advisorProjectOverride && (
+              <div className="mdl-alert is-warn">
+                项目/覆盖层设置了 <code>advisor.enabled = {String(advisorEffective)}</code>；此处保存写入全局 config.yml，生效值以覆盖层为准。
+              </div>
+            )}
+            <div className="advisor-status">
+              <div className="advisor-status-row">
+                <span className={`advisor-dot is-${summary.tone}`} />
+                <strong>Advisor：{summary.label}</strong>
+                {advisorValue !== advisorGlobal && <span className="mr-badge is-warn">保存后生效</span>}
+              </div>
+              {summary.entries.map((entry) => {
+                const meta = advisorStatusMeta(entry.status);
+                return (
+                  <div className="advisor-status-row" key={entry.name}>
+                    <span className={`advisor-dot is-${meta.tone}`} />
+                    <span>{entry.name}</span>
+                    <span className="mr-badge">{meta.label}</span>
+                    {entry.model && (
+                      <code>
+                        {entry.model.provider}/{entry.model.id}
+                      </code>
+                    )}
+                  </div>
+                );
+              })}
+              {summary.kind === "pending" && (
+                <div className="mdl-hint">已开启但未解析到可用 advisor 模型：请选择审稿模型或检查凭据 / slow 角色。</div>
+              )}
+              {summary.kind === "no_model" && (
+                <div className="mdl-hint">显式配置的 advisor 角色不可用时不会静默回退，请检查模型可用性。</div>
+              )}
+              {kernelState && (
+                <div className="mdl-hint">运行中修改由 omp 配置热重载生效，无需重启内核。</div>
+              )}
+            </div>
+            <div className="mdl-hint mr-advisor-model-title">审稿模型（advisor 角色）</div>
+            <div className="mr-list">{renderRoleRow(advisorModelDef)}</div>
+            {!advisorHasGlobal && !advisorValue && (
+              <div className="mdl-hint">当前未开启。点击右上角开关开启后保存。</div>
+            )}
+            {advisorHasGlobal && (
+              <div className="mr-reset-row">
+                {advisorReset ? (
+                  <>
+                    <span className="mdl-hint">已恢复默认（RPC 会话默认关闭）</span>
+                    <button type="button" className="mr-link" onClick={() => onDraftChange("advisor.enabled", null)}>
+                      撤销
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="mr-link"
+                    onClick={() => onDraftChange("advisor.enabled", { key: "advisor.enabled", reset: true })}
+                  >
+                    恢复默认（RPC 会话默认关闭）
+                  </button>
+                )}
+              </div>
+            )}
+            {advisorValue && !draftRoles.advisor && (
+              <div className="mdl-hint">未显式配置 advisor 角色：omp 将按 slow 角色 / 内置优先级解析；显式配置不可用时显示「无可用模型」。</div>
+            )}
+          </>
+        ) : (
+          <div className="mdl-hint">{loading ? "正在读取 omp 设置…" : "未找到 advisor.enabled 设置项。"}</div>
+        )}
+      </section>
+    </>
+  );
+}

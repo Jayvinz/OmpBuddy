@@ -34,6 +34,7 @@ import {
   resultImages,
   thinkingOfBlocks,
 } from "../lib/messages";
+import { advisorStatusMeta, advisorSummary } from "../lib/modelRoles";
 import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { ChatSearch } from "./ChatSearch";
 import { Logo } from "./Logo";
@@ -48,6 +49,7 @@ interface ChatViewProps {
   messages: UiMessage[];
   toolStates: Record<string, ToolRunState>;
   state: KernelState | null;
+  advisorCatchup?: boolean;
   running: boolean;
   elapsedMs: number;
   turnDuration: number | null;
@@ -582,6 +584,7 @@ export function ChatView({
   messages,
   toolStates,
   state,
+  advisorCatchup = false,
   running,
   elapsedMs,
   turnDuration,
@@ -667,6 +670,33 @@ export function ChatView({
   const showEmpty = !loading && messages.length === 0 && !running;
   const todos = state?.todoPhases ?? [];
   const usage = state?.contextUsage;
+  const advisor = advisorSummary(state);
+  const showAdvisor = state?.advisorEnabled === true;
+  const advisorTitle =
+    advisor.entries.length > 0
+      ? advisor.entries
+          .map((entry) => {
+            const meta = advisorStatusMeta(entry.status);
+            const model = entry.model ? ` · ${entry.model.provider}/${entry.model.id}` : "";
+            return `${entry.name} · ${meta.label}${model}`;
+          })
+          .join("\n")
+      : advisor.label;
+  const advisorBadgeLabel = advisorCatchup
+    ? "Advisor 补审中…"
+    : advisor.kind === "running"
+      ? "Advisor"
+      : advisor.kind === "pending"
+        ? "Advisor · 待解析"
+        : advisor.kind === "no_model"
+          ? "Advisor · 无模型"
+          : advisor.kind === "quota_exhausted"
+            ? "Advisor · 配额耗尽"
+            : advisor.kind === "error"
+              ? "Advisor · 错误"
+              : advisor.kind === "paused"
+                ? "Advisor · 已暂停"
+                : "Advisor";
 
   return (
     <div className="chat-shell">
@@ -688,6 +718,17 @@ export function ChatView({
         </div>
         <div className="chat-header-actions">
           <ModeToggle mode="chat" disabled={modeBusy} onChange={onToggleMode} />
+          {showAdvisor && (
+            <button
+              type="button"
+              className={`advisor-badge ${advisorCatchup ? "is-catchup" : ""}`}
+              title={advisorTitle || "Advisor 状态"}
+              onClick={() => onOpenSettings("models")}
+            >
+              <span className={`advisor-dot is-${advisorCatchup ? "warn" : advisor.tone}`} />
+              <span>{advisorBadgeLabel}</span>
+            </button>
+          )}
           <ChatSearch
             messages={messages}
             sessionKey={sessionMeta.id || sessionMeta.file || ""}

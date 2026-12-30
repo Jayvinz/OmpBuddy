@@ -24,8 +24,10 @@ import type {
   ApprovalMode,
   CustomProvider,
   EnvEntry,
+  KernelState,
   OmpSettingChange,
   OmpSettingsSnapshot,
+  RoleMatrixData,
   Settings,
   Toast,
 } from "../types";
@@ -55,6 +57,8 @@ interface SettingsModalProps {
   onSave: (next: Settings) => Promise<void>;
   onSaveDefaultModel: (selector: string | null) => Promise<void>;
   onSaveOmp: (changes: OmpSettingChange[]) => Promise<OmpSettingsSnapshot>;
+  kernelState: KernelState | null;
+  loadRoleData: (workspace: string) => Promise<RoleMatrixData>;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onOpenPath: (target: string) => void;
 }
@@ -113,6 +117,8 @@ export function SettingsModal({
   onSave,
   onSaveDefaultModel,
   onSaveOmp,
+  kernelState,
+  loadRoleData,
   onToast,
   onOpenPath,
 }: SettingsModalProps) {
@@ -145,7 +151,7 @@ export function SettingsModal({
       setOmpError("");
       return;
     }
-    if (!isOmpSection) return;
+    if (!isOmpSection && section !== "models") return;
     let canceled = false;
     setOmpLoading(true);
     setOmpError("");
@@ -162,7 +168,7 @@ export function SettingsModal({
     return () => {
       canceled = true;
     };
-  }, [open, isOmpSection, workspace, ompReload]);
+  }, [open, isOmpSection, section, workspace, ompReload]);
 
   const workspaces = useMemo(() => draft?.workspaces ?? [], [draft]);
 
@@ -218,11 +224,33 @@ export function SettingsModal({
       if (clearedInvalidDefault) {
         onToast("warning", `默认模型 ${beforeDefault} 已随服务商/模型调整失效，已自动清空`);
       }
-      const pending = Object.values(ompChanges);
+      const defaultChanged = nextDefault !== beforeDefault || clearedInvalidDefault;
+      const pending = Object.values(ompChanges).map((change) => {
+        if (
+          !defaultChanged ||
+          change.key !== "modelRoles" ||
+          !change.value ||
+          typeof change.value !== "object" ||
+          Array.isArray(change.value)
+        ) {
+          return change;
+        }
+        // The hero/default control saves through onSaveDefaultModel; keep the whole-record write in sync with it.
+        const roles = { ...(change.value as Record<string, string>) };
+        if (nextDefault) roles.default = nextDefault;
+        else delete roles.default;
+        return { ...change, value: roles };
+      });
       if (pending.length > 0) {
         const snapshot = await onSaveOmp(pending);
         setOmpSnapshot(snapshot);
         setOmpChanges({});
+      } else if (defaultChanged) {
+        try {
+          setOmpSnapshot(await unwrap(api.listOmpSettings(workspace)));
+        } catch {
+          setOmpReload((n) => n + 1);
+        }
       }
       setModelCatalogTick((tick) => tick + 1);
       onToast("success", "设置已保存");
@@ -341,6 +369,13 @@ export function SettingsModal({
                 onSelectSection={onSelectSection}
                 onToast={onToast}
                 onErrorsChange={setModelErrors}
+                ompSnapshot={ompSnapshot}
+                ompLoading={ompLoading}
+                ompError={ompError}
+                ompChanges={ompChanges}
+                onOmpDraftChange={setOmpChange}
+                kernelState={kernelState}
+                loadRoleData={loadRoleData}
               />
             )}
 

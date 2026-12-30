@@ -9,6 +9,7 @@ export type OmpModelsMode = "list" | "refresh" | "validate" | "test";
 
 export interface OmpModelsRunRequest {
   mode: OmpModelsMode;
+  kind?: "chat" | "all";
   providers?: CustomProvider[];
   targetProvider?: string;
   timeoutMs?: number;
@@ -457,6 +458,7 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
   const args = [options.paths.cli, "models"];
   if (mode === "refresh") args.push("refresh");
   args.push("--json");
+  if (request.kind === "all") args.push("--kind", "all");
 
   try {
     const run = await runCli(args, { cwd: options.cwd, env, bun: options.paths.bun, timeoutMs });

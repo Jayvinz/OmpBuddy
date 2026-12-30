@@ -318,7 +318,10 @@ const dir = process.env.PI_CODING_AGENT_DIR || "";
 const file = path.join(dir, "models.yml");
 const yml = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 const capped = /"timeoutMs":1500/.test(yml);
-console.log(JSON.stringify({ models: [{ provider: "cand", id: "m1", name: capped ? "capped" : "uncapped", selector: "cand/m1" }] }));`,
+const kindAll = process.argv.includes("--kind") && process.argv.includes("all");
+const models = [{ provider: "cand", id: "m1", name: capped ? "capped" : "uncapped", selector: "cand/m1" }];
+if (kindAll) models.push({ provider: "cand", id: "img-1", kind: "image" });
+console.log(JSON.stringify({ models }));`,
     "utf8",
   );
   const options = {
@@ -353,6 +356,11 @@ console.log(JSON.stringify({ models: [{ provider: "cand", id: "m1", name: capped
     assert.equal(tested.models[0].name, "uncapped");
     assert.equal(tested.probe, undefined);
     assert.equal(fs.existsSync(path.join(realAgentDir, "models.yml")), false);
+
+    const listedChat = await runOmpModels(options, { mode: "list" });
+    assert.equal(listedChat.models.some((model) => model.kind === "image"), false);
+    const listedAll = await runOmpModels(options, { mode: "list", kind: "all" });
+    assert.equal(listedAll.models.some((model) => model.kind === "image"), true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
