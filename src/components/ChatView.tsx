@@ -6,6 +6,7 @@ import {
   GitFork,
   Loader2,
   PanelRight,
+  PanelRightOpen,
   Share2,
   X,
 } from "lucide-react";
@@ -43,6 +44,8 @@ interface ChatViewProps {
   kernelError: string;
   modelConfigured: boolean;
   showInspector: boolean;
+  rightPanelOpen: boolean;
+  onToggleRightPanel: () => void;
   backgroundJobs: BackgroundJob[];
   onCancelBackgroundJob: (jobId: string) => Promise<void> | void;
   sessionMeta: SessionMeta;
@@ -465,6 +468,8 @@ export function ChatView({
   kernelError,
   modelConfigured,
   showInspector,
+  rightPanelOpen,
+  onToggleRightPanel,
   backgroundJobs,
   onCancelBackgroundJob,
   sessionMeta,
@@ -580,6 +585,14 @@ export function ChatView({
             onClick={onToggleInspector}
           >
             <PanelRight size={17} />
+          </button>
+          <button
+            type="button"
+            className={`header-icon-btn ${rightPanelOpen ? "is-active" : ""}`}
+            title="右侧面板"
+            onClick={onToggleRightPanel}
+          >
+            <PanelRightOpen size={17} />
           </button>
         </div>
       </header>

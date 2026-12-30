@@ -25,6 +25,7 @@ import {
   Loader2,
   MoreHorizontal,
   PanelRight,
+  PanelRightOpen,
   RefreshCw,
   Search,
   Trash2,
@@ -73,6 +74,8 @@ interface NewTaskViewProps {
   input: string;
   askMode: boolean;
   showInspector: boolean;
+  rightPanelOpen: boolean;
+  onToggleRightPanel: () => void;
   capabilities: CapabilitySnapshot | null;
   attachments: DraftAttachment[];
   onAttachmentsChange: Dispatch<SetStateAction<DraftAttachment[]>>;
@@ -132,6 +135,8 @@ export function NewTaskView({
   input,
   askMode,
   showInspector,
+  rightPanelOpen,
+  onToggleRightPanel,
   capabilities,
   attachments,
   onAttachmentsChange,
@@ -509,6 +514,14 @@ export function NewTaskView({
           onClick={onToggleInspector}
         >
           <PanelRight size={17} />
+        </button>
+        <button
+          type="button"
+          className={`header-icon-btn ${rightPanelOpen ? "is-active" : ""}`}
+          title="右侧面板"
+          onClick={onToggleRightPanel}
+        >
+          <PanelRightOpen size={17} />
         </button>
       </div>
 
