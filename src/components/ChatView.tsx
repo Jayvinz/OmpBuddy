@@ -6,7 +6,7 @@ import {
   GitFork,
   Loader2,
   PanelRight,
-  Share2,
+  PanelRightOpen,
   X,
 } from "lucide-react";
 import type {
@@ -43,11 +43,12 @@ interface ChatViewProps {
   kernelError: string;
   modelConfigured: boolean;
   showInspector: boolean;
+  rightPanelOpen: boolean;
+  onToggleRightPanel: () => void;
   backgroundJobs: BackgroundJob[];
   onCancelBackgroundJob: (jobId: string) => Promise<void> | void;
   sessionMeta: SessionMeta;
   onToggleInspector: () => void;
-  onExport: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
@@ -465,11 +466,12 @@ export function ChatView({
   kernelError,
   modelConfigured,
   showInspector,
+  rightPanelOpen,
+  onToggleRightPanel,
   backgroundJobs,
   onCancelBackgroundJob,
   sessionMeta,
   onToggleInspector,
-  onExport,
   onToast,
   onRetryKernel,
   onOpenSettings,
@@ -570,9 +572,6 @@ export function ChatView({
             onNavigate={handleSearchNavigate}
             onToast={onToast}
           />
-          <button type="button" className="header-icon-btn" title="导出为 HTML" onClick={onExport}>
-            <Share2 size={17} />
-          </button>
           <button
             type="button"
             className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
@@ -580,6 +579,14 @@ export function ChatView({
             onClick={onToggleInspector}
           >
             <PanelRight size={17} />
+          </button>
+          <button
+            type="button"
+            className={`header-icon-btn ${rightPanelOpen ? "is-active" : ""}`}
+            title="右侧面板"
+            onClick={onToggleRightPanel}
+          >
+            <PanelRightOpen size={17} />
           </button>
         </div>
       </header>
@@ -787,11 +794,6 @@ export function ChatView({
               <div className="inspector-field">
                 <div className="inspector-label">会话文件</div>
                 <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
-              </div>
-              <div className="inspector-actions">
-                <button type="button" className="ghost-btn" onClick={onExport}>
-                  导出 HTML
-                </button>
               </div>
             </div>
           </aside>

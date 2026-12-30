@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9,7 +10,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ArrowLeft,
   ArrowUp,
   BookOpen,
   Check,
@@ -37,12 +37,12 @@ import { api } from "../bridge";
 import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
 import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, isDefaultWorkspace, normalizePath, samePath } from "../lib/workspaces";
+import { placeMenu, placeSubmenu } from "../lib/menu";
 
 export type ViewMode = "chat" | "skills" | "sessions";
 
 const GROUP_PREVIEW_COUNT = 5;
-const MENU_WIDTH = 196;
-const MENU_MAX_HEIGHT = 340;
+const SUBMENU_CLOSE_DELAY = 160;
 
 interface SidebarProps {
   appInfo: AppInfo | null;
@@ -79,7 +79,7 @@ type MenuPayload =
   | { kind: "group-sort"; key: string }
   | { kind: "batch-move"; key: string };
 
-type MenuState = MenuPayload & { x: number; y: number };
+type MenuState = MenuPayload & { left: number; top: number; bottom: number; above?: boolean };
 
 type ConfirmState =
   | { kind: "group"; workspace: string; label: string; count: number }
@@ -137,6 +137,22 @@ export function Sidebar({
   const renameInputRef = useRef<HTMLInputElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const moveItemRef = useRef<HTMLButtonElement>(null);
+  const submenuCloseTimerRef = useRef<number | null>(null);
+  const cancelSubmenuClose = () => {
+    if (submenuCloseTimerRef.current !== null) {
+      window.clearTimeout(submenuCloseTimerRef.current);
+      submenuCloseTimerRef.current = null;
+    }
+  };
+  const scheduleSubmenuClose = () => {
+    cancelSubmenuClose();
+    submenuCloseTimerRef.current = window.setTimeout(() => {
+      submenuCloseTimerRef.current = null;
+      setMenuPane("main");
+    }, SUBMENU_CLOSE_DELAY);
+  };
 
   useEffect(() => {
     if (!userMenuOpen) return;
@@ -166,6 +182,7 @@ export function Sidebar({
     if (!menu) return;
     const onDown = (event: MouseEvent) => {
       if (menuRef.current?.contains(event.target as Node)) return;
+      if (submenuRef.current?.contains(event.target as Node)) return;
       if ((event.target as Element | null)?.closest?.("[data-sidebar-menu-trigger]")) return;
       setMenu(null);
     };
@@ -182,8 +199,31 @@ export function Sidebar({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", close);
       window.removeEventListener("blur", close);
+      cancelSubmenuClose();
     };
   }, [menu]);
+
+  useLayoutEffect(() => {
+    if (!menu) return;
+    const el = menuRef.current;
+    if (!el) return;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const pos = placeMenu(menu, el.getBoundingClientRect(), viewport);
+    el.style.left = `${pos.left}px`;
+    el.style.top = `${pos.top}px`;
+
+    const sub = submenuRef.current;
+    const item = moveItemRef.current;
+    if (!sub || !item || menu.kind !== "session" || menuPane !== "move") return;
+    const subPos = placeSubmenu(
+      el.getBoundingClientRect(),
+      item.getBoundingClientRect(),
+      sub.getBoundingClientRect(),
+      viewport,
+    );
+    sub.style.left = `${subPos.left}px`;
+    sub.style.top = `${subPos.top}px`;
+  }, [menu, menuPane]);
 
   useEffect(() => {
     if (!confirm) return;
@@ -370,10 +410,8 @@ export function Sidebar({
     setSessionDropTarget(null);
   };
 
-  const openMenuAt = (payload: MenuPayload, x: number, y: number, toggle = false) => {
-    const left = Math.min(Math.max(x, 8), Math.max(8, window.innerWidth - MENU_WIDTH - 8));
-    const top = Math.min(Math.max(y, 8), Math.max(8, window.innerHeight - MENU_MAX_HEIGHT));
-    const next: MenuState = { ...payload, x: left, y: top };
+  const openMenuAt = (payload: MenuPayload, anchor: Omit<MenuState, keyof MenuPayload>, toggle = false) => {
+    const next: MenuState = { ...payload, ...anchor };
     setMenuPane("main");
     setMenu((prev) => (toggle && prev?.kind === payload.kind && prev.key === payload.key ? null : next));
   };
@@ -383,8 +421,7 @@ export function Sidebar({
     const rect = event.currentTarget.getBoundingClientRect();
     openMenuAt(
       { kind: "group", key: normalizePath(workspace), workspace, label },
-      rect.right - MENU_WIDTH,
-      rect.bottom + 4,
+      { left: rect.left, top: rect.top, bottom: rect.bottom },
       true,
     );
   };
@@ -392,7 +429,10 @@ export function Sidebar({
   const openGroupMenuFromContext = (event: ReactMouseEvent<HTMLElement>, workspace: string, label: string) => {
     event.preventDefault();
     event.stopPropagation();
-    openMenuAt({ kind: "group", key: normalizePath(workspace), workspace, label }, event.clientX, event.clientY);
+    openMenuAt(
+      { kind: "group", key: normalizePath(workspace), workspace, label },
+      { left: event.clientX, top: event.clientY, bottom: event.clientY },
+    );
   };
 
   const openSessionMenuFromButton = (event: ReactMouseEvent<HTMLElement>, session: SessionInfo, scope: string) => {
@@ -400,8 +440,7 @@ export function Sidebar({
     const rect = event.currentTarget.getBoundingClientRect();
     openMenuAt(
       { kind: "session", key: `${scope}:${normalizePath(session.file)}`, scope, session },
-      rect.right - MENU_WIDTH,
-      rect.bottom + 4,
+      { left: rect.left, top: rect.top, bottom: rect.bottom },
       true,
     );
   };
@@ -411,21 +450,25 @@ export function Sidebar({
     event.stopPropagation();
     openMenuAt(
       { kind: "session", key: `${scope}:${normalizePath(session.file)}`, scope, session },
-      event.clientX,
-      event.clientY,
+      { left: event.clientX, top: event.clientY, bottom: event.clientY },
     );
   };
 
   const openGroupSortMenu = (event: ReactMouseEvent<HTMLElement>) => {
     event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
-    openMenuAt({ kind: "group-sort", key: "group-sort" }, rect.right - MENU_WIDTH, rect.bottom + 4, true);
+    // WorkBuddy anchors the section-header menu at bottom-start with a 16px left shift.
+    openMenuAt(
+      { kind: "group-sort", key: "group-sort" },
+      { left: rect.left - 16, top: rect.top, bottom: rect.bottom },
+      true,
+    );
   };
 
   const openBatchMoveMenu = (event: ReactMouseEvent<HTMLElement>) => {
     event.stopPropagation();
     const rect = event.currentTarget.getBoundingClientRect();
-    openMenuAt({ kind: "batch-move", key: "batch-move" }, rect.left, Math.max(8, rect.top - 300), true);
+    openMenuAt({ kind: "batch-move", key: "batch-move" }, { left: rect.left, top: rect.top, bottom: rect.top, above: true }, true);
   };
 
   const savePinnedItems = (next: PinnedItem[]) => {
@@ -1037,9 +1080,11 @@ export function Sidebar({
               <button type="button" className="icon-plain" title="新建分组" onClick={onOpenCreateGroup}>
                 <FolderPlus size={14} />
               </button>
-              <button type="button" className="icon-plain" title="关联本地文件夹" onClick={onAddWorkspace}>
-                <FolderOpen size={14} />
-              </button>
+              {groupWorkspaces.length > 0 && (
+                <button type="button" className="icon-plain" title="关联本地文件夹" onClick={onAddWorkspace}>
+                  <FolderOpen size={14} />
+                </button>
+              )}
             </span>
           </div>
           {unpinnedVisibleWorkspaces.map((ws) => renderGroupBlock(ws, false))}
@@ -1145,7 +1190,8 @@ export function Sidebar({
       </div>
 
       {menu && (
-        <div ref={menuRef} className="sidebar-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+        <>
+        <div ref={menuRef} className="sidebar-menu" role="menu" style={{ left: menu.left, top: menu.bottom + 4 }}>
           {menu.kind === "group" && (
             <>
               <button
@@ -1208,7 +1254,7 @@ export function Sidebar({
             </>
           )}
 
-          {menu.kind === "session" && menuPane === "main" && (
+          {menu.kind === "session" && (
             <>
               <button
                 type="button"
@@ -1239,16 +1285,26 @@ export function Sidebar({
                 {isPinnedSession(menu.session) ? <PinOff size={15} /> : <Pin size={15} />}
                 <span>{isPinnedSession(menu.session) ? "取消置顶" : "置顶"}</span>
               </button>
-              <button
-                type="button"
-                className="sidebar-menu-item"
-                role="menuitem"
-                onClick={() => setMenuPane("move")}
-              >
-                <FolderInput size={15} />
-                <span className="sidebar-menu-label">移动到分组</span>
-                <ChevronRight size={14} />
-              </button>
+              {groupWorkspaces.length > 0 && (
+                <button
+                  ref={moveItemRef}
+                  type="button"
+                  className="sidebar-menu-item"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  aria-expanded={menuPane === "move"}
+                  onMouseEnter={() => {
+                    cancelSubmenuClose();
+                    setMenuPane("move");
+                  }}
+                  onMouseLeave={scheduleSubmenuClose}
+                  onClick={() => setMenuPane("move")}
+                >
+                  <FolderInput size={15} />
+                  <span className="sidebar-menu-label">移动到分组</span>
+                  <ChevronRight size={14} />
+                </button>
+              )}
               <button
                 type="button"
                 className="sidebar-menu-item"
@@ -1296,58 +1352,6 @@ export function Sidebar({
             </>
           )}
 
-          {menu.kind === "session" && menuPane === "move" && (
-            <>
-              <button
-                type="button"
-                className="sidebar-menu-item sidebar-menu-back"
-                role="menuitem"
-                onClick={() => setMenuPane("main")}
-              >
-                <ArrowLeft size={14} />
-                <span>移动到分组</span>
-              </button>
-              <div className="sidebar-menu-divider" />
-              {groupWorkspaces.map((ws) => {
-                const current = samePath(menu.session.groupCwd, ws);
-                return (
-                  <button
-                    key={ws}
-                    type="button"
-                    className={`sidebar-menu-item${current ? " is-checked" : ""}`}
-                    role="menuitem"
-                    onClick={() => {
-                      const session = menu.session;
-                      setMenu(null);
-                      if (!current) void moveSessionsTo([session], ws);
-                    }}
-                  >
-                    <Folder size={15} />
-                    <span className="sidebar-menu-label">{groupLabel(settings, ws)}</span>
-                    {current && <Check size={14} />}
-                  </button>
-                );
-              })}
-              {menu.session.groupCwd && workspaceKeys.has(normalizePath(menu.session.groupCwd)) && (
-                <>
-                  <div className="sidebar-menu-divider" />
-                  <button
-                    type="button"
-                    className="sidebar-menu-item"
-                    role="menuitem"
-                    onClick={() => {
-                      const session = menu.session;
-                      setMenu(null);
-                      void moveSessionsTo([session], null);
-                    }}
-                  >
-                    <FolderInput size={15} />
-                    <span>移出分组</span>
-                  </button>
-                </>
-              )}
-            </>
-          )}
 
           {menu.kind === "group-sort" && (
             <>
@@ -1411,6 +1415,55 @@ export function Sidebar({
             </>
           )}
         </div>
+        {menu.kind === "session" && menuPane === "move" && groupWorkspaces.length > 0 && (
+          <div
+            ref={submenuRef}
+            className="sidebar-menu sidebar-submenu"
+            role="menu"
+            onMouseEnter={cancelSubmenuClose}
+            onMouseLeave={scheduleSubmenuClose}
+          >
+            {groupWorkspaces.map((ws) => {
+              const current = samePath(menu.session.groupCwd, ws);
+              return (
+                <button
+                  key={ws}
+                  type="button"
+                  className={`sidebar-menu-item${current ? " is-checked" : ""}`}
+                  role="menuitem"
+                  onClick={() => {
+                    const session = menu.session;
+                    setMenu(null);
+                    if (!current) void moveSessionsTo([session], ws);
+                  }}
+                >
+                  <Folder size={15} />
+                  <span className="sidebar-menu-label">{groupLabel(settings, ws)}</span>
+                  {current && <Check size={14} />}
+                </button>
+              );
+            })}
+            {menu.session.groupCwd && workspaceKeys.has(normalizePath(menu.session.groupCwd)) && (
+              <>
+                <div className="sidebar-menu-divider" />
+                <button
+                  type="button"
+                  className="sidebar-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    const session = menu.session;
+                    setMenu(null);
+                    void moveSessionsTo([session], null);
+                  }}
+                >
+                  <FolderInput size={15} />
+                  <span>移出分组</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        </>
       )}
 
       {confirm && (

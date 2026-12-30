@@ -108,6 +108,111 @@ export interface DiagnosticsReport {
   items: DiagnosticItem[];
 }
 
+export interface FsEntry {
+  name: string;
+  path: string;
+  kind: "dir" | "file";
+  ext?: string;
+}
+
+export interface FsListResult {
+  entries: FsEntry[];
+  truncated: boolean;
+}
+
+export type FsReadResult =
+  | { kind: "text"; content: string; language: string; size: number }
+  | { kind: "image"; dataUrl: string; mime: string; size: number }
+  | { kind: "binary"; size: number }
+  | { kind: "too-large"; size: number; limit: number };
+
+export type GitChangeStatus =
+  | "added"
+  | "modified"
+  | "deleted"
+  | "renamed"
+  | "copied"
+  | "untracked"
+  | "conflicted"
+  | "other";
+
+export interface GitChangeFile {
+  path: string;
+  origPath?: string;
+  status: GitChangeStatus;
+  statusText: string;
+  staged: boolean;
+  unstaged: boolean;
+  untracked: boolean;
+  additions: number;
+  deletions: number;
+  binary?: boolean;
+}
+
+export interface GitChangesInfo {
+  isGit: boolean;
+  branch?: string;
+  files: GitChangeFile[];
+}
+
+export type GitFileDiff =
+  | { kind: "diff"; unified: string }
+  | { kind: "none" }
+  | { kind: "binary" }
+  | { kind: "too-large" };
+
+export interface TerminalCreateResult {
+  id: string;
+  shell: string;
+  cwd: string;
+  title: string;
+}
+
+export interface TerminalDataEvent {
+  id: string;
+  data: string;
+}
+
+export interface TerminalExitEvent {
+  id: string;
+  exitCode: number;
+  signal?: number;
+}
+
+export interface BrowserOpenTabEvent {
+  url: string;
+}
+
+export interface BrowserFindResultEvent {
+  webContentsId: number;
+  requestId: number;
+  activeMatchOrdinal: number;
+  matches: number;
+  finalUpdate: boolean;
+}
+
+export interface BrowserNoticeEvent {
+  kind: "download-blocked" | "info";
+  message: string;
+}
+
+export type BtwStatus = "running" | "complete" | "cancelled" | "error";
+
+export interface BtwTurn {
+  question: string;
+  answer: string;
+  status: BtwStatus;
+  createdAt: number;
+  updatedAt: number;
+  error?: string;
+}
+
+export interface BtwRecord extends BtwTurn {
+  id: string;
+  leafId?: string | null;
+  followUps?: BtwTurn[];
+}
+
 export type ResourceProcessCategory = "main" | "window" | "gpu" | "utility" | "other";
 
 export interface ResourceProcess {

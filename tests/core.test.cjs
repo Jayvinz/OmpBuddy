@@ -554,3 +554,20 @@ test("buildKernelEnv filters reserved keys case-insensitively on Windows env nam
     }
   }
 });
+
+test("menu placement flips above the trigger and clamps inside the viewport", () => {
+  const { placeMenu, placeSubmenu } = loadRendererModule("src/lib/menu.ts");
+  const viewport = { width: 800, height: 600 };
+  const size = { width: 196, height: 300 };
+
+  assert.deepEqual(placeMenu({ left: 100, top: 50, bottom: 82 }, size, viewport), { left: 100, top: 86 });
+  assert.deepEqual(placeMenu({ left: 700, top: 50, bottom: 82 }, size, viewport), { left: 596, top: 86 });
+  assert.deepEqual(placeMenu({ left: 100, top: 450, bottom: 482 }, size, viewport), { left: 100, top: 146 });
+  assert.deepEqual(placeMenu({ left: 100, top: 580, bottom: 580, above: true }, size, viewport), { left: 100, top: 272 });
+  assert.deepEqual(placeMenu({ left: 10, top: 590, bottom: 622 }, size, viewport), { left: 10, top: 286 });
+  assert.deepEqual(placeMenu({ left: 20, top: 10, bottom: 42 }, { width: 500, height: 700 }, viewport), { left: 20, top: 8 });
+
+  assert.deepEqual(placeSubmenu({ left: 100, right: 296 }, { top: 150 }, size, viewport), { left: 300, top: 142 });
+  assert.deepEqual(placeSubmenu({ left: 650, right: 846 }, { top: 150 }, size, viewport), { left: 450, top: 142 });
+  assert.deepEqual(placeSubmenu({ left: 100, right: 296 }, { top: 560 }, size, viewport), { left: 300, top: 292 });
+});
