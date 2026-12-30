@@ -135,6 +135,8 @@ export function describeToolCall(name: string, args: unknown): { label: string; 
       return { label: "抓取网页", detail: truncate(url, 50) };
     case "task":
       return { label: "子任务", detail: truncate(typeof a.description === "string" ? a.description : typeof a.prompt === "string" ? a.prompt : "", 50) };
+    case "yield":
+      return { label: "提交结果", detail: "" };
     case "ask":
       return { label: "询问用户", detail: "" };
     case "lsp":
@@ -165,6 +167,45 @@ export function todoPhasesFromFrame(frame: unknown): TodoPhase[] | null {
   if (message?.role !== "toolResult" || (message.toolName !== "todo" && message.toolName !== "todo_write")) return null;
   const details = isRecord(message.details) ? message.details : undefined;
   return parseTodoPhases(details?.phases);
+}
+
+export type ChatRenderItem =
+  | { kind: "user"; msg: UiMessage }
+  | { kind: "assistant"; msgs: UiMessage[]; containsLast: boolean };
+
+export function groupChatMessages(messages: UiMessage[], lastAssistantIndex: number): ChatRenderItem[] {
+  const items: ChatRenderItem[] = [];
+  let i = 0;
+  while (i < messages.length) {
+    const msg = messages[i];
+    if (msg.role === "user") {
+      items.push({ kind: "user", msg });
+      i++;
+      continue;
+    }
+    if (msg.role === "assistant") {
+      const msgs: UiMessage[] = [];
+      let j = i;
+      while (j < messages.length) {
+        const cur = messages[j];
+        if (cur.role === "assistant") {
+          msgs.push(cur);
+          j++;
+          continue;
+        }
+        if (cur.role === "toolResult" || cur.role === "developer") {
+          j++;
+          continue;
+        }
+        break;
+      }
+      items.push({ kind: "assistant", msgs, containsLast: msgs[msgs.length - 1] === messages[lastAssistantIndex] });
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return items;
 }
 
 export function resultText(result: unknown): string {

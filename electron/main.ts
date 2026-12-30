@@ -23,6 +23,8 @@ import {
   isSessionStatus,
   listSessions,
   readSessionMeta,
+  readSessionSubagentMessages,
+  readSessionSubagents,
   renameSession,
   SessionStatusStore,
   setSessionGroup,
@@ -672,8 +674,23 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:sessions:delete", async (_event, file: string) => {
     try {
-      await deleteSession(store.agentDir, file, store.userDataDir);
-      return ok(null);
+      return ok(await deleteSession(store.agentDir, file, store.userDataDir));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:sessions:subagents", async (_event, file: string) => {
+    try {
+      return ok(await readSessionSubagents(store.agentDir, file));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:sessions:subagent-messages", async (_event, file: string) => {
+    try {
+      return ok(await readSessionSubagentMessages(store.agentDir, file));
     } catch (err) {
       return fail(err);
     }

@@ -51,6 +51,44 @@ export interface SessionInfo {
   worktree?: SessionWorktreeInfo;
 }
 
+export type SubagentStatus = "pending" | "running" | "completed" | "failed" | "aborted";
+export type SubagentTranscriptStatus = Extract<SubagentStatus, "completed" | "failed" | "aborted">;
+
+export interface SessionSubagentTranscript {
+  id: string;
+  sessionFile: string;
+  agent: string;
+  task?: string;
+  parentToolCallId?: string;
+  status: SubagentTranscriptStatus;
+  timestamp?: number;
+  updatedAt: number;
+  durationMs?: number;
+}
+
+export interface SessionDeleteResult {
+  orphanArtifacts?: string;
+}
+
+export interface SubagentInfo {
+  id: string;
+  index: number;
+  agent: string;
+  agentSource?: string;
+  description?: string;
+  task?: string;
+  assignment?: string;
+  status: SubagentStatus;
+  sessionFile?: string;
+  parentToolCallId?: string;
+  lastUpdate: number;
+  durationMs?: number;
+  toolCount?: number;
+  currentTool?: string;
+  lastIntent?: string;
+  detached?: boolean;
+}
+
 export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
 
 export type DiagnosticStatus = "pass" | "warn" | "fail";
