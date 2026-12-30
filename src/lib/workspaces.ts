@@ -24,6 +24,15 @@ export function isDefaultWorkspace(
   return samePath(workspace ?? undefined, settings?.defaultWorkspace);
 }
 
+/** Per-task folders apply only to the implicit default workspace and never when a worktree is requested. */
+export function shouldGenerateTaskDir(
+  settings: Pick<Settings, "defaultWorkspace"> | null | undefined,
+  workspace: string | null | undefined,
+  useWorktree: boolean,
+): boolean {
+  return !useWorktree && isDefaultWorkspace(settings, workspace);
+}
+
 export function groupLabel(
   settings: Pick<Settings, "workspaceNames"> | null | undefined,
   workspace: string,
