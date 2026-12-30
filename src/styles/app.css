@@ -2813,10 +2813,6 @@ code,
   word-break: break-all;
 }
 
-.inspector-actions {
-  margin-top: 16px;
-}
-
 /* Buttons */
 .ghost-btn {
   display: inline-flex;
@@ -4402,7 +4398,6 @@ code,
 .sidebar-menu-item .sidebar-menu-label + svg { margin-left: auto; }
 .sidebar-menu-item.is-checked { font-weight: 500; }
 .sidebar-menu-check { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; color: #333; }
-.sidebar-menu-back { font-weight: 500; }
 .sidebar-menu-hint { padding: 4px 9px 6px; font-size: 11.5px; line-height: 16px; color: #8a8a8a; white-space: normal; }
 
 /* Branch switch dirty workspace dialog */
