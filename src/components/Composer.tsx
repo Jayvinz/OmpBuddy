@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { ArrowUp, ChevronDown, Command, Cpu, FileText, Loader2, Mic, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Command, Cpu, FileText, Loader2, Square, X } from "lucide-react";
 import type {
   AgentAssets,
   ApprovalMode,
@@ -309,7 +309,7 @@ export function Composer({
           className="composer-input"
           value={value}
           rows={1}
-          placeholder="今天帮你做些什么？@ 添加上下文，/调用技能与指令"
+          placeholder="今天帮你做些什么？/ 调用技能与指令"
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={(e) => void handlePaste(e)}
@@ -345,14 +345,6 @@ export function Composer({
               <Cpu size={16} />
               <span className="model-chip-label">{modelLabel}</span>
               <ChevronDown size={13} />
-            </button>
-            <button
-              type="button"
-              className="composer-icon-btn"
-              title="语音输入"
-              onClick={() => onToast("info", "omp 语音输入需要先配置 STT，可在设置中通过环境变量开启。")}
-            >
-              <Mic size={17} />
             </button>
             {running ? (
               <button type="button" className="send-btn is-stop" title="停止生成" onClick={onStop}>

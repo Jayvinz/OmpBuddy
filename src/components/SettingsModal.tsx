@@ -71,7 +71,7 @@ const APPROVAL_COPY: Record<ApprovalMode, { label: string; description: string }
   },
   "always-ask-cached": {
     label: "记住授权的确认",
-    description: "读取、写入与执行都会询问，并记住已批准的目录、文件与会话授权。",
+    description: "文件写入与命令执行会先询问，并记住已批准的目录、文件与会话授权；读取自动允许。",
   },
 };
 
@@ -377,19 +377,12 @@ export function SettingsModal({
                       value={draft.thinkingLevel ?? "auto"}
                       onChange={(e) => patchDraft({ thinkingLevel: e.target.value })}
                     >
-                      {["auto", "off", "low", "medium", "high", "max"].map((level) => (
+                      {["auto", "off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"].map((level) => (
                         <option key={level} value={level}>
                           {level}
                         </option>
                       ))}
                     </select>
-                  </div>
-                  <div className="settings-row">
-                    <div className="settings-row-label">
-                      <div className="settings-label">外观</div>
-                      <div className="settings-desc">PiBuddy 当前采用 WorkBuddy 风格的浅色界面。</div>
-                    </div>
-                    <span className="settings-static">浅色</span>
                   </div>
                 </div>
               </>

@@ -39,7 +39,6 @@ export interface PiBuddySettings {
   thinkingLevel?: string;
   providers: CustomProvider[];
   env: Record<string, string>;
-  theme: "light" | "dark";
 }
 
 function normalizeProvider(provider: CustomProvider): CustomProvider | null {
@@ -130,7 +129,6 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
     thinkingLevel: src.thinkingLevel?.trim() || undefined,
     providers,
     env,
-    theme: src.theme === "dark" ? "dark" : "light",
   };
 }
 

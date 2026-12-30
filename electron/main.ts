@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, net, shell } from "electron";
+import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -119,14 +119,6 @@ type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
 type DiagnosticStatus = "pass" | "warn" | "fail";
 type ProcessCategory = "main" | "window" | "gpu" | "utility" | "other";
 
-interface UpdateCheckResult {
-  currentVersion: string;
-  latestVersion?: string;
-  updateAvailable: boolean;
-  url?: string;
-  checkedAt: number;
-}
-
 interface DiagnosticItem {
   id: string;
   category: string;
@@ -237,17 +229,6 @@ function formatBytes(bytes: number): string {
     index += 1;
   }
   return `${value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2)} ${units[index]}`;
-}
-
-function compareVersions(a: string, b: string): number {
-  const left = a.split(/[^0-9]+/).filter(Boolean).map(Number);
-  const right = b.split(/[^0-9]+/).filter(Boolean).map(Number);
-  const length = Math.max(left.length, right.length);
-  for (let i = 0; i < length; i++) {
-    const diff = (left[i] ?? 0) - (right[i] ?? 0);
-    if (diff !== 0) return diff;
-  }
-  return 0;
 }
 
 async function directorySize(dir: string, maxEntries = 20000): Promise<number> {
@@ -1102,57 +1083,6 @@ function registerIpc(): void {
         return fail("unsupported edit command");
     }
     return ok(null);
-  });
-
-  ipcMain.handle("pibuddy:updates:check", async () => {
-    const currentVersion = app.getVersion();
-    const url = "https://api.github.com/repos/Jayvinz/PiBuddy/releases/latest";
-    const headers = { Accept: "application/vnd.github+json", "User-Agent": `PiBuddy/${currentVersion}` };
-    const request = async (direct: boolean): Promise<UpdateCheckResult> => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 8000);
-      try {
-        const response = direct
-          ? await fetch(url, { headers, signal: controller.signal })
-          : await net.fetch(url, { headers, signal: controller.signal });
-        if (response.status === 404) {
-          return { currentVersion, updateAvailable: false, checkedAt: Date.now() };
-        }
-        if (!response.ok) throw new Error(`更新服务返回 ${response.status}`);
-        const data = (await response.json()) as { tag_name?: unknown; html_url?: unknown };
-        const latestVersion = typeof data.tag_name === "string" ? data.tag_name.replace(/^v/i, "") : "";
-        if (!latestVersion) {
-          return { currentVersion, updateAvailable: false, checkedAt: Date.now() };
-        }
-        return {
-          currentVersion,
-          latestVersion,
-          updateAvailable: compareVersions(latestVersion, currentVersion) > 0,
-          url: typeof data.html_url === "string" ? data.html_url : undefined,
-          checkedAt: Date.now(),
-        };
-      } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") throw new Error("检查更新超时");
-        throw err;
-      } finally {
-        clearTimeout(timer);
-      }
-    };
-    try {
-      return ok(await request(false));
-    } catch (proxyError) {
-      try {
-        return ok(await request(true));
-      } catch (directError) {
-        return fail(
-          directError instanceof Error
-            ? directError.message
-            : proxyError instanceof Error
-              ? proxyError.message
-              : String(directError),
-        );
-      }
-    }
   });
 
   ipcMain.handle("pibuddy:diagnostics", async () => {

@@ -1,4 +1,4 @@
-import type { ContentBlock, RawMessage, TextBlock, ThinkingBlock, ToolCallBlock, UiMessage } from "../types";
+import type { ContentBlock, RawMessage, TextBlock, ThinkingBlock, ToolCallBlock, TodoPhase, UiMessage } from "../types";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -144,6 +144,27 @@ export function describeToolCall(name: string, args: unknown): { label: string; 
     default:
       return { label: name, detail: "" };
   }
+}
+
+export function parseTodoPhases(value: unknown): TodoPhase[] | null {
+  if (!Array.isArray(value)) return null;
+  const phases: TodoPhase[] = [];
+  for (const phase of value) {
+    if (!isRecord(phase) || typeof phase.name !== "string" || !Array.isArray(phase.tasks)) continue;
+    phases.push({ name: phase.name, tasks: phase.tasks.filter(isRecord) as TodoPhase["tasks"] });
+  }
+  return phases;
+}
+
+/** Reads todo phases from a kernel frame: a `todo` tool result or a `todo_updated` event. */
+export function todoPhasesFromFrame(frame: unknown): TodoPhase[] | null {
+  if (!isRecord(frame)) return null;
+  if (frame.type === "todo_updated") return parseTodoPhases(frame.phases);
+  if (frame.type !== "message_end") return null;
+  const message = isRecord(frame.message) ? frame.message : null;
+  if (message?.role !== "toolResult" || (message.toolName !== "todo" && message.toolName !== "todo_write")) return null;
+  const details = isRecord(message.details) ? message.details : undefined;
+  return parseTodoPhases(details?.phases);
 }
 
 export function resultText(result: unknown): string {

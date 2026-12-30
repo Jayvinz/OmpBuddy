@@ -41,7 +41,7 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 ├─ electron/main.ts           窗口、IPC、内核管理
 ├─ electron/paths.ts          变体/profile/目录解析（debug 与 prod、worktree、工作区）
 ├─ electron/omp/kernel.ts     启动内嵌 omp（RPC UI 模式）+ v2 分帧重组
-├─ electron/sessions.ts       扫描 JSONL 会话，恢复侧栏/资料库
+├─ electron/sessions.ts       扫描 JSONL 会话，恢复侧栏/全部会话
 ├─ electron/store.ts          settings.json → models.yml / 环境变量
 ├─ src/                       WorkBuddy 风格界面（侧栏、聊天、工具卡、输入框、设置、弹窗）
 └─ vendor/
@@ -64,15 +64,15 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 
 | 模块 | 实现 |
 |---|---|
-| 新建任务 | WorkBuddy 风格主页：7 个分类药丸 + 换一批建议、输入卡（`+` 六项菜单及添加文件/模式/专家/技能/连接器子菜单、截图提问、本地文件/图片附件、提示词整理、模型选择）、底栏分组/分支选择器（搜索、本地/远程分支、拉取更新、切换分支、本次使用 Worktree 独立工作区；存在未提交改动时弹出切换面板：提交所选文件 / 暂存含未跟踪 / 二次确认丢弃；Worktree 菜单支持批量清理，按天数或全部清理，预览可勾选项并自动跳过使用中、未提交、未推送、已锁定或状态未知的 Worktree）与权限控件（默认权限 / 允许完全访问二次确认） |
-| 会话 | 新建/打开/恢复历史（`open_session` + `get_messages`）、标题写入（`set_session_name`）、侧栏最近/分组（分组悬停新建任务与菜单、重命名/移除分组、分组内多会话折叠、会话重命名/永久删除、Worktree fork 标识与分支 Badge）、置顶区（置顶任务与分组、拖拽排序）、分组排序（更新时间排序 / 手动排序并支持拖拽调整分组顺序）、任务跨分组移动（菜单选择或拖拽到分组/「最近」移出分组）、批量操作（进入批量模式勾选任务、全选/取消、批量置顶/移动分组/永久删除，运行中任务不可勾选）、资料库；会话页紧凑输入框（`+` 六项菜单：添加文件/截图提问/模式/专家/技能/连接器、本地文件与图片附件）、模型/权限切换、上下文用量环形指示（悬停显示百分比与 tokens）；思考过程（深度思考折叠 + 流式渐显，完成后自动收起）与工具调用（过程消息折叠摘要、单工具行悬停展开、参数/输出面板）对齐 WorkBuddy MetaFold |
+| 新建任务 | WorkBuddy 风格主页：7 个分类药丸 + 换一批建议、输入卡（`+` 六项菜单及添加文件/模式/专家/技能/连接器子菜单、截图提问、本地文件/图片附件、模型选择）、底栏分组/分支选择器（搜索、本地/远程分支、拉取更新、切换分支、本次使用 Worktree 独立工作区；存在未提交改动时弹出切换面板：提交所选文件 / 暂存含未跟踪 / 二次确认丢弃；Worktree 菜单支持批量清理，按天数或全部清理，预览可勾选项并自动跳过使用中、未提交、未推送、已锁定或状态未知的 Worktree）与权限控件（默认权限 / 允许完全访问二次确认） |
+| 会话 | 新建/打开/恢复历史（`open_session` + `get_messages`）、标题写入（`set_session_name`）、侧栏最近/分组（分组悬停新建任务与菜单、重命名/移除分组、分组内多会话折叠、会话重命名/永久删除、Worktree fork 标识与分支 Badge）、置顶区（置顶任务与分组、拖拽排序）、分组排序（更新时间排序 / 手动排序并支持拖拽调整分组顺序）、任务跨分组移动（菜单选择或拖拽到分组/「最近」移出分组）、批量操作（进入批量模式勾选任务、全选/取消、批量置顶/移动分组/永久删除，运行中任务不可勾选）、全部会话页；会话页紧凑输入框（`+` 六项菜单：添加文件/截图提问/模式/专家/技能/连接器、本地文件与图片附件）、模型/权限切换、上下文用量环形指示（悬停显示百分比与 tokens）；思考过程（深度思考折叠 + 流式渐显，完成后自动收起）与工具调用（过程消息折叠摘要、单工具行悬停展开、参数/输出面板）对齐 WorkBuddy MetaFold |
 | 对话 | 流式文本/思考过程、Markdown + 代码高亮、图片附件（选择/粘贴）、消息分组渲染 |
 | 工具 | `tool_execution_*` 实时状态 + 历史 `toolResult` 合并渲染；read/write/edit/bash/grep/glob/todo/web/task/ask 等工具卡片与可展开输出 |
 | 内核交互 | `extension_ui_request`：select / confirm / input / editor / ask / notify；审批弹窗随权限模式触发 |
 | 模型 | `get_model_picker` 搜索选择、思考强度切换（`set_thinking_level`）、自定义模型服务写 `models.yml`、环境变量注入、默认模型 |
 | 权限 | 映射 omp `--approval-mode`：允许完全访问(`yolo`) / 默认权限(`write`) / 写入与执行前询问(`always-ask`) / 记住授权的确认(`always-ask-cached`) |
 | 界面 | 自定义标题栏菜单、可折叠侧栏、会话搜索、会话信息面板、设置弹窗（通用/模型与密钥/权限/数据目录/关于 + omp 设置 11 个分类，覆盖 omp 全部 730 项设置）、Toast、斜杠指令菜单、空状态建议 |
-| 辅助页 | 助理（子代理与任务清单）、技能与连接器（斜杠指令 + MCP 路径）、定时任务（omp loop/goal 状态与入口）、资料库、发现 |
+| 辅助页 | 技能与指令（斜杠指令 + MCP 路径）、全部会话 |
 | 导出 | `export_html` 导出并在系统浏览器打开 |
 
 ## 配置
@@ -96,8 +96,8 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 
 - 侧栏置顶与分组顺序保存到 `<userData>/settings.json`；任务跨分组仅修改 `<userData>/sessions-meta.json` 的 `groupCwd` 映射（不改写会话 JSONL 的启动目录），移出分组后任务只在「最近」出现。Worktree 批量清理只做安全清理：自动跳过使用中、存在未提交变更、存在未推送提交、已锁定、目录缺失、状态无法确认或未达到所选天数的条目，不提供强制删除；按天数清理以 Worktree 目录修改时间计算。
 - omp 的 `form`（HTML 表单）交互暂未渲染，收到时提示并取消；`ask` 已支持。
-- 语音输入（STT）只保留入口提示，未接 RPC 的 `dictation_*` / `live_*`。
-- WorkBuddy 的腾讯系云功能（专家市场、连接器商店、云定时/云任务、企业微信/飞书等 IM 连接器、computer-use 插件）未复刻；PiBuddy 聚焦 omp 自身能力（会话、工具、技能/斜杠指令、MCP、子代理、模型）。新建任务里的“专家”读取 `<agentDir>/agents/*.md`、“连接器”读取 `<agentDir>/mcp.json`，为空时显示本地管理入口；“仅问答 Ask”映射为新会话发送 `/plan on`。
+- 语音输入（STT）未接入，输入框不提供入口；后续如需要可接 RPC 的 `dictation_*` / `live_*`。
+- WorkBuddy 的腾讯系云功能（专家市场、连接器商店、云定时/云任务、企业微信/飞书等 IM 连接器、computer-use 插件）未复刻；PiBuddy 聚焦 omp 自身能力（会话、工具、技能/斜杠指令、MCP、子代理、模型）。新建任务里的“专家”读取 `<agentDir>/agents/*.md`（不含 omp 内置子代理）、“连接器”只读展示 `<agentDir>/mcp.json` 的 `mcpServers`（增删改需直接编辑该文件并重启 PiBuddy），为空时显示本地入口；“仅问答 Ask”映射为新会话发送 `/plan on`。
 - 打包产物是免安装目录（`@electron/packager`），未生成 NSIS 安装包；仅验证 win32-x64。
 - 旧位置 `<profile>/worktrees` 的 Worktree 不自动迁移（移动会破坏 `.git/worktrees` 记录）；旧会话仍可打开，但不会出现在新根目录的批量清理列表，诊断页会给出警告。
 - 原生 addon `pi_natives.win32-x64.node` 采用 npm 预编译包 `@oh-my-pi/pi-natives-win32-x64@19.8.16`（本机 Rust 全量构建未完成）；需要改 Rust 部分时请用 Bun 1.5.0 运行 `bun --cwd=packages/natives run build`。

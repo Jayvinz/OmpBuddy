@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
+const ts = require("typescript");
 
 const { SettingsStore, normalizeSettings, renderModelsYml } = require("../out/debug/electron/store.js");
 const { renameSession } = require("../out/debug/electron/sessions.js");
@@ -11,6 +12,31 @@ const { buildKernelEnv } = require("../out/debug/electron/omp/kernel.js");
 function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
 }
+
+function loadRendererModule(rel) {
+  const source = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const module = { exports: {} };
+  new Function("exports", "module", outputText)(module.exports, module);
+  return module.exports;
+}
+
+test("todoPhasesFromFrame reads todo tool results and todo_updated frames", () => {
+  const { todoPhasesFromFrame } = loadRendererModule("src/lib/messages.ts");
+  const phases = [{ name: "Tasks", tasks: [{ content: "A", status: "in_progress" }] }];
+  const toolResult = {
+    type: "message_end",
+    message: { role: "toolResult", toolName: "todo", details: { op: "init", phases } },
+  };
+  assert.deepEqual(todoPhasesFromFrame(toolResult), phases);
+  assert.deepEqual(todoPhasesFromFrame({ type: "todo_updated", phases: [] }), []);
+  assert.equal(todoPhasesFromFrame({ type: "message_end", message: { role: "assistant" } }), null);
+  assert.equal(todoPhasesFromFrame({ type: "message_end", message: { role: "toolResult", toolName: "bash" } }), null);
+  assert.equal(todoPhasesFromFrame({ type: "todo_updated", phases: "bad" }), null);
+  assert.equal(todoPhasesFromFrame(null), null);
+});
 
 test("renderModelsYml quotes provider ids and preserves reasoning=false", () => {
   const settings = normalizeSettings({

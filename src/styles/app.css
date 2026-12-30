@@ -429,23 +429,6 @@ code,
   margin-top: 1px;
 }
 
-.discover-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 25px;
-  padding: 0 10px;
-  border-radius: 13px;
-  background: var(--wb-sidebar-pill-bg);
-  font-size: 12px;
-  color: #2c3a30;
-  margin-top: 1px;
-}
-
-.discover-pill:hover {
-  background: #d8ebda;
-}
-
 .sidebar-nav {
   display: flex;
   flex-direction: column;
@@ -1737,65 +1720,174 @@ code,
   color: #b42c3f;
 }
 
-/* Todo */
-.todo-card {
-  border: 1px solid var(--wb-border);
-  background: #fbfdfb;
-  border-radius: 12px;
-  padding: 10px 12px;
-  margin-top: 14px;
+/* Todo panel (WorkBuddy plan-task card) */
+.chat-todo {
+  margin-top: 12px;
+  padding-bottom: 2px;
 }
 
-.todo-head {
+.todo-panel {
+  color: var(--wb-text-primary);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+.todo-panel-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #45564a;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.todo-phase {
-  margin-top: 8px;
+.todo-panel-head-icon {
+  display: inline-flex;
+  flex: 0 0 14px;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--wb-text-tertiary);
+  transition: color 0.16s;
 }
 
-.todo-phase-name {
-  font-size: 11.5px;
-  color: #8b998e;
-  margin-bottom: 4px;
+.todo-panel-head-main {
+  flex: 0 auto;
+  min-width: 0;
 }
 
-.todo-task {
+.todo-panel-head-title {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wb-text-tertiary);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 25px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color 0.16s;
+}
+
+.todo-panel-head-chevron {
+  display: inline-flex;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: -4px;
+  color: var(--wb-text-tertiary);
+  transition: color 0.16s;
+}
+
+.todo-panel-head-chevron svg {
+  transition: transform 0.16s;
+  transform: rotate(-90deg);
+}
+
+.todo-panel.is-open .todo-panel-head-chevron svg {
+  transform: rotate(0);
+}
+
+.todo-panel-head:hover .todo-panel-head-icon,
+.todo-panel-head:hover .todo-panel-head-title,
+.todo-panel-head:hover .todo-panel-head-chevron {
+  color: var(--wb-text-primary);
+}
+
+.todo-panel-detail {
   display: flex;
-  align-items: flex-start;
-  gap: 7px;
-  font-size: 12.5px;
-  line-height: 19px;
-  color: #36453a;
-  padding: 2px 0;
+  flex-direction: column;
+  gap: 4px;
+  margin: 6px 0 4px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: #f2f2f2;
 }
 
-.todo-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #cbd8ce;
-  margin-top: 6px;
-  flex: none;
+.todo-panel-phase {
+  padding: 2px 4px 0;
+  color: var(--wb-text-tertiary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
-.todo-completed .todo-dot {
-  background: #0cbf5b;
+.todo-panel-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 1px 4px 2px;
+  border-radius: 8px;
+  cursor: default;
 }
 
-.todo-completed {
-  color: #8d9b90;
+.todo-panel-icon {
+  display: inline-flex;
+  flex: 0 0 16px;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  min-height: 25px;
+  color: var(--wb-text-secondary);
+}
+
+.todo-panel-icon.is-completed {
+  color: rgba(0, 0, 0, 0.45);
+}
+
+.todo-panel-icon.is-in_progress {
+  color: #28b894;
+}
+
+.todo-panel-spinner {
+  animation: todo-panel-spin 2s linear infinite;
+}
+
+@keyframes todo-panel-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.todo-panel-wait {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--wb-text-tertiary);
+  border-radius: 999px;
+}
+
+.todo-panel-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.todo-panel-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wb-text-primary);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 25px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.todo-panel-item.is-in_progress .todo-panel-text {
+  color: #000;
+  font-weight: 600;
+}
+
+.todo-panel-item.is-completed .todo-panel-text {
+  color: rgba(0, 0, 0, 0.3);
   text-decoration: line-through;
-}
-
-.todo-in_progress .todo-dot {
-  background: var(--wb-brand);
-  box-shadow: 0 0 0 3px rgba(12, 191, 91, 0.16);
 }
 
 /* Composer */
@@ -2573,15 +2665,6 @@ code,
   gap: 8px;
 }
 
-.beta-badge {
-  font-size: 10px;
-  font-weight: 500;
-  color: #62736a;
-  border: 1px solid #b9c9bd;
-  border-radius: 4px;
-  padding: 1px 5px;
-}
-
 .page-body {
   flex: 1;
   min-height: 0;
@@ -2814,40 +2897,6 @@ code,
   flex: none;
 }
 
-.discover-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 12px;
-}
-
-.discover-card {
-  border: 1px solid var(--wb-border);
-  border-radius: 14px;
-  background: #fff;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: #33463a;
-}
-
-.discover-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #1f2a22;
-}
-
-.discover-desc {
-  font-size: 12.5px;
-  line-height: 19px;
-  color: #6a7a6f;
-  flex: 1;
-}
-
-.discover-card .ghost-btn {
-  align-self: flex-start;
-}
-
 /* Settings modal */
 .modal-overlay,
 .dialog-overlay {
@@ -3012,11 +3061,6 @@ code,
   color: #8b998e;
   line-height: 17px;
   margin-top: 2px;
-}
-
-.settings-static {
-  font-size: 12.5px;
-  color: #6f8174;
 }
 
 .settings-select,
@@ -3678,8 +3722,6 @@ code,
 
 .brand-name { color: var(--wb-text-strong); }
 .brand-version { color: var(--wb-sidebar-text-tertiary); }
-.discover-pill { background: var(--wb-sidebar-pill-bg); color: #484848; }
-.discover-pill:hover { background: #e9e9e9; }
 .nav-item { color: var(--wb-sidebar-text); }
 .nav-icon { color: #181818; }
 .nav-item.is-active { background: var(--wb-sidebar-active); font-weight: 500; color: #000; }
@@ -3737,7 +3779,6 @@ code,
 .markdown table { border: 1px solid var(--wb-border); border-radius: 8px; }
 .markdown th, .markdown td { border-color: var(--wb-border); padding: 8px 12px; }
 .markdown th { background: #fff; font-weight: 600; }
-.todo-card { background: #fbfbfb; border-color: #ececec; }
 .inspector { background: #fcfcfc; }
 
 /* Conversation composer (chat view) */

@@ -10,7 +10,16 @@ interface PermissionControlProps {
 
 const COPY_FULL =
   "当前权限为允许完全访问，请注意数据安全，建议执行可信任的任务。";
-const COPY_DEFAULT = "当前为默认权限，所有操作都会在安全沙箱约束内进行，超出范围会请求你的允许。";
+const NON_FULL_COPY: Record<Exclude<ApprovalMode, "yolo">, string> = {
+  write: "当前为默认权限：读取与文件写入自动允许，命令执行等更高风险操作会先请求确认。",
+  "always-ask": "写入与执行前询问：读取自动允许，文件写入与命令执行会先请求确认。",
+  "always-ask-cached": "记住授权的确认：读取自动允许，写入与命令执行会先询问，并记住已批准的目录、文件与会话授权。",
+};
+const NON_FULL_LABEL: Record<Exclude<ApprovalMode, "yolo">, string> = {
+  write: "默认权限",
+  "always-ask": "写入与执行前询问",
+  "always-ask-cached": "记住授权的确认",
+};
 
 const CAPABILITIES = [
   {
@@ -32,6 +41,9 @@ const CAPABILITIES = [
 
 export function PermissionControl({ approvalMode, onChange, onToast }: PermissionControlProps) {
   const full = approvalMode === "yolo";
+  const modeLabel = full ? "允许完全访问" : NON_FULL_LABEL[approvalMode];
+  const modeCopy = full ? COPY_FULL : NON_FULL_COPY[approvalMode];
+  const prevModeRef = useRef<Exclude<ApprovalMode, "yolo">>("write");
   const [open, setOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -60,6 +72,7 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
   }, [confirmOpen]);
 
   const apply = async (mode: ApprovalMode) => {
+    if (mode === "yolo" && approvalMode !== "yolo") prevModeRef.current = approvalMode;
     setBusy(true);
     try {
       await onChange(mode);
@@ -73,7 +86,7 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
   const toggle = () => {
     if (busy) return;
     if (full) {
-      void apply("write");
+      void apply(prevModeRef.current);
       setOpen(false);
     } else {
       setOpen(false);
@@ -90,16 +103,16 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
         onClick={() => setOpen((v) => !v)}
       >
         {full ? <ShieldAlert size={15} /> : <ShieldCheck size={15} />}
-        <span>{full ? "允许完全访问" : "默认权限"}</span>
+        <span>{modeLabel}</span>
         <ChevronDown size={13} />
       </button>
 
       {open && (
         <div className="perm-popup">
-          <div className="perm-popup-text">{full ? COPY_FULL : COPY_DEFAULT}</div>
+          <div className="perm-popup-text">{modeCopy}</div>
           <div className="perm-popup-divider" />
           <div className="perm-popup-row">
-            <span className="perm-popup-label">{full ? "允许完全访问" : "默认权限"}</span>
+            <span className="perm-popup-label">{modeLabel}</span>
             <button
               type="button"
               role="switch"

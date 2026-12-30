@@ -53,14 +53,6 @@ export interface SessionInfo {
 
 export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
 
-export interface UpdateCheckResult {
-  currentVersion: string;
-  latestVersion?: string;
-  updateAvailable: boolean;
-  url?: string;
-  checkedAt: number;
-}
-
 export type DiagnosticStatus = "pass" | "warn" | "fail";
 
 export interface DiagnosticItem {
@@ -234,7 +226,6 @@ export interface Settings {
   thinkingLevel?: string;
   providers: CustomProvider[];
   env: Record<string, string>;
-  theme: "light" | "dark";
 }
 
 export interface OmpSettingOption {

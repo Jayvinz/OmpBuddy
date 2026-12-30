@@ -63,9 +63,8 @@ export function PlusMenu({
     const list = commands.filter(
       (c) => c.source === "skill" || c.source === "custom" || c.source === "extension" || c.source === "mcp_prompt",
     );
-    const base = list.length > 0 ? list : commands;
-    if (!q) return base.slice(0, 40);
-    return base
+    if (!q) return list.slice(0, 40);
+    return list
       .filter((c) => c.name.toLowerCase().includes(q) || (c.description ?? "").toLowerCase().includes(q))
       .slice(0, 40);
   }, [commands, skillQuery]);
@@ -195,7 +194,7 @@ export function PlusMenu({
                   }}
                 >
                   <BookOpen size={15} />
-                  <span className="nt-menu-row-label">资料库</span>
+                  <span className="nt-menu-row-label">全部会话</span>
                 </button>
                 <div className="nt-menu-divider" />
                 <button
@@ -296,7 +295,7 @@ export function PlusMenu({
                       className="nt-sub-row"
                       title={agent.description || agent.name}
                       onClick={() => {
-                        onInsertText(`请使用「${agent.name}」专家来完成以下任务：\n`);
+                        onInsertText(`请使用 task 工具调用「${agent.name}」子代理完成以下任务：\n`);
                         close();
                       }}
                     >
@@ -307,13 +306,13 @@ export function PlusMenu({
                     </button>
                   ))}
                   {filteredAgents.length === 0 && (
-                    <div className="nt-sub-empty">{expertQuery ? "未找到专家" : "暂无可用专家"}</div>
+                    <div className="nt-sub-empty">{expertQuery ? "未找到专家" : "暂无自定义专家"}</div>
                   )}
                 </div>
                 <div className="nt-sub-foot">
                   <button type="button" className="nt-menu-row" onClick={() => void openAgentsDir()}>
                     <FolderOpen size={15} />
-                    <span className="nt-menu-row-label">管理专家</span>
+                    <span className="nt-menu-row-label">打开专家目录</span>
                   </button>
                 </div>
               </div>
@@ -368,8 +367,8 @@ export function PlusMenu({
                 </div>
                 <div className="nt-sub-foot">
                   <button type="button" className="nt-menu-row" onClick={() => void openSkillsDir()}>
-                    <Upload size={15} />
-                    <span className="nt-menu-row-label">从本地添加技能</span>
+                    <FolderOpen size={15} />
+                    <span className="nt-menu-row-label">打开技能目录</span>
                   </button>
                   <button
                     type="button"
@@ -380,7 +379,7 @@ export function PlusMenu({
                     }}
                   >
                     <Settings size={15} />
-                    <span className="nt-menu-row-label">管理技能</span>
+                    <span className="nt-menu-row-label">查看技能与指令</span>
                   </button>
                 </div>
               </div>
@@ -419,20 +418,10 @@ export function PlusMenu({
                         <span className="nt-sub-name">{server.name}</span>
                         {server.detail && <span className="nt-sub-desc">{server.detail}</span>}
                       </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={true}
-                        className="nt-switch is-on"
-                        title="MCP 连接器在 mcp.json 中管理"
-                        onClick={() => onToast("info", "MCP 连接器请在 agent 目录的 mcp.json 中配置，重启内核后生效")}
-                      >
-                        <span className="nt-switch-knob" />
-                      </button>
                     </div>
                   ))}
                   {filteredConnectors.length === 0 && (
-                    <div className="nt-sub-empty">{connectorQuery ? "未找到连接器" : "暂无可用连接器"}</div>
+                    <div className="nt-sub-empty">{connectorQuery ? "未找到连接器" : "暂无已配置连接器"}</div>
                   )}
                 </div>
                 <div className="nt-sub-foot">
@@ -445,7 +434,7 @@ export function PlusMenu({
                     }}
                   >
                     <Settings size={15} />
-                    <span className="nt-menu-row-label">管理连接器</span>
+                    <span className="nt-menu-row-label">查看连接器配置</span>
                   </button>
                 </div>
               </div>

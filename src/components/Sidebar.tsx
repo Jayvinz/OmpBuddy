@@ -11,14 +11,10 @@ import {
 import {
   ArrowLeft,
   ArrowUp,
-  Bell,
   BookOpen,
-  Bot,
   Check,
   ChevronDown,
   ChevronRight,
-  Clock3,
-  Compass,
   Folder,
   FolderInput,
   FolderOpen,
@@ -27,7 +23,6 @@ import {
   ListChecks,
   Loader2,
   MessageSquarePlus,
-  MessageSquareText,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -43,7 +38,7 @@ import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, To
 import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, isDefaultWorkspace, normalizePath, samePath } from "../lib/workspaces";
 
-export type ViewMode = "chat" | "assistant" | "skills" | "automations" | "library" | "discover";
+export type ViewMode = "chat" | "skills" | "sessions";
 
 const GROUP_PREVIEW_COUNT = 5;
 const MENU_WIDTH = 196;
@@ -58,10 +53,8 @@ interface SidebarProps {
   view: ViewMode;
   isNewTask: boolean;
   running: boolean;
-  unreadCount: number;
   searchOpen: boolean;
   filter: SessionFilterState;
-  onBell: () => void;
   onCloseSearch: () => void;
   onNewTask: (workspace?: string) => void;
   onOpenSession: (session: SessionInfo) => void;
@@ -77,7 +70,6 @@ interface SidebarProps {
   onSetView: (view: ViewMode) => void;
   onOpenSettings: (section?: string) => void;
   onOpenAbout: () => void;
-  onOpenExternal: (url: string) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
@@ -103,10 +95,8 @@ export function Sidebar({
   view,
   isNewTask,
   running,
-  unreadCount,
   searchOpen,
   filter,
-  onBell,
   onCloseSearch,
   onNewTask,
   onOpenSession,
@@ -122,7 +112,6 @@ export function Sidebar({
   onSetView,
   onOpenSettings,
   onOpenAbout,
-  onOpenExternal,
   onToast,
 }: SidebarProps) {
   const [query, setQuery] = useState("");
@@ -359,11 +348,8 @@ export function Sidebar({
 
   const navItems: Array<{ id: ViewMode | "new"; label: string; icon: ReactNode; badge?: string; action: () => void }> = [
     { id: "new", label: "新建任务", icon: <SquarePen size={16} />, action: () => onNewTask(activeWorkspace) },
-    { id: "assistant", label: "助理", badge: "BETA", icon: <Bot size={16} />, action: () => onSetView("assistant") },
-    { id: "skills", label: "专家·技能·连接器", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
-    { id: "automations", label: "定时任务", icon: <Clock3 size={16} />, action: () => onSetView("automations") },
-    { id: "library", label: "资料库", icon: <BookOpen size={16} />, action: () => onSetView("library") },
-    { id: "discover", label: "发现", icon: <Compass size={16} />, action: () => onSetView("discover") },
+    { id: "skills", label: "技能与指令", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
+    { id: "sessions", label: "全部会话", icon: <BookOpen size={16} />, action: () => onSetView("sessions") },
   ];
 
   const username = appInfo?.username || "本地用户";
@@ -928,9 +914,6 @@ export function Sidebar({
           <div className="brand-name">PiBuddy</div>
           <div className="brand-version">{appInfo?.version ?? "0.1.0"}</div>
         </div>
-        <button type="button" className="discover-pill" onClick={() => onSetView("discover")}>
-          发现应用 <ChevronDown size={12} />
-        </button>
       </div>
 
       <nav className="sidebar-nav">
@@ -1031,7 +1014,7 @@ export function Sidebar({
             )}
           </div>
           {ungroupedSessions.length > 5 && (
-            <button type="button" className="more-link" onClick={() => onSetView("library")}>
+            <button type="button" className="more-link" onClick={() => onSetView("sessions")}>
               查看更多 ({ungroupedSessions.length})
             </button>
           )}
@@ -1155,18 +1138,6 @@ export function Sidebar({
           )}
         </div>
         <div className="foot-actions">
-          <button type="button" className="foot-icon" title="通知" onClick={onBell}>
-            <Bell size={17} />
-            {unreadCount > 0 && <span className="foot-badge">{Math.min(unreadCount, 99)}</span>}
-          </button>
-          <button
-            type="button"
-            className="foot-icon"
-            title="帮助与反馈"
-            onClick={() => onOpenExternal("https://github.com/can1357/oh-my-pi/issues")}
-          >
-            <MessageSquareText size={17} />
-          </button>
           <button type="button" className="new-task-fab" title="新建任务" onClick={() => onNewTask(activeWorkspace)}>
             <ArrowUp size={16} />
           </button>
