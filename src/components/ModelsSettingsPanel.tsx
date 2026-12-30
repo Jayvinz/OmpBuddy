@@ -356,6 +356,7 @@ export function ModelsSettingsPanel({
           mode: "test",
           providers: [selected],
           targetProvider: selected.id.trim() || undefined,
+          targetCredentialMode: selectedMode,
           workspace,
           env: envEntriesToRecord(envEntries),
         }),

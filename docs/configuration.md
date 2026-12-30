@@ -23,7 +23,7 @@
 |---|---|---|
 | `<profile>/settings.json` | PiBuddy | 主配置，见第 5 节 |
 | `<profile>/settings.json.bak` | PiBuddy | 上一版成功配置备份（best-effort，读取失败时回退） |
-| `<profile>/last-good.json` | PiBuddy | 最近一次模型/环境变量变更前的可用配置快照，用于跨重启回滚 |
+| `<profile>/last-good.json` | PiBuddy | 最近一次模型/环境变量变更前的可用配置快照；内核启动成功后清除，仅用于未验证保存的跨重启回滚 |
 | `<profile>/settings.json.corrupt-*` | PiBuddy | 无法解析时保留的损坏主文件，避免被默认配置覆盖 |
 | `<profile>/session-status.json` | PiBuddy | 会话运行状态，见第 5.4 节 |
 | `<profile>/sessions-meta.json` | PiBuddy | 会话分组与 Worktree 元数据，见第 5.5 节 |
@@ -78,7 +78,7 @@
 
 构造顺序：
 
-1. 复制宿主进程环境，删除所有 `PB_*`、`PI_*`、`OMP_*` 以及 `ELECTRON_RUN_AS_NODE`；
+1. 复制宿主进程环境，删除所有 `PB_*`、`PI_*`、`OMP_*` 以及 `ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`；
 2. 写入 `NO_COLOR=1`、`FORCE_COLOR=0`；
 3. 合并 `settings.json` 的 `env` 字段（合法键：`^[A-Za-z_][A-Za-z0-9_]*$`；丢弃 `PB_*` 与保留键；空白值不保存，值本身保留原样不做 trim）；
 4. 强制写入隔离变量。
@@ -102,7 +102,7 @@
 
 - 协议：omp JSONL RPC v2（`rpc_chunk` 重组，上限采用 ready 帧声明的 `maxReassembledFrameBytes`，默认 64 MiB）。
 - 超时：内核启动 90s；普通 RPC 请求 60s；IPC 请求 90s；`get_available_models` 120s；omp 设置辅助进程 60s。
-- `--approval-mode` 取值：`yolo`（允许完全访问）/ `write`（默认权限）/ `always-ask`（写入与执行前询问）/ `always-ask-cached`（记住授权）。未配置或非法值默认 `write`。修改 `settings.json.approvalMode` 时会同步写入 omp 的 `tools.approvalMode`；读取 omp 设置不再产生写入副作用。
+- `--approval-mode` 取值：`yolo`（允许完全访问）/ `write`（默认权限）/ `always-ask`（写入与执行前询问）/ `always-ask-cached`（记住授权）。未配置或非法值默认 `write`。修改 `settings.json.approvalMode` 时会同步写入 omp 的 `tools.approvalMode`，并在启动时补齐缺失或不一致的全局值；读取 omp 设置不产生写入副作用。
 - 每个工作区一个内核进程；内核 key 在 win32 下按小写路径归一化。
 
 ## 5. PiBuddy 配置文件
@@ -172,7 +172,7 @@ providers:
         maxTokens: 16384
 ```
 
-保存前主进程把候选 `providers` 渲染进临时 `PI_CODING_AGENT_DIR`，携带候选 `env` 运行原生 `omp models --json`，出现 `models.yml validation failed` 类告警时阻止保存；模型/环境变量变更前把上一份配置写入 `<profile>/last-good.json` 并备份到 `<profile>/backups/models/`（保留 10 份），内核启动失败时优先使用内存快照、否则使用 `last-good.json` 自动回滚。服务商启用/停用与 omp 设置一起在设置弹窗保存时先通过 `omp-settings:validate` 校验再提交到 `config.yml` 的 `disabledProviders`；默认模型通过单次 `model-role` 辅助动作写入 `modelRoles.default`。模型测试连接使用草稿中的 `providers`、`env` 与当前工作区。
+保存前主进程把候选 `providers` 渲染进临时 `PI_CODING_AGENT_DIR`，携带候选 `env` 运行原生 `omp models --json`，出现 `models.yml validation failed` 类告警时阻止保存；模型/环境变量变更前把上一份配置写入 `<profile>/last-good.json` 并备份到 `<profile>/backups/models/`（保留 10 份）。内核启动失败且错误指向 models.yml/provider 配置时，优先使用内存快照、否则使用 `last-good.json` 回滚（`config.yml` 错误不回滚 settings）；任一内核启动成功后清除 `last-good.json`。服务商启用/停用与 omp 设置一起在设置弹窗保存时先通过 `omp-settings:validate` 校验再提交到 `config.yml` 的 `disabledProviders`；默认模型通过单次 `model-role` 辅助动作调用 omp `setModelRole` 写入 `modelRoles.default`。模型测试连接使用草稿中的 `providers`、`env`、当前工作区与所选凭据模式。
 
 ### 5.4 `<profile>/session-status.json`
 
@@ -217,8 +217,8 @@ omp 配置位于 `<profile>/omp/agent`（绝不读写 `~/.omp`）。PiBuddy 只�
 omp 原生配置文件，由 omp 设置注册表管理，覆盖 `omp config list/get/set/reset` 支持的全部键（设置弹窗「omp 设置」分组按外观/模型/交互/上下文/记忆/文件/终端/工具/任务/服务商/高级键展示）。
 
 - 读写入口：设置弹窗 → omp 设置；PiBuddy 通过 `settings-helper` 调用 omp 的注册表完成校验、规范化、重置与脱敏。
-- 双向同步键：`tools.approvalMode` ↔ `settings.json.approvalMode`（仅在保存设置/应用 omp 设置时同步，读取列表不写盘）。
-- 保存前通过 `settings-helper` 的 `validate` 动作在内存中校验全部待提交键，再统一写入。
+- 双向同步键：`tools.approvalMode` ↔ `settings.json.approvalMode`（保存设置/应用 omp 设置时同步，启动时补齐缺失或不一致的全局值；读取列表不写盘）。
+- 保存前通过 `settings-helper` 的 `validate` 动作在内存中校验全部待提交键（不写盘、不返回完整快照），再统一写入。
 - 行内展示 `effective` 与全局值差异，以及 project/env 覆盖提示。
 - 修改后内核会重载/重启以生效。
 

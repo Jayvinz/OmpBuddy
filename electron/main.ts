@@ -49,7 +49,7 @@ import {
   type OmpSettingChange,
   type OmpSettingsOptions,
 } from "./omp/settings";
-import { isModelConfigStartupFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
+import { isRollbackableModelConfigFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
 import { SearchService } from "./search";
 import {
   deleteSession,
@@ -364,14 +364,29 @@ async function getNativeDefaultModel(workspace?: string): Promise<string | null>
   return typeof roles.default === "string" && roles.default.trim() ? roles.default.trim() : null;
 }
 
-async function setNativeDefaultModel(workspace: string | undefined, selector: string | null): Promise<string | null> {
-  const opts = ompSettingsOptions(workspace);
-  const trimmed = selector?.trim() ?? "";
-  await setOmpModelRole(opts, "default", trimmed || null);
-  return trimmed || null;
+ async function setNativeDefaultModel(workspace: string | undefined, selector: string | null): Promise<string | null> {
+   const opts = ompSettingsOptions(workspace);
+   const trimmed = selector?.trim() ?? "";
+   await setOmpModelRole(opts, "default", trimmed || null);
+   return trimmed || null;
+ }
+
+/** Keep config.yml tools.approvalMode aligned with PiBuddy's authoritative setting after startup. */
+async function syncNativeApprovalMode(): Promise<void> {
+  try {
+    const opts = ompSettingsOptions();
+    const snapshot = await listOmpSettings(opts);
+    const desired = store.get().approvalMode;
+    const entry = snapshot.entries.find((item) => item.id === "tools.approvalMode");
+    if (!entry) return;
+    if (entry.hasGlobal && entry.globalValue === desired) return;
+    await applyOmpSettings(opts, [{ key: "tools.approvalMode", value: desired }]);
+  } catch (err) {
+    console.warn(`[pibuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
-/** One-time migration: settings.json.defaultModel -> omp config.yml modelRoles.default. */
+ /** One-time migration: settings.json.defaultModel -> omp config.yml modelRoles.default. */
 async function migrateLegacyDefaultModel(): Promise<void> {
   const legacy = store.get().defaultModel?.trim();
   if (!legacy) return;
@@ -718,13 +733,14 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
     await startPromise;
     // models.yml/config.yml are profile-global, so any ready kernel proves the saved config loads.
     pendingModelRollback = null;
+    store.clearLastGoodSnapshot();
   } catch (err) {
     if (kernels.get(key) === kernel) kernels.delete(key);
     kernel.kill();
     const failure = err instanceof Error ? err.message : String(err);
     const pending = pendingModelRollback?.settings ?? null;
     pendingModelRollback = null;
-    if (isModelConfigStartupFailure(failure)) {
+    if (isRollbackableModelConfigFailure(failure)) {
       const candidate = pending ?? store.readLastGoodSnapshot();
       if (candidate && JSON.stringify(normalizeSettings(candidate)) !== JSON.stringify(store.get())) {
         let restored = false;
@@ -833,8 +849,9 @@ function registerIpc(): void {
           await applyOmpSettings(ompSettingsOptions(next.defaultWorkspace), [
             { key: "tools.approvalMode", value: next.approvalMode },
           ]);
-        } catch {
-          /* config.yml write failure must not block the PiBuddy permission setting */
+        } catch (err) {
+          // Keep PiBuddy usable; startup sync retries the config.yml update.
+          console.warn(`[pibuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (providersChanged || envChanged) {
@@ -896,7 +913,8 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:omp-settings:validate", async (_event, workspace: string, changes: OmpSettingChange[]) => {
     try {
       if (!Array.isArray(changes) || changes.length === 0) return fail("没有需要校验的 omp 设置");
-      return ok(await validateOmpSettings(ompSettingsOptions(workspace), changes));
+      await validateOmpSettings(ompSettingsOptions(workspace), changes);
+      return ok(null);
     } catch (err) {
       return fail(err);
     }
@@ -1983,6 +2001,7 @@ if (!gotLock) {
       console.warn(`[pibuddy] 写入 models.yml 失败：${err instanceof Error ? err.message : String(err)}`);
     }
     await migrateLegacyDefaultModel();
+    await syncNativeApprovalMode();
     fs.mkdirSync(APP_PATHS.logsDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.worktreesDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.workspaceRoot, { recursive: true });

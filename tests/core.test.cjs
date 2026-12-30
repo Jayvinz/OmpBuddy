@@ -236,7 +236,7 @@ test("parseOmpModelsOutput extracts models, warnings, discovery failures and red
 });
 
 test("isModelConfigStartupFailure ignores unrelated path matches and catches config errors", () => {
-  const { isModelConfigStartupFailure } = require("../out/debug/electron/omp/models.js");
+  const { isModelConfigStartupFailure, isRollbackableModelConfigFailure } = require("../out/debug/electron/omp/models.js");
   assert.equal(
     isModelConfigStartupFailure("Cannot find module '@oh-my-pi/pi-utils/dirs' from 'G:\\repo\\model-config\\vendor'"),
     false,
@@ -245,13 +245,20 @@ test("isModelConfigStartupFailure ignores unrelated path matches and catches con
   assert.equal(isModelConfigStartupFailure("models.yml validation failed — custom providers disabled"), true);
   assert.equal(isModelConfigStartupFailure("ConfigError: config.yml has invalid syntax"), true);
   assert.equal(isModelConfigStartupFailure("validateProviderFields: missing baseUrl"), true);
+  assert.equal(isRollbackableModelConfigFailure("models.yml validation failed — custom providers disabled"), true);
+  assert.equal(isRollbackableModelConfigFailure("validateProviderFields: missing baseUrl"), true);
+  assert.equal(isRollbackableModelConfigFailure("ConfigError: config.yml has invalid syntax"), false);
+  assert.equal(isRollbackableModelConfigFailure("config.yml read failed"), false);
 });
 
 test("resolveProbeApiKey and probeProviderEndpoint follow omp credential resolution and HTTP states", async () => {
   const { probeProviderEndpoint, resolveProbeApiKey } = require("../out/debug/electron/omp/models.js");
   assert.deepEqual(resolveProbeApiKey("!secret-tool", undefined, {}), { skipped: true });
   assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, { MY_KEY: "sk-env" }), { key: "sk-env" });
-  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, {}), { missingEnv: "MY_KEY" });
+  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, {}), { key: "MY_KEY" });
+  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, {}, "env"), { missingEnv: "MY_KEY" });
+  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, { MY_KEY: "sk-env" }, "env"), { key: "sk-env" });
+  assert.deepEqual(resolveProbeApiKey("ollama", undefined, { ollama: "from-env" }, "key"), { key: "ollama" });
   assert.deepEqual(resolveProbeApiKey("sk-literal", undefined, {}), { key: "sk-literal" });
   assert.deepEqual(resolveProbeApiKey(undefined, "none", { MY_KEY: "sk-env" }), {});
 
@@ -289,11 +296,22 @@ test("resolveProbeApiKey and probeProviderEndpoint follow omp credential resolut
   assert.equal(dns.errorKind, "dns");
 
   const missingCalls = calls.length;
-  const missing = await probeProviderEndpoint(provider, {}, 2000, fetchWith({ status: 200 }));
+  const missing = await probeProviderEndpoint(provider, {}, 2000, fetchWith({ status: 200 }), "env");
   assert.equal(missing.status, "failed");
   assert.equal(missing.errorKind, "auth");
   assert.match(missing.message, /MY_KEY/);
   assert.equal(calls.length, missingCalls);
+
+  const literalProvider = { ...provider, apiKey: "ollama" };
+  const literal = await probeProviderEndpoint(
+    literalProvider,
+    {},
+    2000,
+    fetchWith({ status: 200 }),
+    "key",
+  );
+  assert.equal(literal.status, "ok");
+  assert.equal(calls[calls.length - 1].headers.Authorization, "Bearer ollama");
 
   const before = calls.length;
   const skipped = await probeProviderEndpoint({ ...provider, apiKey: "!op read secret" }, {}, 2000, fetchWith({ status: 200 }));
@@ -555,6 +573,12 @@ test("SettingsStore persists and reads last-good snapshots for rollback", () => 
   assert.equal(snapshot.approvalMode, "write");
   assert.equal(snapshot.thinkingLevel, "low");
   assert.equal(fs.existsSync(store.lastGoodFile), true);
+  store.clearLastGoodSnapshot();
+  assert.equal(store.readLastGoodSnapshot(), null);
+  assert.equal(fs.existsSync(store.lastGoodFile), false);
+  store.writeLastGoodSnapshot(snapshot);
+  store.restoreSnapshot(snapshot);
+  assert.equal(fs.existsSync(store.lastGoodFile), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -631,6 +655,8 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
     PI_CONFIG_ROOT: process.env.PI_CONFIG_ROOT,
     PI_CONFIG_DIR: process.env.PI_CONFIG_DIR,
     PB_HOME: process.env.PB_HOME,
+    NODE_OPTIONS: process.env.NODE_OPTIONS,
+    ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE,
     HOST_NEUTRAL_KEY: process.env.HOST_NEUTRAL_KEY,
   };
   process.env.OMP_PROFILE = "host";
@@ -638,6 +664,8 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
   process.env.PI_CONFIG_ROOT = "/host/omp";
   process.env.PI_CONFIG_DIR = "/host/dir";
   process.env.PB_HOME = "/host/pb";
+  process.env.NODE_OPTIONS = "--inspect";
+  process.env.ELECTRON_RUN_AS_NODE = "1";
   process.env.HOST_NEUTRAL_KEY = "keep";
   try {
     const env = buildKernelEnv({
@@ -658,6 +686,8 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
     assert.equal(env.PI_PROFILE, undefined);
     assert.equal(env.PI_CONFIG_DIR, undefined);
     assert.equal(env.PB_HOME, undefined);
+    assert.equal(env.NODE_OPTIONS, undefined);
+    assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
     assert.equal(env.PI_CONFIG_ROOT, "/app/omp");
     assert.equal(env.PI_CODING_AGENT_DIR, "/app/omp/agent");
     assert.equal(env.PI_NO_PTY, "1");

@@ -636,6 +636,14 @@ export class SettingsStore {
     }
   }
 
+  clearLastGoodSnapshot(): void {
+    try {
+      fs.rmSync(this.lastGoodFile, { force: true });
+    } catch {
+      /* best-effort cleanup */
+    }
+  }
+
   /** Snapshot settings.json + models.yml before a model config change; keeps the newest 10 files. */
   backupModelsConfig(): string | null {
     try {
@@ -672,6 +680,7 @@ export class SettingsStore {
     this.settings = this.withDefaults(normalizeSettings(settings));
     writeFileAtomicSync(this.file, `${JSON.stringify(this.settings, null, 2)}\n`);
     this.writeOmpConfig();
+    this.clearLastGoodSnapshot();
     return this.settings;
   }
 }

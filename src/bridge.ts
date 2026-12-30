@@ -84,7 +84,7 @@ export interface PiBuddyApi {
   validateOmpSettings(
     workspace: string,
     changes: OmpSettingChange[],
-  ): Promise<IpcResult<OmpSettingsSnapshot>>;
+  ): Promise<IpcResult<null>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
   searchQuery(request: SearchRequest): Promise<IpcResult<SearchResponse>>;
   searchRecent(): Promise<IpcResult<SearchVisit[]>>;

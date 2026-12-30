@@ -500,6 +500,7 @@ export interface OmpModelsRunRequest {
   mode: OmpModelsMode;
   providers?: CustomProvider[];
   targetProvider?: string;
+  targetCredentialMode?: "key" | "env" | "command" | "none" | "oauth";
   timeoutMs?: number;
   workspace?: string;
   env?: Record<string, string>;
