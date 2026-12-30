@@ -24,6 +24,7 @@ import type {
 import { formatClock, isRecord, resultText, thinkingOfBlocks } from "../lib/messages";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
+import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 
 interface ChatViewProps {
@@ -732,25 +733,7 @@ export function ChatView({
               </div>
             )}
 
-            {todos.length > 0 && (
-              <div className="todo-card">
-                <div className="todo-head">
-                  <span>任务清单</span>
-                  <ChevronDown size={14} />
-                </div>
-                {todos.map((phase, pi) => (
-                  <div className="todo-phase" key={`${phase.name}-${pi}`}>
-                    {phase.name && <div className="todo-phase-name">{phase.name}</div>}
-                    {(phase.tasks ?? []).map((task, ti) => (
-                      <div className={`todo-task todo-${task.status ?? "pending"}`} key={`${task.content}-${ti}`}>
-                        <span className="todo-dot" />
-                        <span>{task.content}</span>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
+            <TodoPanel className="chat-todo" phases={todos} active={running} />
 
             {!loading && messages.length > 0 && running && (
               <div className="chat-bottom-spacer" />

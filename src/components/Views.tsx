@@ -14,6 +14,7 @@ import {
 import type { AppInfo, KernelState, SessionInfo, SlashCommand } from "../types";
 import { formatRelative } from "../lib/messages";
 import { Logo } from "./Logo";
+import { TodoPanel } from "./TodoPanel";
 
 interface BaseViewProps {
   appInfo: AppInfo | null;
@@ -64,17 +65,7 @@ export function AssistantView({
         <div className="panel-card">
           <div className="panel-card-title">当前会话任务清单</div>
           {todos.length === 0 && <div className="empty-hint">当前会话还没有任务清单。omp 在执行多步任务时会自动维护。</div>}
-          {todos.map((phase, pi) => (
-            <div className="todo-phase" key={`${phase.name}-${pi}`}>
-              {phase.name && <div className="todo-phase-name">{phase.name}</div>}
-              {(phase.tasks ?? []).map((task, ti) => (
-                <div className={`todo-task todo-${task.status ?? "pending"}`} key={`${task.content}-${ti}`}>
-                  <span className="todo-dot" />
-                  <span>{task.content}</span>
-                </div>
-              ))}
-            </div>
-          ))}
+          {todos.length > 0 && <TodoPanel phases={todos} active />}
         </div>
       </div>
     </div>

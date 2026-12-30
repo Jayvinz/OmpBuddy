@@ -11,7 +11,7 @@ import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
 import { AssistantView, AutomationsView, DiscoverView, LibraryView, SkillsView } from "./components/Views";
-import { deriveTitle, isRecord, normalizeRawMessage, toUiMessage } from "./lib/messages";
+import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import { groupLabel, groupLabels, normalizePath, samePath, validateGroupName } from "./lib/workspaces";
 import type {
   AgentAssets,
@@ -686,6 +686,13 @@ export default function App() {
       }
       const active = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!samePath(ws, active)) return;
+      if (type === "message_end" || type === "todo_updated") {
+        const phases = todoPhasesFromFrame(frame);
+        if (phases) {
+          setKernelState((prev) => (prev ? { ...prev, todoPhases: phases } : prev));
+          if (kernelStateRef.current) kernelStateRef.current = { ...kernelStateRef.current, todoPhases: phases };
+        }
+      }
       switch (type) {
         case "message_start":
           applyMessageEvent("start", frame);
