@@ -55,7 +55,7 @@ import type {
 import { api, unwrap } from "../bridge";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { isRecord } from "../lib/messages";
-import { groupLabel, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
+import { groupLabel, groupWorkspaces, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
@@ -202,18 +202,14 @@ export function NewTaskView({
 
   const suggestions = useMemo(() => getSuggestions(selectedCategory, categoryPage), [selectedCategory, categoryPage]);
   const hideSuggestions = focused && input.trim().length > 0;
-  // The default workspace is implicit (used when no group is selected), never listed as a group.
-  const workspaces = useMemo(
-    () => (settings?.workspaces ?? []).filter((ws) => !isDefaultWorkspace(settings, ws)),
-    [settings],
-  );
   const filteredWorkspaces = useMemo(() => {
     const q = groupQuery.trim().toLowerCase();
-    if (!q) return workspaces;
-    return workspaces.filter(
+    const groups = groupWorkspaces(settings);
+    if (!q) return groups;
+    return groups.filter(
       (w) => groupLabel(settings, w).toLowerCase().includes(q) || w.toLowerCase().includes(q),
     );
-  }, [settings, workspaces, groupQuery]);
+  }, [settings, groupQuery]);
 
   const branchRows = useMemo(() => {
     const available = (gitInfo?.branches ?? []).filter((branch) => {

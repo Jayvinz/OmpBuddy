@@ -32,7 +32,7 @@ import {
 import { api } from "../bridge";
 import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
 import { formatRelative } from "../lib/messages";
-import { baseName, groupLabel, isDefaultWorkspace, normalizePath, samePath } from "../lib/workspaces";
+import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
 import { placeMenu, placeSubmenu } from "../lib/menu";
 
 export type ViewMode = "chat" | "skills";
@@ -243,10 +243,7 @@ export function Sidebar({
   );
   const workspaces = settings?.workspaces ?? [];
   // The default workspace is implicit: its tasks render as flat (first-level) rows, never as a group.
-  const groupWorkspaces = useMemo(
-    () => workspaces.filter((ws) => !isDefaultWorkspace(settings, ws)),
-    [workspaces, settings],
-  );
+  const groupWorkspaces = useMemo(() => listGroupWorkspaces(settings), [settings]);
   const workspaceKeys = useMemo(() => new Set(groupWorkspaces.map((ws) => normalizePath(ws))), [groupWorkspaces]);
   const ungroupedSessions = useMemo(
     () => titledSessions.filter((s) => !s.groupCwd || !workspaceKeys.has(normalizePath(s.groupCwd))),
