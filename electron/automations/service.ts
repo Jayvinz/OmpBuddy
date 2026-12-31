@@ -167,7 +167,7 @@ export class AutomationService {
     try {
       this.store.save();
     } catch (err) {
-      console.warn(`[pibuddy] 保存 automations.json 失败：${errorMessage(err)}`);
+      console.warn(`[ompbuddy] 保存 automations.json 失败：${errorMessage(err)}`);
     }
     this.emit();
   }

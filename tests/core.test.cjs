@@ -150,7 +150,7 @@ test("normalizeProvider keeps native models.yml fields and renderModelsYml emits
         baseUrl: "https://api.example.test/v1",
         apiKey: "DEEPSEEK_API_KEY",
         auth: "apiKey",
-        headers: { "X-Title": "PiBuddy" },
+        headers: { "X-Title": "OmpBuddy" },
         discovery: { type: "openai-models-list", timeoutMs: 8000, injectV1: false },
         compat: { supportsStore: true },
         extra: { authHeader: true, remoteCompaction: { enabled: true } },
@@ -184,7 +184,7 @@ test("normalizeProvider keeps native models.yml fields and renderModelsYml emits
   assert.equal(settings.providers.length, 3);
   const gateway = settings.providers[0];
   assert.equal(gateway.apiKey, "DEEPSEEK_API_KEY");
-  assert.deepEqual(gateway.headers, { "X-Title": "PiBuddy" });
+  assert.deepEqual(gateway.headers, { "X-Title": "OmpBuddy" });
   assert.deepEqual(gateway.discovery, { type: "openai-models-list", timeoutMs: 8000, injectV1: false });
   assert.deepEqual(gateway.models[0].input, ["text"]);
   assert.deepEqual(gateway.models[0].cost, { input: 0.1, output: 0.2 });
@@ -200,7 +200,7 @@ test("normalizeProvider keeps native models.yml fields and renderModelsYml emits
   assert.match(yml, /^  "ollama-local":$/m);
   assert.match(yml, /^  "openai":$/m);
   assert.match(yml, /apiKey: "DEEPSEEK_API_KEY"/);
-  assert.match(yml, /headers: \{"X-Title":"PiBuddy"\}/);
+  assert.match(yml, /headers: \{"X-Title":"OmpBuddy"\}/);
   assert.match(yml, /discovery: \{"type":"openai-models-list","timeoutMs":8000,"injectV1":false\}/);
   assert.match(yml, /authHeader: true/);
   assert.match(yml, /input: \["text"\]/);

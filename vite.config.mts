@@ -13,7 +13,7 @@ export default defineConfig(() => {
     plugins: [
       react(),
       {
-        name: "pibuddy-csp",
+        name: "ompbuddy-csp",
         apply: "build",
         transformIndexHtml(html) {
           return html.replace("<head>", `<head>\n    <meta http-equiv="Content-Security-Policy" content="${CSP}" />`);

@@ -696,7 +696,7 @@ export function NewTaskView({
         <div className="new-task-scroll">
           <div className="new-task-page">
             <div className="new-task-main">
-              <h1 className="new-task-title">{t("PiBuddy，我帮你")}</h1>
+              <h1 className="new-task-title">{t("OmpBuddy，我帮你")}</h1>
 
               <div className="home-composer">
                 {!cliMode && (
@@ -1062,7 +1062,7 @@ export function NewTaskView({
                                 {t("本次使用 Worktree")}</label>
                               <span
                                 className="nt-worktree-info"
-                                title={t("启用后，PiBuddy 会基于所选分支为任务创建独立工作区，避免直接修改原工作目录中的文件。")}
+                                title={t("启用后，OmpBuddy 会基于所选分支为任务创建独立工作区，避免直接修改原工作目录中的文件。")}
                               >
                                 <Info size={14} />
                               </span>

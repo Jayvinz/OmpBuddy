@@ -73,7 +73,7 @@ import {
   updateSessionTitleSlot,
   type SessionWorktreeMeta,
 } from "./sessions";
-import { resolveAppPaths, resolveVariant } from "./paths";
+import { migrateLegacyUserDataDir, resolveAppPaths, resolveVariant } from "./paths";
 import {
   isThemeId,
   normalizeTheme,
@@ -92,7 +92,7 @@ import {
   validateSettingsInput,
   workspacePathKey,
   type ApprovalMode,
-  type PiBuddySettings,
+  type OmpBuddySettings,
 } from "./store";
 import {
   createCapabilitiesDeps,
@@ -113,20 +113,27 @@ import {
   type ToggleCapabilityInput,
 } from "./capabilities";
 
+const APP_NAME = "OmpBuddy";
+const APP_ID = "com.ompbuddy.app";
+
 /** out/<variant> (unpackaged) or resources/app (packaged). */
 const BUNDLE_ROOT = path.resolve(__dirname, "..");
 /** Repo root for unpackaged builds (vendor/ lives there); unused when packaged. */
 const SOURCE_ROOT = path.resolve(BUNDLE_ROOT, "..", "..");
 const VARIANT = resolveVariant({ packaged: app.isPackaged, bundleDir: BUNDLE_ROOT });
-const APP_PATHS = resolveAppPaths({
+const PATH_OPTIONS = {
   variant: VARIANT,
   packaged: app.isPackaged,
   appData: app.getPath("appData"),
   localAppData: process.platform === "win32" ? process.env.LOCALAPPDATA : undefined,
   homeDir: os.homedir(),
   env: process.env,
-});
-for (const warning of APP_PATHS.warnings) console.warn(`[pibuddy] ${warning}`);
+};
+const APP_PATHS = resolveAppPaths(PATH_OPTIONS);
+const MIGRATION_WARNINGS = migrateLegacyUserDataDir(PATH_OPTIONS, APP_PATHS);
+for (const warning of [...APP_PATHS.warnings, ...MIGRATION_WARNINGS]) console.warn(`[ompbuddy] ${warning}`);
+app.setName(APP_NAME);
+if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 // Must run before requestSingleInstanceLock() and any session/window creation.
 app.setPath("userData", APP_PATHS.userDataDir);
 app.setPath("sessionData", APP_PATHS.userDataDir);
@@ -142,7 +149,7 @@ function resolveDevUrl(): string | undefined {
   } catch {
     /* fall through */
   }
-  console.warn("[pibuddy] 忽略非本机的 PB_DEV_URL");
+  console.warn("[ompbuddy] 忽略非本机的 PB_DEV_URL");
   return undefined;
 }
 
@@ -150,7 +157,7 @@ function resolveDevUrl(): string | undefined {
 const TITLEBAR_OVERLAY_HIDDEN = { color: "#00000000", symbolColor: "#00000000", height: 30 };
 let currentTheme: ThemeId = "light";
 let currentMode: ThemeMode = "light";
-let currentOverlay = { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 };
+let currentOverlay = { color: "#f4eee1", symbolColor: "#12211c", height: 30 };
 let titlebarOverlayHidden = false;
 
 function applyWindowAppearance(theme: ThemeId, options: { knownMode?: ThemeMode; fromRenderer?: boolean } = {}): void {
@@ -392,7 +399,7 @@ function ompSettingsOptions(workspace?: string, envOverride?: Record<string, str
 }
 
 interface PendingModelRollback {
-  settings: PiBuddySettings;
+  settings: OmpBuddySettings;
 }
 
 let pendingModelRollback: PendingModelRollback | null = null;
@@ -422,7 +429,7 @@ async function getNativeDefaultModel(workspace?: string): Promise<string | null>
    return trimmed || null;
  }
 
-/** Keep config.yml tools.approvalMode aligned with PiBuddy's authoritative setting after startup. */
+/** Keep config.yml tools.approvalMode aligned with OmpBuddy's authoritative setting after startup. */
 async function syncNativeApprovalMode(): Promise<void> {
   try {
     const opts = ompSettingsOptions();
@@ -433,7 +440,7 @@ async function syncNativeApprovalMode(): Promise<void> {
     if (entry.hasGlobal && entry.globalValue === desired) return;
     await applyOmpSettings(opts, [{ key: "tools.approvalMode", value: desired }]);
   } catch (err) {
-    console.warn(`[pibuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[ompbuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -448,7 +455,7 @@ async function migrateLegacyDefaultModel(): Promise<void> {
     }
     store.save({ defaultModel: undefined });
   } catch (err) {
-    console.warn(`[pibuddy] 迁移旧版默认模型失败：${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[ompbuddy] 迁移旧版默认模型失败：${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -624,7 +631,7 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
     category: t("环境信息"),
     label: t("版本信息"),
     status: "pass",
-    summary: `PiBuddy ${app.getVersion()} (${APP_PATHS.variant}) · omp ${ompVersion()} · Electron ${process.versions.electron}`,
+    summary: `OmpBuddy ${app.getVersion()} (${APP_PATHS.variant}) · omp ${ompVersion()} · Electron ${process.versions.electron}`,
     detail: t("{platform} {arch}{value}\nprofile: {profileName}\n配置: {configFile}", { platform: process.platform, arch: process.arch, value: app.isPackaged ? "" : t(" · 未打包"), profileName: APP_PATHS.profileName, configFile: APP_PATHS.configFile }),
   });
 
@@ -847,7 +854,7 @@ function currentKernel(workspace: string): OmpKernel {
 function registerIpc(): void {
   ipcMain.handle("pibuddy:app-info", () =>
     ok({
-      name: "PiBuddy",
+      name: APP_NAME,
       version: app.getVersion(),
       ompVersion: ompVersion(),
       variant: APP_PATHS.variant,
@@ -873,7 +880,7 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:settings:get", () => ok(store.get()));
 
-  ipcMain.handle("pibuddy:settings:save", async (_event, patch: Partial<PiBuddySettings>) => {
+  ipcMain.handle("pibuddy:settings:save", async (_event, patch: Partial<OmpBuddySettings>) => {
     try {
       const before = store.get();
       const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
@@ -898,7 +905,7 @@ function registerIpc(): void {
         try {
           store.writeLastGoodSnapshot(before);
         } catch (err) {
-          console.warn(`[pibuddy] 写入回滚快照失败：${err instanceof Error ? err.message : String(err)}`);
+          console.warn(`[ompbuddy] 写入回滚快照失败：${err instanceof Error ? err.message : String(err)}`);
         }
         store.backupModelsConfig();
       }
@@ -911,12 +918,12 @@ function registerIpc(): void {
             { key: "tools.approvalMode", value: next.approvalMode },
           ]);
         } catch (err) {
-          // Keep PiBuddy usable; startup sync retries the config.yml update.
-          console.warn(`[pibuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
+          // Keep OmpBuddy usable; startup sync retries the config.yml update.
+          console.warn(`[ompbuddy] 同步 omp 审批模式失败：${err instanceof Error ? err.message : String(err)}`);
         }
       }
       if (providersChanged || envChanged) {
-        pendingModelRollback = { settings: JSON.parse(JSON.stringify(before)) as PiBuddySettings };
+        pendingModelRollback = { settings: JSON.parse(JSON.stringify(before)) as OmpBuddySettings };
       }
       if (before.approvalMode !== next.approvalMode || providersChanged || envChanged) await disposeKernel();
       return ok(next);
@@ -2157,6 +2164,17 @@ function setupApplicationMenu(): void {
   );
 }
 
+function appIconPath(): string | undefined {
+  if (process.platform === "darwin") return undefined;
+  const fileName = process.platform === "win32" ? "icon.ico" : "icon-512.png";
+  if (app.isPackaged) {
+    const packaged = path.join(process.resourcesPath, fileName);
+    if (fs.existsSync(packaged)) return packaged;
+  }
+  const source = path.join(SOURCE_ROOT, "brand", process.platform === "win32" ? "icon.ico" : path.join("png", "icon-512.png"));
+  return fs.existsSync(source) ? source : undefined;
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1445,
@@ -2165,7 +2183,8 @@ function createWindow(): void {
     minHeight: 660,
     show: false,
     backgroundColor: themeShell(currentTheme, currentMode).mainBg,
-    title: "PiBuddy",
+    title: APP_NAME,
+    icon: appIconPath(),
     titleBarStyle: "hidden",
     trafficLightPosition: process.platform === "darwin" ? { x: 12, y: 8 } : undefined,
     titleBarOverlay: process.platform === "darwin" ? undefined : currentOverlay,
@@ -2237,6 +2256,13 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     setupApplicationMenu();
+    if (process.platform === "darwin") {
+      app.setAboutPanelOptions({
+        applicationName: APP_NAME,
+        applicationVersion: app.getVersion(),
+        copyright: `© 2026 ${APP_NAME} contributors`,
+      });
+    }
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
     const startupLanguage = resolveLanguage(store.get().language, app.getLocale());
     setMainLanguage(startupLanguage);
@@ -2251,7 +2277,7 @@ if (!gotLock) {
     try {
       store.writeOmpConfig();
     } catch (err) {
-      console.warn(`[pibuddy] 写入 models.yml 失败：${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[ompbuddy] 写入 models.yml 失败：${err instanceof Error ? err.message : String(err)}`);
     }
     await migrateLegacyDefaultModel();
     await syncNativeApprovalMode();

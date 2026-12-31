@@ -1,4 +1,4 @@
-# PiBuddy 输入与消息增强 接入需求文档（P10）
+# OmpBuddy 输入与消息增强 接入需求文档（P10）
 
 - 状态：已审核，已合并（`75c5713`，见 `docs/feat-plan.md` P10）
 - 范围：Composer 增加 magic keyword 快捷 chip（`ultrathink`/`chillax`/`orchestrate`/`workflowz`/`jevify`），在光标/选区处插入并可原生撤销；消息（用户纯文本、assistant Markdown 文本与行内代码）及工具卡参数/输出中的内部 URL 渲染为可点击芯片（点击复制 URL；`skill://`/`memory://`/`agent://` 可打开对应面板），外部链接保持原逻辑，无 URL 文本不变

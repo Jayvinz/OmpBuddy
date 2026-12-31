@@ -100,7 +100,7 @@ export function extractTgzFile(tgzBuffer, matcher) {
 }
 
 function packFileFromRegistry(pkg, version, fileBaseName) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-pack-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-pack-"));
   try {
     const npmArgs = ["pack", `${pkg}@${version}`, "--pack-destination", tmp, "--silent"];
     const npmCli = [
@@ -132,7 +132,7 @@ function packFileFromRegistry(pkg, version, fileBaseName) {
 export async function ensureVendorRuntime() {
   fs.mkdirSync(runtimeDir, { recursive: true });
   if (!findValidBun()) {
-    console.log(`[pibuddy] 下载 ${platformTag} Bun 运行时…`);
+    console.log(`[ompbuddy] 下载 ${platformTag} Bun 运行时…`);
     const target = process.platform === "win32" ? bunDownloadPath : bunPath;
     writeArtifactAtomic(
       target,
@@ -141,7 +141,7 @@ export async function ensureVendorRuntime() {
     );
   }
   if (!findValidAddon()) {
-    console.log(`[pibuddy] 下载 ${platformTag} omp 原生模块…`);
+    console.log(`[ompbuddy] 下载 ${platformTag} omp 原生模块…`);
     writeArtifactAtomic(
       runtimeAddonPath,
       packFileFromRegistry(`@oh-my-pi/pi-natives-${platformTag}`, nativesVersion(), addonName),
@@ -182,16 +182,16 @@ async function runCli() {
     });
     if (result.status !== 0) process.exit(result.status ?? 1);
     assertVendorReady();
-    console.log(`[pibuddy] vendor ready (${platformTag})`);
+    console.log(`[ompbuddy] vendor ready (${platformTag})`);
     return;
   }
   assertVendorReady();
-  console.log(`[pibuddy] vendor ready (${platformTag})`);
+  console.log(`[ompbuddy] vendor ready (${platformTag})`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   runCli().catch((err) => {
-    console.error(`[pibuddy] ${err instanceof Error ? err.message : String(err)}`);
+    console.error(`[ompbuddy] ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   });
 }

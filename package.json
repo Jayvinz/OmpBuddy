@@ -1,8 +1,15 @@
 {
-  "name": "pibuddy",
+  "name": "ompbuddy",
+  "productName": "OmpBuddy",
   "version": "0.1.0",
   "private": true,
-  "description": "PiBuddy — a WorkBuddy-style desktop app for the omp coding agent (vendored kernel).",
+  "description": "OmpBuddy — an open-source desktop coding agent built on omp, for code and everyday work.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jayvinz/OmpBuddy.git"
+  },
+  "homepage": "https://github.com/Jayvinz/OmpBuddy#readme",
   "main": "out/debug/electron/main.js",
   "engines": {
     "node": ">=22.12.0"

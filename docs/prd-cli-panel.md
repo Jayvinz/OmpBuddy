@@ -1,4 +1,4 @@
-# PiBuddy CLI 会话面板优化需求文档（复刻 Orca 终端面板，P14）
+# OmpBuddy CLI 会话面板优化需求文档（复刻 Orca 终端面板，P14）
 
 - 状态：Gate 2 审核修订完成，实施中（implementing）；审核修订见 §12
 - 范围：优化 `CliSessionView`（会话面板的 CLI 模式，内嵌 omp TUI）的终端渲染、中文输入法、快捷键、粘贴/复制、搜索、链接、右键菜单、终端能力应答、**深/浅色主题跟随**、回放一致性与退出体验；不改 `vendor/oh-my-pi`，不改 RPC 协议，不引入多窗格/远程/守护进程
@@ -10,9 +10,9 @@
 
 ## 1. 背景与目标
 
-PiBuddy 的会话面板有「对话 / CLI」两种展示模式（`ModeToggle`）。CLI 模式用 xterm.js 内嵌 omp TUI（`OmpCli` + node-pty），但当前只有最小实现：xterm 默认选项 + `FitAddon` + 两个手写快捷键（`src/components/CliSessionView.tsx:41-121`）。
+OmpBuddy 的会话面板有「对话 / CLI」两种展示模式（`ModeToggle`）。CLI 模式用 xterm.js 内嵌 omp TUI（`OmpCli` + node-pty），但当前只有最小实现：xterm 默认选项 + `FitAddon` + 两个手写快捷键（`src/components/CliSessionView.tsx:41-121`）。
 
-Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src/renderer/src/lib/pane-manager/`，1,000+ 文件）是目前最完整的 AI agent 终端实现之一：默认选项、addon 装配、中文 IME、终端能力应答、回放/背压、搜索、链接、右键菜单、退出/恢复都有成熟做法。目标：**按 Orca 的实现复刻其中适用于 PiBuddy 单会话内嵌 CLI 的部分，使 CLI 模式达到同等的可用性与稳定性**，而不是照搬整个多窗格终端系统。
+Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src/renderer/src/lib/pane-manager/`，1,000+ 文件）是目前最完整的 AI agent 终端实现之一：默认选项、addon 装配、中文 IME、终端能力应答、回放/背压、搜索、链接、右键菜单、退出/恢复都有成熟做法。目标：**按 Orca 的实现复刻其中适用于 OmpBuddy 单会话内嵌 CLI 的部分，使 CLI 模式达到同等的可用性与稳定性**，而不是照搬整个多窗格终端系统。
 
 ## 2. Orca 调研结论（代码依据）
 
@@ -45,14 +45,14 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
   - `:1471-1475`：只有 DECRQM 2031 回“已设”才发 `\x1b[?2031h` 订阅；`:1373-1375` 收到 `CSI ?997;1|2n` 后重查 OSC 11；`:1370` 用 OSC 11 回复决定 dark/light（默认 `dark=true`）。
 - omp 键位：`tui.input.newLine` 默认 `shift+enter`、`ctrl+j`（`packages/coding-agent/src/config/keybindings/tui-keybindings.ts:80`）；CSI-u 解析在 `packages/tui/src/driver/input/tokenizer.ts:688` 与 `keys.ts`（接受 `\x1b[13;2u` 等）；`KITTY_ENTER` 在 `tokenizer.ts:64`。
 - omp 通知：终端 profile 为 `bell` 时发 BEL（`packages/tui/src/driver/notify.ts`）。
-- PiBuddy 现有环境 `TERM=xterm-256color`、`COLORTERM=truecolor`（`electron/omp/kernel.ts:80-82`）已满足真彩检测。
+- OmpBuddy 现有环境 `TERM=xterm-256color`、`COLORTERM=truecolor`（`electron/omp/kernel.ts:80-82`）已满足真彩检测。
 
-## 3. 现状（PiBuddy）与差距
+## 3. 现状（OmpBuddy）与差距
 
-| 能力 | PiBuddy 现状（代码证据） | 差距 |
+| 能力 | OmpBuddy 现状（代码证据） | 差距 |
 |---|---|---|
 | xterm 基线 | 仅 `cursorBlink/fontFamily/fontSize:13/lineHeight:1.25/scrollback:5000/theme`（`CliSessionView.tsx:41-48`） | 无 Unicode11（CJK/emoji 宽度错位）、无 WebLinks、无 Search、无 `windowOptions`、无滚动灵敏度/光标/粗体色/对比度配置 |
-| 主题 | `readTerminalTheme()` 读 `--wb-panel-bg`（未定义，实际回落 `#ffffff`）与 `--wb-text-primary`（`src/lib/terminalTheme.ts`），挂载时读一次；ANSI 16 色硬编码浅色 | 变量名错误；**不支持项目规划中的深/浅色模式**（无主题 token 契约、无暗色 ANSI 色板、无主题变更监听）；无 OSC 10/11/12 应答 → omp 认为背景是暗色且永不跟随 PiBuddy 主题 |
+| 主题 | `readTerminalTheme()` 读 `--wb-panel-bg`（未定义，实际回落 `#ffffff`）与 `--wb-text-primary`（`src/lib/terminalTheme.ts`），挂载时读一次；ANSI 16 色硬编码浅色 | 变量名错误；**不支持项目规划中的深/浅色模式**（无主题 token 契约、无暗色 ANSI 色板、无主题变更监听）；无 OSC 10/11/12 应答 → omp 认为背景是暗色且永不跟随 OmpBuddy 主题 |
 | 终端能力应答 | xterm 6.0.0 自动回 DA1；`CSI ?2031$p` 回 `?2031;0$y`（未识别）；无 XTVERSION、无 16t（`windowOptions` 默认关）、无 OSC 11 回复 | omp 探针超时降级：无单元格尺寸、dark=true、无 2031 订阅 |
 | 中文 IME | 无任何处理；自定义快捷键不检查 `isComposing` | 候选窗偏移、组合中 Enter/快捷键误触风险 |
 | 快捷键 | 仅 Ctrl+C（有选区复制/否则 `\x03`）与 Ctrl+V（IPC 读剪贴板后 `term.paste`）（`CliSessionView.tsx:73-93`） | 无 Ctrl+Shift+C/V、全选、搜索、字体缩放；**Shift+Enter 被 xterm 发成 `\r`，在 omp 中变成提交而不是换行** |
@@ -116,7 +116,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 新文件 `src/lib/cliTerminal.ts`（纯函数，无运行时 import，供单测直接 `ts.transpileModule` 加载）：
 
 - `CLI_TERMINAL_FONT_SIZE = 13`、`CLI_TERMINAL_FONT_SIZE_MIN = 8`、`CLI_TERMINAL_FONT_SIZE_MAX = 32`、`CLI_TERMINAL_SCROLLBACK = 5000`。
-- `buildCliTerminalOptions(input: { theme: ITheme; fontFamily: string }): ITerminalOptions`，取值（对齐 Orca `pane-terminal-options.ts`，标 * 为 PiBuddy 决定）：
+- `buildCliTerminalOptions(input: { theme: ITheme; fontFamily: string }): ITerminalOptions`，取值（对齐 Orca `pane-terminal-options.ts`，标 * 为 OmpBuddy 决定）：
   - `allowProposedApi: true`、`logLevel: "error"`、`cursorBlink: true`、`cursorStyle: "block"`、`cursorInactiveStyle: "outline"`；
   - `fontSize: 13`*、`lineHeight: 1.25`*（沿用现有，仅缩放）、`fontFamily`（`terminalFontFamily()` 兜底 `Consolas, monospace`）、`fontWeight: 400`*、`fontWeightBold: 700`*（Windows 无 300 字重，避免合成细体发虚；Orca 用 300/500）；
   - `scrollback: 5000`、`scrollSensitivity: 1.15`、`fastScrollSensitivity: 5`、`scrollOnUserInput: true`、`allowTransparency: false`；
@@ -264,7 +264,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
   - `isDark` 决定 `mode2031SequenceFor(isDark)`（`?997;1n` 暗 / `?997;2n` 亮）与 DECRQM 2031 回复（与订阅态无关的明暗通知只在订阅后发）；
   - 应用切主题 → 更新 xterm 主题 →（若 omp 已订阅 2031）推 997 → omp 重查 OSC 11 → omp TUI 切换明暗主题，形成闭环。
 - **DOM 背景**：`.cli-main`、`.cli-terminal-wrap` 背景改为 `var(--wb-terminal-bg, #ffffff)`，避免终端主题与容器底色在深色下不一致；搜索条/菜单/tooltip 用现有 `--wb-*` token 并在缺失处给浅色兜底，深色主题落地后随 token 自动切换。
-- **Windows ConPTY 限制与 `COLORFGBG` 兜底（Gate 4 实测）**：node-pty 1.1 在 win32 仅提供 ConPTY 后端，ConPTY 作为终端模拟器会在子进程输出侧截获并自行处理 DA1 / DECRQM / OSC 10-12 查询（实测 omp 输出到 xterm 的字节流中无 `\x1b[?2031$p`、无 `\x1b]11;?\x07`、无 `\x1b[c`；`\x1b[>0q` 与 `\x1b[16t` 透传，我们的 XTVERSION/16t 应答经 Win32 input mode 到达 omp）。因此 ConPTY 下 omp 永远收不到 OSC 11 回复，启动时按 `COLORFGBG`（或默认 dark）决定初始主题，且 2031/997 链路不可达。兜底：`CliStartRequest.theme`（渲染层用 `readTerminalTheme().isDark` 传入）→ `pibuddy:cli:start` 在 `settings.env.COLORFGBG` 未显式设置时注入 `0;15`（浅）/`15;0`（深），omp `darkFromColorFgBg` 据此以与 PiBuddy 一致的浅/深主题启动（实测浅色启动 omp 文本 `rgb(0,0,0)`/气泡 `rgb(241,241,241)`，深色启动 `rgb(229,229,231)`/`rgb(15,18,22)`）。OSC/DECRQM/XTVERSION/16t 应答处理器仍完整保留（单测 + probe 实测通过），在非 ConPTY 或未来透传环境下生效；PiBuddy 侧 xterm 主题/色板/容器背景仍随 token 实时切换。
+- **Windows ConPTY 限制与 `COLORFGBG` 兜底（Gate 4 实测）**：node-pty 1.1 在 win32 仅提供 ConPTY 后端，ConPTY 作为终端模拟器会在子进程输出侧截获并自行处理 DA1 / DECRQM / OSC 10-12 查询（实测 omp 输出到 xterm 的字节流中无 `\x1b[?2031$p`、无 `\x1b]11;?\x07`、无 `\x1b[c`；`\x1b[>0q` 与 `\x1b[16t` 透传，我们的 XTVERSION/16t 应答经 Win32 input mode 到达 omp）。因此 ConPTY 下 omp 永远收不到 OSC 11 回复，启动时按 `COLORFGBG`（或默认 dark）决定初始主题，且 2031/997 链路不可达。兜底：`CliStartRequest.theme`（渲染层用 `readTerminalTheme().isDark` 传入）→ `pibuddy:cli:start` 在 `settings.env.COLORFGBG` 未显式设置时注入 `0;15`（浅）/`15;0`（深），omp `darkFromColorFgBg` 据此以与 OmpBuddy 一致的浅/深主题启动（实测浅色启动 omp 文本 `rgb(0,0,0)`/气泡 `rgb(241,241,241)`，深色启动 `rgb(229,229,231)`/`rgb(15,18,22)`）。OSC/DECRQM/XTVERSION/16t 应答处理器仍完整保留（单测 + probe 实测通过），在非 ConPTY 或未来透传环境下生效；OmpBuddy 侧 xterm 主题/色板/容器背景仍随 token 实时切换。
 
 ### 5.9 回放一致性与输出/输入管道（P0-9）
 
@@ -342,7 +342,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 | 深色主题 token 缺失/非法色值 | 按背景亮度回退内置浅/深色板；非法色值按浅色处理 |
 | 回放字节中的查询 | 不应答（`replaying` 标志） |
 | `xterm.write` 回调未触发/异常 | 写队列靠回调推进；回调内 try/finally 保证 `writing` 复位（防卡死） |
-| Windows ConPTY 截获 DECRQM/OSC 11 查询 | xterm 收不到查询 → 应答处理器不触发（平台限制）；启动主题由 `COLORFGBG`（来自 `CliStartRequest.theme`）保证与 PiBuddy 一致；PiBuddy xterm 主题仍实时跟随 token |
+| Windows ConPTY 截获 DECRQM/OSC 11 查询 | xterm 收不到查询 → 应答处理器不触发（平台限制）；启动主题由 `COLORFGBG`（来自 `CliStartRequest.theme`）保证与 OmpBuddy 一致；OmpBuddy xterm 主题仍实时跟随 token |
 
 ## 8. 验收标准
 
@@ -352,8 +352,8 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 4. 终端输出 URL：hover 显示 URL tooltip，点击用系统浏览器打开；OSC 8 链接同样可打开。
 5. 右键终端弹出菜单：复制（无选区禁用）/粘贴/全选/搜索/清除屏幕/重置终端/复制会话 ID/重启 CLI 均生效；Esc 关闭不向 TUI 发送 Esc。
 6. `Ctrl+V` 粘贴多行文本：omp 输入框完整收到（括号粘贴不提前提交），>64 KiB 分块不卡死，>16 MiB 提示过大。
-7. omp 启动后（xterm 解析器收到的查询，probe 实测）：`CSI ?2031$p` 得到 `?2031;2$y`（未订阅）/`1$y`（已订阅）；订阅后主题变化收到 `?997;1n|2n`；`OSC 11;?` 得到与 PiBuddy 背景一致的 `rgb:ffff/ffff/ffff`；`CSI 16t` 得到 `6;h;wt`；`CSI >0q` 得到 XTVERSION 回复。Windows ConPTY 下这些查询被 ConPTY 截获，omp 收不到 OSC 11/DECRQM（见 §5.8.1），XTVERSION/16t 透传且应答到达 omp。
-8. omp TUI 配色跟随 PiBuddy 当前主题：浅色启动 omp 为浅色主题、深色启动 omp 为深色主题（`COLORFGBG` 兜底，实测通过）；PiBuddy token 变化时 xterm 主题、ANSI 色板、`minimumContrastRatio`（4.5↔3）与 `.cli-main` 背景实时切换（实测通过）；2031/997 联动在非 ConPTY 透传环境下生效，Windows ConPTY 下受平台限制不触发（已记录）。
+7. omp 启动后（xterm 解析器收到的查询，probe 实测）：`CSI ?2031$p` 得到 `?2031;2$y`（未订阅）/`1$y`（已订阅）；订阅后主题变化收到 `?997;1n|2n`；`OSC 11;?` 得到与 OmpBuddy 背景一致的 `rgb:ffff/ffff/ffff`；`CSI 16t` 得到 `6;h;wt`；`CSI >0q` 得到 XTVERSION 回复。Windows ConPTY 下这些查询被 ConPTY 截获，omp 收不到 OSC 11/DECRQM（见 §5.8.1），XTVERSION/16t 透传且应答到达 omp。
+8. omp TUI 配色跟随 OmpBuddy 当前主题：浅色启动 omp 为浅色主题、深色启动 omp 为深色主题（`COLORFGBG` 兜底，实测通过）；OmpBuddy token 变化时 xterm 主题、ANSI 色板、`minimumContrastRatio`（4.5↔3）与 `.cli-main` 背景实时切换（实测通过）；2031/997 联动在非 ConPTY 透传环境下生效，Windows ConPTY 下受平台限制不触发（已记录）。
 9. 切换模式/重启 CLI 后回放无重复、无乱序（实机切换对话↔CLI 与退出重启后 buffer 均为新 runtime 输出，无重复行；主进程 `seq` 单调递增、`clearBuffer` 不回退、2 MiB 截断由 `tests/core.test.cjs` 覆盖）。
 10. 字体缩放 `Ctrl+=`/`Ctrl+-`/`Ctrl+0` 生效且 fit/PTY 尺寸同步（8–32 夹紧）。
 11. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；`tests/cli-terminal.test.cjs` 全绿。
@@ -383,7 +383,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 - **OSC 10/11/12 查询拦截**：`registerOscHandler` 返回 `true` 会吞掉该 OSC；只对 `?` 查询返回 true，其余返回 false 保留 xterm 的设色能力。
 - **`seq` 与 2 MiB 缓冲**：主进程按 UTF-16 切片可能截断开头转义序列；xterm 会自行恢复。2 MiB 常驻内存可接受（单会话）。
 - **IME**：Windows 中文 IME 在 Electron 37 + xterm 6 下需实机验证；若组合串重复/丢失，再按 Orca `terminal-ime-composition-route.ts` 引入组合会话跟踪（P1 备选）。
-- **Windows ConPTY 截获终端查询（Gate 4 实测确认）**：ConPTY 截获子进程输出的 DA1/DECRQM/OSC 10-12 查询，omp 的 OSC 11/DECRQM 2031 无法到达 xterm，因此 omp 启动主题依赖 `COLORFGBG`（已实现），运行中 PiBuddy 切主题时 omp TUI 不会实时跟随（PiBuddy xterm/容器背景/色板仍实时跟随）。若未来需要 omp 实时跟随，需更换 PTY 后端或补 ConPTY 透传（非本 Plan 范围）。
+- **Windows ConPTY 截获终端查询（Gate 4 实测确认）**：ConPTY 截获子进程输出的 DA1/DECRQM/OSC 10-12 查询，omp 的 OSC 11/DECRQM 2031 无法到达 xterm，因此 omp 启动主题依赖 `COLORFGBG`（已实现），运行中 OmpBuddy 切主题时 omp TUI 不会实时跟随（OmpBuddy xterm/容器背景/色板仍实时跟随）。若未来需要 omp 实时跟随，需更换 PTY 后端或补 ConPTY 透传（非本 Plan 范围）。
 - **不新增设置项**：P0 所有行为固定默认值；缩放不持久化。若审核要求持久化/可配置，转 P1。
 - **omp 版本**：探针序列以 vendored 19.8.16 为准；omp 升级后需复核 `terminal-input.ts` 探针是否变化。
 

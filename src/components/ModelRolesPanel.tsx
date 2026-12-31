@@ -637,7 +637,7 @@ export function ModelRolesPanel({
         )}
         {(storageValue === "project" || storageValue === "session") && (
           <div className="mdl-alert is-warn">
-            {t("omp 角色存储策略为")}<code>{storageValue}</code>{t("：PiBuddy 固定写全局 config.yml，项目/会话层覆盖以上方提示为准。")}</div>
+            {t("omp 角色存储策略为")}<code>{storageValue}</code>{t("：OmpBuddy 固定写全局 config.yml，项目/会话层覆盖以上方提示为准。")}</div>
         )}
         {snapshot ? (
           <>

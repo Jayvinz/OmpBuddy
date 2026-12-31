@@ -1,4 +1,4 @@
-# PiBuddy Vibe 模式（常驻 worker 团队）接入需求文档（P8）
+# OmpBuddy Vibe 模式（常驻 worker 团队）接入需求文档（P8）
 
 - 状态：已审核，已合并（只读降级，`ccc5aad`，见 `docs/feat-plan.md` P8）
 - 范围（降级只读）：`/vibe` 切换与 `vibe_send`/`vibe_kill` 控制经核实 RPC 不可达；P8 仅做只读展示——从会话 `vibe-session-lifecycle` 持久化记录与 task 子代理 transcript 识别 Vibe worker，在 `SubagentDock` 显示 tier 标签与只读说明，在 `SubagentPanel` 显示只读横幅、禁用的发送/终止控件提示与 worker 输出摘要；不新增 vendor RPC，不执行发送/终止/切换

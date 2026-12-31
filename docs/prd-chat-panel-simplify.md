@@ -1,7 +1,7 @@
-# PiBuddy Chat 面板精简 需求方案（P13）
+# OmpBuddy Chat 面板精简 需求方案（P13）
 
 - 状态：已实施并实机验证（Gate 2–4 完成，审核结论与修订见 §10，验证记录见 §11）
-- 范围：精简 chat 面板（ChatView 输入区及其上方）常驻的辅助 UI：Autoresearch 空态面板、Goal/Loop 空态入口与创建表单、输入区模式/压缩行、常驻 magic keywords 行（插入入口移入 `+` 菜单「魔法词」）；移除 PiMascot 与免责声明；不修改 vendored omp 内核与 RPC 协议，不新增 PiBuddy 设置项，不删除任何内核能力
+- 范围：精简 chat 面板（ChatView 输入区及其上方）常驻的辅助 UI：Autoresearch 空态面板、Goal/Loop 空态入口与创建表单、输入区模式/压缩行、常驻 magic keywords 行（插入入口移入 `+` 菜单「魔法词」）；移除 PiMascot 与免责声明；不修改 vendored omp 内核与 RPC 协议，不新增 OmpBuddy 设置项，不删除任何内核能力
 - 对齐：vendored omp 19.8.16
 - 关联代码：`src/App.tsx`、`src/components/AutoresearchPanel.tsx`、`src/components/GoalLoopBar.tsx`、`src/components/ContextQueueControls.tsx`、`src/components/Composer.tsx`、`src/components/ChatView.tsx`、`src/lib/contextQueue.ts`、`src/lib/magicKeywords.ts`、`src/lib/goalLoop.ts`、`src/types.ts`、`src/styles/app.css`、`tests/context-queue.test.cjs`、`tests/composer-polish.test.cjs`、`tests/goal-loop.test.cjs`
 - omp 依据：
@@ -10,7 +10,7 @@
   - 设置键：`extendedContext`（context/General，默认 false，`session/context-settings.ts:108`）；`compaction.enabled`（context/Compaction，默认 true，`session/context-settings.ts:122`）；`magicKeywords.enabled` + `magicKeywords.<id>`（interaction/Magic Keywords，默认 true，`modes/settings.ts:1917-1940`）
   - `/goal` 自动续跑要求 `goal.continuationModes` 含 `"rpc"`（`modes/rpc/rpc-goal.ts:764`）；当前仅表单路径 `createGoal` 调用 `ensureGoalRpcContinuation`（`src/App.tsx:2921`）
   - 斜杠命令输出走 `command_output` frame（`rpc-mode.ts:2404`）；当前 App 仅在 `commandCaptureRef` 非空时收集，其余丢弃（`src/App.tsx:1805`）
-  - `/goal` 返回的 `prompt`（首轮目标文本）由 RPC prompt 流程自动提交（`rpc-mode.ts:2448-2470`），PiBuddy 不需要再发一次 prompt
+  - `/goal` 返回的 `prompt`（首轮目标文本）由 RPC prompt 流程自动提交（`rpc-mode.ts:2448-2470`），OmpBuddy 不需要再发一次 prompt
 
 ---
 
@@ -30,7 +30,7 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
 非目标：
 
 - 不改 `vendor/oh-my-pi`，不改 RPC/事件契约，不改 omp 设置 schema。
-- 不新增 PiBuddy 设置项（不提供「显示旧面板」开关；旧 UI 直接删除）。
+- 不新增 OmpBuddy 设置项（不提供「显示旧面板」开关；旧 UI 直接删除）。
 - 不动消息区、header（ModeToggle/Advisor 启用时/搜索/会话信息/右侧面板）、Composer 底栏（`+` 菜单、权限、上下文用量环、模型选择、排队/发送）、`SubagentDock`、`BackgroundTaskPanel`、`TodoPanel`、`TtsrEventCard`、`ReviewFindingsCard`、队列 chips。
 - Magic keywords 能力本身保留（内核功能 + 设置开关 + `+` 菜单插入入口），仅移除输入框上方常驻行。
 
@@ -54,7 +54,7 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
 
 1. **常驻只留核心输入链路**：输入框、`+` 菜单、权限、上下文用量、模型、发送/停止/排队。
 2. **动作类 → 斜杠命令**：`/` 菜单由内核 `get_available_commands` 提供 builtin + extension 命令，可发现、带描述；不再为同一动作做常驻按钮。
-3. **全局偏好 → 复用现有 omp 设置**：不新增 PiBuddy 设置键，避免双份状态；设置页已有「上下文」「交互」tab。
+3. **全局偏好 → 复用现有 omp 设置**：不新增 OmpBuddy 设置键，避免双份状态；设置页已有「上下文」「交互」tab。
 4. **状态类 → 有活动才显示**：空态、已关闭、未排队时不占位。
 5. **删干净**：同步删除不再使用的回调、props、纯函数、样式与单测，不保留 shim/开关。
 
@@ -80,7 +80,7 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
   - `ensureGoalRpcContinuation` 抛错（如 `goal.enabled=false` 或工作区覆盖）时 toast 错误、返回 `false` 保留输入，不发送无自动续跑的 `/goal`。
   - 注意声明顺序：`ensureGoalRpcContinuation` 目前定义在 `sendPromptTo` 之后（`src/App.tsx:2921`），需上移或用 ref 调用，避免 useCallback 依赖 TDZ。
   - 抽取纯函数（如 `src/lib/goalLoop.ts` 的 `isGoalCreateCommand(text)`）并补单测，覆盖 `set`/子命令/大小写/空白/多行。
-- `/goal` 首轮 prompt 由内核返回并由 RPC prompt 流程自动提交（`rpc-mode.ts:2448-2470`），无需 PiBuddy 再发。
+- `/goal` 首轮 prompt 由内核返回并由 RPC prompt 流程自动提交（`rpc-mode.ts:2448-2470`），无需 OmpBuddy 再发。
 - `createGoal` 回调删除；`goalOp` / `pauseLoop` / `stopLoop` 保留给活动卡片。
 
 ### 4.3 ContextQueueControls：移除模式行，保留队列 chips

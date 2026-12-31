@@ -108,6 +108,7 @@ OmpBuddy 是一个**基于 omp 的开源桌面 Coding Agent**：既能写代码�
 brand/
 ├─ board.png                      1600×1322 品牌总览
 ├─ icon.ico                       16/20/24/32/40/48/64/128/256 多尺寸 Windows 图标
+├─ icon.icns                      16–1024 macOS 应用图标（由 png/icon-*.png 生成）
 ├─ favicon.ico                    16/32/48/256 网站图标
 ├─ README.md                      本指南
 ├─ svg/
@@ -269,16 +270,15 @@ SVG 中的文字已转为轮廓（不依赖本机字体）；中文 tagline 轮�
 
 ---
 
-## 9. 落地清单（尚未在品牌分支执行）
+## 9. 落地状态
 
-当前 `brand/` 只新增资产与文档；应用代码仍是 `PiBuddy` 身份（`package.json` 的 `name` 为 `pibuddy`，`electron/paths.ts` 使用 `%APPDATA%/PiBuddy`，`src/components/Logo.tsx` 仍是旧 π 圆盘）。正式发布前按顺序处理：
+品牌资产已应用到应用代码与仓库文档：
 
-1. **GitHub**：仓库改名 `Jayvinz/PiBuddy` → `Jayvinz/OmpBuddy`；设置 About（见第 1 节）、Topics（`omp`, `coding-agent`, `desktop-app`, `electron`, `open-source`, `windows`, `productivity`）、Social preview 用 `brand/png/social-card.png`；后续可建 `ompbuddy` 组织并转移。
-2. **域名**：注册 `ompbuddy.com`，可选同时拿 `.dev` / `.app`；站点 favicon 用 `brand/favicon.ico` / `brand/svg/favicon.svg`。
-3. **代码身份**：`package.json` `name: "ompbuddy"`、`description` 改为 OmpBuddy 描述；`productName: "OmpBuddy"`；`appId: "com.ompbuddy.app"`；打包脚本输出 `release/OmpBuddy-win32-x64/OmpBuddy.exe`；Windows 窗口/任务栏图标使用 `brand/icon.ico`。
-4. **界面标志**：替换 `src/components/Logo.tsx` 为新的 π+双眼标记（建议直接内联 `mark-*.svg` 或 `icon.svg` 路径）；`aria-label`、窗口标题、About、各语言 locale 中的 PiBuddy 改为 OmpBuddy。
-5. **数据目录迁移（有用户数据风险）**：`electron/paths.ts` 的 `%APPDATA%/PiBuddy[-debug]` 与 `%LOCALAPPDATA%/PiBuddy[-debug]/worktrees` 要改为 OmpBuddy；若已有用户，先做 `PiBuddy → OmpBuddy` 的一次性迁移或兼容读取，并更新 `tests/paths.test.cjs` 等测试。**首次公开发布前改最省事。**
-6. **许可证**：根目录加 `LICENSE`（见第 7 节建议）；README 换成 OmpBuddy 名称与新的 hero copy。
+1. **代码身份**：`package.json` 为 `name: "ompbuddy"` / `productName: "OmpBuddy"` / `license: "MIT"`；`scripts/package.mjs` 输出 `release/OmpBuddy-<platform>-<arch>/`、`OmpBuddy.exe` / `OmpBuddy.app` / `OmpBuddy`，`appBundleId` / Windows AppUserModelId 为 `com.ompbuddy.app`；Windows/macOS 嵌入 `brand/icon.ico` / `brand/icon.icns`，Linux 使用 `brand/png/icon-512.png`。
+2. **界面标志**：`src/components/Logo.tsx` 内联 `icon.svg` 的 π+双眼标记；侧栏品牌区、标题栏菜单标题、窗口标题、About、助手名称与 7 种语言 locale 已改为 OmpBuddy；默认浅色/深色 token 与窗口外壳采用 Buddy Green / Ink / Cream / Paper 色板，字体栈加入 Manrope / Noto Sans SC / JetBrains Mono。
+3. **数据目录**：`electron/paths.ts` 使用 `%APPDATA%/OmpBuddy[-debug]`、`%LOCALAPPDATA%/OmpBuddy[-debug]/worktrees`、`~/OmpBuddy[-debug]/workspaces`；首次启动通过 `migrateLegacyUserDataDir()` 将旧 `%APPDATA%/PiBuddy[-debug]` profile 一次性重命名为新目录（不覆盖已有新目录），旧工作区/Worktree 绝对路径保持兼容；`tests/paths.test.cjs` 覆盖迁移与覆盖保护。
+4. **许可证与文档**：根目录 `LICENSE` 采用 MIT；`README.md` 换用 OmpBuddy hero 与文案，`AGENTS.md`、`docs/configuration.md`、CI 产物名同步更新；`public/favicon.svg` / `public/favicon.ico` 复制自 `brand/`。
+5. **GitHub 已完成**：仓库已改名为 `Jayvinz/OmpBuddy`，About 描述与 Topics（`omp`, `coding-agent`, `desktop-app`, `electron`, `open-source`, `windows`, `macos`, `linux`, `productivity`）已设置。**待手动操作**：在仓库 Settings 上传 `brand/png/social-card.png` 作为 Social preview；注册 `ompbuddy.com` 及可选 `.dev` / `.app` 并部署下载站。
 
 **README hero 可直接用：**
 

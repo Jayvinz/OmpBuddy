@@ -287,7 +287,7 @@ const messages: Messages = {
   "环境信息": "Environment info",
   "环境变量 {key}：Value 不能为空": "Environment variable {key}: Value cannot be empty",
   "环境变量 {key}：名称不合法（仅字母、数字、下划线，不能以数字开头）": "Environment variable {key}: invalid name (letters, digits, and underscores only; cannot start with a digit)",
-  "环境变量 {key}：名称被 PiBuddy / omp 保留，不能使用": "Environment variable {key}: name is reserved by PiBuddy / omp and cannot be used",
+  "环境变量 {key}：名称被 OmpBuddy / omp 保留，不能使用": "Environment variable {key}: name is reserved by OmpBuddy / omp and cannot be used",
   "环境变量 {missingEnv} 未设置或为空": "Environment variable {missingEnv} is not set or is empty",
   "生成提交建议超时（120s）": "Commit suggestion generation timed out (120s)",
   "用户配置": "User configuration",

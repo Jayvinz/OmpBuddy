@@ -188,7 +188,7 @@ interface SessionStatusFile {
   sessions: Record<string, StoredSessionStatus>;
 }
 
-/** PiBuddy-owned task status records, updated from live kernel lifecycle events. */
+/** OmpBuddy-owned task status records, updated from live kernel lifecycle events. */
 export class SessionStatusStore {
   private readonly file: string;
   private records: Record<string, StoredSessionStatus> = {};
@@ -973,7 +973,7 @@ export async function deleteSession(agentDir: string, file: string, userDataDir?
       } catch (err) {
         orphanArtifacts = artifactsDir;
         if (attempt === 2) {
-          console.error("[pibuddy] failed to remove subagent transcripts", artifactsDir, err);
+          console.error("[ompbuddy] failed to remove subagent transcripts", artifactsDir, err);
         } else {
           await delay(150 * (attempt + 1));
         }

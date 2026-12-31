@@ -79,7 +79,7 @@ export interface WindowRegion {
 }
 
 export interface WindowCandidate {
-  /** Native HWND (> 0) for external windows, or negative webContents id for PiBuddy windows. */
+  /** Native HWND (> 0) for external windows, or negative webContents id for OmpBuddy windows. */
   windowId: number;
   nativeWindowId?: number;
   pid: number;

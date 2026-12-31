@@ -28,8 +28,8 @@ export interface ThemeDefinition {
   description: string;
 }
 
-const LIGHT_SHELL: ThemeShell = { sidebarBg: "#f7f7f7", mainBg: "#ffffff", symbolColor: "#1f2a22" };
-const DARK_SHELL: ThemeShell = { sidebarBg: "#121512", mainBg: "#181c19", symbolColor: "#e7ece8" };
+const LIGHT_SHELL: ThemeShell = { sidebarBg: "#f4eee1", mainBg: "#fbf8f1", symbolColor: "#12211c" };
+const DARK_SHELL: ThemeShell = { sidebarBg: "#0e1a15", mainBg: "#12211c", symbolColor: "#f7f2e7" };
 
 export const THEMES: readonly ThemeDefinition[] = [
   {
@@ -39,12 +39,12 @@ export const THEMES: readonly ThemeDefinition[] = [
     mode: "light",
     shell: { light: LIGHT_SHELL, dark: LIGHT_SHELL },
     swatches: {
-      main: "#ffffff",
-      sidebar: "#f7f7f7",
-      bubble: "#f2f2f2",
-      text: "#1f1f1f",
-      accent: "#00c29a",
-      border: "#e6e6e6",
+      main: "#fbf8f1",
+      sidebar: "#f4eee1",
+      bubble: "#f3ecdd",
+      text: "#12211c",
+      accent: "#0b7f68",
+      border: "#e4dccb",
     },
     description: t("默认浅色界面"),
   },
@@ -55,12 +55,12 @@ export const THEMES: readonly ThemeDefinition[] = [
     mode: "dark",
     shell: { light: DARK_SHELL, dark: DARK_SHELL },
     swatches: {
-      main: "#181c19",
-      sidebar: "#121512",
-      bubble: "#242a25",
-      text: "#dde4de",
-      accent: "#2fd3ae",
-      border: "#303831",
+      main: "#12211c",
+      sidebar: "#0e1a15",
+      bubble: "#1e2c25",
+      text: "#e4ede7",
+      accent: "#36e08b",
+      border: "#2a4036",
     },
     description: t("默认深色界面"),
   },
@@ -71,12 +71,12 @@ export const THEMES: readonly ThemeDefinition[] = [
     mode: "system",
     shell: { light: LIGHT_SHELL, dark: DARK_SHELL },
     swatches: {
-      main: "#ffffff",
-      sidebar: "#f7f7f7",
-      bubble: "#242a25",
-      text: "#1f1f1f",
-      accent: "#00c29a",
-      border: "#e6e6e6",
+      main: "#fbf8f1",
+      sidebar: "#f4eee1",
+      bubble: "#f3ecdd",
+      text: "#12211c",
+      accent: "#0b7f68",
+      border: "#e4dccb",
     },
     description: t("随系统明暗自动切换"),
   },

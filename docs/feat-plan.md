@@ -1,4 +1,4 @@
-# PiBuddy omp 能力包装 feat-plan 与自闭环实施循环
+# OmpBuddy omp 能力包装 feat-plan 与自闭环实施循环
 
 - 状态：P1–P12 全部 merged（`main` 同步至 `04c57f5`）；P13 精简方案已实施并实机验证（待合并）
 - 创建：2026-12-31
@@ -8,11 +8,11 @@
 
 ## 1. 目标与原则
 
-把 vendored omp 已有、但 PiBuddy GUI 尚未露出或尚未包装的能力，按 Plan 逐个做成用户可感知的桌面体验。
+把 vendored omp 已有、但 OmpBuddy GUI 尚未露出或尚未包装的能力，按 Plan 逐个做成用户可感知的桌面体验。
 
 约束：
 
-- 优先复用 omp 原生 RPC / 事件 / 配置，不复制 omp 内部逻辑；需要补 RPC 时优先改 PiBuddy 侧桥接，必须改 `vendor/oh-my-pi` 时记录到 `vendor/oh-my-pi/PIBUDDY_VENDOR.md`。
+- 优先复用 omp 原生 RPC / 事件 / 配置，不复制 omp 内部逻辑；需要补 RPC 时优先改 OmpBuddy 侧桥接，必须改 `vendor/oh-my-pi` 时记录到 `vendor/oh-my-pi/OMPBUDDY_VENDOR.md`。
 - 每个 Plan 一轮闭环：调研 → PRD 审核落盘 → 实施到可交付 → 启动真实界面实测 → 代码审查修复 → 提交并合入 `main`。
 - 一个 Plan 未达到验收标准，不进入下一个 Plan。
 - 每轮改动尽量小、可独立回滚；不顺手做 Plan 外功能。
@@ -50,7 +50,7 @@
 
 ### Gate 1：调研与需求文档产出
 
-1. 阅读 `vendor/oh-my-pi/README.md`、`docs/`、相关 `packages/coding-agent/src/modes/rpc/*`、`wire/*` 与 PiBuddy 对应代码（`src/App.tsx`、`src/components/*`、`src/lib/*`、`electron/*`、`src/types.ts`）。
+1. 阅读 `vendor/oh-my-pi/README.md`、`docs/`、相关 `packages/coding-agent/src/modes/rpc/*`、`wire/*` 与 OmpBuddy 对应代码（`src/App.tsx`、`src/components/*`、`src/lib/*`、`electron/*`、`src/types.ts`）。
 2. 写 `docs/prd-<slug>.md`：背景与目标、现状与代码证据、omp 原生契约（RPC/事件/配置）、GUI 设计、范围/非目标、类型与数据流、错误与边界、验收标准、测试与实测计划、风险。
 3. 在 `docs/feat-plan.md` 将状态改为 `prd-review`，记录 PRD 路径。
 
@@ -241,10 +241,10 @@
 | 2026-12-31 | P14 | Gate 4 | 隔离 PB_HOME + mock SSE（18081）实测：空态/模板/新建/编辑/删除（确认）/暂停恢复/立即运行（含暂停下运行）；prompt 运行生成会话（标题/输出/token 用量）并「打开会话」继续；shell 成功/退出码 2 失败/预检定时跳过+立即运行绕过；审批（`write` 模式 mock 返回 bash 调用 → 等待确认弹窗 → Approve 执行输出 `approved-ok` / Deny 不崩溃；切走页面仍保留请求，侧边栏徽标 + toast）；复用会话两次运行同 sessionId；时区 `America/New_York` 09:00 → nextRunAt 14:00Z；有效期过期置 done 且编辑清除后恢复 active；非法输入（空名称/坏 cron）错误展示；运行记录页筛选/搜索/再次运行；补跑（10 分钟内）与超宽限 skipped、预检 scheduled skipped、启动收敛中断 run 为 failed；停止 prompt 运行（内核进程退出）、运行中删除 shell 自动化（进程树被杀）；损坏 automations.json 备份 `.corrupt-*` + 警告条 + 空态 | — |
 | 2026-12-31 | P14 | Gate 5 | 自审清理：`index.ts` 仅导出服务、`tick` 处理 paused 过期、对话框开关 aria-label、上次运行相对时间修复；typecheck / 161 tests / build debug+prod 通过；PRD 状态更新；提交 `ed4df62c3e`（分支 `Jayvinz/automate`） | `ed4df62c3e` |
 | 2026-12-31 | P14 | 复审修复 | 修复 ponytail-review 10 项：过期自动化可编辑（对话框丢弃过期值 + 主进程允许保留原过期值）；写盘失败向 IPC 抛错并回滚内存状态；prompt 内核在 `prompt_result` 后退出不再等 30 分钟；reconcile/stop 同步自动化 lastOutcome；暂停改调度重算 nextRunAt；`runNow` 校验过期；删除主进程死代码 `formatScheduleLabel`（-66 行）；新增 prompt runner 假内核测试（完成/审批/settle 退出/中止）与服务测试（过期/写盘失败/收敛）；过期下次运行显示「即将运行」；`uiResponse` 先转发再清 pendingUi；typecheck / 167 tests / build debug+prod 通过；提交 `7f85d35ccf` | `7f85d35ccf` |
-| 2026-12-31 | P15 | Gate 1 | PRD 已产出（`docs/prd-cli-panel.md`，文档内编号 P14）：调研 Orca `main@6888c72` terminal-pane 实现与 vendored omp 探针（DECRQM 2031/OSC 11/16t/XTVERSION、Shift+Enter CSI-u）；确认 PiBuddy CLI 现状 3 个根因（回放竞态、Shift+Enter 变提交、能力探测无应答）；待审核 | — |
+| 2026-12-31 | P15 | Gate 1 | PRD 已产出（`docs/prd-cli-panel.md`，文档内编号 P14）：调研 Orca `main@6888c72` terminal-pane 实现与 vendored omp 探针（DECRQM 2031/OSC 11/16t/XTVERSION、Shift+Enter CSI-u）；确认 OmpBuddy CLI 现状 3 个根因（回放竞态、Shift+Enter 变提交、能力探测无应答）；待审核 | — |
 | 2026-12-31 | P15 | Gate 2 | 审核修订落盘（§12）：补深/浅色主题契约（`--wb-terminal-*` token、背景亮度判明暗、浅/深 ANSI 色板、MutationObserver+matchMedia、minimumContrastRatio 4.5/3、2031/OSC 联动）；明确 IME 仅延迟自定义发送；退出重启保留旧浮层；`TerminalTab` 适配新返回类型；确认依赖/字号/缩放/2MiB/CSI-u；开始实施 | — |
 | 2026-12-31 | P15 | Gate 3 | 实施：新增 `src/lib/cliTerminal.ts`、`CliTerminalSearch`、`CliTerminalContextMenu`；重写 `terminalTheme.ts`（浅/深主题快照+观察器）与 `CliSessionView.tsx`（xterm 基线/Unicode11/WebLinks/OSC8、回放屏障、写/输入队列、键盘策略、IME、能力应答、右键菜单/搜索/缩放）；`OmpCli` seq/2MiB/clearBuffer + IPC/类型/桥接；tokens/app.css；`tests/cli-terminal.test.cjs`(15) + core.test 更新；typecheck/test(158 pass)/build debug+prod 通过 | — |
-| 2026-12-31 | P15 | Gate 4 | 隔离 PB_HOME + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI 实机验证：Shift+Enter/Ctrl+Enter 换行不提交、普通 Enter 提交、搜索/非法正则、缩放 8–32+fit、右键菜单 8 项与剪贴板/清屏/重置、粘贴分块与 >16MiB 拦截、IME 延迟+200ms 兜底、WebLinks+OSC8 tooltip、退出浮层+重启不重放、对话↔CLI 切换；发现 omp 仅绑定 shift+enter/ctrl+j 为换行（`\x1b[13;5u` 会提交）→ Ctrl+Enter 改映射 `\x1b[13;2u`；发现 Windows ConPTY 截获 DA1/DECRQM/OSC 查询 → 新增 `CliStartRequest.theme` → `COLORFGBG` 注入，浅/深启动 omp 主题与 PiBuddy 一致；probe CLI 验证 DECRQM 2031/XTVERSION/16t/OSC 应答；最终构建复测通过 | — |
+| 2026-12-31 | P15 | Gate 4 | 隔离 PB_HOME + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI 实机验证：Shift+Enter/Ctrl+Enter 换行不提交、普通 Enter 提交、搜索/非法正则、缩放 8–32+fit、右键菜单 8 项与剪贴板/清屏/重置、粘贴分块与 >16MiB 拦截、IME 延迟+200ms 兜底、WebLinks+OSC8 tooltip、退出浮层+重启不重放、对话↔CLI 切换；发现 omp 仅绑定 shift+enter/ctrl+j 为换行（`\x1b[13;5u` 会提交）→ Ctrl+Enter 改映射 `\x1b[13;2u`；发现 Windows ConPTY 截获 DA1/DECRQM/OSC 查询 → 新增 `CliStartRequest.theme` → `COLORFGBG` 注入，浅/深启动 omp 主题与 OmpBuddy 一致；probe CLI 验证 DECRQM 2031/XTVERSION/16t/OSC 应答；最终构建复测通过 | — |
 | 2026-12-31 | P15 | Gate 5 | 自审与文档更新：PRD 补 §5.8.1 ConPTY 限制与 COLORFGBG 兜底、§13 实测记录；feat-plan 状态改 review；最终 typecheck/test(158)/build debug+prod 通过；提交当前分支 | `9511854d9f` |
 | 2026-12-31 | P15 | Gate 5 复审修复 | 修复 ponytail-review 7 项：重复一次性快捷键吞掉、body 级主题变量读取、tooltip 夹紧/上翻/滚动隐藏、parseColor 去重、回放过滤提取 pendingAfterSeq+单测、回放后实时块 seq 守卫；实机复测 tooltip；typecheck/test(159 pass)/build debug+prod 通过 | `bb34ff376d` |
 

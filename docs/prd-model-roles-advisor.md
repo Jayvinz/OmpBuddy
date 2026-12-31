@@ -1,9 +1,9 @@
-# PiBuddy 模型角色矩阵 + Advisor 开关 接入需求文档
+# OmpBuddy 模型角色矩阵 + Advisor 开关 接入需求文档
 
 - 状态：已审核；P0 已实施（审核修订见 §0）
 - 范围：设置 → 模型与密钥中的「模型角色」矩阵、Advisor 开关 / 模型绑定 / 实时状态、会话头部 Advisor 徽章；P1 回退链编辑与 Advisor 备注卡片；P2 WATCHDOG.yml roster
 - 修订：`docs/prd-model-management.md` §2.1 / §4 非目标中「不实现 `modelRoles` 各自定义角色与 `modelPresets` 的图形编辑器（跳转 omp 设置面板；P2 再评估）」——本文档提前实施 **角色矩阵**；`modelPresets` 编辑器仍不做
-- 对齐：vendored omp 19.8.16（`vendor/oh-my-pi/PIBUDDY_VENDOR.md`）
+- 对齐：vendored omp 19.8.16（`vendor/oh-my-pi/OMPBUDDY_VENDOR.md`）
 - 关联代码：`src/components/ModelsSettingsPanel.tsx`、`src/components/SettingsModal.tsx`、`src/components/OmpSettingsPanel.tsx`、`src/components/ModelPicker.tsx`、`src/components/ChatView.tsx`、`src/App.tsx`、`src/lib/messages.ts`、`src/types.ts`、`src/bridge.ts`、`electron/main.ts`、`electron/preload.ts`、`electron/omp/settings.ts`、`electron/omp/settings-helper.ts`
 - omp 原生依据（`vendor/oh-my-pi/`）：
   - `packages/coding-agent/src/config/model-settings.ts`：`modelRoles`、`modelRoleStorage`、`cycleOrder`
@@ -105,7 +105,7 @@
 - 解析优先级：单次调用/agent 覆盖 > `modelRoles.<role>` > 内置回退链（`docs/settings.md:540`）。**显式赋值不可用时不会静默换模型**（advisor 见 `docs/settings.md:581`）。
 - 值格式（`docs/models.md:1101`、`docs/settings.md:487,540`）：`provider/model`，可带思考后缀 `:minimal|:low|:medium|:high|...`；也允许 `@role` 别名、逗号分隔有序列表、通配（`provider/*`）。`*` 选 `@default`。
 - `modelRoles` 是 `record<string,string>`（`model-settings.ts:212`）；配置 `null` 视为未设置；**project 层的 null 会回退到 global 角色**（`settings.md:177`）。存在未知/自定义角色键时需保留。
-- `modelRoleStorage`（`global|project|session`，默认 `global`，`model-settings.ts:182-210`）只影响 TUI `/models` 把角色编辑写到哪里；PiBuddy 通过 settings-helper 固定写 **global `config.yml`**。
+- `modelRoleStorage`（`global|project|session`，默认 `global`，`model-settings.ts:182-210`）只影响 TUI `/models` 把角色编辑写到哪里；OmpBuddy 通过 settings-helper 固定写 **global `config.yml`**。
 
 ### 2.2 写入与热重载
 
@@ -214,7 +214,7 @@
 - **复杂值处理**：当前值含 `,`、以 `@` 开头、含 `*`、或不是 `provider/id` 形式 → 该行渲染原始值输入框（mono，原样保存，不尝试结构化改写）+「清空」按钮，避免破坏用户手写 selector；点「清空」后恢复为下拉。
 - **项目覆盖提示**：当 snapshot entry `provenance === "project"` 或 `value` 与 `globalValue` 不同 → 卡片顶部黄色提示「项目 `.omp/config.yml` 覆盖了以下角色：<role…>；此处保存写入全局 config.yml，被项目层覆盖的角色不会改变生效值」。
 - **草稿态**：所有编辑经 `onOmpDraftChange(key, change)` 进入 `SettingsModal` 既有 `ompChanges`（待保存计数显示在底部「omp 设置：N 项待保存」）；点击弹窗底部「保存」统一提交，成功后 `ompChanges` 清空并刷新 snapshot，面板自动回到新值。
-- **`modelRoleStorage` 提示**：若 snapshot 中 `modelRoleStorage` 值为 `project` 或 `session`，卡片顶部说明「omp 角色存储策略为 <x>；PiBuddy 固定写全局配置，项目/会话层覆盖以上方提示为准」。
+- **`modelRoleStorage` 提示**：若 snapshot 中 `modelRoleStorage` 值为 `project` 或 `session`，卡片顶部说明「omp 角色存储策略为 <x>；OmpBuddy 固定写全局配置，项目/会话层覆盖以上方提示为准」。
 
 ### 4.4 Advisor 卡片交互
 
@@ -426,7 +426,7 @@
 - `electron/omp/models.ts` + `electron/main.ts` + `src/types.ts`：`OmpModelsRunRequest.kind?: "chat" | "all"`，list/refresh 透传 `--kind all`
 - `src/components/ChatView.tsx`：Advisor 徽章
 - `src/styles/*.css`：矩阵/徽章样式（复用现有 `settings-*` / `mdl-*` 风格）
-- `docs/configuration.md`：第 6.2 节补充「模型角色与 Advisor 真源在 config.yml；PiBuddy 设置页提供矩阵编辑器」说明（实现后）
+- `docs/configuration.md`：第 6.2 节补充「模型角色与 Advisor 真源在 config.yml；OmpBuddy 设置页提供矩阵编辑器」说明（实现后）
 
 **P1**
 - 思考后缀编辑器；`retry.fallbackChains` 角色行展开编辑；Advisor 备注卡片（`normalizeRawMessage` 保留 `customType`、`groupChatMessages` 渲染 `advisor` custom）；ModelPicker `@` quick roles 查询与 `roles` 标签展示
@@ -439,6 +439,6 @@
 - Q2（已决）：`get_model_picker` 用 `limit: 500`；未覆盖到的角色生效值显示「—」，不复制 omp 解析逻辑；内核未就绪退回 `omp models --json` 并注明数据源。
 
 **风险**
-- 双入口（omp:model 通用设置 vs PiBuddy 卡片）编辑同一 `advisor.enabled`；依赖保存后 snapshot 刷新保持一致（现有 `SettingsModal` 每次 apply 更新 `ompSnapshot`）。
+- 双入口（omp:model 通用设置 vs OmpBuddy 卡片）编辑同一 `advisor.enabled`；依赖保存后 snapshot 刷新保持一致（现有 `SettingsModal` 每次 apply 更新 `ompSnapshot`）。
 - watcher 热重载 debounce 与 `refreshState` 的竞态：用「立即 + 延迟 + 事件」三重收敛。
 - 候选过滤规则（`accepts`）若与 omp 未来版本漂移，以 `model-roles.ts` 为准并在实现时从 vendored 源码抄录规则表；不改 vendor。

@@ -1,8 +1,8 @@
-# PiBuddy Goal + Loop 自动任务面板 接入需求文档（P1）
+# OmpBuddy Goal + Loop 自动任务面板 接入需求文档（P1）
 
 - 状态：已审核并实施合入（提交 `dcacc53`；见 `docs/feat-plan.md` P1）
 - 范围：会话内 Goal 目标模式状态/创建/暂停/继续/放弃，Loop 循环模式状态/暂停/结束；不包含 `/guided-goal` 访谈 UI、定时任务、后台无人值守调度
-- 对齐：vendored omp 19.8.16（`vendor/oh-my-pi/PIBUDDY_VENDOR.md`）
+- 对齐：vendored omp 19.8.16（`vendor/oh-my-pi/OMPBUDDY_VENDOR.md`）
 - 关联代码：`src/App.tsx`、`src/types.ts`、`src/components/GoalLoopBar.tsx`（新）、`src/lib/goalLoop.ts`（新）、`src/styles/app.css`、`tests/goal-loop.test.cjs`（新）
 - omp 原生依据：
   - `packages/coding-agent/src/modes/rpc/wire/commands.ts:129-133`：`goal` 命令（`op: get|create|resume|pause|drop`，可选 `objective` / `token_budget`）
@@ -17,7 +17,7 @@
 
 ## 1. 背景与目标
 
-omp 已支持 Goal 目标模式和 `/loop` 循环模式，RPC 也提供了 `goal` 命令与 `get_state.goal` / `get_state.loop`、`goal_updated` / `loop_updated` 事件。PiBuddy 当前：
+omp 已支持 Goal 目标模式和 `/loop` 循环模式，RPC 也提供了 `goal` 命令与 `get_state.goal` / `get_state.loop`、`goal_updated` / `loop_updated` 事件。OmpBuddy 当前：
 
 - `src/types.ts:858-859` 只有 `goal?: unknown; loop?: unknown;`，无类型、无 UI；
 - `src/App.tsx` 的 frame handler 不处理 `goal_updated` / `loop_updated`；
@@ -47,7 +47,7 @@ omp 已支持 Goal 目标模式和 `/loop` 循环模式，RPC 也提供了 `goal
 ### 2.2 自动续跑配置
 
 - `goal.continuationModes` 默认 `["interactive"]`；RPC（含 `--mode rpc-ui`）自动续跑必须包含 `"rpc"`（`docs/rpc.md:673-675`）。
-- PiBuddy 在创建 Goal 时读取 `pibuddy:omp-settings:list` 的 `goal.continuationModes`：
+- OmpBuddy 在创建 Goal 时读取 `pibuddy:omp-settings:list` 的 `goal.continuationModes`：
   - 若 `effective` 数组已含 `"rpc"`，不写盘；
   - 否则用全局 `value` 合并 `"rpc"` 后调用 `pibuddy:omp-settings:apply` 写入，保留已有值。
 - `goal.enabled` 若 `effective === false`，直接报错提示，不自动打开。

@@ -1,4 +1,4 @@
-# PiBuddy 设置优化方案（审核与实施记录）
+# OmpBuddy 设置优化方案（审核与实施记录）
 
 本文档是 2026-12 设置审计的落地版本：先给出审核结论与范围裁剪，再列出本轮已实施项与后续待办。行为变化同步记录在 `docs/configuration.md`。
 
@@ -8,7 +8,7 @@
 
 | 层 | 位置 | 说明 |
 |---|---|---|
-| PiBuddy 主设置 | `<profile>/settings.json` | 工作区、默认工作区、审批模式、思考强度、服务商、环境变量、旧版 `defaultModel` |
+| OmpBuddy 主设置 | `<profile>/settings.json` | 工作区、默认工作区、审批模式、思考强度、服务商、环境变量、旧版 `defaultModel` |
 | 模型配置 | `<profile>/omp/agent/models.yml` | 由 `providers` 生成，`SettingsStore.save()` 重写 |
 | omp 配置 | `<profile>/omp/agent/config.yml` | 通过 `settings-helper` 走 omp 设置注册表；`modelRoles.default`、`disabledProviders`、`tools.approvalMode` 及全部 omp tab |
 | 内核环境 | `buildKernelEnv` | 宿主环境过滤 + `settings.env` + 隔离变量 |

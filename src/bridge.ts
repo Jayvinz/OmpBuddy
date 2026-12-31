@@ -78,7 +78,7 @@ export interface KernelExitPayload {
   signal: string | null;
 }
 
-export interface PiBuddyApi {
+export interface OmpBuddyApi {
   readonly initialTheme: string;
   appInfo(): Promise<IpcResult<AppInfo>>;
   getSettings(): Promise<IpcResult<Settings>>;
@@ -226,11 +226,11 @@ export interface PiBuddyApi {
 
 declare global {
   interface Window {
-    pibuddy: PiBuddyApi;
+    pibuddy: OmpBuddyApi;
   }
 }
 
-export const api: PiBuddyApi = window.pibuddy;
+export const api: OmpBuddyApi = window.pibuddy;
 
 export async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const result = await promise;

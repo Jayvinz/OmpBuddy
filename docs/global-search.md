@@ -4,7 +4,7 @@
 
 ## 目标
 
-参考 WorkBuddy 5.14.2 左上角搜索的交互与检索逻辑，在 PiBuddy 内提供 `Ctrl/Cmd+K` 全局搜索：
+参考 WorkBuddy 5.14.2 左上角搜索的交互与检索逻辑，在 OmpBuddy 内提供 `Ctrl/Cmd+K` 全局搜索：
 
 - 单窗口 Modal（复刻 WorkBuddy 的 `GlobalSearchModal` 路径，不新开 BrowserWindow）。
 - 分类：全部 / 会话 / 分组 / 文件 / 能力；`全部` 每组最多 3 条，单分类最多 50 条。
@@ -14,7 +14,7 @@
 
 ## 对初始方案的修正
 
-1. **文件与能力分类限定当前工作区**：PiBuddy 的右侧面板与能力视图按当前工作区组织，跨工作区打开文件需要切换会话/工作区，交互复杂且扫描成本高；文件/能力搜索只针对 `currentWorkspace`（会话工作区 / 当前分组工作区）。
+1. **文件与能力分类限定当前工作区**：OmpBuddy 的右侧面板与能力视图按当前工作区组织，跨工作区打开文件需要切换会话/工作区，交互复杂且扫描成本高；文件/能力搜索只针对 `currentWorkspace`（会话工作区 / 当前分组工作区）。
 2. **文件搜索只匹配文件名/相对路径**，不做文件内容检索；遍历复用 `IGNORED_DIR_NAMES` 并额外跳过常见构建/缓存目录，单工作区最多 2000 项。
 3. **分组搜索排除默认工作区**（与侧边栏一致：默认工作区任务平铺，不渲染为分组）；分组结果点击只负责选中并展开分组，不自动新建任务。
 4. **最近访问存储在主进程** `<userData>/search-recent.json`，最多 20 条，原子写；任务结果打开前写入，空关键词时读取。
@@ -31,7 +31,7 @@
 - TaskSearcher：SQLite 标题 `LIKE`（limit 200）+ ripgrep 扫 JSONL 正文（fixed-strings、ignore-case、max-count 50、3s early-stop、5s 缓存）；回读匹配记录、清理 system 标签、二次校验、40/160 窗口摘要；权重 title .35 / content .25 / recency .15 / ownership .10 / frequency .10 / status .05。
 - 最近访问：`recent-visits.json` 最多 30 条，置顶去重、原子写、pin 优先 + 类别多样化；UI 取前 10。
 
-## PiBuddy 实现
+## OmpBuddy 实现
 
 ### 主进程 `electron/search.ts`
 
@@ -103,7 +103,7 @@
 
 ## 已知取舍
 
-- 不新开独立窗口：应用失焦时无系统级全局热键；PiBuddy 单窗口形态下可接受。
+- 不新开独立窗口：应用失焦时无系统级全局热键；OmpBuddy 单窗口形态下可接受。
 - 正文检索为有界流式扫描（200 会话 / 3s / 5s 缓存），历史规模很大时应升级为持久化索引。
 - JSONL 格式归 omp 所有，解析防御式处理；只索引 user/assistant 文本。
 - 文件搜索只覆盖当前工作区文件名/路径；不做全工作区、不做内容检索。

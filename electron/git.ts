@@ -336,7 +336,7 @@ export async function checkoutGitBranch(
     } else if (action.policy === "stash") {
       await runGit(
         repoRoot,
-        ["stash", "push", "--include-untracked", "-m", `PiBuddy stash before switching to ${localName}`],
+        ["stash", "push", "--include-untracked", "-m", `OmpBuddy stash before switching to ${localName}`],
         GIT_CLEANUP_TIMEOUT_MS,
       );
     } else if (action.policy === "discard") {

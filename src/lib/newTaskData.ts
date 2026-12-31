@@ -12,7 +12,7 @@ export interface QuickCategory {
 
 export const DEFAULT_SUGGESTIONS: PromptSuggestion[] = [
   {
-    label: t("PiBuddy 正式接入 omp 内核"),
+    label: t("OmpBuddy 正式接入 omp 内核"),
     prompt:
       t("请介绍一下你当前运行的环境、可用工具与已配置的模型，并用一句话总结你能帮我做什么；如果可以，请顺带读取当前工作区并指出最适合先做的三件事。"),
   },

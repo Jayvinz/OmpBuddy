@@ -433,7 +433,7 @@ async function runCli(
 }
 
 /**
- * Run the native `omp models` CLI in PiBuddy's isolated omp environment. `validate`/`test` write the
+ * Run the native `omp models` CLI in OmpBuddy's isolated omp environment. `validate`/`test` write the
  * candidate models.yml into a throwaway agent dir so the real profile is untouched; `list`/`refresh`
  * use the live profile and its models.db cache.
  */

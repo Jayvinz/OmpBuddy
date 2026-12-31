@@ -15,7 +15,7 @@ const server = await createServer({ configFile: path.join(root, "vite.config.mts
 await server.listen();
 const url = server.resolvedUrls?.local?.[0];
 if (!url) throw new Error("vite dev server did not report a local URL");
-console.log(`[pibuddy] renderer: ${url}`);
+console.log(`[ompbuddy] renderer: ${url}`);
 
 const electronModule = await import("electron");
 const electronPath = electronModule.default ?? electronModule;

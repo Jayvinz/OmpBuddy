@@ -1,4 +1,4 @@
-# PiBuddy 可审阅编辑（ast_edit / conflict://）接入需求文档（P4）
+# OmpBuddy 可审阅编辑（ast_edit / conflict://）接入需求文档（P4）
 
 - 状态：已审核，已合并（`5094e26`，见 `docs/feat-plan.md` P4）
 - 范围：`ast_edit` 工具卡「待接受 / 已应用 / 已拒绝」状态与接受/拒绝操作；`conflict://` 读取结果渲染冲突解决卡（ours/base/theirs + 复制 URI + 已解决状态）；不实现完整 diff 编辑器、不直接改写冲突文件（仍由 omp `write` 工具落盘）
@@ -14,7 +14,7 @@
 
 ## 2. 最小 vendored 补丁
 
-`vendor/oh-my-pi` 新增 RPC 命令 `resolve_pending`（记录到 `PIBUDDY_VENDOR.md`）：
+`vendor/oh-my-pi` 新增 RPC 命令 `resolve_pending`（记录到 `OMPBUDDY_VENDOR.md`）：
 
 - `tools/resolve.ts` 导出 `resolvePendingAction(session, action, reason)`。
 - `rpc-types.ts` 增加请求 `{type:"resolve_pending", action:"apply"|"discard", reason?}` 与响应 `{text, isError}`。

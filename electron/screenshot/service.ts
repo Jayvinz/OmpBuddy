@@ -364,7 +364,7 @@ export class ScreenshotService {
         alwaysOnTop: true,
         hasShadow: false,
         backgroundColor: "#00000000",
-        title: "PiBuddy Screenshot",
+        title: "OmpBuddy Screenshot",
         webPreferences: {
           preload: this.options.preloadPath,
           sandbox: true,

@@ -37,11 +37,11 @@ jobs:
         run: npm run package
       # upload-artifact drops Unix execute bits and symlinks; a tarball preserves them.
       - name: Archive artifact
-        run: tar -czf "PiBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
+        run: tar -czf "OmpBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
       - uses: actions/upload-artifact@v4
         with:
-          name: PiBuddy-linux-${{ runner.arch }}
-          path: PiBuddy-*.tar.gz
+          name: OmpBuddy-linux-${{ runner.arch }}
+          path: OmpBuddy-*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -66,11 +66,11 @@ jobs:
       - name: Package
         run: npm run package
       - name: Archive artifact
-        run: tar -czf "PiBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
+        run: tar -czf "OmpBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
       - uses: actions/upload-artifact@v4
         with:
-          name: PiBuddy-windows-${{ runner.arch }}
-          path: PiBuddy-*.tar.gz
+          name: OmpBuddy-windows-${{ runner.arch }}
+          path: OmpBuddy-*.tar.gz
           if-no-files-found: error
           retention-days: 7
 
@@ -95,10 +95,10 @@ jobs:
       - name: Package
         run: npm run package
       - name: Archive artifact
-        run: tar -czf "PiBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
+        run: tar -czf "OmpBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
       - uses: actions/upload-artifact@v4
         with:
-          name: PiBuddy-macos-${{ runner.arch }}
-          path: PiBuddy-*.tar.gz
+          name: OmpBuddy-macos-${{ runner.arch }}
+          path: OmpBuddy-*.tar.gz
           if-no-files-found: error
           retention-days: 7

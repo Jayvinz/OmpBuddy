@@ -199,7 +199,7 @@ export function DiagnosticsDialog({ onClose }: { onClose: () => void }) {
 
 function buildResourceReport(snapshot: ResourceSnapshot): string {
   const lines = [
-    t("## PiBuddy 资源占用诊断"),
+    t("## OmpBuddy 资源占用诊断"),
     "",
     "```",
     `sampled_at   ${new Date(snapshot.sampledAt).toISOString()}`,
@@ -208,8 +208,8 @@ function buildResourceReport(snapshot: ResourceSnapshot): string {
     `uptime       ${formatUptime(snapshot.uptimeSeconds)}`,
     `cpu_cores    ${snapshot.cpuCount}`,
     `mem_total    ${formatBytes(snapshot.totalMemoryBytes)}`,
-    `mem_pibuddy  ${formatBytes(snapshot.totalRssBytes)}`,
-    `cpu_pibuddy  ${formatCpuPercent(snapshot.totalCpuPercent)}`,
+    `mem_ompbuddy  ${formatBytes(snapshot.totalRssBytes)}`,
+    `cpu_ompbuddy  ${formatCpuPercent(snapshot.totalCpuPercent)}`,
     `processes    ${snapshot.processCount}`,
     "```",
     "",
@@ -276,7 +276,7 @@ export function ResourceMonitorDialog({
   return (
     <DialogShell
       title={t("资源占用")}
-      subtitle={t("实时统计 PiBuddy 各模块的内存与 CPU 占用，仅在本页面打开时采样。")}
+      subtitle={t("实时统计 OmpBuddy 各模块的内存与 CPU 占用，仅在本页面打开时采样。")}
       onClose={onClose}
       wide
       footer={
@@ -390,12 +390,12 @@ export function FeedbackDialog({
         "",
         t("## 环境信息"),
         "",
-        `- PiBuddy: ${appInfo?.version ?? "unknown"}`,
+        `- OmpBuddy: ${appInfo?.version ?? "unknown"}`,
         `- omp: ${appInfo?.ompVersion ?? "unknown"}`,
         `- Electron: ${appInfo?.electronVersion ?? "unknown"}`,
         t("- 平台: {value}", { value: appInfo?.platform ?? "unknown" }),
       ].join("\n");
-      const url = `https://github.com/Jayvinz/PiBuddy/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+      const url = `https://github.com/Jayvinz/OmpBuddy/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
       await unwrap(api.openExternal(url));
       onToast("info", t("已在浏览器打开 GitHub Issue 页面，请继续提交反馈"));
       onClose();

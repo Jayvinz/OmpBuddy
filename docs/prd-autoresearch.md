@@ -1,4 +1,4 @@
-# PiBuddy Autoresearch 指标面板 接入需求文档（P9）
+# OmpBuddy Autoresearch 指标面板 接入需求文档（P9）
 
 - 状态：已审核，已合并（`cb3a3c2`，见 `docs/feat-plan.md` P9）
 - 范围：聊天输入区新增 Autoresearch 实验面板：读取当前项目结果库（SQLite）展示目标/分支/baseline/best/最近运行指标折线与运行记录；提供刷新、停止（`/autoresearch off`）、继续（`/autoresearch`）、清空（`/autoresearch clear --keep-tree`，带确认）；不修改实验工具、不实现运行/记录实验（由模型在会话中调用 `run_experiment`/`log_experiment`），不实现分支隔离/自动提交逻辑
@@ -7,7 +7,7 @@
 - omp 依据：
   - `docs/autoresearch.md`：内置扩展 `createAutoresearchExtension`；`/autoresearch <goal>` 进入、`/autoresearch off` 离开、`/autoresearch clear [--keep-tree|--reset-tree]` 清空；结果库 SQLite（`AutoresearchStorage`）含 `sessions` 与 `runs` 表，`~/.omp/autoresearch/<encoded-project>.db`（或 `OMP_AUTORESEARCH_DB_DIR`）；`METRIC <name>=<value>` 解析；baseline/best 计算排除 flagged；`clear` 默认重置 worktree（`--keep-tree` 保留）
   - `packages/coding-agent/src/autoresearch/storage.ts`：`openAutoresearchStorageIfExists(cwd)`、`getActiveSession()`、`getSessionById()`、`listRuns()`；`SessionRow`/`RunRow` 字段
-  - `packages/coding-agent/src/autoresearch/index.ts`：`/autoresearch` 为 extension command（RPC `prompt` 可执行；通过 `ctx.ui.notify` 反馈 → RPC `extension_ui_request` notify → PiBuddy toast）；`autoresearch-control` session entry 记录 mode（on/off/clear）
+  - `packages/coding-agent/src/autoresearch/index.ts`：`/autoresearch` 为 extension command（RPC `prompt` 可执行；通过 `ctx.ui.notify` 反馈 → RPC `extension_ui_request` notify → OmpBuddy toast）；`autoresearch-control` session entry 记录 mode（on/off/clear）
   - `packages/coding-agent/src/autoresearch/storage.ts` 使用 `bun:sqlite`；Electron main 不能直接 import bun:sqlite，故通过内嵌 bun 运行 helper（同 capabilities-helper 模式）读取
 
 ## 1. 数据桥接

@@ -102,18 +102,18 @@ test("discardTaskDir only removes empty timestamp folders inside the root", asyn
 test("groupWorkspaces excludes the default workspace", () => {
   const { groupWorkspaces } = loadRendererModule("src/lib/workspaces.ts");
   const settings = {
-    defaultWorkspace: "C:\\PiBuddy-debug\\workspaces",
-    workspaces: ["C:/PiBuddy-debug/workspaces", "C:/PiBuddy-debug/workspaces/group"],
+    defaultWorkspace: "C:\\OmpBuddy-debug\\workspaces",
+    workspaces: ["C:/OmpBuddy-debug/workspaces", "C:/OmpBuddy-debug/workspaces/group"],
   };
-  assert.deepEqual(groupWorkspaces(settings), ["C:/PiBuddy-debug/workspaces/group"]);
+  assert.deepEqual(groupWorkspaces(settings), ["C:/OmpBuddy-debug/workspaces/group"]);
   assert.deepEqual(groupWorkspaces(null), []);
 });
 
 test("shouldGenerateTaskDir only applies to the default workspace without worktree", () => {
   const { shouldGenerateTaskDir } = loadRendererModule("src/lib/workspaces.ts");
-  const settings = { defaultWorkspace: "C:\\PiBuddy-debug\\workspaces" };
-  assert.equal(shouldGenerateTaskDir(settings, "C:/PiBuddy-debug/workspaces", false), true);
-  assert.equal(shouldGenerateTaskDir(settings, "C:/PiBuddy-debug/workspaces", true), false);
-  assert.equal(shouldGenerateTaskDir(settings, "C:/PiBuddy-debug/workspaces/group", false), false);
-  assert.equal(shouldGenerateTaskDir(null, "C:/PiBuddy-debug/workspaces", false), false);
+  const settings = { defaultWorkspace: "C:\\OmpBuddy-debug\\workspaces" };
+  assert.equal(shouldGenerateTaskDir(settings, "C:/OmpBuddy-debug/workspaces", false), true);
+  assert.equal(shouldGenerateTaskDir(settings, "C:/OmpBuddy-debug/workspaces", true), false);
+  assert.equal(shouldGenerateTaskDir(settings, "C:/OmpBuddy-debug/workspaces/group", false), false);
+  assert.equal(shouldGenerateTaskDir(null, "C:/OmpBuddy-debug/workspaces", false), false);
 });

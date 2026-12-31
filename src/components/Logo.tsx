@@ -1,29 +1,35 @@
+import { useId } from "react";
+
 interface LogoProps {
   size?: number;
   className?: string;
 }
 
-/** PiBuddy mark: dark disc with a π glyph and green spark (mirrors WorkBuddy's dark avatar disc). */
+/** OmpBuddy app mark from brand/svg/icon.svg: Buddy Green tile with π and two eyes. */
 export function Logo({ size = 28, className }: LogoProps) {
+  const gradientId = `ompbuddy-logo-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 32 32"
+      viewBox="0 0 1024 1024"
       fill="none"
       className={className}
-      aria-label="PiBuddy"
+      aria-label="OmpBuddy"
       role="img"
     >
-      <circle cx="16" cy="16" r="16" fill="var(--wb-logo-bg, #1D2A23)" />
-      <circle cx="16" cy="16" r="15.25" fill="none" stroke="var(--wb-logo-ring, transparent)" strokeWidth="1.5" />
-      <path
-        d="M9.5 11.8H22.5M12.6 11.8V21.4M19.4 11.8V21.4"
-        stroke="var(--wb-logo-fg, #D9F7E6)"
-        strokeWidth="2.1"
-        strokeLinecap="round"
-      />
-      <circle cx="23.2" cy="9.4" r="2.1" fill="var(--wb-logo-spark, #0CBF5B)" />
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#0B7F68" />
+          <stop offset="1" stopColor="#129A62" />
+        </linearGradient>
+      </defs>
+      <rect x="64" y="64" width="896" height="896" rx="224" fill={`url(#${gradientId})`} />
+      <path d="M280 360 H744" stroke="#F7F2E7" strokeWidth="112" strokeLinecap="round" />
+      <path d="M362 360 V720" stroke="#F7F2E7" strokeWidth="112" strokeLinecap="round" />
+      <path d="M662 360 V720" stroke="#F7F2E7" strokeWidth="112" strokeLinecap="round" />
+      <rect x="430" y="454" width="76" height="120" rx="38" fill="#F7F2E7" />
+      <rect x="518" y="454" width="76" height="120" rx="38" fill="#F7F2E7" />
     </svg>
   );
 }

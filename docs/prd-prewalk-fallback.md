@@ -1,4 +1,4 @@
-# PiBuddy Prewalk + 回退链可视化 接入需求文档（P5）
+# OmpBuddy Prewalk + 回退链可视化 接入需求文档（P5）
 
 - 状态：已审核，已合并（`87e259a`，见 `docs/feat-plan.md` P5）
 - 范围：模型角色行展开「备用模型链」编辑（`retry.fallbackChains`）；新增「省钱模式 · Prewalk」卡片（`prewalk.enabled` / `prewalk.from` / `prewalk.into` / `prewalk.auto`）；不实现 `prewalk.autoTarget` / `prewalk.escalateTimeoutMs` 编辑、不实现复杂通配/模型选择器可视化解析

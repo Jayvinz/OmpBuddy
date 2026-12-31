@@ -75,7 +75,7 @@ export function GroupDialog({ mode, initialName, existingNames, busy, onClose, o
         <div className="newgroup-error">{error || "\u00a0"}</div>
         <div className="newgroup-desc">
           {mode === "create"
-            ? t("分组可用于整理你的任务列表，本地会自动创建同名文件夹，让 PiBuddy 参考其中的资料并优先将产物保存到该文件夹内。")
+            ? t("分组可用于整理你的任务列表，本地会自动创建同名文件夹，让 OmpBuddy 参考其中的资料并优先将产物保存到该文件夹内。")
             : t("仅修改显示名称，不会改变实际文件夹路径。")}
         </div>
         <div className="newgroup-actions">

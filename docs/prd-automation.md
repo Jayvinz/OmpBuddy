@@ -1,4 +1,4 @@
-# PiBuddy 自动化（定时任务）功能 需求文档
+# OmpBuddy 自动化（定时任务）功能 需求文档
 
 - 状态：已实现并实机验证（`docs/feat-plan.md` P14）
 - 日期：2026-12-31
@@ -14,7 +14,7 @@
 
 ### 1.1 三家实现对比
 
-| 维度 | WorkBuddy（定时任务/自动化） | OpenCode Desktop（Automations） | Orca（Automations） | PiBuddy 本期取舍 |
+| 维度 | WorkBuddy（定时任务/自动化） | OpenCode Desktop（Automations） | Orca（Automations） | OmpBuddy 本期取舍 |
 |---|---|---|---|---|
 | 入口 | 左侧导航「定时任务」；两个标签页：定时任务 / 运行记录 | 侧边栏、标题栏、Home 的 Automations 视图；按 Active / Paused / Done 分组 | 桌面 Automations 页面（跨主机表格 + 详情 + Runs）；CLI `orca automations *` | 侧边栏「自动化」入口 → 全宽 `AutomationsView`（列表 + 运行记录） |
 | 任务模型 | 名称、提示词、模型/专家/技能/连接器、工作空间、权限（默认/完全访问）、重复规则、时间、有效期、推送 | `Automation.Info`：id、name、projectID、sessionID、directory、trigger、tz、action、status、nextDueAt、runCount、lastRunAt、lastOutcome、lastOutput、timeout、state | `Automation`：name、prompt、precheck、agentId、workspaceMode（existing/new_per_run）、workspaceId、reuseSession、timezone、rrule、dtstart、enabled、nextRunAt、lastRunAt、missedRunPolicy、missedRunGraceMinutes 等 | 名称、动作（prompt/shell）、工作区、调度（once/interval/cron）+ 时区、预检、有效期、错过宽限、状态 active/paused/done、nextRunAt/lastRunAt/lastOutcome、reuse 会话 id |
@@ -26,7 +26,7 @@
 | 重复/并发 | 运行中不能再次触发；暂停不打断当前运行；编辑对下一轮生效 | 每个自动化只占自己一个槽位；Run now 不消耗槽位；暂停不中断在飞运行 | 每自动化 lane；同刻到期按 list 顺序；重复槽位折叠（occurrenceCount）或排队 | 每自动化同时最多 1 个 run，重复到期记 `skipped`（上一次运行尚未结束）；全局 FIFO 串行 |
 | 重试 | 模型排队失败自动重新排队，多次失败才标记失败 | 失败退避，不在每次 tick 重试 | 启动失败退避 2m/5m/15m/30m，最多 5 次尝试 | 不自动重试；失败记录可见，用户可「立即运行」/运行记录里「再次运行」 |
 | 超时 | 有最大执行时长与系统并发控制 | `timeout`（仅 code/shell 可设） | precheck 默认 60s 超时 | run 固定 30 分钟超时（prompt：abort + 释放内核；shell：杀进程树 → failed）；预检超时默认 60s 可配 |
-| 权限/审批 | 任务级「默认权限 / 完全访问权限」；默认权限会停在等待确认；推荐完全访问 | shell/code 创建时一次性授权（`unattended:true`），运行不再问；prompt 走会话权限 | agent 自身审批；run 记录 `waitingOn: permission/question`、`skipped_needs_interactive_auth` | 继承 PiBuddy 全局审批模式（`--approval-mode`）；运行中收到 `extension_ui_request` 进入 `waiting` 并在自动化页展示审批卡；不自动批准任何工具 |
+| 权限/审批 | 任务级「默认权限 / 完全访问权限」；默认权限会停在等待确认；推荐完全访问 | shell/code 创建时一次性授权（`unattended:true`），运行不再问；prompt 走会话权限 | agent 自身审批；run 记录 `waitingOn: permission/question`、`skipped_needs_interactive_auth` | 继承 OmpBuddy 全局审批模式（`--approval-mode`）；运行中收到 `extension_ui_request` 进入 `waiting` 并在自动化页展示审批卡；不自动批准任何工具 |
 | 运行记录 | 运行记录页（名称/状态/时间/耗时/类型），可按状态/类型/任务筛选；失败原因与建议；可归档/删除 | 详情页 run 历史、lastOutput、lastOutcome（fired/late/skipped/disabled/failed/expired）、runCount | `AutomationRun`：状态机（pending/dispatching/dispatched/completed/skipped_precheck/skipped_missed/skipped_unavailable/skipped_needs_interactive_auth/dispatch_failed）、trigger（scheduled/manual/event）、usage、output 快照、错误码、保留上限 100/自动化（skip 最多 10 条） | `AutomationRun`：pending/running/waiting/completed/failed/skipped/aborted；trigger scheduled/manual；错误、输出（≤4000 字符）、token 用量、预检结果、会话引用；保留 100/自动化（活跃 run 不淘汰）；任务页 + 全局「运行记录」页（搜索/筛选） |
 | 结果查看 | 任务运行页 = 会话，可继续追问；运行中输入禁用 | 列表显示下次运行、目标会话；Run now 立即触发 | Runs 详情、输出、Rerun（保留原 scheduledFor 语义） | 运行记录可展开输出、打开对应会话（切到 ChatView 继续追问）；「立即运行」不改变计划 |
 | 通知 | 桌面通知（产物）、App 推送、企业微信推送 | 桌面 UI 状态 | 桌面通知/Inbox | 系统通知（窗口未聚焦时：完成/失败/等待确认）+ 应用内 toast + 侧边栏等待徽标 |
@@ -83,7 +83,7 @@
 | UI 响应 | `{ type: "extension_ui_response", id, value\|confirmed\|cancelled\|answers\|data }` | 通过 `OmpKernel.respondUi()` 发送 |
 | 命令输出 | `{ type: "command_output", text }` | 斜杠命令/扩展命令的文本输出 |
 
-**重要发现**：omp 自带 `/schedule`（`packages/coding-agent/src/session/scheduled-prompts.ts`，持久化在会话文件 `scheduled_prompts` 自定义条目）但**仅 interactive-mode 启动调度器**（`interactive-mode.ts#runScheduledPrompts`）；RPC 模式下 `AgentSession.scheduledPrompts` 明确为「inert until a host calls start()」，且 `/schedule` 只有 TUI handler（`slash-commands/builtin-session.ts#handleScheduleTui`）。因此 PiBuddy 不能复用 `/schedule`，必须由主进程自行调度（与 WorkBuddy/OpenCode/Orca 的本地调度器一致）。
+**重要发现**：omp 自带 `/schedule`（`packages/coding-agent/src/session/scheduled-prompts.ts`，持久化在会话文件 `scheduled_prompts` 自定义条目）但**仅 interactive-mode 启动调度器**（`interactive-mode.ts#runScheduledPrompts`）；RPC 模式下 `AgentSession.scheduledPrompts` 明确为「inert until a host calls start()」，且 `/schedule` 只有 TUI handler（`slash-commands/builtin-session.ts#handleScheduleTui`）。因此 OmpBuddy 不能复用 `/schedule`，必须由主进程自行调度（与 WorkBuddy/OpenCode/Orca 的本地调度器一致）。
 
 ### 2.3 审批模式与无人值守
 
@@ -93,14 +93,14 @@
 |---|---|---|
 | `always-ask` | read | write、exec |
 | `always-ask-cached` | 已授权读/文件 | 其余 read、write、exec |
-| `write`（PiBuddy 默认） | read、write | exec（bash、eval、browser、task、MCP 等） |
+| `write`（OmpBuddy 默认） | read、write | exec（bash、eval、browser、task、MCP 等） |
 | `yolo` | read、write、exec | 无 |
 
 RPC 模式下确认请求就是 `extension_ui_request`（`method: "select"` + `approval: true`），无人应答时会一直挂起。自动化无人值守运行时必须显式处理：展示审批请求等待用户点击，或在超时后中止并记失败。
 
 ### 2.4 应用生命周期
 
-`electron/main.ts`：`window-all-closed` 在 Windows 上执行 `killAllKernelsSync()` 后 `app.quit()`；`before-quit` 同样清理。**自动化只在 PiBuddy 运行期间触发**；关机/退出期间错过的计划由「错过宽限 + 启动补偿」处理（与 WorkBuddy 本地任务、Orca 桌面端一致）。
+`electron/main.ts`：`window-all-closed` 在 Windows 上执行 `killAllKernelsSync()` 后 `app.quit()`；`before-quit` 同样清理。**自动化只在 OmpBuddy 运行期间触发**；关机/退出期间错过的计划由「错过宽限 + 启动补偿」处理（与 WorkBuddy 本地任务、Orca 桌面端一致）。
 
 ---
 
@@ -344,7 +344,7 @@ export interface AutomationRun {
 
 ### 5.3 与交互内核/会话的关系
 
-- 自动化会话是普通 omp 会话，位于 `<agentDir>/sessions/` 下，运行完成后出现在 PiBuddy 会话列表（`listSessions` 扫描），可正常打开、继续追问、删除。
+- 自动化会话是普通 omp 会话，位于 `<agentDir>/sessions/` 下，运行完成后出现在 OmpBuddy 会话列表（`listSessions` 扫描），可正常打开、继续追问、删除。
 - 复用会话模式：同一自动化跨运行复用同一 omp 会话（`automation.sessionId` 持久化；会话文件被删时下一次运行以同一 id 新建）；不与其他自动化共享会话。
 - 自动化内核在 run 结束时 `dispose` 释放会话租约；运行期间用户若在 ChatView 打开同一会话，交互内核 `switch_session` 可能因租约失败——UI 会显示现有错误提示，用户可在运行结束后再打开（运行记录卡片标注「运行中」）。
 - 渲染层 `pibuddy:frame` 不接收自动化内核的任何帧，`kernelState`/`pendingUi`/活跃 turn 状态不受影响。

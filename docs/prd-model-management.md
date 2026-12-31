@@ -1,7 +1,7 @@
-# PiBuddy 自定义模型配置与管理 PRD
+# OmpBuddy 自定义模型配置与管理 PRD
 
 - 状态：草稿（待评审）
-- 范围：PiBuddy 桌面端模型配置 GUI（服务商/模型/默认模型/登录/刷新/导入导出/诊断）
+- 范围：OmpBuddy 桌面端模型配置 GUI（服务商/模型/默认模型/登录/刷新/导入导出/诊断）
 - 设计原则：**以 omp 原生实现为唯一真源，GUI 只做壳与编辑器**；对齐 vendored omp 19.8.16
 - 参考：omp 原生模型管理（基线，必须一致）、WorkBuddy 模型管理、CC Switch（交互参照）
 - 关联代码：`electron/store.ts`、`electron/main.ts`、`electron/omp/settings.ts`、`electron/omp/kernel.ts`、`src/components/SettingsModal.tsx`、`src/components/OmpSettingsPanel.tsx`、`src/components/ModelPicker.tsx`、`src/App.tsx`、`src/types.ts`、`src/bridge.ts`、`electron/preload.ts`、`docs/configuration.md`
@@ -20,7 +20,7 @@
 
 ## 1. 背景与现状
 
-PiBuddy 已能把 `settings.json.providers[]` 渲染成 `<profile>/omp/agent/models.yml`，内嵌 omp 内核据此加载模型；`App.tsx` 的 `ModelPicker` 已调用 RPC `get_model_picker` / `set_model`。但 GUI 只暴露了 `models.yml` 的一个子集，且绕开了 omp 的多项原生管理能力，还自造了一些原生不存在的概念。
+OmpBuddy 已能把 `settings.json.providers[]` 渲染成 `<profile>/omp/agent/models.yml`，内嵌 omp 内核据此加载模型；`App.tsx` 的 `ModelPicker` 已调用 RPC `get_model_picker` / `set_model`。但 GUI 只暴露了 `models.yml` 的一个子集，且绕开了 omp 的多项原生管理能力，还自造了一些原生不存在的概念。
 
 ### 1.1 现状（代码证据）
 
@@ -95,7 +95,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 
 ## 3. 竞品参考与取舍
 
-| 能力 | WorkBuddy | CC Switch | omp 原生 | PiBuddy 采纳 |
+| 能力 | WorkBuddy | CC Switch | omp 原生 | OmpBuddy 采纳 |
 |---|---|---|---|---|
 | 服务商接入 | 模板 + 表单 | 大量 CLI 预设 | 内置 catalog（env/OAuth）+ `models.yml` 自定义/覆盖 + 自动发现 | 内置服务商直接走原生 env/OAuth，**不做模板**；自定义只保留少量网关模板（P2 可删） |
 | 模型列表 | 表单添加 | 卡片列出 | `models` 手写 + `discovery` + catalog | 表格 + discovery 双模式，模型列表来自 `omp models --json` |
@@ -157,7 +157,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 │ ○ Gemini      未登录            │  ☑ 推理  模型 ID            名称        上下文…   │
 │                               │  ☑      deepseek-chat     DeepSeek Chat 128K   │
 ├───────────────────────────────┴───────────────────────────────────────────────┤
-│ 保存后写入 <agentDir>/models.yml；仅对 PiBuddy 内嵌内核生效。       [取消] [保存]   │
+│ 保存后写入 <agentDir>/models.yml；仅对 OmpBuddy 内嵌内核生效。       [取消] [保存]   │
 └───────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -169,7 +169,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 
 ### F1 服务商列表（P0）
 
-- **自定义服务商**（可编辑，来自 `settings.providers[]`）：名称（`name || id`，`name` 仅 PiBuddy 展示用，不写 models.yml）、`id`、启用状态（读 `config.yml.disabledProviders`）、是否默认角色来源（`modelRoles.default` 前缀匹配）、最近测试/告警徽标、discovery 标记。
+- **自定义服务商**（可编辑，来自 `settings.providers[]`）：名称（`name || id`，`name` 仅 OmpBuddy 展示用，不写 models.yml）、`id`、启用状态（读 `config.yml.disabledProviders`）、是否默认角色来源（`modelRoles.default` 前缀匹配）、最近测试/告警徽标、discovery 标记。
 - **内置服务商（omp）**（只读）：
   - OAuth 可登录列表来自 RPC `get_login_providers`（`id/name/available/loggedIn`），已登录显示「已登录」并提供退出（`get_logout_accounts`/`logout`，P1）；
   - 其他内置 provider 来自 `omp models --json` 的 provider 分组 + `config.yml.disabledProviders`；未出现在可用模型里的内置 provider 不强行罗列（原生 CLI 不提供 exhaustive 列表，见风险 1）；
@@ -229,7 +229,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 **自定义服务商凭据**（映射原生 `apiKey`/`auth`，**无新增字段**）：
 - 表单三选一，最终只写原生字段：
   - **直接填写 Key**：`apiKey: "<key>"`。
-  - **引用环境变量**：输入变量名（如 `DEEPSEEK_API_KEY`），`models.yml` 写 `apiKey: "DEEPSEEK_API_KEY"`（变量名字面量；omp `resolveConfigValue` 运行时按整串精确匹配进程环境解析）。校验变量名格式 `^[A-Za-z_][A-Za-z0-9_]*$` 且非 PiBuddy 保留键。
+  - **引用环境变量**：输入变量名（如 `DEEPSEEK_API_KEY`），`models.yml` 写 `apiKey: "DEEPSEEK_API_KEY"`（变量名字面量；omp `resolveConfigValue` 运行时按整串精确匹配进程环境解析）。校验变量名格式 `^[A-Za-z_][A-Za-z0-9_]*$` 且非 OmpBuddy 保留键。
   - **无需认证**：`auth: "none"`，不写 `apiKey`（本地模型）。
 - UI 根据值推断显示模式（`auth=none` → 无需认证；`apiKey` 以 `!` 开头 → 命令；匹配变量名格式 → 环境变量引用；否则直接填写），并在「环境变量引用」旁提示「若系统中存在同名环境变量（包括 `settings.env`），omp 会优先按环境变量解析」。不引入 `apiKeyEnv` 字段。
 - 脱敏：默认 `••••` + 末 4 位；「显示」10 秒后自动隐藏；复制明文到剪贴板并 toast。
@@ -249,7 +249,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 - **真源切换**：默认模型 = `config.yml` 的 `modelRoles.default`（原生 `DEFAULT_MODEL_ROLE`）。GUI 顶部默认模型下拉读写该键（`pibuddy:omp-settings:apply`，change key `modelRoles`）；值格式 `provider/model`（可用 `provider/*` 等原生 selector，但 UI 只提供具体模型选择）。
 - **移除双真源**：
   - 启动迁移：若 `settings.json.defaultModel` 非空且 `config.yml.modelRoles.default` 为空 → 一次性写入 `modelRoles.default`（走 settings-helper），之后忽略/删除 `settings.defaultModel`。
-  - 内核启动参数去掉 `--model`（`electron/omp/kernel.ts`），由 omp 自己解析默认角色与 `modelPreset`；PiBuddy 仅通过 RPC `get_state`/`get_available_models` 获取当前会话模型。
+  - 内核启动参数去掉 `--model`（`electron/omp/kernel.ts`），由 omp 自己解析默认角色与 `modelPreset`；OmpBuddy 仅通过 RPC `get_state`/`get_available_models` 获取当前会话模型。
   - `App.tsx` 中所有 `settings.defaultModel` 引用改为读取/写入 `modelRoles.default`（经 settings snapshot 或 `omp-settings:list`）；`ModelPicker` 的「设为默认」写 `modelRoles.default`，切换当前会话仍用 RPC `set_model`。
 - 下拉数据源：内核就绪优先 `get_model_picker`（与输入框一致，已应用 `disabledProviders`/`enabledModels`/角色解析）；内核未就绪用 `omp models --json`（含未启用凭据的 provider 时标注「未配置凭据」）。
 - 修改 `modelRoles.default` 不需要重启内核（omp 设置 watcher 重载；新建任务生效；当前会话通过 `set_model` 即时切换）。若当前会话有运行中任务，切换当前会话模型前确认「将影响当前任务」。
@@ -288,7 +288,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 - 导出 JSON（P0）：`{ version: 1, exportedAt, providers: [...] }`，默认脱敏（`apiKey` 置空/`[REDACTED]`、headers 值、`compat.extraBody`、模型 `extra` 中疑似密钥）；勾选「包含密钥」二次确认。
 - 导入 JSON（P0）：解析 → 预览（新增/冲突/覆盖内置）→ 冲突策略「跳过/覆盖/重命名」→ 走 F7 保存管线（含原生 validate）。
 - 导入 `models.yml`（P1）：原生 schema 解析（主进程用 YAML 解析后交给 omp validate 校验；无法结构化的字段进 `extra` 保留，`providerIcons`/`fallbackImageCountBudget` 作为 settings 顶层可选字段保留），预览保留/忽略项。
-- 凭据迁移（P2）：明确使用原生 `omp auth export/import`（含 OAuth refresh token 明文，需二次确认），PiBuddy 不自行实现凭据文件格式。
+- 凭据迁移（P2）：明确使用原生 `omp auth export/import`（含 OAuth refresh token 明文，需二次确认），OmpBuddy 不自行实现凭据文件格式。
 - 导入 CC Switch（P2 可选）：只提取 OpenAI/Anthropic 兼容 baseUrl+key，不承诺兼容。
 
 ### F10 高级选项与原生策略入口（P1）
@@ -296,7 +296,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 - 高级折叠：`headers`（键值对）、`compat` / `modelOverrides`（JSON，语法校验后透传）、`type`、`discovery` 选项、`extra`（其余原生 ProviderConfig 字段 JSON 透传）、模型级 `cost`/`compat`/`kind`/`imageCountBudget`。
 - 原生策略摘要与跳转（只读摘要 + 打开 omp 设置对应分组/键）：
   - `enabledModels`（白名单，空 = 全部）、`disabledProviders`（模型页已直接控制启停）、`modelRoles`（含 `default` 与其它角色）、`modelPresets`/`modelPreset`、`modelRoleStorage`、`modelProviderOrder`、`models.offline` 等。
-- 不在 PiBuddy 内重画这些键的专用编辑器，避免与 omp 设置注册表漂移。
+- 不在 OmpBuddy 内重画这些键的专用编辑器，避免与 omp 设置注册表漂移。
 
 ---
 
@@ -309,7 +309,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 | 字段 | 类型 | 说明 |
 |---|---|---|
 | `id` | string | `providers` 映射键；`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`；可与内置同 id（覆盖） |
-| `name` | string? | **仅 PiBuddy 展示**，不写 `models.yml`（原生 schema 无 `name`） |
+| `name` | string? | **仅 OmpBuddy 展示**，不写 `models.yml`（原生 schema 无 `name`） |
 | `api` | string? | 原生 `api`；默认 `openai-completions` |
 | `type` | string? | 原生 endpoint `type` |
 | `baseUrl` | string? | 原生 `baseUrl` |
@@ -356,7 +356,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 | `pibuddy:omp-models:run`（新增） | `{ mode: "list" \| "refresh" \| "validate" \| "test"; providers?: CustomProvider[]; targetProvider?: string; timeoutMs?: number }` | 见下 | 主进程 spawn 原生 CLI（`bun <omp-cli> models ...`），env 用 `buildKernelEnv`（`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` 指向真实或临时目录） |
 | `pibuddy:omp-settings:list` / `apply`（现有） | 现有结构 | 现有结构 | 写 `modelRoles`（默认模型）、`disabledProviders`、`enabledModels` 等 |
 | `pibuddy:kernel:command`（现有） | 现有 RPC 命令 | 现有 | `get_model_picker`、`get_available_models`、`set_model`、`get_login_providers`、`login`、`get_logout_accounts`、`logout` 直接透传；`extension_ui_request` 复用现有通道 |
-| `pibuddy:settings:save`（复用） | `Partial<PiBuddySettings>`（`providers`/`env`） | 现有 `Settings`（失败走 `fail`；回滚后返回错误文案） | 扩展 F7 预检/备份/回滚；**返回结构不变**，避免破坏现有调用方 |
+| `pibuddy:settings:save`（复用） | `Partial<OmpBuddySettings>`（`providers`/`env`） | 现有 `Settings`（失败走 `fail`；回滚后返回错误文案） | 扩展 F7 预检/备份/回滚；**返回结构不变**，避免破坏现有调用方 |
 | `pibuddy:models:export` / `import`（P1） | `{ filePath, includeSecrets?, format? }` / `{ filePath, format }` | `{ filePath }` / `{ providers, warnings, preserved }` | 导入后仍走 `settings:save` 原生校验 |
 
 `pibuddy:omp-models:run` 返回结构：

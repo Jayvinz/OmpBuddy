@@ -253,11 +253,11 @@ export function TitleBar({
       id: "about",
       label: t("关于(&&A)"),
       items: [
-        { id: "about", label: t("关于 PiBuddy"), action: onOpenAbout },
+        { id: "about", label: t("关于 OmpBuddy"), action: onOpenAbout },
         { id: "app-separator", label: "", divider: true },
         {
           id: "quit",
-          label: t("退出 PiBuddy"),
+          label: t("退出 OmpBuddy"),
           accelerator: IS_MAC ? `${MODIFIER_SYMBOL}Q` : "Alt+F4",
           action: () => void api.windowControl("quit"),
         },
@@ -573,7 +573,7 @@ export function TitleBar({
               ref={panelRef}
               onKeyDown={handlePanelKeyDown}
             >
-              <div className="titlebar-menu-heading">PiBuddy</div>
+              <div className="titlebar-menu-heading">OmpBuddy</div>
               {menus.map((menu, menuIndex) => {
                 const open = !menu.action && openSubmenu === menu.id;
                 return (

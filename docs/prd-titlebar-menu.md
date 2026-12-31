@@ -1,7 +1,7 @@
-# PiBuddy 左上角文字菜单收进菜单图标 需求方案
+# OmpBuddy 左上角文字菜单收进菜单图标 需求方案
 
 - 状态：已审核，已实施并实机验证
-- 范围：标题栏左上角（`TitleBar`）的 4 个文字菜单（编辑/窗口/帮助/关于）收进一个菜单图标（汉堡图标）；参考 opencode 左上角：图标位于最左，点击弹出带品牌标题（PiBuddy）与 4 个一级菜单项（带右箭头）的菜单面板，悬停/点击/键盘展开二级子菜单；保留现有左上角图标入口（侧边栏开关、搜索、筛选；侧边栏隐藏时的展开侧边栏、新建任务）与侧边栏品牌区不动
+- 范围：标题栏左上角（`TitleBar`）的 4 个文字菜单（编辑/窗口/帮助/关于）收进一个菜单图标（汉堡图标）；参考 opencode 左上角：图标位于最左，点击弹出带品牌标题（OmpBuddy）与 4 个一级菜单项（带右箭头）的菜单面板，悬停/点击/键盘展开二级子菜单；保留现有左上角图标入口（侧边栏开关、搜索、筛选；侧边栏隐藏时的展开侧边栏、新建任务）与侧边栏品牌区不动
 - 对齐：`src/components/TitleBar.tsx` 现有菜单定义/编辑命令/焦点捕获/快捷键语义；不改 Electron、IPC、omp 内核、Sidebar、设置、筛选弹层与全局搜索
 - 关联代码：`src/components/TitleBar.tsx`、`src/styles/app.css`、`docs/prd-titlebar-menu.md`
 
@@ -11,7 +11,7 @@
 
 目标：
 
-1. 标题栏最左新增菜单图标按钮（`Menu` 图标，样式同现有 `.titlebar-icon-btn`），点击弹出单列菜单面板：顶部品牌标题 `PiBuddy`（对应 opencode 截图的 `OpenCode` 标题），下方 4 个一级菜单项（编辑 / 窗口 / 帮助 / 关于），每项右侧 `ChevronRight` 箭头。
+1. 标题栏最左新增菜单图标按钮（`Menu` 图标，样式同现有 `.titlebar-icon-btn`），点击弹出单列菜单面板：顶部品牌标题 `OmpBuddy`（对应 opencode 截图的 `OpenCode` 标题），下方 4 个一级菜单项（编辑 / 窗口 / 帮助 / 关于），每项右侧 `ChevronRight` 箭头。
 2. 一级菜单项悬停/点击/键盘展开右侧子菜单，子菜单内容与现有 4 个菜单完全一致（编辑命令、关闭窗口、帮助项、关于/退出、分隔线、快捷键提示、Alt 助记符下划线）。
 3. 保留现有左上角图标入口与全部行为：侧边栏开关、搜索（Ctrl+K）、筛选弹层（状态/时间/重置）；侧边栏隐藏时的展开侧边栏与新建任务。
 4. 保留现有键盘与焦点语义：Alt+E/W/H/A 打开对应子菜单、F10 聚焦菜单按钮、子菜单内上下/Home/End/Enter/Space/字母助记符/Escape、点击外部关闭、编辑命令前捕获焦点并在执行前恢复（保持输入框选区/undo 等行为）。
@@ -42,7 +42,7 @@
 - `.titlebar-left` 最左新增 `.titlebar-menu-wrap`（`position: relative; height: 100%; display: flex; align-items: center`），内含：
   - 菜单按钮 `.titlebar-icon-btn`（`Menu size={16}`，`title="菜单"`、`aria-label="菜单"`、`aria-haspopup="menu"`、`aria-expanded={menuOpen}`，打开时 `is-active`）。
   - 面板 `.titlebar-menu-panel`（`role="menu"`、`tabIndex={-1}`，绝对定位在按钮下方 `top: 27px; left: 0`，宽 200px）：
-    - 标题 `.titlebar-menu-heading`：`PiBuddy`（只读，样式同 opencode 的 `OpenCode` 灰字）。
+    - 标题 `.titlebar-menu-heading`：`OmpBuddy`（只读，样式同 opencode 的 `OpenCode` 灰字）。
     - 4 个一级项 `.titlebar-menu-row`（`role="menuitem"`、`aria-haspopup="menu"`、`aria-expanded`，左侧 `formatMenuLabel(menu.label)`，右侧 `ChevronRight size={14}`）。
     - 当前展开的一级项下方渲染 `.titlebar-dropdown`（复用现有子菜单样式与 `titlebar-dropdown-item` 等类名；相对面板定位到右侧：`top: -1px; left: calc(100% + 6px)`）。
 - 菜单按钮之后保留现有图标入口不变（顺序：菜单、侧边栏开关、搜索、筛选；侧边栏隐藏时：菜单、展开侧边栏、新建任务）。
@@ -94,7 +94,7 @@
 ## 5. 验收标准
 
 1. 标题栏左上角最左为菜单图标按钮；原 4 个文字菜单按钮消失；原图标入口（侧边栏/搜索/筛选；隐藏时展开侧边栏/新建任务）位置与行为不变。
-2. 点击菜单图标弹出面板：标题 `PiBuddy` + 编辑/窗口/帮助/关于 4 行，每行右侧有箭头；悬停或点击任一行在右侧展开对应子菜单，内容与改造前一致（含快捷键提示与分隔线）。
+2. 点击菜单图标弹出面板：标题 `OmpBuddy` + 编辑/窗口/帮助/关于 4 行，每行右侧有箭头；悬停或点击任一行在右侧展开对应子菜单，内容与改造前一致（含快捷键提示与分隔线）。
 3. 编辑子菜单项触发原动作（如复制/粘贴/撤销经 `api.editCommand`，关闭窗口/打开日志/设置/关于/退出等）；点击后菜单关闭。
 4. 键盘：Alt+E 直接展开编辑子菜单；F10 聚焦菜单按钮；面板/子菜单方向键、Enter、Escape、ArrowLeft/ArrowRight、字母助记符行为符合 §3.3；编辑命令前焦点与选区恢复。
 5. 点击外部/Escape 关闭面板与子菜单；筛选弹层与菜单互斥；无控制台错误。
@@ -105,7 +105,7 @@
 - 静态：`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod`。
 - 实机（隔离 `PB_HOME` + `--remote-debugging-port` + CDP）：
   1. 初始截图确认最左菜单图标 + 原图标入口；
-  2. 点击菜单图标 → 面板出现（PiBuddy + 4 行 + 箭头）；
+  2. 点击菜单图标 → 面板出现（OmpBuddy + 4 行 + 箭头）；
   3. 悬停/点击「编辑」→ 子菜单出现（撤销/重做/剪切/复制/粘贴/全选 + 快捷键）；点击「复制」无错误；
   4. 切换「帮助」「关于」子菜单；点击「设置」打开设置弹窗（或「诊断工具」打开对话框）后关闭；
   5. 键盘：Alt+E 展开编辑子菜单、Escape 关闭；F10 聚焦菜单按钮、Enter 打开面板、ArrowDown/ArrowRight/ArrowLeft/Enter 导航；Alt 显示助记符下划线；
@@ -125,7 +125,7 @@
 |---|---|---|
 | 「左上角图片入口」理解 | 现状左上角无图片元素；保留对象为现有图标入口（侧边栏/搜索/筛选等）与侧边栏品牌区 | 方案明确不动 Sidebar 与图标入口 |
 | 菜单位置 | opencode 为最左菜单图标 + 侧边栏图标 | 菜单图标置于 `.titlebar-left` 最左，原图标入口顺序不变 |
-| 一级菜单展示 | opencode 一级项带右箭头子菜单；PiBuddy 现有 4 组菜单含多项，适合子菜单结构 | 一级行显示 `编辑(E)` 等现有标签 + `ChevronRight`，右侧展开子菜单 |
+| 一级菜单展示 | opencode 一级项带右箭头子菜单；OmpBuddy 现有 4 组菜单含多项，适合子菜单结构 | 一级行显示 `编辑(E)` 等现有标签 + `ChevronRight`，右侧展开子菜单 |
 | 键盘可达性 | 现有 Alt/F10/方向键/助记符行为需保留 | §3.3 补齐面板/子菜单两级按键表；`MENU_MNEMONICS`、`mnemonicOf` 保留 |
 | 样式复用 | 现有 `.titlebar-dropdown*` 项样式可复用 | 子菜单继续用 `.titlebar-dropdown` 及子项类，仅改定位；删除 `.titlebar-menus` 系列 |
 | 范围控制 | 不改 App/Sidebar/IPC/omp | 仅改 `TitleBar.tsx`、`app.css`、PRD |
@@ -135,7 +135,7 @@
 - 实施：`src/components/TitleBar.tsx`（单菜单面板 + 子菜单两级键盘导航 + 焦点捕获/恢复保留）、`src/styles/app.css`（新增面板/一级项样式，复用 `.titlebar-dropdown*` 子菜单样式并改为面板右侧定位，删除 `.titlebar-menus` 系列）。
 - 实测（隔离 `PB_HOME` + `--remote-debugging-port=9224` + CDP 真实鼠标/键盘事件，29 项断言全部通过）：
   1. 初始左上角：菜单图标在最左，原图标入口（收起侧边栏/搜索/筛选）不变，原 4 个文字菜单按钮已移除；
-  2. 点击菜单图标：面板出现（标题 `PiBuddy` + 编辑/窗口/帮助/关于 4 行 + 右箭头），鼠标打开时不预高亮首行；
+  2. 点击菜单图标：面板出现（标题 `OmpBuddy` + 编辑/窗口/帮助/关于 4 行 + 右箭头），鼠标打开时不预高亮首行；
   3. 悬停/点击一级项：右侧子菜单展开并随悬停切换（编辑 6 项含快捷键、帮助 6 项、关于 2 项、窗口 1 项）；点击「设置」打开设置弹窗且面板关闭；
   4. 键盘：Alt+E 直接展开编辑子菜单；F10 聚焦菜单图标；Enter 打开面板、ArrowDown/ArrowUp 移动、ArrowRight/Enter 展开子菜单、ArrowLeft 回到面板、Escape 关闭；字母助记符与 Alt 下划线规则保留；
   5. 点击外部关闭；筛选弹层与菜单互斥；收起侧边栏后菜单图标仍在且展开侧边栏/新建任务入口不变；点击菜单图标再次切换关闭；

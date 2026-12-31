@@ -494,7 +494,6 @@
   --wb-terminal-fg: #dce8f4;
   --wb-terminal-cursor: #dce8f4;
   --wb-terminal-selection: #1b4b63;
-  --wb-logo-ring: rgba(230, 241, 252, 0.35);
 
   --wb-skin-sidebar-art: radial-gradient(2px 2px at 18% 12%, rgba(170, 225, 255, 0.5), transparent 60%),
     radial-gradient(1.5px 1.5px at 72% 22%, rgba(240, 220, 160, 0.45), transparent 60%),

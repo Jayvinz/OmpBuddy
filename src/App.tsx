@@ -3181,7 +3181,7 @@ export default function App() {
         const response = await cmd(ws, {
           type: "resolve_pending",
           action,
-          reason: action === "apply" ? "Accepted in PiBuddy" : "Rejected in PiBuddy",
+          reason: action === "apply" ? "Accepted in OmpBuddy" : "Rejected in OmpBuddy",
         });
         if (seq !== switchSeqRef.current) return;
         const text = isRecord(response) && typeof response.text === "string" ? response.text : "";

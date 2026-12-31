@@ -1,4 +1,4 @@
-# PiBuddy 扩展 / Marketplace 中心 接入需求文档（P7）
+# OmpBuddy 扩展 / Marketplace 中心 接入需求文档（P7）
 
 - 状态：已审核，已合并（`2708a16`，见 `docs/feat-plan.md` P7）
 - 范围：能力中心新增「扩展」tab：已安装插件列表、启用/禁用、卸载；市场添加/更新/移除；市场插件浏览/搜索/安装（user/project scope）；扩展命令提示；不实现插件 features/config 编辑、不实现交互式 marketplace TUI

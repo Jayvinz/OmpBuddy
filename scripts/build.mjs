@@ -10,7 +10,8 @@ export function writeBundleMetadata(variant) {
   const outDir = path.join(root, "out", variant);
   fs.mkdirSync(outDir, { recursive: true });
   const bundlePkg = {
-    name: "pibuddy",
+    name: pkg.name,
+    productName: pkg.productName ?? "OmpBuddy",
     version: pkg.version,
     description: pkg.description,
     main: "electron/main.js",

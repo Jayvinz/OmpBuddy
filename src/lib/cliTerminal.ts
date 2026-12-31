@@ -16,7 +16,7 @@ export const CLI_TERMINAL_FAST_SCROLL_SENSITIVITY = 5;
 export const CLI_TERMINAL_SHIFT_ENTER = "\x1b[13;2u";
 /**
  * omp binds newline to shift+enter/ctrl+j only; CSI-u ctrl+enter (`\x1b[13;5u`) submits.
- * PiBuddy maps Ctrl+Enter to the shift+enter sequence so it inserts a newline instead of submitting.
+ * OmpBuddy maps Ctrl+Enter to the shift+enter sequence so it inserts a newline instead of submitting.
  */
 export const CLI_TERMINAL_CTRL_ENTER = CLI_TERMINAL_SHIFT_ENTER;
 
@@ -119,7 +119,7 @@ export type CliKeyAction =
   | { type: "send"; data: string }
   | { type: "none" };
 
-/** Resolve PiBuddy-owned terminal shortcuts before xterm sees the key. Returns null to pass through. */
+/** Resolve OmpBuddy-owned terminal shortcuts before xterm sees the key. Returns null to pass through. */
 export function resolveCliKeyAction(
   event: CliKeyEvent,
   state: { hasSelection: boolean },

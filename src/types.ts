@@ -270,7 +270,7 @@ export interface CliStartRequest {
   prompt?: string;
   cols?: number;
   rows?: number;
-  /** Current PiBuddy terminal theme; Windows ConPTY swallows OSC 11, so the child starts from COLORFGBG. */
+  /** Current OmpBuddy terminal theme; Windows ConPTY swallows OSC 11, so the child starts from COLORFGBG. */
   theme?: "light" | "dark";
 }
 

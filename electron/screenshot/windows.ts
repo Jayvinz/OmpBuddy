@@ -278,7 +278,7 @@ export async function enumerateWindows(
       nativeWindowId: hwnd ?? nativeWin?.id(),
       pid: process.pid,
       appName: app.getName(),
-      title: safeString(() => win.getTitle()) || "PiBuddy",
+      title: safeString(() => win.getTitle()) || "OmpBuddy",
       bounds: outer,
       regions: regions.length > 0 ? regions : [{ kind: "window", bounds: outer }],
       z,

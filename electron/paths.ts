@@ -5,6 +5,11 @@ import { t } from "./i18n";
 export type AppVariant = "debug" | "prod";
 
 const PROFILE_NAMES: Record<AppVariant, string> = {
+  debug: "OmpBuddy-debug",
+  prod: "OmpBuddy",
+};
+
+const LEGACY_PROFILE_NAMES: Record<AppVariant, string> = {
   debug: "PiBuddy-debug",
   prod: "PiBuddy",
 };
@@ -45,7 +50,7 @@ export function resolveVariant(options: { packaged: boolean; bundleDir: string }
   throw new Error(t("无法确定构建变体（缺少或损坏 {file}）。请运行 npm run build:debug 或 npm run build:prod", { file: file }));
 }
 
-/** Single source of truth for every directory PiBuddy reads or writes. */
+/** Single source of truth for every directory OmpBuddy reads or writes. */
 export function resolveAppPaths(options: ResolvePathsOptions): AppPaths {
   const env = options.env ?? {};
   const warnings: string[] = [];
@@ -103,4 +108,30 @@ export function resolveAppPaths(options: ResolvePathsOptions): AppPaths {
     defaultWorkspace,
     warnings,
   };
+}
+
+/**
+ * Renames the legacy %APPDATA%/PiBuddy[-debug] profile to OmpBuddy[-debug] once.
+ * Worktree/workspace paths saved inside the profile are left untouched so existing sessions keep working.
+ */
+export function migrateLegacyUserDataDir(options: ResolvePathsOptions, paths: AppPaths): string[] {
+  const env = options.env ?? {};
+  if (!options.packaged) {
+    const rawHome = env.PB_HOME?.trim();
+    if (rawHome && path.isAbsolute(rawHome)) return [];
+  }
+  const legacyDir = path.join(options.appData, LEGACY_PROFILE_NAMES[options.variant]);
+  if (legacyDir === paths.userDataDir) return [];
+  const warnings: string[] = [];
+  if (!fs.existsSync(paths.userDataDir) && fs.existsSync(legacyDir)) {
+    try {
+      fs.mkdirSync(path.dirname(paths.userDataDir), { recursive: true });
+      fs.renameSync(legacyDir, paths.userDataDir);
+    } catch (err) {
+      warnings.push(
+        `无法迁移旧配置目录 ${legacyDir} → ${paths.userDataDir}：${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return warnings;
 }

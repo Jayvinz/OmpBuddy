@@ -312,7 +312,7 @@ export function ModelsSettingsPanel({
       } else if (!ENV_KEY_PATTERN.test(key)) {
         list.push(t("环境变量 {key}：名称不合法（仅字母、数字、下划线，不能以数字开头）", { key: key }));
       } else if (RESERVED_ENV_NAMES[key.toUpperCase()] || key.toUpperCase().startsWith("PB_")) {
-        list.push(t("环境变量 {key}：名称被 PiBuddy / omp 保留，不能使用", { key: key }));
+        list.push(t("环境变量 {key}：名称被 OmpBuddy / omp 保留，不能使用", { key: key }));
       } else {
         const lower = key.toLowerCase();
         if (seenEnv.has(lower)) list.push(t("环境变量 {key}：名称重复", { key: key }));
@@ -683,7 +683,7 @@ export function ModelsSettingsPanel({
                       />
                     </label>
                     <label className="mdl-field">
-                      <span>{t("显示名称（仅 PiBuddy 展示）")}</span>
+                      <span>{t("显示名称（仅 OmpBuddy 展示）")}</span>
                       <input
                         className="mdl-input"
                         value={selected.name ?? ""}
@@ -1189,7 +1189,7 @@ export function ModelsSettingsPanel({
       </section>
 
       <p className="mdl-footnote">
-        {t("保存后写入")}<code>{appInfo?.agentDir}/models.yml</code>{t("，经原生")}{" "}<code>omp models --json</code> {t("校验后生效；仅作用于 PiBuddy 内嵌内核与隔离 CLI 子进程。")}</p>
+        {t("保存后写入")}<code>{appInfo?.agentDir}/models.yml</code>{t("，经原生")}{" "}<code>omp models --json</code> {t("校验后生效；仅作用于 OmpBuddy 内嵌内核与隔离 CLI 子进程。")}</p>
     </div>
   );
 }

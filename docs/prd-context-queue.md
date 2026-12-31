@@ -1,4 +1,4 @@
-# PiBuddy 上下文 / 队列小控制 接入需求文档（P12）
+# OmpBuddy 上下文 / 队列小控制 接入需求文档（P12）
 
 - 状态：已审核，已合并（`e1111c6`，见 `docs/feat-plan.md` P12）
 - 范围：输入区（Composer）增加队列 chip（可移除/提升，运行中可排队发送）、手动压缩按钮与压缩状态、Fast/Slow/长上下文状态提示与切换、自动压缩开关；不支持项显示禁用原因；队列/状态来自 RPC `get_state` 与 `queue_update` 事件。
@@ -6,7 +6,7 @@
 - omp 依据（`vendor/oh-my-pi/docs/rpc.md`）：
   - `get_state`：`queuedMessages: { steering: string[]; followUp: string[] }`、`queuedMessageCount`、`fastModeEnabled`、`fastModeActive`、`fastModeSupported`、`slowModeEnabled`、`slowModeSupported`、`slowModeScope`、`extendedContextEnabled`、`autoCompactionEnabled`、`isCompacting`
   - `queue_update` 事件：`{ type: "queue_update", steering: string[], followUp: string[] }`；`remove_queued_message { message, queue: "steering" | "followUp" }`（message 必须与队列文本完全一致）→ `{ removed: boolean }`；`promote_queued_message { message }` → `{ promoted: boolean }`
-  - `follow_up` RPC 在运行中把消息加入 `followUp` 队列（`prompt` 的 `streamingBehavior` 也可排队，但 PiBuddy 采用 `follow_up` 避免被移除的排队 prompt 触发 `prompt_result` 误结束当前回合）
+  - `follow_up` RPC 在运行中把消息加入 `followUp` 队列（`prompt` 的 `streamingBehavior` 也可排队，但 OmpBuddy 采用 `follow_up` 避免被移除的排队 prompt 触发 `prompt_result` 误结束当前回合）
   - `compact`（手动压缩，返回 `CompactionResult`，进度事件 `manual_compaction_start`/`manual_compaction_end`）、`set_auto_compaction { enabled }`
   - `set_fast_mode { enabled }`（`fastModeSupported` 为 false 时启用会被拒绝）、`set_slow_mode { enabled }`（`slowModeSupported` 为 false 时启用被拒绝，关闭幂等）
   - 长上下文：`/extended-context on|off` 内置 slash 命令（经 RPC `prompt` 执行，session 级 override；`get_state.extendedContextEnabled` 反映）

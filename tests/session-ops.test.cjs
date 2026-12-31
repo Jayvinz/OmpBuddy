@@ -56,7 +56,7 @@ test("buildSessionSummary includes metadata and truncates the last assistant rep
       { key: "a1", role: "assistant", content: [{ type: "text", text: long }] },
     ],
   });
-  assert.match(summary, /PiBuddy 会话摘要/);
+  assert.match(summary, /OmpBuddy 会话摘要/);
   assert.match(summary, /标题：Fix bug/);
   assert.match(summary, /工作区：C:\/repo/);
   assert.match(summary, /模型：mockprov\/chat-alpha/);

@@ -1,6 +1,6 @@
 # 右侧面板复刻方案（修订版）
 
-目标：在 PiBuddy 中复刻 WorkBuddy 右侧标签工作台，新标签页的 5 个一级入口全部是真实功能：
+目标：在 OmpBuddy 中复刻 WorkBuddy 右侧标签工作台，新标签页的 5 个一级入口全部是真实功能：
 打开浏览器、查看文件夹、查看变更、打开终端、新建临时对话。
 
 ## 调研结论（WorkBuddy 5.14.2）
@@ -14,7 +14,7 @@
 - 浏览器：`<webview>`（`webviewTag: true`，`sandbox: true`）+ 独立 partition；工具栏、后退前进、刷新、外部打开、缩放、页内查找、清除数据、截图。WorkBuddy 的 CSP 显式配置了 `frame-src`。
 - 临时对话：侧会话继承主会话历史，关闭 tab 删除；WorkBuddy 后端使用 `session/fork` + `sideConversation` 做完整侧会话。
 
-## PiBuddy 实现决策
+## OmpBuddy 实现决策
 
 - 面板壳：`RightPanel` 挂在 `.app-body` 右侧，`view === "chat"` 时可见；收起/切视图/切工作区时保持挂载（CSS 隐藏），终端与 webview 不因切换而销毁；只在关闭 tab 或退出应用时释放资源。
 - 持久化：`pibuddy:rightPanel:v1:<normalizedWorkspace>` 保存 `{ open, width, activeTabId, tabs }`；终端不恢复；临时对话仅同 session 且 `get_btw_history` 可查到记录时恢复。

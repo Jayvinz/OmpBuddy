@@ -309,7 +309,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           </button>
         </div>
         <div className="dialog-message">
-          {t("omp 请求了 PiBuddy 尚无法渲染的")}<code>{method}</code> {t("交互")}{typeof request.raw.html === "string" ? t("（HTML 表单）") : ""}{t("。已取消该请求。")}</div>
+          {t("omp 请求了 OmpBuddy 尚无法渲染的")}<code>{method}</code> {t("交互")}{typeof request.raw.html === "string" ? t("（HTML 表单）") : ""}{t("。已取消该请求。")}</div>
         <div className="dialog-actions">
           <button type="button" className="primary-btn" onClick={cancel}>
             {t("取消请求")}</button>

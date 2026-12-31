@@ -1,4 +1,4 @@
-# PiBuddy TTSR 规则拦截事件卡 接入需求文档（P2）
+# OmpBuddy TTSR 规则拦截事件卡 接入需求文档（P2）
 
 - 状态：已审核并实施合入（提交 `7c1d26b`；见 `docs/feat-plan.md` P2）
 - 范围：消费 RPC `ttsr_triggered` 事件，在聊天流按时间插入琥珀色「规则拦截」事件卡（规则名/路径/注入内容，可折叠）；卡片提供「规则设置」跳转 `omp:context`；不做规则编辑器
@@ -11,11 +11,11 @@
   - `packages/coding-agent/src/capability/rule.ts:51-80`：`Rule` 结构（name/path/content/description/condition/scope 等）
   - `packages/coding-agent/src/session/ttsr-coordinator.ts:583`：触发时 emit `ttsr_triggered`
   - `docs/ttsr-injection-lifecycle.md`：规则发现（`.omp/rules`、agentDir/rules、RULES.md）、默认 `ttsr.enabled=true`、`repeatMode=once`、`interruptMode=always`
-  - `packages/coding-agent/src/export/ttsr-settings.ts`：`ttsr.*` 设置（PiBuddy 已通过 omp 设置面板「上下文」暴露）
+  - `packages/coding-agent/src/export/ttsr-settings.ts`：`ttsr.*` 设置（OmpBuddy 已通过 omp 设置面板「上下文」暴露）
 
 ## 1. 现状与目标
 
-- PiBuddy `src/App.tsx` frame handler 当前忽略 `ttsr_triggered`，用户看不到规则拦截/重试发生。
+- OmpBuddy `src/App.tsx` frame handler 当前忽略 `ttsr_triggered`，用户看不到规则拦截/重试发生。
 - omp 在输出流命中 TTSR 规则时中断当前生成、注入规则提醒并重试；事件不持久化到会话 transcript（仅实时事件）。
 - 目标：在聊天流中实时展示琥珀色事件卡，说明「规则拦截并重试」，列出命中规则并可展开注入内容；同一轮连续触发合并，避免卡片堆积；切换会话后不串会话。
 

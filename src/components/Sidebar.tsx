@@ -31,6 +31,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { api } from "../bridge";
+import { Logo } from "./Logo";
 import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
 import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
@@ -917,7 +918,10 @@ export function Sidebar({
     <aside className={`sidebar${batchMode ? " is-batch-mode" : ""}`}>
       <div className="sidebar-head">
         <div className="brand-block">
-          <div className="brand-name">PiBuddy</div>
+          <div className="brand-row">
+            <Logo size={20} />
+            <div className="brand-name">OmpBuddy</div>
+          </div>
           <div className="brand-version">{appInfo?.version ?? "0.1.0"}</div>
         </div>
       </div>

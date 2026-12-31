@@ -30,7 +30,7 @@ export function buildSessionSummary(input: SessionSummaryInput): string {
   const lastText = lastAssistant ? messageText(lastAssistant) : "";
   const clipped = lastText.length > 600 ? `${lastText.slice(0, 600)}…` : lastText;
   const lines = [
-    t("PiBuddy 会话摘要"),
+    t("OmpBuddy 会话摘要"),
     t("标题：{value}", { value: input.title || "—" }),
     t("工作区：{value}", { value: input.workspace || "—" }),
     t("模型：{value}", { value: input.model || "—" }),

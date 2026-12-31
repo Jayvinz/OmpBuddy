@@ -1075,7 +1075,7 @@ export function ChatView({
               <div className="chat-empty">
                 <Logo size={54} />
                 <h1>{t("今天帮你做些什么？")}</h1>
-                <p>{t("PiBuddy 由源码内嵌的 omp 内核驱动，可以读写代码、执行命令、搜索网络。")}</p>
+                <p>{t("OmpBuddy 由源码内嵌的 omp 内核驱动，可以读写代码、执行命令、搜索网络。")}</p>
                 {!modelConfigured && (
                   <button type="button" className="primary-btn" onClick={() => onOpenSettings("models")}>
                     {t("配置模型服务")}</button>
@@ -1132,7 +1132,7 @@ export function ChatView({
                 <div className="msg-assistant" key={item.msgs[0].key}>
                   <div className="msg-assistant-head">
                     <Logo size={28} />
-                    <span className="msg-assistant-name">PiBuddy</span>
+                    <span className="msg-assistant-name">OmpBuddy</span>
                   </div>
                   {item.containsLast && (
                     <div className="msg-assistant-status">
@@ -1192,7 +1192,7 @@ export function ChatView({
               <div className="msg-assistant">
                 <div className="msg-assistant-head">
                   <Logo size={28} />
-                  <span className="msg-assistant-name">PiBuddy</span>
+                  <span className="msg-assistant-name">OmpBuddy</span>
                 </div>
                 <div className="assistant-typing">
                   <Loader2 size={14} className="spin" /> {" "}{t("正在思考…")}{" "}{formatClock(elapsedMs)}

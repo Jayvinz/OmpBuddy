@@ -8,8 +8,8 @@ export interface ThemeShell {
   symbolColor: string;
 }
 
-const LIGHT_SHELL: ThemeShell = { sidebarBg: "#f7f7f7", mainBg: "#ffffff", symbolColor: "#1f2a22" };
-const DARK_SHELL: ThemeShell = { sidebarBg: "#121512", mainBg: "#181c19", symbolColor: "#e7ece8" };
+const LIGHT_SHELL: ThemeShell = { sidebarBg: "#f4eee1", mainBg: "#fbf8f1", symbolColor: "#12211c" };
+const DARK_SHELL: ThemeShell = { sidebarBg: "#0e1a15", mainBg: "#12211c", symbolColor: "#f7f2e7" };
 
 interface MainThemeEntry {
   mode: ThemeSource;

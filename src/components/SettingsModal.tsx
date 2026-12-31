@@ -538,7 +538,7 @@ export function SettingsModal({
 
             {section === "data" && (
               <div className="settings-group">
-                <div className="settings-group-title">{t("PiBuddy 数据目录")}</div>
+                <div className="settings-group-title">{t("OmpBuddy 数据目录")}</div>
                 <div className="path-row">
                   <div>
                     <div className="settings-label">{t("运行变体 / Profile")}</div>
@@ -573,7 +573,7 @@ export function SettingsModal({
                 </div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">{t("PiBuddy 用户数据")}</div>
+                    <div className="settings-label">{t("OmpBuddy 用户数据")}</div>
                     <div className="settings-desc mono break">{appInfo?.userDataDir}</div>
                   </div>
                   <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.userDataDir)}>
@@ -599,7 +599,7 @@ export function SettingsModal({
                   <div className="settings-note">{appInfo.settingsRecoveryWarning}</div>
                 )}
                 <div className="settings-note">
-                  {t("debug 与 prod 使用独立的 profile 目录；PiBuddy 的 omp 内核使用独立的")}<code>PI_CONFIG_ROOT</code> {" "}{t("与")}{" "}
+                  {t("debug 与 prod 使用独立的 profile 目录；OmpBuddy 的 omp 内核使用独立的")}<code>PI_CONFIG_ROOT</code> {" "}{t("与")}{" "}
                   <code>PI_CODING_AGENT_DIR</code>{t("，不会读取或修改本机")}{" "}<code>~/.omp</code> {" "}{t("中的 omp 安装状态。应用自身环境变量统一使用")}{" "}
                   <code>PB_*</code> {t("前缀。")}</div>
               </div>
@@ -608,11 +608,11 @@ export function SettingsModal({
             {section === "about" && (
               <div className="settings-group about-group">
                 <Logo size={56} />
-                <div className="about-title">PiBuddy</div>
-                <div className="about-sub">{t("WorkBuddy 风格的 omp 桌面版")}</div>
+                <div className="about-title">OmpBuddy</div>
+                <div className="about-sub">{t("基于 omp 的开源桌面 Coding Agent，写代码，也搞定日常与办公。")}</div>
                 <div className="about-table">
                   <div>
-                    <span>{t("PiBuddy 版本")}</span>
+                    <span>{t("OmpBuddy 版本")}</span>
                     <strong>{appInfo?.version ?? "0.1.0"}</strong>
                   </div>
                   <div>

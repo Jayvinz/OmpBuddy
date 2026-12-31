@@ -1,13 +1,13 @@
-# PiBuddy 多语言（i18n）支持需求文档（含阿拉伯语 RTL）
+# OmpBuddy 多语言（i18n）支持需求文档（含阿拉伯语 RTL）
 
 - 状态：已实施，待审核
 - 范围：界面 7 语言（简体中文 / 繁體中文 / English / 日本語 / 한국어 / Русский / العربية）：渲染层全部 UI 文案、Electron 主进程用户可见文案（原生对话框标题与错误消息）、日期/数字/相对时间格式、界面语言设置与系统语言检测、阿拉伯语 RTL 布局；不翻译 omp 内核输出、用户内容、模型/供应商名、日志文件与仓库文档
-- 对齐：不新增依赖；沿用 `PiBuddySettings` + `IpcResult` + `node:test` 纯函数测试约定；沿用 `src/lib/*` 纯逻辑与 `src/components/*` 展示组件分层
+- 对齐：不新增依赖；沿用 `OmpBuddySettings` + `IpcResult` + `node:test` 纯函数测试约定；沿用 `src/lib/*` 纯逻辑与 `src/components/*` 展示组件分层
 - 关联代码：`electron/store.ts`、`electron/main.ts`、`electron/screenshot/service.ts`、`electron/i18n.ts`（新）、`electron/locales/*`（新）、`src/App.tsx`、`src/types.ts`、`src/components/SettingsModal.tsx`、`src/components/TitleBar.tsx`、`src/lib/i18n.ts`（新）、`src/lib/locale.ts`（新）、`src/locales/*`（新）、`tests/i18n.test.cjs`（新）、`src/styles/*`、`index.html`
 
 ## 1. 背景与目标
 
-现状（代码证据见 §3）：PiBuddy 全部界面文案为硬编码简体中文，无 i18n 模块、无语言设置、无系统语言检测；96 个源文件含中文字符（约 2.1 万汉字，含注释）。按 TypeScript AST 统计：渲染层（`src/`）含中文的字符串/模板/JSX 文本去重后约 1740 条，Electron 侧约 380 条（含日志）。英文用户与日/韩/俄/阿用户无法使用；繁体用户看到简中。
+现状（代码证据见 §3）：OmpBuddy 全部界面文案为硬编码简体中文，无 i18n 模块、无语言设置、无系统语言检测；96 个源文件含中文字符（约 2.1 万汉字，含注释）。按 TypeScript AST 统计：渲染层（`src/`）含中文的字符串/模板/JSX 文本去重后约 1740 条，Electron 侧约 380 条（含日志）。英文用户与日/韩/俄/阿用户无法使用；繁体用户看到简中。
 
 目标：
 
@@ -15,7 +15,7 @@
 2. 设置 → 通用新增「界面语言」选择；保存后整个界面切换（渲染层整页重载一次，语言缓存于 localStorage 供模块级 `t()` 常量重新求值），不重启应用、不重启 omp 内核。
 3. 首次启动按系统语言匹配（`navigator.language` / `app.getLocale()`），未匹配回退 `en`；升级用户保持 `zh-CN` 不跳变。
 4. 语言选择持久化到 `settings.json` 的 `language` 字段。
-5. 非简中界面下，除用户内容、模型/供应商名、omp 内核输出、系统异常原文、品牌名 PiBuddy 外，无中文残留。
+5. 非简中界面下，除用户内容、模型/供应商名、omp 内核输出、系统异常原文、品牌名 OmpBuddy 外，无中文残留。
 6. 阿拉伯语下 `dir="rtl"`，主界面（标题栏、侧栏、设置、聊天区、右面板、对话框、菜单、toast）可用、不截断、方向正确。
 
 ## 2. 语言矩阵与选型
@@ -49,7 +49,7 @@
 
 | 现状 | 位置 | 说明 |
 |---|---|---|
-| 设置结构 | `electron/store.ts:81-94` | `PiBuddySettings` 无 `language` 字段；`normalizeSettings`（`store.ts:218`）手写白名单校验 |
+| 设置结构 | `electron/store.ts:81-94` | `OmpBuddySettings` 无 `language` 字段；`normalizeSettings`（`store.ts:218`）手写白名单校验 |
 | 设置加载/迁移 | `electron/store.ts:558-585` | `read()`：`parseFile` 返回 `{ settings, hasLanguageKey }`；无 `language` 键的旧文件迁移为 `zh-CN`，键存在但非法则保持 `undefined`（回退系统语言）；无文件走 `normalizeSettings({})`（新装） |
 | IPC 校验 | `electron/store.ts:312`、`electron/main.ts:833-841` | `validateSettingsInput` 校验保存输入；错误消息会到渲染层 toast |
 | 设置保存/重启条件 | `src/App.tsx:3245-3253` | `saveSettings` 仅在 `approvalMode`/`providers`/`env` 变化时重启内核；语言不得进入该条件 |
@@ -57,7 +57,7 @@
 | 标题栏菜单 | `src/components/TitleBar.tsx:194-251` | 菜单/子菜单标签硬编码中文，带 `&&X` 助记符；`MENU_MNEMONICS`（54-59）固定 e/w/h/a；`formatMenuLabel`（77-88）、`mnemonicOf`（89-92）解析 `&&`；`STATUS_OPTIONS`/`DATE_OPTIONS`（61-75）为模块级常量，语言切换依赖整页重载重算 |
 | 原生对话框标题 | `electron/main.ts:1221,1235,1335,1339,1502` | 5 处硬编码中文 `title` |
 | 主进程错误消息 | `electron/main.ts:186-189`、各 `electron/**/*.ts` | `fail(err)` 把 `Error.message` 原样返回渲染层；约 180 处 `new Error("中文")` |
-| 窗口标题/通知 | `electron/main.ts:2092,2189`、`electron/automations/service.ts:598-647` | 窗口标题 `PiBuddy`（品牌，不译）；自动化通知 title/body 由主进程拼装后经 `pibuddy:notify` 发送，归 `electron/i18n.ts` 词典覆盖 |
+| 窗口标题/通知 | `electron/main.ts:2092,2189`、`electron/automations/service.ts:598-647` | 窗口标题 `OmpBuddy`（品牌，不译）；自动化通知 title/body 由主进程拼装后经 `pibuddy:notify` 发送，归 `electron/i18n.ts` 词典覆盖 |
 | HTML 语言 | `index.html:2` | `lang="zh-CN"` 固定 |
 | 硬编码日期格式 | `src/components/WorktreeCleanupDialog.tsx:33`、`src/lib/goalLoop.ts:69` | `toLocaleString("zh-CN")` / `toLocaleTimeString("zh-CN")` |
 | 相对时间中文 | `src/lib/messages.ts:106-112`、`src/lib/globalSearch.ts:90-95`、`src/lib/automations.ts:72` | 「刚刚 / N 分钟前 / N 小时前 / N 天前 / 即将运行」 |
@@ -72,7 +72,7 @@
 
 ### 4.1 语言设置、检测与迁移
 
-- `PiBuddySettings` 新增 `language?: AppLanguage`（`electron/store.ts` 定义并导出 `APP_LANGUAGES` 常量；`src/types.ts` 同步 `AppLanguage` 与 `Settings.language`）。
+- `OmpBuddySettings` 新增 `language?: AppLanguage`（`electron/store.ts` 定义并导出 `APP_LANGUAGES` 常量；`src/types.ts` 同步 `AppLanguage` 与 `Settings.language`）。
 - `normalizeSettings`：仅接受 7 个合法值，其他丢弃为 `undefined`。`validateSettingsInput`：非法 `language` 报错（沿用现有校验风格）。
 - 解析顺序（`resolveLanguage(stored, systemTag)` 纯函数）：
   1. `stored` 为合法 `AppLanguage` → 使用；
@@ -144,7 +144,7 @@
 - 范围：`electron/**/*.ts` 中除 `console.*` 外的全部中文文案（对话框标题、`new Error` 消息、`fail(...)` 消息、`store.ts` 的恢复警告、`automations/service.ts` 的完成/失败/等待确认通知等）→ `t("原文")`；`electron/locales/*` 7 份词典（key = 中文源文）。
 - 主进程初始化：`main.ts` 创建 `store` 后调 `setMainLanguage(resolveLanguage(store.get().language, app.getLocale()))`，全新安装（无 `language`）立即 `store.save({ language: startupLanguage })`；`pibuddy:settings:save` 成功 `store.save()` 后同步 `setMainLanguage`。
 - 逻辑值修复：`electron/git.ts` 用 `GitNotFoundError` 类型判断替代 `err.message.startsWith("未检测到 Git")`（文案本地化后不能再按消息文本判断）。
-- 窗口标题 `PiBuddy` 为品牌名，不译；渲染层负责的 toast 标题/正文由渲染层 `t()` 生成。
+- 窗口标题 `OmpBuddy` 为品牌名，不译；渲染层负责的 toast 标题/正文由渲染层 `t()` 生成。
 
 ### 4.6 日期、数字与相对时间
 
@@ -163,7 +163,7 @@
 
 **翻译**：渲染层全部可见文本与无障碍文本（JSX 文本、`placeholder`、`title`、`aria-label`、`alt`）、toast、确认框、空状态、错误提示、工具卡标签、设置页、标题栏菜单、右面板标签页、自动化/自研究/记忆中心/模型角色/能力/扩展/审阅/搜索/CLI 视图、截图编辑器文案、`newTaskData.ts` 示例提示词与标签、`magicKeywords.ts` 的 `description`；Electron 侧 §4.5 范围。
 
-**不翻译**：用户输入与工作区/会话/分组名、模型/供应商/扩展/工具名与 ID、omp 内核输出与工具结果、助手消息、文件路径与日志、`magicKeywords` 关键词本身、`models.yml`/`config.yml` 内容、README/`docs/`、品牌名 PiBuddy、快捷键与 URL、`console.*` 日志。
+**不翻译**：用户输入与工作区/会话/分组名、模型/供应商/扩展/工具名与 ID、omp 内核输出与工具结果、助手消息、文件路径与日志、`magicKeywords` 关键词本身、`models.yml`/`config.yml` 内容、README/`docs/`、品牌名 OmpBuddy、快捷键与 URL、`console.*` 日志。
 
 ### 4.9 布局、字体与 RTL（阿拉伯语）
 

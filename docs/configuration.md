@@ -1,14 +1,14 @@
-# PiBuddy 配置参考
+# OmpBuddy 配置参考
 
-本文档列出 PiBuddy 使用的全部配置：目录布局、环境变量、配置文件 schema、内嵌 omp 内核配置、工作区/Worktree 规则、构建与打包配置。路径解析以 `electron/paths.ts` 为唯一真源。
+本文档列出 OmpBuddy 使用的全部配置：目录布局、环境变量、配置文件 schema、内嵌 omp 内核配置、工作区/Worktree 规则、构建与打包配置。路径解析以 `electron/paths.ts` 为唯一真源。
 
 ## 1. 三个隔离域
 
 | 域 | 根目录 | 说明 |
 |---|---|---|
 | host omp | `%USERPROFILE%\.omp`（`~/.omp`） | 永不读写；内核进程通过 `PI_CONFIG_ROOT` 隔离 |
-| PiBuddy debug | `%APPDATA%\PiBuddy-debug` + `%LOCALAPPDATA%\PiBuddy-debug\worktrees` | `npm run dev`、`out/debug` 构建、`npm start` |
-| PiBuddy prod | `%APPDATA%\PiBuddy` + `%LOCALAPPDATA%\PiBuddy\worktrees` | `out/prod`、打包后的 `PiBuddy.exe`；打包态固定 prod |
+| OmpBuddy debug | `%APPDATA%\OmpBuddy-debug` + `%LOCALAPPDATA%\OmpBuddy-debug\worktrees` | `npm run dev`、`out/debug` 构建、`npm start` |
+| OmpBuddy prod | `%APPDATA%\OmpBuddy` + `%LOCALAPPDATA%\OmpBuddy\worktrees` | `out/prod`、打包后的 `OmpBuddy.exe`；打包态固定 prod |
 
 构建变体判定（`resolveVariant`）：
 
@@ -21,37 +21,37 @@
 
 | 路径 | 归属 | 内容 |
 |---|---|---|
-| `<profile>/settings.json` | PiBuddy | 主配置，见第 5 节 |
-| `<profile>/settings.json.bak` | PiBuddy | 上一版成功配置备份（best-effort，读取失败时回退） |
-| `<profile>/last-good.json` | PiBuddy | 最近一次模型/环境变量变更前的可用配置快照；内核启动成功后清除，仅用于未验证保存的跨重启回滚 |
-| `<profile>/settings.json.corrupt-*` | PiBuddy | 无法解析时保留的损坏主文件，避免被默认配置覆盖 |
-| `<profile>/session-status.json` | PiBuddy | 会话运行状态，见第 5.4 节 |
-| `<profile>/sessions-meta.json` | PiBuddy | 会话分组与 Worktree 元数据，见第 5.5 节 |
-| `<profile>/automations.json` | PiBuddy | 自动化配置与运行记录（`{version:1, automations, runs}`；每自动化保留 100 条 run，输出截断 4000 字符）；损坏时重命名 `.corrupt-<ts>` 并从空配置启动 |
-| `<profile>/logs/kernel.log` | PiBuddy | 内核 stderr 追加日志 |
+| `<profile>/settings.json` | OmpBuddy | 主配置，见第 5 节 |
+| `<profile>/settings.json.bak` | OmpBuddy | 上一版成功配置备份（best-effort，读取失败时回退） |
+| `<profile>/last-good.json` | OmpBuddy | 最近一次模型/环境变量变更前的可用配置快照；内核启动成功后清除，仅用于未验证保存的跨重启回滚 |
+| `<profile>/settings.json.corrupt-*` | OmpBuddy | 无法解析时保留的损坏主文件，避免被默认配置覆盖 |
+| `<profile>/session-status.json` | OmpBuddy | 会话运行状态，见第 5.4 节 |
+| `<profile>/sessions-meta.json` | OmpBuddy | 会话分组与 Worktree 元数据，见第 5.5 节 |
+| `<profile>/automations.json` | OmpBuddy | 自动化配置与运行记录（`{version:1, automations, runs}`；每自动化保留 100 条 run，输出截断 4000 字符）；损坏时重命名 `.corrupt-<ts>` 并从空配置启动 |
+| `<profile>/logs/kernel.log` | OmpBuddy | 内核 stderr 追加日志 |
 | `<profile>/omp/` | omp | `PI_CONFIG_ROOT` |
 | `<profile>/omp/agent/` | omp | `PI_CODING_AGENT_DIR` |
-| `<profile>/omp/agent/models.yml` | PiBuddy 生成 | 自定义模型服务，见第 6.1 节 |
+| `<profile>/omp/agent/models.yml` | OmpBuddy 生成 | 自定义模型服务，见第 6.1 节 |
 | `<profile>/omp/agent/config.yml` | omp | omp 设置，见第 6.2 节 |
 | `<profile>/omp/agent/mcp.json` | 用户/omp | MCP 服务器（`mcpServers` + `disabledServers`/`enabledServers` 覆盖），见第 6.3 节 |
 | `<profile>/omp/agent/agents/*.md` | 用户/omp | 子代理/专家物化定义，见第 6.4 节 |
 | `<profile>/omp/agent/skills/` | 用户/omp | 技能目录，见第 6.4 节 |
-| `<profile>/omp/agent/experts/<id>/` | PiBuddy | 专家包规范副本（plugin.json、agents、assets、skills），见第 6.4 节 |
-| `<profile>/omp/agent/.pibuddy-tmp/` | PiBuddy | 能力安装事务临时目录：每步 rename 前写 `journal.json`，成功写 `committed` 标记后清理；启动时按 journal 回滚未完成事务并清理残留 |
-| `<profile>/capabilities.json` | PiBuddy | 能力展示元数据（专家显示字段、ownedSkills、连接器描述/授权提示），可损坏时忽略并重新生成 |
-| `<profile>/capability-assets/` | PiBuddy | 专家头像（≤512 KiB，经 IPC 以 data URL 返回） |
-| `<profile>/capability-packages/` | PiBuddy | 导入的连接器插件包副本（供相对命令/`${PLUGIN_ROOT}` 解析） |
-| `<profile>/capability-data/<id>/` | PiBuddy | 连接器 `${PLUGIN_DATA}` 数据目录 |
-| `<profile>/omp/agent/sessions/**/*.jsonl` | omp | 会话记录（PiBuddy 只读扫描并重命名标题） |
+| `<profile>/omp/agent/experts/<id>/` | OmpBuddy | 专家包规范副本（plugin.json、agents、assets、skills），见第 6.4 节 |
+| `<profile>/omp/agent/.pibuddy-tmp/` | OmpBuddy | 能力安装事务临时目录：每步 rename 前写 `journal.json`，成功写 `committed` 标记后清理；启动时按 journal 回滚未完成事务并清理残留 |
+| `<profile>/capabilities.json` | OmpBuddy | 能力展示元数据（专家显示字段、ownedSkills、连接器描述/授权提示），可损坏时忽略并重新生成 |
+| `<profile>/capability-assets/` | OmpBuddy | 专家头像（≤512 KiB，经 IPC 以 data URL 返回） |
+| `<profile>/capability-packages/` | OmpBuddy | 导入的连接器插件包副本（供相对命令/`${PLUGIN_ROOT}` 解析） |
+| `<profile>/capability-data/<id>/` | OmpBuddy | 连接器 `${PLUGIN_DATA}` 数据目录 |
+| `<profile>/omp/agent/sessions/**/*.jsonl` | omp | 会话记录（OmpBuddy 只读扫描并重命名标题） |
 | `<profile>/{Cache,Local Storage,IndexedDB,...}` | Electron | 渲染层存储；`userData` 与 `sessionData` 显式指向 `<profile>` |
-| `%LOCALAPPDATA%\<profile>\worktrees\` | PiBuddy | Git 任务 Worktree（不随漫游配置同步） |
-| `%USERPROFILE%\<profile>\workspaces\` | PiBuddy | 默认工作区与「新建分组」根目录 |
+| `%LOCALAPPDATA%\<profile>\worktrees\` | OmpBuddy | Git 任务 Worktree（不随漫游配置同步） |
+| `%USERPROFILE%\<profile>\workspaces\` | OmpBuddy | 默认工作区与「新建分组」根目录 |
 
-`<profile>` 名称：prod 为 `PiBuddy`，debug 为 `PiBuddy-debug`。
+`<profile>` 名称：prod 为 `OmpBuddy`，debug 为 `OmpBuddy-debug`。
 
-默认工作区：`<workspaceRoot>`（prod：`~/PiBuddy/workspaces`，debug：`~/PiBuddy-debug/workspaces`）。仅当 `settings.json` 的 `defaultWorkspace` 等于受管默认工作区时启动时自动创建该目录；用户自选工作区不会自动创建。
+首次启动迁移：若新 profile 目录不存在且旧 `%APPDATA%\PiBuddy`（debug 为 `PiBuddy-debug`）存在，`migrateLegacyUserDataDir` 会把旧 profile 一次性重命名为新目录，保留 `settings.json`、`omp/` 与历史会话；已存在新目录时不覆盖。旧工作区与 Worktree 路径不移动，原有 `defaultWorkspace` / `sessions-meta.json` 中的绝对路径继续有效；若旧 `<profile>/worktrees` 存在也不自动迁移，旧会话仍可通过绝对路径打开，但不会进入新 Worktree 根的批量清理列表，诊断页会给出 `warn`。
 
-旧位置兼容：若 `<profile>/worktrees` 存在，不自动迁移；旧会话仍可通过绝对路径打开，但不会进入新 Worktree 根的批量清理列表，诊断页会给出 `warn`。
+默认工作区：`<workspaceRoot>`（prod：`~/OmpBuddy/workspaces`，debug：`~/OmpBuddy-debug/workspaces`）。仅当 `settings.json` 的 `defaultWorkspace` 等于受管默认工作区时启动时自动创建该目录；用户自选工作区不会自动创建。
 
 ## 3. 环境变量
 
@@ -92,7 +92,7 @@
 | `PI_CODING_AGENT_DIR` | `<profile>/omp/agent` |
 | `PI_NO_PTY` | `1` |
 | `PI_CONFIG_DIR` | 不设置（防止改写 omp 默认配置目录名） |
-| `PI_PROFILE` / `OMP_PROFILE` | 不设置（防止 omp 切到 `<PI_CONFIG_ROOT>/profiles/<name>`，导致 agent 目录与 PiBuddy 的假设不一致） |
+| `PI_PROFILE` / `OMP_PROFILE` | 不设置（防止 omp 切到 `<PI_CONFIG_ROOT>/profiles/<name>`，导致 agent 目录与 OmpBuddy 的假设不一致） |
 | `NODE_OPTIONS` / `ELECTRON_RUN_AS_NODE` | 不设置（防止用户环境变量注入运行时选项） |
 
 同样的环境规则用于内核子进程与 omp 设置辅助进程（`settings-helper`）。
@@ -106,7 +106,7 @@
 - `--approval-mode` 取值：`yolo`（允许完全访问）/ `write`（默认权限）/ `always-ask`（写入与执行前询问）/ `always-ask-cached`（记住授权）。未配置或非法值默认 `write`。修改 `settings.json.approvalMode` 时会同步写入 omp 的 `tools.approvalMode`，并在启动时补齐缺失或不一致的全局值；读取 omp 设置不产生写入副作用。
 - 每个工作区一个内核进程；内核 key 在 win32 下按小写路径归一化。
 
-## 5. PiBuddy 配置文件
+## 5. OmpBuddy 配置文件
 
 所有写入均为原子写：写唯一临时文件并 `fsync` 后 rename，失败时直接覆盖；`settings.json` 额外维护 `.bak`（保留上一版成功配置，尽力而为）。`settings.json` 与 `models.yml` 写入失败时回滚 `settings.json` 并返回错误。主文件与 `.bak` 均损坏时保留 `settings.json.corrupt-*` 并使用默认设置，通过 `appInfo.settingsRecoveryWarning` 在设置页提示。
 
@@ -133,7 +133,7 @@
 | 字段 | 类型 | 默认/规则 |
 |---|---|---|
 | `id` | `string` | 必填；保存时校验 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 且不能重复（忽略大小写）；可与内置服务商同 id（覆盖内置配置） |
-| `name` | `string?` | 仅 PiBuddy 展示，不写入 `models.yml` |
+| `name` | `string?` | 仅 OmpBuddy 展示，不写入 `models.yml` |
 | `api` | `string?` | 省略时：定义模型或 `type` 时写 `openai-completions`，覆盖型条目省略 |
 | `type` | `string?` | 原生 provider endpoint type（serving engine，如 `ollama`、`lm-studio`） |
 | `baseUrl` | `string?` | 定义 `models` 时必填；仅覆盖型条目可省略 |
@@ -150,7 +150,7 @@
 
 ### 5.3 `<agentDir>/models.yml`（生成文件）
 
-由 `settings.json.providers` 渲染，每次保存设置/启动时重写；无 provider 时删除该文件。头注释标明由 PiBuddy 生成、手改会被覆盖。YAML 字符串使用 JSON 双引号转义；结构：
+由 `settings.json.providers` 渲染，每次保存设置/启动时重写；无 provider 时删除该文件。头注释标明由 OmpBuddy 生成、手改会被覆盖。YAML 字符串使用 JSON 双引号转义；结构：
 
 ```yaml
 providers:
@@ -160,7 +160,7 @@ providers:
     api: "openai-completions"
     apiKey: "DEEPSEEK_API_KEY" # 字面量 / 环境变量名 / !command
     auth: "none"               # apiKey | none | oauth（可选）
-    headers: {"X-Title":"PiBuddy"}
+    headers: {"X-Title":"OmpBuddy"}
     discovery: {"type":"ollama"}   # 可选
     compat: {...}
     modelOverrides: {...}
@@ -207,7 +207,7 @@ providers:
 
 ## 6. 内嵌 omp 内核配置
 
-omp 配置位于 `<profile>/omp/agent`（绝不读写 `~/.omp`）。PiBuddy 只对 vendored omp 做一处补丁：`vendor/oh-my-pi/packages/utils/src/dirs.ts` 的 `getBaseConfigRoot()` 支持绝对路径 `PI_CONFIG_ROOT`。
+omp 配置位于 `<profile>/omp/agent`（绝不读写 `~/.omp`）。OmpBuddy 只对 vendored omp 做一处补丁：`vendor/oh-my-pi/packages/utils/src/dirs.ts` 的 `getBaseConfigRoot()` 支持绝对路径 `PI_CONFIG_ROOT`。
 
 ### 6.1 `models.yml`
 
@@ -217,12 +217,12 @@ omp 配置位于 `<profile>/omp/agent`（绝不读写 `~/.omp`）。PiBuddy 只�
 
 omp 原生配置文件，由 omp 设置注册表管理，覆盖 `omp config list/get/set/reset` 支持的全部键（设置弹窗「omp 设置」分组按外观/模型/交互/上下文/记忆/文件/终端/工具/任务/服务商/高级键展示）。
 
-- 读写入口：设置弹窗 → omp 设置；PiBuddy 通过 `settings-helper` 调用 omp 的注册表完成校验、规范化、重置与脱敏。
-- 模型角色矩阵与 Advisor 开关：设置弹窗 → 模型与密钥，直接读写 `config.yml` 的 `modelRoles` 与 `advisor.enabled`（不新增 PiBuddy 持久化字段；`default` 行仍走 `onSaveDefaultModel`）。
+- 读写入口：设置弹窗 → omp 设置；OmpBuddy 通过 `settings-helper` 调用 omp 的注册表完成校验、规范化、重置与脱敏。
+- 模型角色矩阵与 Advisor 开关：设置弹窗 → 模型与密钥，直接读写 `config.yml` 的 `modelRoles` 与 `advisor.enabled`（不新增 OmpBuddy 持久化字段；`default` 行仍走 `onSaveDefaultModel`）。
 - 双向同步键：`tools.approvalMode` ↔ `settings.json.approvalMode`（保存设置/应用 omp 设置时同步，启动时补齐缺失或不一致的全局值；读取列表不写盘）。
 - 保存前通过 `settings-helper` 的 `validate` 动作在内存中校验全部待提交键（不写盘、不返回完整快照），再统一写入。
 - 行内展示 `effective` 与全局值差异，以及 project/env 覆盖提示。
-- 修改后内核会重载/重启以生效（`tools.approvalMode` 等需要重启的变更由 PiBuddy 重启内核；模型角色与 Advisor 由 config watcher 热重载）。
+- 修改后内核会重载/重启以生效（`tools.approvalMode` 等需要重启的变更由 OmpBuddy 重启内核；模型角色与 Advisor 由 config watcher 热重载）。
 
 ### 6.3 `mcp.json` 与连接器
 
@@ -286,7 +286,7 @@ omp 原生配置文件，由 omp 设置注册表管理，覆盖 `omp config list
 
 ### 6.6 `sessions/**/*.jsonl`
 
-omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。PiBuddy 扫描时：
+omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。OmpBuddy 扫描时：
 
 - 只解析头部 64 KiB 和尾部 64 KiB 判断标题/时间/工作区；空会话隐藏；
 - 重命名直接改写标题行：首行标题槽固定 256 字节（空格补齐），同时更新 `session`/`title` 行的 `title` 字段，保持行长度不变，临时文件原子替换；
@@ -301,7 +301,7 @@ omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。PiBuddy 扫描时�
 | 工作区路径 | 保存与加载时去空白、仅保留绝对路径；Windows 下 `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` 与 `workspaces` 按大小写不敏感匹配 |
 | Worktree 根 | Windows：`%LOCALAPPDATA%\<profile>\worktrees`（`LOCALAPPDATA` 缺失/非绝对时回退 `<profile>/worktrees`）；macOS/Linux：`<userData>/worktrees` |
 | Worktree 路径 | `<worktreeRoot>/<repo 目录名>/<base 分支 slug>-<8 位随机 hex>` |
-| 任务分支前缀 | `workbuddy/`；任务分支名 `workbuddy/<slug>-<uid>`；禁止以任务分支作为基础分支；只能通过 PiBuddy 清理任务分支 |
+| 任务分支前缀 | `workbuddy/`；任务分支名 `workbuddy/<slug>-<uid>`；禁止以任务分支作为基础分支；只能通过 OmpBuddy 清理任务分支 |
 | 基础分支 | 必须为 `HEAD`、`refs/heads/*` 或 `refs/remotes/*` 且可解析为 commit |
 | 批量清理 | 仅清理根目录内、`workbuddy/` 分支、非使用中、无未提交、无未推送、未锁定、目录存在且满足天数条件的 Worktree；按 Worktree 目录修改时间计算天数 |
 
@@ -312,10 +312,10 @@ omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。PiBuddy 扫描时�
 ```text
 out/debug/{package.json, variant.json, electron/*.js(+.map), renderer/…}   # sourcemap、未压缩渲染层
 out/prod/{package.json, variant.json, electron/*.js, renderer/…}          # 压缩渲染层
-release/PiBuddy-<platform>-<arch>/                                         # 宿主平台 prod 打包（win32/darwin/linux）
+release/OmpBuddy-<platform>-<arch>/                                         # 宿主平台 prod 打包（win32/darwin/linux）
 ```
 
-变体 `package.json`：`{ name: "pibuddy", version, description, main: "electron/main.js" }`；`variant.json`：`{"variant":"<variant>"}`。
+变体 `package.json`：`{ name: "ompbuddy", productName: "OmpBuddy", version, description, main: "electron/main.js" }`；`variant.json`：`{"variant":"<variant>"}`。
 
 ### 8.2 npm scripts
 
@@ -349,12 +349,13 @@ release/PiBuddy-<platform>-<arch>/                                         # 宿
 | 项 | 值 |
 |---|---|
 | 源目录 | `out/prod`（缺失 `electron/main.js` 或 `renderer/index.html` 时拒绝打包） |
-| 输出 | `release/PiBuddy-<platform>-<arch>/`；Windows 为 `PiBuddy.exe`，macOS 为 `PiBuddy.app`，Linux 为 `PiBuddy` |
-| 元数据 | `name: PiBuddy`、`executableName: PiBuddy`；Windows 附加 `ProductName`/`FileDescription`/`CompanyName` |
+| 输出 | `release/OmpBuddy-<platform>-<arch>/`；Windows 为 `OmpBuddy.exe`，macOS 为 `OmpBuddy.app`，Linux 为 `OmpBuddy` |
+| 元数据 | `name: OmpBuddy`、`executableName: OmpBuddy`、`appBundleId: com.ompbuddy.app`；Windows 附加 `ProductName`/`FileDescription`/`CompanyName`/`InternalName` |
+| 图标 | Windows `brand/icon.ico`、macOS `brand/icon.icns` 嵌入应用包；Linux 与 Windows 运行时通过 `extraResource` 提供 `icon-512.png` / `icon.ico`，`BrowserWindow.icon` 在开发态直接读取 `brand/` |
 | 平台/架构 | 宿主平台/架构（`win32`/`darwin`/`linux` × `x64`/`arm64`），`asar: false`，`prune: false`，`overwrite: true` |
 | Electron 版本 | 读取根 `package.json` 的 `devDependencies.electron`（当前 `37.10.3`） |
 | Fuses | `RunAsNode=false`、`EnableNodeOptionsEnvironmentVariable=false`、`EnableNodeCliInspectArguments=false` |
-| 随包资源 | `resources/bun(.exe)` + `resources/pi_natives.<platform>-<arch>.node` + 运行时依赖（node-pty、koffi、node-screenshots 及平台包、yauzl）；`vendor/oh-my-pi` → `resources/oh-my-pi`（解引用复制，跳过 `tests`/`test`/`__tests__`/`site`/`bench`/`.github`/`docs`/`.git` 与 `pi_natives.*.node`）；macOS 资源位于 `PiBuddy.app/Contents/Resources` |
+| 随包资源 | `resources/bun(.exe)` + `resources/pi_natives.<platform>-<arch>.node` + 运行时依赖（node-pty、koffi、node-screenshots 及平台包、yauzl）+ 平台图标（Windows `icon.ico`、Linux `icon-512.png`）；`vendor/oh-my-pi` → `resources/oh-my-pi`（解引用复制，跳过 `tests`/`test`/`__tests__`/`site`/`bench`/`.github`/`docs`/`.git` 与 `pi_natives.*.node`）；macOS 资源位于 `OmpBuddy.app/Contents/Resources` |
 
 打包态资源定位：内核 `resources/bun(.exe)` + `resources/oh-my-pi/packages/coding-agent/src/cli.ts`（原生 addon 与 Bun 同目录，供 omp loader 的 execDir 候选加载）；渲染层 `resources/app/renderer/index.html`（导航白名单只允许该文件及 hash/query 变体）。
 
