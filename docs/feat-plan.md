@@ -35,7 +35,7 @@
 | P9 | Autoresearch 指标面板 | P2 | merged | `docs/prd-autoresearch.md` | `cb3a3c2` | 结果库 bun helper + 聊天面板：目标/baseline/best/折线/最近运行，停止/继续/清空（确认） |
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | merged | `docs/prd-composer-polish.md` | `75c5713` | composer 5 关键词 chip（光标插入/可撤销）+ 7 类内部 URL 芯片（复制/打开面板） |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | merged | `docs/prd-review-commit.md` | `96497ca` | Review 结构化卡片（P0–P3/置信度/文件/折叠）+ Git 页只读提交建议（dry-run 隔离/拆分展示） |
-| P12 | 上下文 / 队列小控制 | P1 | pending | `docs/prd-context-queue.md` | — | `queue_update`、`compact`、fast/slow/extended 状态 |
+| P12 | 上下文 / 队列小控制 | P1 | implementing | `docs/prd-context-queue.md` | — | 队列 chip + 压缩 + Fast/Slow/长上下文/自动压缩；PRD 已审核 |
 
 > 状态更新规则：进入一轮先改本表状态并写 §6 日志起始时间；每个 gate 完成即更新对应字段（PRD 路径、提交 hash），不等到整轮结束。
 
@@ -220,6 +220,7 @@
 | 2026-12-31 | P11 | Gate 3 | 实现 `reviewCommit.ts`（review yield 解析/多 result 合并/JSON 回退、commit dry-run 单/拆分解析）、`ReviewFindingsCard`（verdict/P0-P3/置信度/文件行号/Markdown 正文/长文折叠）、ToolCard 接入 task 结果、`electron/omp/commit.ts` + IPC/preload/bridge/types、ChangesTab 只读提交建议面板；新增 3 组单测 | — |
 | 2026-12-31 | P11 | Gate 4 | 隔离 PB_HOME + git 夹具实测：task details yield 渲染 Review 卡片（需修改/87%/P0+P2/文件行号/长文折叠展开）、无结构 task 原文显示；ChangesTab 生成提交建议显示 `style: formatted code` 且无新提交；发现 native VCS 忽略 `GIT_INDEX_FILE` 导致真实 index 被暂存，改为运行前后备份/恢复 index 并复测真实暂存区不变；截图确认 | — |
 | 2026-12-31 | P11 | Gate 5 | 自审通过（解析容错/长文折叠/非结构化降级/只读不提交/index 恢复与 shortcut 注释/workspace 切换清空建议）；typecheck/136 tests/build debug+prod 通过；提交 `96497ca` 合入 main | `96497ca` |
+| 2026-12-31 | P12 | Gate 1-2 | PRD 已产出并审核（`docs/prd-context-queue.md`）；确认 RPC `queue_update`/`remove_queued_message`/`promote_queued_message`/`compact`/`set_auto_compaction`/`set_fast_mode`/`set_slow_mode` 与 `/extended-context on|off`（session override）；队列文本需严格原样匹配；采用输入区队列 chip + 模式控制行 + 运行中 followUp 排队；开始实施 | — |
 
 ## 7. 中断恢复说明
 

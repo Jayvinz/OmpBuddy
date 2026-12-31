@@ -20,6 +20,8 @@ import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
 import { MAGIC_KEYWORDS, insertMagicKeyword } from "../lib/magicKeywords";
+import { ContextQueueControls } from "./ContextQueueControls";
+import type { QueueKind, QueueSnapshot } from "../lib/contextQueue";
 
 interface ComposerProps {
   value: string;
@@ -43,6 +45,24 @@ interface ComposerProps {
   onOpenSettings: (section?: string) => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+  queuedMessages?: QueueSnapshot;
+  compacting?: boolean;
+  fastModeEnabled?: boolean;
+  fastModeActive?: boolean;
+  fastModeSupported?: boolean;
+  slowModeEnabled?: boolean;
+  slowModeSupported?: boolean;
+  slowModeScope?: "global" | "session";
+  extendedContextEnabled?: boolean;
+  autoCompactionEnabled?: boolean;
+  onQueue?: (text: string) => Promise<boolean> | boolean;
+  onRemoveQueued?: (queue: QueueKind, message: string) => void;
+  onPromoteQueued?: (message: string) => void;
+  onToggleFast?: (enabled: boolean) => void;
+  onToggleSlow?: (enabled: boolean) => void;
+  onToggleExtendedContext?: (enabled: boolean) => void;
+  onToggleAutoCompaction?: (enabled: boolean) => void;
+  onCompact?: () => void;
 }
 
 type Attachment = DraftAttachment;
@@ -82,6 +102,24 @@ export function Composer({
   onOpenSettings,
   onOpenCapabilities,
   onToast,
+  queuedMessages,
+  compacting = false,
+  fastModeEnabled,
+  fastModeActive,
+  fastModeSupported,
+  slowModeEnabled,
+  slowModeSupported,
+  slowModeScope,
+  extendedContextEnabled,
+  autoCompactionEnabled,
+  onQueue,
+  onRemoveQueued,
+  onPromoteQueued,
+  onToggleFast,
+  onToggleSlow,
+  onToggleExtendedContext,
+  onToggleAutoCompaction,
+  onCompact,
 }: ComposerProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
@@ -140,6 +178,16 @@ export function Composer({
       const baseText = text || (files.length > 0 ? "请阅读附带的文件并说明内容。" : "");
       const sent = await onSend(`${baseText}${fileBlock}`.trim(), outgoing);
       if (sent !== false) setAttachments([]);
+    } finally {
+      sendingRef.current = false;
+    }
+  };
+
+  const submitQueue = async () => {
+    if (!onQueue || !value.trim() || sendingRef.current) return;
+    sendingRef.current = true;
+    try {
+      await onQueue(value.trim());
     } finally {
       sendingRef.current = false;
     }
@@ -263,6 +311,35 @@ export function Composer({
             ))}
           </div>
         )}
+        {onRemoveQueued &&
+          onPromoteQueued &&
+          onToggleFast &&
+          onToggleSlow &&
+          onToggleExtendedContext &&
+          onToggleAutoCompaction &&
+          onCompact && (
+            <ContextQueueControls
+              kernelReady={kernelStatus === "ready"}
+              running={running}
+              compacting={compacting}
+              queuedMessages={queuedMessages}
+              fastModeEnabled={fastModeEnabled}
+              fastModeActive={fastModeActive}
+              fastModeSupported={fastModeSupported}
+              slowModeEnabled={slowModeEnabled}
+              slowModeSupported={slowModeSupported}
+              slowModeScope={slowModeScope}
+              extendedContextEnabled={extendedContextEnabled}
+              autoCompactionEnabled={autoCompactionEnabled}
+              onRemoveQueued={onRemoveQueued}
+              onPromoteQueued={onPromoteQueued}
+              onToggleFast={onToggleFast}
+              onToggleSlow={onToggleSlow}
+              onToggleExtendedContext={onToggleExtendedContext}
+              onToggleAutoCompaction={onToggleAutoCompaction}
+              onCompact={onCompact}
+            />
+          )}
         <div className="composer-keywords" aria-label="Magic keywords">
           <span className="composer-keywords-label">关键词</span>
           {MAGIC_KEYWORDS.map((keyword) => (
@@ -355,6 +432,16 @@ export function Composer({
               <span className="model-chip-label">{modelLabel}</span>
               <ChevronDown size={13} />
             </button>
+            {running && value.trim().length > 0 && onQueue && (
+              <button
+                type="button"
+                className="queue-send-btn"
+                title="排队发送（当前回合结束后发送）"
+                onClick={() => void submitQueue()}
+              >
+                排队
+              </button>
+            )}
             {running ? (
               <button type="button" className="send-btn is-stop" title="停止生成" onClick={onStop}>
                 <Square size={12} fill="currentColor" />

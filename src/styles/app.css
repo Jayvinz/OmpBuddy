@@ -6033,3 +6033,22 @@ code,
 .rp-suggestion-file { padding: 0 5px; border-radius: 5px; background: #eef4ef; color: #3d5c49; font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 17px; }
 .rp-suggestion-empty { font-size: 11.5px; color: #6e7c73; }
 .rp-suggestion-warnings { font-size: 11px; color: #8a6418; background: #fdf6e7; border-radius: 6px; padding: 4px 7px; display: flex; flex-direction: column; gap: 2px; }
+
+/* Composer queue chips + context mode controls */
+.composer-context-controls { display: flex; flex-direction: column; gap: 5px; padding: 2px 2px 4px; }
+.composer-queue { display: flex; flex-wrap: wrap; gap: 4px; }
+.queue-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; padding: 2px 4px 2px 6px; border: 1px solid #d7e5dc; border-radius: 8px; background: #f4faf6; color: #2c5a3e; font-size: 11.5px; }
+.queue-chip.is-steering { border-color: #d8dfee; background: #f5f7fc; color: #3b4f77; }
+.queue-kind { flex: none; font-size: 10px; font-weight: 600; opacity: 0.8; }
+.queue-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+.queue-btn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border: 0; border-radius: 5px; background: transparent; color: inherit; cursor: pointer; padding: 0; opacity: 0.75; }
+.queue-btn:hover { background: rgba(0, 0, 0, 0.06); opacity: 1; }
+.composer-context-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.composer-context-modes { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.ctx-mode-chip, .ctx-compact-btn { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 1px solid #dfe7e1; border-radius: 6px; background: #fff; color: #62736a; font-size: 10.5px; cursor: pointer; line-height: 20px; }
+.ctx-mode-chip:hover:not(:disabled), .ctx-compact-btn:hover:not(:disabled) { background: #f3f8f4; border-color: #c4d9cb; color: #2c5a3e; }
+.ctx-mode-chip.is-on { background: #e7f3eb; border-color: #b9d6c3; color: #1f4a31; font-weight: 600; }
+.ctx-mode-chip:disabled, .ctx-compact-btn:disabled { opacity: 0.5; cursor: default; }
+.ctx-compact-btn { color: #4f6257; }
+.queue-send-btn { height: 30px; padding: 0 10px; border: 1px solid #c9ddd0; border-radius: 8px; background: #f4faf6; color: #2c5a3e; font-size: 12px; cursor: pointer; }
+.queue-send-btn:hover { background: #e7f3eb; border-color: #a9cdb7; }

@@ -14,6 +14,7 @@ import { ExtensionDialog } from "./components/ExtensionDialog";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { GoalLoopBar } from "./components/GoalLoopBar";
 import { AutoresearchPanel } from "./components/AutoresearchPanel";
+import { compactionEndMessage, parseQueueSnapshot, type QueueKind } from "./lib/contextQueue";
 import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
@@ -344,6 +345,7 @@ export default function App() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [chatSearchSeed, setChatSearchSeed] = useState<{ keyword: string; nonce: number } | null>(null);
   const [rightPanelOpenFileRequest, setRightPanelOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [compacting, setCompacting] = useState(false);
   const [autoresearchSnapshot, setAutoresearchSnapshot] = useState<AutoresearchSnapshot | null>(null);
   const [autoresearchLoading, setAutoresearchLoading] = useState(false);
   const [autoresearchError, setAutoresearchError] = useState("");
@@ -398,6 +400,7 @@ export default function App() {
   const advisorRefreshTimerRef = useRef<number | null>(null);
   const ttsrSeqRef = useRef(0);
   const commandCaptureRef = useRef<string[] | null>(null);
+  const manualCompactionSeenRef = useRef(false);
   const messagesRef = useRef<UiMessage[]>([]);
   const kernelStatusRef = useRef<KernelStatus>("idle");
   const turnStartRef = useRef<number | null>(null);
@@ -1918,9 +1921,36 @@ export default function App() {
           pushToast("warning", `模型请求失败，正在重试（${attempt}/${maxAttempts}）…`, "自动重试");
           break;
         }
+        case "queue_update": {
+          const queued = parseQueueSnapshot({ steering: frame.steering, followUp: frame.followUp });
+          setKernelState((prev) => {
+            if (!prev) return prev;
+            const updated = { ...prev, queuedMessages: queued, queuedMessageCount: queued.steering.length + queued.followUp.length };
+            kernelStateRef.current = updated;
+            return updated;
+          });
+          break;
+        }
         case "auto_compaction_start":
+          setCompacting(true);
           pushToast("info", "上下文接近上限，正在自动压缩…", "上下文压缩");
           break;
+        case "auto_compaction_end":
+          setCompacting(false);
+          void refreshState(ws, switchSeqRef.current).catch(() => undefined);
+          break;
+        case "manual_compaction_start":
+          manualCompactionSeenRef.current = true;
+          setCompacting(true);
+          pushToast("info", "正在压缩上下文…", "上下文压缩");
+          break;
+        case "manual_compaction_end": {
+          setCompacting(false);
+          const info = compactionEndMessage(frame);
+          pushToast(info.kind, info.message, "上下文压缩");
+          void refreshState(ws, switchSeqRef.current).catch(() => undefined);
+          break;
+        }
         case "extension_error": {
           const message = typeof frame.error === "string" ? frame.error : "扩展执行出错";
           pushToast("error", message, "扩展错误");
@@ -2317,6 +2347,131 @@ export default function App() {
     },
     [cmd, finishTurn, loadSessionHistory, persistSessionStatus, pushToast, refreshState, scheduleSessionsRefresh],
   );
+
+  const queuePrompt = useCallback(
+    async (text: string): Promise<boolean> => {
+      const seq = switchSeqRef.current;
+      const cur = currentRef.current;
+      const ws = cur.workspace || activeWorkspaceRef.current;
+      if (!ws || !text.trim()) return false;
+      const ready = await ensureKernel(ws);
+      if (!ready || seq !== switchSeqRef.current) return false;
+      try {
+        await cmd(ws, { type: "follow_up", message: text });
+        if (seq !== switchSeqRef.current) return false;
+        setInput("");
+        return true;
+      } catch (err) {
+        pushToast("error", errorText(err), "排队失败");
+        return false;
+      }
+    },
+    [cmd, ensureKernel, pushToast],
+  );
+
+  const removeQueued = useCallback(
+    async (queue: QueueKind, message: string) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") return;
+      try {
+        const res = await cmd(ws, { type: "remove_queued_message", message, queue });
+        if (isRecord(res) && res.removed === false) pushToast("warning", "队列中已无该消息", "消息队列");
+      } catch (err) {
+        pushToast("error", errorText(err), "移除队列消息失败");
+      } finally {
+        void refreshState(ws).catch(() => undefined);
+      }
+    },
+    [cmd, pushToast, refreshState],
+  );
+
+  const promoteQueued = useCallback(
+    async (message: string) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") return;
+      try {
+        const res = await cmd(ws, { type: "promote_queued_message", message });
+        if (isRecord(res) && res.promoted === false) pushToast("warning", "没有可提升的排队消息", "消息队列");
+      } catch (err) {
+        pushToast("error", errorText(err), "提升队列消息失败");
+      } finally {
+        void refreshState(ws).catch(() => undefined);
+      }
+    },
+    [cmd, pushToast, refreshState],
+  );
+
+  const toggleFastMode = useCallback(
+    async (enabled: boolean) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") return;
+      try {
+        await cmd(ws, { type: "set_fast_mode", enabled });
+        await refreshState(ws);
+      } catch (err) {
+        pushToast("error", errorText(err), "Fast 模式");
+      }
+    },
+    [cmd, pushToast, refreshState],
+  );
+
+  const toggleSlowMode = useCallback(
+    async (enabled: boolean) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") return;
+      try {
+        await cmd(ws, { type: "set_slow_mode", enabled });
+        await refreshState(ws);
+      } catch (err) {
+        pushToast("error", errorText(err), "Slow 模式");
+      }
+    },
+    [cmd, pushToast, refreshState],
+  );
+
+  const toggleAutoCompaction = useCallback(
+    async (enabled: boolean) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") return;
+      try {
+        await cmd(ws, { type: "set_auto_compaction", enabled });
+        await refreshState(ws);
+      } catch (err) {
+        pushToast("error", errorText(err), "自动压缩");
+      }
+    },
+    [cmd, pushToast, refreshState],
+  );
+
+  const toggleExtendedContext = useCallback(
+    async (enabled: boolean) => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") return;
+      try {
+        await cmd(ws, { type: "prompt", message: `/extended-context ${enabled ? "on" : "off"}` });
+        await refreshState(ws);
+      } catch (err) {
+        pushToast("error", errorText(err), "长上下文");
+      }
+    },
+    [cmd, pushToast, refreshState],
+  );
+
+  const compactContext = useCallback(async () => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    if (!ws || kernelStatusRef.current !== "ready" || runningRef.current) return;
+    setCompacting(true);
+    manualCompactionSeenRef.current = false;
+    try {
+      await cmd(ws, { type: "compact" });
+    } catch (err) {
+      if (!manualCompactionSeenRef.current) pushToast("error", errorText(err), "上下文压缩");
+    } finally {
+      manualCompactionSeenRef.current = false;
+      setCompacting(false);
+      void refreshState(ws).catch(() => undefined);
+    }
+  }, [cmd, pushToast, refreshState]);
 
   const sendPrompt = useCallback(
     async (text: string, images: ImageContentInput[]) => {
@@ -4057,6 +4212,24 @@ export default function App() {
                     void refreshCapabilities();
                   }}
                   onToast={pushToast}
+                  queuedMessages={kernelState?.queuedMessages}
+                  compacting={compacting || kernelState?.isCompacting === true}
+                  fastModeEnabled={kernelState?.fastModeEnabled}
+                  fastModeActive={kernelState?.fastModeActive}
+                  fastModeSupported={kernelState?.fastModeSupported}
+                  slowModeEnabled={kernelState?.slowModeEnabled}
+                  slowModeSupported={kernelState?.slowModeSupported}
+                  slowModeScope={kernelState?.slowModeScope}
+                  extendedContextEnabled={kernelState?.extendedContextEnabled}
+                  autoCompactionEnabled={kernelState?.autoCompactionEnabled}
+                  onQueue={queuePrompt}
+                  onRemoveQueued={(queue, message) => void removeQueued(queue, message)}
+                  onPromoteQueued={(message) => void promoteQueued(message)}
+                  onToggleFast={(enabled) => void toggleFastMode(enabled)}
+                  onToggleSlow={(enabled) => void toggleSlowMode(enabled)}
+                  onToggleExtendedContext={(enabled) => void toggleExtendedContext(enabled)}
+                  onToggleAutoCompaction={(enabled) => void toggleAutoCompaction(enabled)}
+                  onCompact={() => void compactContext()}
                 />
               </ChatView>
             )
