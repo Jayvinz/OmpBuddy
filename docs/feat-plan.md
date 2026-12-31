@@ -28,7 +28,7 @@
 | P2 | TTSR 规则拦截事件卡 | P0 | merged | `docs/prd-ttsr.md` | `7c1d26b` | `ttsr_triggered` 事件已在 RPC；实机验证与复审完成 |
 | P3 | 会话分叉 / 导出 / 分享 | P0 | merged | `docs/prd-session-ops.md` | `2ae5df5` | 会话信息弹层四分叉/导出/分享/摘要；实机验证与 key 残留修复完成 |
 | P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | merged | `docs/prd-reviewable-edits.md` | `5094e26` | `ast_edit` 待接受/接受拒绝 + 冲突卡；vendored `resolve_pending` RPC；实机验证完成 |
-| P5 | Prewalk + 回退链可视化 | P1 | implementing | `docs/prd-prewalk-fallback.md` | — | 角色行备用链 + Prewalk 卡片；PRD 已审核 |
+| P5 | Prewalk + 回退链可视化 | P1 | merged | `docs/prd-prewalk-fallback.md` | `87e259a` | 角色行备用链编辑 + Prewalk 省钱模式卡片；实机验证与未知键保留完成 |
 | P6 | Memory 记忆中心 | P1 | pending | `docs/prd-memory-center.md` | — | 后端设置 + 记忆查看/整理 |
 | P7 | 扩展 / Marketplace 中心 | P1 | pending | `docs/prd-extensions-marketplace.md` | — | 能力中心新增 tab；CLI 桥接 |
 | P8 | Vibe 模式（常驻 worker 团队） | P2 | pending | `docs/prd-vibe.md` | — | 先核实 `/vibe` RPC 可用性 |
@@ -193,6 +193,9 @@
 | 2026-12-31 | P4 | Gate 4 | 隔离 PB_HOME + 脚本化 mock 实测：待接受卡、手动接受落盘/拒绝不变、模型 auto-resolve（bash 命令）映射并历史重载保持、冲突读取卡 ours/theirs + URI 复制、write 后已解决；截图确认视觉 | — |
 | 2026-12-31 | P4 | Gate 5 | 自审通过（busy/错误保持待接受、无 pending 报错、子代理只读）；typecheck/120 tests/build debug+prod、vendor generated test/类型检查通过；提交 `5094e26` 合入 main | `5094e26` |
 | 2026-12-31 | P5 | Gate 1-2 | PRD 已产出并审核（`docs/prd-prewalk-fallback.md`）；确认 `retry.fallbackChains` 与 `prewalk.*` 设置契约及默认值，开始实施 | — |
+| 2026-12-31 | P5 | Gate 3 | 实现 fallback chain 纯逻辑与单测；ModelRolesPanel 角色行展开编辑（增删/上下移/清空）与 Prewalk 卡片（开关/from/into/auto）；App 保存后刷新 | — |
+| 2026-12-31 | P5 | Gate 4 | 隔离 PB_HOME + 双模型 mock 实测：备用链添加/排序/保存、清空删除键且 `mockprov/*` 保留；Prewalk 开关/from/into/auto 写入 config.yml，恢复默认后 prewalk 键清除；截图确认视觉 | — |
+| 2026-12-31 | P5 | Gate 5 | 自审通过（未知/通配键保留、空链删除键、项目覆盖提示、默认 reset）；typecheck/121 tests/build debug+prod 通过；提交 `87e259a` 合入 main | `87e259a` |
 
 ## 7. 中断恢复说明
 
