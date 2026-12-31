@@ -1,6 +1,6 @@
 # PiBuddy omp 能力包装 feat-plan 与自闭环实施循环
 
-- 状态：进行中（按 Plan 循环实施）
+- 状态：已完成（P1–P12 全部 merged，`main` 同步至 `04c57f5`）
 - 创建：2026-12-31
 - 分支：`Jayvinz/feat` → 每轮完成后 fast-forward 合入 `main` 并推送
 - 已完成基线：模型角色矩阵 + Advisor 开关（`1a5bba6`，已合入 `main` 的 `7369638`）
@@ -36,6 +36,8 @@
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | merged | `docs/prd-composer-polish.md` | `75c5713` | composer 5 关键词 chip（光标插入/可撤销）+ 7 类内部 URL 芯片（复制/打开面板） |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | merged | `docs/prd-review-commit.md` | `96497ca` | Review 结构化卡片（P0–P3/置信度/文件/折叠）+ Git 页只读提交建议（dry-run 隔离/拆分展示） |
 | P12 | 上下文 / 队列小控制 | P1 | merged | `docs/prd-context-queue.md` | `e1111c6` | 队列 chip（移除/提升/运行中排队）+ 压缩 + Fast/Slow/长上下文/自动压缩状态切换 |
+
+> 全部 P1–P12 已完成并合入 `main`（最新同步提交 `04c57f5`）。
 
 > 状态更新规则：进入一轮先改本表状态并写 §6 日志起始时间；每个 gate 完成即更新对应字段（PRD 路径、提交 hash），不等到整轮结束。
 
