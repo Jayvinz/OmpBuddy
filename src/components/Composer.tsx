@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { ArrowUp, ChevronDown, Command, Cpu, FileText, Loader2, Square, X } from "lucide-react";
+import { ArrowUp, ChevronDown, Command, FileText, Loader2, Square, X } from "lucide-react";
 import type {
   ApprovalMode,
   CapabilitySnapshot,
@@ -16,6 +16,7 @@ import type {
 } from "../types";
 import { ContextUsageControl } from "./ContextUsage";
 import { ModelPicker } from "./ModelPicker";
+import { ModelVendorIcon } from "./ModelVendorIcon";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
@@ -271,6 +272,7 @@ export function Composer({
   };
 
   const modelLabel = model?.id || "选择模型";
+  const customModel = !!model && customProviderIds.some((id) => id.toLowerCase() === model.provider.toLowerCase());
   const busy = kernelStatus === "starting";
 
   return (
@@ -428,7 +430,13 @@ export function Composer({
               onClick={() => setModelPickerOpen((v) => !v)}
               title="切换模型"
             >
-              <Cpu size={16} />
+              <ModelVendorIcon
+                provider={model?.provider}
+                id={model?.id}
+                name={model?.name}
+                custom={customModel}
+                size={16}
+              />
               <span className="model-chip-label">{modelLabel}</span>
               <ChevronDown size={13} />
             </button>

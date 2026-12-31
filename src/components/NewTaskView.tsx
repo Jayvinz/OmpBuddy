@@ -14,7 +14,6 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
-  Cpu,
   FileText,
   Folder,
   FolderOpen,
@@ -58,6 +57,7 @@ import { baseName, groupLabel, isDefaultWorkspace, normalizePath } from "../lib/
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
+import { ModelVendorIcon } from "./ModelVendorIcon";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
@@ -517,6 +517,8 @@ export function NewTaskView({
       ? "默认工作区"
       : groupLabel(settings, workspace);
   const canSend = (cliMode ? true : input.trim().length > 0 || attachments.length > 0) && !switchingBranch;
+  const customModel =
+    !!currentModel && (settings?.providers.some((p) => p.id.toLowerCase() === currentModel.provider.toLowerCase()) ?? false);
 
   return (
     <div className="new-task-shell">
@@ -677,7 +679,13 @@ export function NewTaskView({
                               title="切换模型"
                               onClick={() => setModelOpen((v) => !v)}
                             >
-                              <Cpu size={16} />
+                              <ModelVendorIcon
+                                provider={currentModel?.provider}
+                                id={currentModel?.id}
+                                name={currentModel?.name}
+                                custom={customModel}
+                                size={16}
+                              />
                               <span className="nt-model-label">{modelLabel}</span>
                               <ChevronDown size={13} className="nt-model-chevron" />
                             </button>

@@ -4334,6 +4334,7 @@ code,
 .composer-icon-btn:hover { background: #f2f2f2; }
 .model-chip { height: 32px; padding: 0 8px; border-radius: 10px; font-size: 14px; color: #1f1f1f; gap: 5px; }
 .model-chip:hover, .model-chip.is-open { background: #f2f2f2; }
+.model-chip svg, .nt-model-chip svg { flex: none; }
 .model-chip svg:last-child { color: #8a8a8a; }
 .composer-spinner { color: #8a8a8a; }
 .send-btn { width: 32px; height: 32px; background: #cccccc; color: #fff; }
@@ -4394,11 +4395,11 @@ code,
 .mp-section { font-size: 12px; color: #9a9a9a; padding: 10px 10px 4px; }
 .mp-state { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 18px 10px; font-size: 12.5px; color: #8a8a8a; text-align: center; }
 .mp-state.mp-error { color: #b54343; }
-.mp-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 36px; padding: 0 9px; border-radius: 8px; text-align: left; font-size: 14px; color: #1f1f1f; }
+.mp-row { display: flex; align-items: center; gap: 8px; width: 100%; height: 36px; padding: 0 9px; border-radius: 8px; text-align: left; font-size: 14px; color: #1f1f1f; }
 .mp-row:hover { background: #f5f5f5; }
 .mp-row.is-current { background: #f2f2f2; }
-.mp-row-icon { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; font-weight: 600; flex: none; }
-.mp-row-icon.is-custom { background: #f0f0f0; color: #4a4a4a; }
+.mp-row-icon { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; color: #1f1f1f; flex: none; }
+.mp-row-icon svg { width: 16px; height: 16px; }
 .mp-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-row-tag { font-size: 10.5px; color: #8a8a8a; border: 1px solid #e2e2e2; border-radius: 4px; padding: 0 4px; flex: none; }
 .mp-row-check { color: #1f7237; display: inline-flex; flex: none; }
@@ -4561,7 +4562,6 @@ code,
 .nt-skill-row .nt-sub-icon { width: 28px; height: 28px; font-size: 13px; border-radius: 7px; }
 .nt-sub-list { max-height: 292px; }
 
-.mp-row-icon { color: #fff; font-weight: 600; }
 .mp-row-check { color: #191919; }
 .composer-wrap .home-mascot { top: -68px; right: 6px; }
 .nt-switch.is-on { background: #191919; }
