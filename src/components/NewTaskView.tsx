@@ -63,6 +63,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ModelVendorIcon } from "./ModelVendorIcon";
 import { PermissionControl } from "./PermissionControl";
 import { PlusMenu } from "./PlusMenu";
+import { SessionInfoPopover } from "./SessionInfoPopover";
 import { SessionMenu } from "./SessionMenu";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 
@@ -81,7 +82,8 @@ interface NewTaskViewProps {
   mode: SessionMode;
   onModeChange: (mode: SessionMode) => void;
   modeBusy?: boolean;
-  showInspector: boolean;
+  sessionMenuOpen: boolean;
+  sessionInfoOpen: boolean;
   rightPanelOpen: boolean;
   onToggleRightPanel: () => void;
   capabilities: CapabilitySnapshot | null;
@@ -104,7 +106,9 @@ interface NewTaskViewProps {
   queryModels: () => Promise<ModelPickerResult>;
   onOpenSettings: (section?: string) => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
-  onToggleInspector: () => void;
+  onToggleSessionMenu: () => void;
+  onOpenSessionInfo: () => void;
+  onCloseSessionInfo: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRefreshSessions: () => void | Promise<void>;
 }
@@ -145,7 +149,8 @@ export function NewTaskView({
   mode,
   onModeChange,
   modeBusy,
-  showInspector,
+  sessionMenuOpen,
+  sessionInfoOpen,
   rightPanelOpen,
   onToggleRightPanel,
   capabilities,
@@ -163,7 +168,9 @@ export function NewTaskView({
   queryModels,
   onOpenSettings,
   onOpenCapabilities,
-  onToggleInspector,
+  onToggleSessionMenu,
+  onOpenSessionInfo,
+  onCloseSessionInfo,
   onToast,
   onRefreshSessions,
 }: NewTaskViewProps) {
@@ -533,12 +540,12 @@ export function NewTaskView({
         <ModeToggle mode={mode} disabled={modeBusy || sending} onChange={onModeChange} />
         <button
           type="button"
-          className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
+          className={`header-icon-btn ${sessionMenuOpen ? "is-active" : ""}`}
           title="会话菜单"
           aria-haspopup="menu"
-          aria-expanded={showInspector}
+          aria-expanded={sessionMenuOpen}
           data-session-info-trigger
-          onClick={onToggleInspector}
+          onClick={onToggleSessionMenu}
         >
           <Menu size={17} />
         </button>
@@ -550,8 +557,20 @@ export function NewTaskView({
         >
           <PanelRightOpen size={17} />
         </button>
-        <SessionMenu open={showInspector} onClose={onToggleInspector}>
-          <div className="session-menu-heading">会话信息</div>
+        <SessionMenu open={sessionMenuOpen} onClose={onToggleSessionMenu}>
+          <div className="session-actions">
+            <button
+              type="button"
+              className="session-action-btn"
+              title="查看会话信息"
+              onClick={onOpenSessionInfo}
+            >
+              <Info size={13} />
+              <span>会话信息</span>
+            </button>
+          </div>
+        </SessionMenu>
+        <SessionInfoPopover open={sessionInfoOpen} onClose={onCloseSessionInfo}>
           <div className="inspector-field">
             <div className="inspector-label">工作区</div>
             <div className="inspector-value" title={workspace ?? settings?.defaultWorkspace ?? ""}>
@@ -576,7 +595,7 @@ export function NewTaskView({
               {cliMode ? "启动后进入内嵌 CLI 终端" : kernelState?.model ? "已就绪" : "首次发送时启动"}
             </div>
           </div>
-        </SessionMenu>
+        </SessionInfoPopover>
       </div>
 
       <div className="chat-main">

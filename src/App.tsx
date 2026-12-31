@@ -359,7 +359,8 @@ export default function App() {
     nonce: number;
   } | null>(null);
   const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
-  const [showInspector, setShowInspector] = useState(false);
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const [sessionInfoOpen, setSessionInfoOpen] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(() => window.localStorage.getItem("pibuddy:rightPanelOpen") === "1");
   const [rightPanelWidth, setRightPanelWidth] = useState(() => {
     const raw = window.localStorage.getItem("pibuddy:rightPanelWidth");
@@ -789,7 +790,8 @@ export default function App() {
     (id: string) => {
       if (!subagentsRef.current[id]) return;
       setSelectedSubagentId(id);
-      setShowInspector(false);
+      setSessionMenuOpen(false);
+      setSessionInfoOpen(false);
       void refreshSubagentTranscript(id);
     },
     [refreshSubagentTranscript],
@@ -1151,7 +1153,8 @@ export default function App() {
     setKernelError("");
     setKernelStatus("idle");
     kernelStatusRef.current = "idle";
-    setShowInspector(false);
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(false);
   }, [cancelPendingUi, resetSubagents]);
 
   const stopCli = useCallback(async () => {
@@ -1571,7 +1574,8 @@ export default function App() {
       if (targetMode === "cli") {
         setKernelStatus("idle");
         kernelStatusRef.current = "idle";
-        setShowInspector(false);
+        setSessionMenuOpen(false);
+        setSessionInfoOpen(false);
         const pendingTurn = activeTurnsRef.current.get(targetKey);
         if (pendingTurn) {
           void persistSessionStatus(pendingTurn.sessionId, "failed", "aborted");
@@ -3718,8 +3722,18 @@ export default function App() {
     });
   }, []);
 
-  const toggleInspector = useCallback(() => {
-    setShowInspector((value) => !value);
+  const toggleSessionMenu = useCallback(() => {
+    setSessionMenuOpen((value) => !value);
+    setSessionInfoOpen(false);
+  }, []);
+
+  const openSessionInfo = useCallback(() => {
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(true);
+  }, []);
+
+  const closeSessionInfo = useCallback(() => {
+    setSessionInfoOpen(false);
   }, []);
 
   const updateRightPanelWidth = useCallback((width: number) => {
@@ -3737,7 +3751,8 @@ export default function App() {
     const workspace = currentRef.current.workspace || activeWorkspaceRef.current || "";
     if (!workspace) return;
     panelImageSeqRef.current += 1;
-    setShowInspector(false);
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(false);
     setPanelImageRequest({ id: panelImageSeqRef.current, workspace, image });
     setRightPanelOpen(true);
     window.localStorage.setItem("pibuddy:rightPanelOpen", "1");
@@ -3941,7 +3956,8 @@ export default function App() {
                 askMode={newTaskAsk}
                 mode={newTaskMode}
                 onModeChange={changeNewTaskMode}
-                showInspector={showInspector}
+                sessionMenuOpen={sessionMenuOpen}
+                sessionInfoOpen={sessionInfoOpen}
                 rightPanelOpen={rightPanelOpen}
                 onToggleRightPanel={toggleRightPanel}
                 capabilities={capabilities}
@@ -3963,7 +3979,9 @@ export default function App() {
                   setView("skills");
                   void refreshCapabilities();
                 }}
-                onToggleInspector={toggleInspector}
+                onToggleSessionMenu={toggleSessionMenu}
+                onOpenSessionInfo={openSessionInfo}
+                onCloseSessionInfo={closeSessionInfo}
                 onToast={pushToast}
                 onRefreshSessions={async () => {
                   await refreshSessions();
@@ -4018,7 +4036,8 @@ export default function App() {
                 kernelStatus={kernelStatus}
                 kernelError={kernelError}
                 modelConfigured={modelConfigured}
-                showInspector={showInspector}
+                sessionMenuOpen={sessionMenuOpen}
+                sessionInfoOpen={sessionInfoOpen}
                 rightPanelOpen={rightPanelOpen}
                 onToggleRightPanel={toggleRightPanel}
                 backgroundJobs={backgroundJobs}
@@ -4033,7 +4052,9 @@ export default function App() {
                 }}
                 onOpenImage={openImageInPanel}
                 onOpenImagePath={openImagePathInPanel}
-                onToggleInspector={toggleInspector}
+                onToggleSessionMenu={toggleSessionMenu}
+                onOpenSessionInfo={openSessionInfo}
+                onCloseSessionInfo={closeSessionInfo}
                 onToggleMode={requestModeChange}
                 modeBusy={modeSwitching || cliStarting || loadingSession}
                 onToast={pushToast}
