@@ -3,6 +3,24 @@ import * as path from "node:path";
 import { RESERVED_KERNEL_ENV } from "./omp/kernel";
 
 export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
+export const PROVIDER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "persistent", "inherit"] as const;
+
+function normalizeWorkspacePath(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || !path.isAbsolute(trimmed)) return null;
+  return path.resolve(trimmed);
+}
+
+export function workspacePathKey(value: string): string {
+  const normalized = path.resolve(value).replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+export function sameWorkspacePath(a: string | undefined, b: string | undefined): boolean {
+  return !!a && !!b && workspacePathKey(a) === workspacePathKey(b);
+}
 export const PROVIDER_AUTH_MODES = ["apiKey", "none", "oauth"] as const;
 export const DISCOVERY_TYPES = [
   "ollama",
@@ -199,15 +217,25 @@ function normalizeProvider(provider: CustomProvider): CustomProvider | null {
 
 export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): PiBuddySettings {
   const src = input ?? {};
-  const workspaces = Array.isArray(src.workspaces)
-    ? [...new Set(src.workspaces.map((w) => path.resolve(String(w))).filter(Boolean))]
-    : [];
+  const workspaces: string[] = [];
+  if (Array.isArray(src.workspaces)) {
+    const seen = new Set<string>();
+    for (const raw of src.workspaces) {
+      const resolved = normalizeWorkspacePath(raw);
+      if (!resolved) continue;
+      const key = workspacePathKey(resolved);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      workspaces.push(resolved);
+    }
+  }
   const workspaceNames: Record<string, string> = {};
   if (src.workspaceNames && typeof src.workspaceNames === "object") {
     for (const [rawPath, rawName] of Object.entries(src.workspaceNames)) {
-      const key = path.resolve(rawPath);
+      const resolved = normalizeWorkspacePath(rawPath);
       const name = typeof rawName === "string" ? rawName.trim() : "";
-      if (name && workspaces.includes(key)) workspaceNames[key] = name;
+      const match = resolved ? workspaces.find((ws) => sameWorkspacePath(ws, resolved)) : undefined;
+      if (name && match) workspaceNames[match] = name;
     }
   }
   const pinnedItems: PinnedItem[] = [];
@@ -219,9 +247,14 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
       if (!kind) continue;
       const rawId = typeof item.id === "string" ? item.id.trim() : "";
       if (!rawId) continue;
-      const id = kind === "group" ? path.resolve(rawId) : rawId;
-      if (kind === "group" && !workspaces.includes(id)) continue;
-      const key = `${kind}:${kind === "group" ? id.toLowerCase() : id}`;
+      let id = rawId;
+      if (kind === "group") {
+        const resolved = normalizeWorkspacePath(rawId);
+        const match = resolved ? workspaces.find((ws) => sameWorkspacePath(ws, resolved)) : undefined;
+        if (!match) continue;
+        id = match;
+      }
+      const key = `${kind}:${kind === "group" ? workspacePathKey(id) : id}`;
       if (seen.has(key)) continue;
       seen.add(key);
       pinnedItems.push({ kind, id });
@@ -231,8 +264,9 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
   const groupOrder: string[] = [];
   if (Array.isArray(src.groupOrder)) {
     for (const raw of src.groupOrder) {
-      const resolved = path.resolve(String(raw ?? ""));
-      if (workspaces.includes(resolved) && !groupOrder.includes(resolved)) groupOrder.push(resolved);
+      const resolved = normalizeWorkspacePath(raw);
+      const match = resolved ? workspaces.find((ws) => sameWorkspacePath(ws, resolved)) : undefined;
+      if (match && !groupOrder.includes(match)) groupOrder.push(match);
     }
   }
   for (const ws of workspaces) if (!groupOrder.includes(ws)) groupOrder.push(ws);
@@ -241,12 +275,21 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
     : [];
   const approvalMode: ApprovalMode = ["yolo", "write", "always-ask", "always-ask-cached"].includes(String(src.approvalMode))
     ? (src.approvalMode as ApprovalMode)
-    : "yolo";
+    : "write";
+  const rawThinking = typeof src.thinkingLevel === "string" ? src.thinkingLevel.trim() : "";
+  const thinkingLevel =
+    rawThinking && rawThinking !== "auto" && (THINKING_LEVELS as readonly string[]).includes(rawThinking)
+      ? rawThinking
+      : undefined;
+  const rawDefault = normalizeWorkspacePath(src.defaultWorkspace);
+  const defaultWorkspace = rawDefault
+    ? (workspaces.find((ws) => sameWorkspacePath(ws, rawDefault)) ?? rawDefault)
+    : workspaces[0];
   const env: Record<string, string> = {};
   if (src.env && typeof src.env === "object") {
     for (const [key, value] of Object.entries(src.env)) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || RESERVED_KERNEL_ENV[key.toUpperCase()]) continue;
-      if (typeof value === "string" && value.length > 0) env[key] = value;
+      if (typeof value === "string" && value.trim().length > 0) env[key] = value;
     }
   }
   return {
@@ -256,13 +299,73 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
     pinnedItems,
     groupSortMode,
     groupOrder,
-    defaultWorkspace: src.defaultWorkspace ? path.resolve(src.defaultWorkspace) : workspaces[0],
+    defaultWorkspace,
     defaultModel: src.defaultModel?.trim() || undefined,
     approvalMode,
-    thinkingLevel: src.thinkingLevel?.trim() || undefined,
+    thinkingLevel,
     providers,
     env,
   };
+}
+
+/** Validate user input at the IPC trust boundary before normalization drops or rewrites fields. */
+export function validateSettingsInput(input: Partial<PiBuddySettings> | undefined): string[] {
+  const errors: string[] = [];
+  const src = input ?? {};
+  const providers = Array.isArray(src.providers) ? src.providers : [];
+  const seenProviders = new Map<string, number>();
+  providers.forEach((raw, index) => {
+    const label = `服务商 #${index + 1}`;
+    if (!isPlainObject(raw)) {
+      errors.push(`${label}：格式不正确`);
+      return;
+    }
+    const id = String(raw.id ?? "").trim();
+    const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : id || label;
+    if (!id) errors.push(`${label}：缺少服务 ID（provider）`);
+    else if (!PROVIDER_ID_PATTERN.test(id)) errors.push(`${name}：服务 ID 只能包含字母、数字、点、下划线和连字符`);
+    else {
+      const key = id.toLowerCase();
+      const prev = seenProviders.get(key);
+      if (prev !== undefined) errors.push(`${name}：服务 ID 与 #${prev + 1} 重复`);
+      else seenProviders.set(key, index);
+    }
+    const models = Array.isArray(raw.models) ? raw.models : [];
+    const seenModels = new Set<string>();
+    models.forEach((model, modelIndex) => {
+      if (!isPlainObject(model)) {
+        errors.push(`${name}：第 ${modelIndex + 1} 个模型格式不正确`);
+        return;
+      }
+      const modelId = String(model.id ?? "").trim();
+      if (!modelId) errors.push(`${name}：第 ${modelIndex + 1} 个模型缺少 ID`);
+      else if (/\s/.test(modelId)) errors.push(`${name}：模型 ID "${modelId}" 不能包含空白字符`);
+      else if (seenModels.has(modelId)) errors.push(`${name}：模型 ID "${modelId}" 重复`);
+      else seenModels.add(modelId);
+    });
+  });
+  if (src.thinkingLevel !== undefined && src.thinkingLevel !== null) {
+    if (typeof src.thinkingLevel !== "string") {
+      errors.push("思考强度必须是字符串");
+    } else {
+      const level = src.thinkingLevel.trim();
+      if (level && level !== "auto" && !(THINKING_LEVELS as readonly string[]).includes(level)) {
+        errors.push(`思考强度不受支持：${level}`);
+      }
+    }
+  }
+  if (src.env && typeof src.env === "object" && !Array.isArray(src.env)) {
+    for (const [key, value] of Object.entries(src.env)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+        errors.push(`环境变量 ${key}：名称不合法（仅字母、数字、下划线，不能以数字开头）`);
+      } else if (RESERVED_KERNEL_ENV[key.toUpperCase()] || key.toUpperCase().startsWith("PB_")) {
+        errors.push(`环境变量 ${key}：名称被 PiBuddy / omp 保留，不能使用`);
+      } else if (typeof value !== "string" || value.trim().length === 0) {
+        errors.push(`环境变量 ${key}：Value 不能为空`);
+      }
+    }
+  }
+  return errors;
 }
 
 const yamlString = (value: string): string => JSON.stringify(value);
@@ -376,18 +479,29 @@ export function renderModelsYml(settings: Pick<PiBuddySettings, "providers">): s
 
 function writeFileAtomicSync(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temp = `${file}.tmp`;
-  fs.writeFileSync(temp, content, "utf8");
+  const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  const fd = fs.openSync(temp, "w");
+  try {
+    fs.writeFileSync(fd, content, "utf8");
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
   try {
     fs.renameSync(temp, file);
   } catch {
     fs.writeFileSync(file, content, "utf8");
-    fs.rmSync(temp, { force: true });
+    try {
+      fs.rmSync(temp, { force: true });
+    } catch {
+      /* temp cleanup is best-effort */
+    }
   }
 }
 
 export class SettingsStore {
   private settings: PiBuddySettings;
+  recoveryWarning: string | null = null;
   readonly file: string;
 
   constructor(readonly userDataDir: string, readonly defaultWorkspace: string) {
@@ -409,15 +523,41 @@ export class SettingsStore {
     if (settings.workspaces.length === 0) {
       settings.workspaces = [this.defaultWorkspace];
     }
-    if (!settings.defaultWorkspace || !settings.workspaces.includes(settings.defaultWorkspace)) {
-      settings.defaultWorkspace = settings.workspaces[0];
-    }
+    const match = settings.defaultWorkspace
+      ? settings.workspaces.find((ws) => sameWorkspacePath(ws, settings.defaultWorkspace))
+      : undefined;
+    settings.defaultWorkspace = match ?? settings.workspaces[0];
     return settings;
   }
 
+  private preserveCorrupt(file: string): string | null {
+    try {
+      const target = `${file}.corrupt-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+      fs.renameSync(file, target);
+      return target;
+    } catch {
+      return null;
+    }
+  }
+
   private read(): PiBuddySettings {
-    const parsed = this.parseFile(this.file) ?? this.parseFile(`${this.file}.bak`);
-    return this.withDefaults(parsed ?? normalizeSettings({}));
+    const primary = this.parseFile(this.file);
+    if (primary) return this.withDefaults(primary);
+    const backup = this.parseFile(`${this.file}.bak`);
+    if (backup) {
+      const preserved = fs.existsSync(this.file) ? this.preserveCorrupt(this.file) : null;
+      this.recoveryWarning = preserved
+        ? `settings.json 无法读取，已从备份恢复；原文件已保留为 ${path.basename(preserved)}`
+        : "settings.json 无法读取，已从 settings.json.bak 恢复";
+      return this.withDefaults(backup);
+    }
+    if (fs.existsSync(this.file)) {
+      const preserved = this.preserveCorrupt(this.file);
+      this.recoveryWarning = preserved
+        ? `settings.json 已损坏且备份不可用；原文件已保留为 ${path.basename(preserved)}，当前使用默认设置`
+        : "settings.json 已损坏且备份不可用，当前使用默认设置";
+    }
+    return this.withDefaults(normalizeSettings({}));
   }
 
   get(): PiBuddySettings {
@@ -425,14 +565,31 @@ export class SettingsStore {
   }
 
   save(patch: Partial<PiBuddySettings>): PiBuddySettings {
-    this.settings = this.withDefaults(normalizeSettings({ ...this.settings, ...patch }));
-    writeFileAtomicSync(this.file, `${JSON.stringify(this.settings, null, 2)}\n`);
+    const previous = this.settings;
+    const next = this.withDefaults(normalizeSettings({ ...this.settings, ...patch }));
     try {
-      fs.copyFileSync(this.file, `${this.file}.bak`);
+      if (fs.existsSync(this.file)) fs.copyFileSync(this.file, `${this.file}.bak`);
+    } catch {
+      /* previous-version backup is best-effort */
+    }
+    this.settings = next;
+    try {
+      writeFileAtomicSync(this.file, `${JSON.stringify(next, null, 2)}\n`);
+      this.writeOmpConfig();
+    } catch (err) {
+      this.settings = previous;
+      try {
+        writeFileAtomicSync(this.file, `${JSON.stringify(previous, null, 2)}\n`);
+      } catch {
+        /* the original write error still surfaces */
+      }
+      throw err;
+    }
+    try {
+      if (!fs.existsSync(`${this.file}.bak`)) fs.copyFileSync(this.file, `${this.file}.bak`);
     } catch {
       /* backup is best-effort; the main file is already written atomically */
     }
-    this.writeOmpConfig();
     return this.settings;
   }
 
@@ -456,11 +613,34 @@ export class SettingsStore {
   writeOmpConfig(): void {
     this.ensureDirs();
     const yml = renderModelsYml(this.settings);
+    if (yml) writeFileAtomicSync(this.modelsFile, yml);
+    else if (fs.existsSync(this.modelsFile)) fs.rmSync(this.modelsFile, { force: true });
+  }
+
+  get lastGoodFile(): string {
+    return path.join(this.userDataDir, "last-good.json");
+  }
+
+  /** Persist the previous known-good settings for rollback across restarts. */
+  writeLastGoodSnapshot(settings: PiBuddySettings = this.settings): void {
+    writeFileAtomicSync(this.lastGoodFile, `${JSON.stringify(normalizeSettings(settings), null, 2)}\n`);
+  }
+
+  readLastGoodSnapshot(): PiBuddySettings | null {
     try {
-      if (yml) writeFileAtomicSync(this.modelsFile, yml);
-      else if (fs.existsSync(this.modelsFile)) fs.rmSync(this.modelsFile, { force: true });
+      const raw = JSON.parse(fs.readFileSync(this.lastGoodFile, "utf8")) as Partial<PiBuddySettings>;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+      return normalizeSettings(raw);
     } catch {
-      /* surfaced through kernel errors if config is unusable */
+      return null;
+    }
+  }
+
+  clearLastGoodSnapshot(): void {
+    try {
+      fs.rmSync(this.lastGoodFile, { force: true });
+    } catch {
+      /* best-effort cleanup */
     }
   }
 
@@ -500,6 +680,7 @@ export class SettingsStore {
     this.settings = this.withDefaults(normalizeSettings(settings));
     writeFileAtomicSync(this.file, `${JSON.stringify(this.settings, null, 2)}\n`);
     this.writeOmpConfig();
+    this.clearLastGoodSnapshot();
     return this.settings;
   }
 }

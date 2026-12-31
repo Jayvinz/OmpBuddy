@@ -40,7 +40,6 @@ interface ComposerProps {
   queryModels: () => Promise<ModelPickerResult>;
   onSelectModel: (row: PickerRow) => Promise<void>;
   onOpenSettings: (section?: string) => void;
-  onOpenLibrary: () => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
@@ -80,7 +79,6 @@ export function Composer({
   queryModels,
   onSelectModel,
   onOpenSettings,
-  onOpenLibrary,
   onOpenCapabilities,
   onToast,
 }: ComposerProps) {
@@ -290,7 +288,6 @@ export function Composer({
                 onChange(text);
                 requestAnimationFrame(() => textareaRef.current?.focus());
               }}
-              onOpenLibrary={onOpenLibrary}
               onOpenCapabilities={onOpenCapabilities}
               onFocusInput={() => requestAnimationFrame(() => textareaRef.current?.focus())}
               onToast={onToast}

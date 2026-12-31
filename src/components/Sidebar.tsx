@@ -11,7 +11,6 @@ import {
 } from "react";
 import {
   ArrowUp,
-  BookOpen,
   Check,
   ChevronDown,
   ChevronRight,
@@ -37,7 +36,7 @@ import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, isDefaultWorkspace, normalizePath, samePath } from "../lib/workspaces";
 import { placeMenu, placeSubmenu } from "../lib/menu";
 
-export type ViewMode = "chat" | "skills" | "sessions";
+export type ViewMode = "chat" | "skills";
 
 const GROUP_PREVIEW_COUNT = 5;
 const SUBMENU_CLOSE_DELAY = 160;
@@ -369,7 +368,6 @@ export function Sidebar({
   const navItems: Array<{ id: ViewMode | "new"; label: string; icon: ReactNode; badge?: string; action: () => void }> = [
     { id: "new", label: "新建任务", icon: <SquarePen size={16} />, action: () => onNewTask(activeWorkspace) },
     { id: "skills", label: "能力中心", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
-    { id: "sessions", label: "全部会话", icon: <BookOpen size={16} />, action: () => onSetView("sessions") },
   ];
 
   const username = appInfo?.username || "本地用户";
@@ -1014,11 +1012,6 @@ export function Sidebar({
               </div>
             )}
           </div>
-          {ungroupedSessions.length > 5 && (
-            <button type="button" className="more-link" onClick={() => onSetView("sessions")}>
-              查看更多 ({ungroupedSessions.length})
-            </button>
-          )}
         </section>
 
         <section className="sidebar-section">

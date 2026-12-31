@@ -5,7 +5,13 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
-const { SettingsStore, normalizeSettings, renderModelsYml } = require("../out/debug/electron/store.js");
+const {
+  SettingsStore,
+  normalizeSettings,
+  renderModelsYml,
+  sameWorkspacePath,
+  validateSettingsInput,
+} = require("../out/debug/electron/store.js");
 const {
   findSessionFileById,
   listSessions,
@@ -230,7 +236,7 @@ test("parseOmpModelsOutput extracts models, warnings, discovery failures and red
 });
 
 test("isModelConfigStartupFailure ignores unrelated path matches and catches config errors", () => {
-  const { isModelConfigStartupFailure } = require("../out/debug/electron/omp/models.js");
+  const { isModelConfigStartupFailure, isRollbackableModelConfigFailure } = require("../out/debug/electron/omp/models.js");
   assert.equal(
     isModelConfigStartupFailure("Cannot find module '@oh-my-pi/pi-utils/dirs' from 'G:\\repo\\model-config\\vendor'"),
     false,
@@ -239,6 +245,10 @@ test("isModelConfigStartupFailure ignores unrelated path matches and catches con
   assert.equal(isModelConfigStartupFailure("models.yml validation failed — custom providers disabled"), true);
   assert.equal(isModelConfigStartupFailure("ConfigError: config.yml has invalid syntax"), true);
   assert.equal(isModelConfigStartupFailure("validateProviderFields: missing baseUrl"), true);
+  assert.equal(isRollbackableModelConfigFailure("models.yml validation failed — custom providers disabled"), true);
+  assert.equal(isRollbackableModelConfigFailure("validateProviderFields: missing baseUrl"), true);
+  assert.equal(isRollbackableModelConfigFailure("ConfigError: config.yml has invalid syntax"), false);
+  assert.equal(isRollbackableModelConfigFailure("config.yml read failed"), false);
 });
 
 test("resolveProbeApiKey and probeProviderEndpoint follow omp credential resolution and HTTP states", async () => {
@@ -246,6 +256,9 @@ test("resolveProbeApiKey and probeProviderEndpoint follow omp credential resolut
   assert.deepEqual(resolveProbeApiKey("!secret-tool", undefined, {}), { skipped: true });
   assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, { MY_KEY: "sk-env" }), { key: "sk-env" });
   assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, {}), { key: "MY_KEY" });
+  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, {}, "env"), { missingEnv: "MY_KEY" });
+  assert.deepEqual(resolveProbeApiKey("MY_KEY", undefined, { MY_KEY: "sk-env" }, "env"), { key: "sk-env" });
+  assert.deepEqual(resolveProbeApiKey("ollama", undefined, { ollama: "from-env" }, "key"), { key: "ollama" });
   assert.deepEqual(resolveProbeApiKey("sk-literal", undefined, {}), { key: "sk-literal" });
   assert.deepEqual(resolveProbeApiKey(undefined, "none", { MY_KEY: "sk-env" }), {});
 
@@ -268,19 +281,37 @@ test("resolveProbeApiKey and probeProviderEndpoint follow omp credential resolut
   assert.equal(calls[0].url, "https://api.example.test/v1/models");
   assert.equal(calls[0].headers.Authorization, "Bearer sk-env");
 
-  const denied = await probeProviderEndpoint(provider, {}, 2000, fetchWith({ status: 401 }));
+  const denied = await probeProviderEndpoint(provider, { MY_KEY: "sk-env" }, 2000, fetchWith({ status: 401 }));
   assert.equal(denied.status, "failed");
   assert.equal(denied.errorKind, "auth");
 
-  const unsupported = await probeProviderEndpoint(provider, {}, 2000, fetchWith({ status: 404 }));
+  const unsupported = await probeProviderEndpoint(provider, { MY_KEY: "sk-env" }, 2000, fetchWith({ status: 404 }));
   assert.equal(unsupported.status, "unsupported");
   assert.equal(unsupported.httpStatus, 404);
 
   const dnsError = new Error("fetch failed");
   dnsError.cause = { code: "ENOTFOUND" };
-  const dns = await probeProviderEndpoint(provider, {}, 2000, fetchWith(dnsError));
+  const dns = await probeProviderEndpoint(provider, { MY_KEY: "sk-env" }, 2000, fetchWith(dnsError));
   assert.equal(dns.status, "failed");
   assert.equal(dns.errorKind, "dns");
+
+  const missingCalls = calls.length;
+  const missing = await probeProviderEndpoint(provider, {}, 2000, fetchWith({ status: 200 }), "env");
+  assert.equal(missing.status, "failed");
+  assert.equal(missing.errorKind, "auth");
+  assert.match(missing.message, /MY_KEY/);
+  assert.equal(calls.length, missingCalls);
+
+  const literalProvider = { ...provider, apiKey: "ollama" };
+  const literal = await probeProviderEndpoint(
+    literalProvider,
+    {},
+    2000,
+    fetchWith({ status: 200 }),
+    "key",
+  );
+  assert.equal(literal.status, "ok");
+  assert.equal(calls[calls.length - 1].headers.Authorization, "Bearer ollama");
 
   const before = calls.length;
   const skipped = await probeProviderEndpoint({ ...provider, apiKey: "!op read secret" }, {}, 2000, fetchWith({ status: 200 }));
@@ -318,7 +349,10 @@ const dir = process.env.PI_CODING_AGENT_DIR || "";
 const file = path.join(dir, "models.yml");
 const yml = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 const capped = /"timeoutMs":1500/.test(yml);
-console.log(JSON.stringify({ models: [{ provider: "cand", id: "m1", name: capped ? "capped" : "uncapped", selector: "cand/m1" }] }));`,
+const kindAll = process.argv.includes("--kind") && process.argv.includes("all");
+const models = [{ provider: "cand", id: "m1", name: capped ? "capped" : "uncapped", selector: "cand/m1" }];
+if (kindAll) models.push({ provider: "cand", id: "img-1", kind: "image" });
+console.log(JSON.stringify({ models }));`,
     "utf8",
   );
   const options = {
@@ -353,12 +387,17 @@ console.log(JSON.stringify({ models: [{ provider: "cand", id: "m1", name: capped
     assert.equal(tested.models[0].name, "uncapped");
     assert.equal(tested.probe, undefined);
     assert.equal(fs.existsSync(path.join(realAgentDir, "models.yml")), false);
+
+    const listedChat = await runOmpModels(options, { mode: "list" });
+    assert.equal(listedChat.models.some((model) => model.kind === "image"), false);
+    const listedAll = await runOmpModels(options, { mode: "list", kind: "all" });
+    assert.equal(listedAll.models.some((model) => model.kind === "image"), true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("envRecordToEntries and envEntriesToRecord round-trip trimmed key/value pairs", () => {
+test("envRecordToEntries and envEntriesToRecord trim keys but preserve value whitespace", () => {
   const { envRecordToEntries, envEntriesToRecord } = loadRendererModule("src/lib/modelConfig.ts");
   const entries = envRecordToEntries({ DEEPSEEK_API_KEY: "sk-a", OPENAI_API_KEY: "sk-b" });
   assert.deepEqual(entries, [
@@ -372,7 +411,7 @@ test("envRecordToEntries and envEntriesToRecord round-trip trimmed key/value pai
       { key: "EMPTY_VALUE", value: "   " },
       { key: "OPENAI_API_KEY", value: "sk-b" },
     ]),
-    { DEEPSEEK_API_KEY: "sk-a", OPENAI_API_KEY: "sk-b" },
+    { DEEPSEEK_API_KEY: " sk-a ", OPENAI_API_KEY: "sk-b" },
   );
 });
 
@@ -435,6 +474,119 @@ test("SettingsStore recovers from backup when settings.json is corrupted", () =>
   const reloaded = new SettingsStore(dir, ws);
   assert.equal(reloaded.get().defaultModel, "custom/model");
   assert.deepEqual(reloaded.get().workspaces, [ws]);
+  assert.match(reloaded.recoveryWarning ?? "", /备份/);
+  assert.equal(fs.readdirSync(dir).some((name) => name.startsWith("settings.json.corrupt-")), true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("normalizeSettings drops invalid workspace paths and dedupes case-insensitively on win32", () => {
+  const dir = tempDir("ws-paths");
+  const ws = path.join(dir, "Repo");
+  const altCase = process.platform === "win32" ? ws.toUpperCase() : ws;
+  const settings = normalizeSettings({
+    workspaces: ["", "   ", "relative/path", ` ${ws} `, altCase],
+    defaultWorkspace: altCase,
+    workspaceNames: { [altCase]: "主仓库" },
+    groupOrder: ["", altCase],
+  });
+  assert.deepEqual(settings.workspaces, [ws]);
+  assert.equal(settings.defaultWorkspace, ws);
+  assert.equal(settings.workspaceNames[ws], "主仓库");
+  assert.deepEqual(settings.groupOrder, [ws]);
+  assert.equal(sameWorkspacePath(ws, ws.toUpperCase()), process.platform === "win32");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("SettingsStore matches defaultWorkspace case-insensitively on win32", () => {
+  const dir = tempDir("ws-default");
+  const ws = path.join(dir, "Repo");
+  fs.mkdirSync(ws);
+  const defaultCase = process.platform === "win32" ? ws.toUpperCase() : ws;
+  fs.writeFileSync(
+    path.join(dir, "settings.json"),
+    JSON.stringify({ version: 1, workspaces: [ws], defaultWorkspace: defaultCase }),
+    "utf8",
+  );
+  const store = new SettingsStore(dir, ws);
+  assert.equal(store.get().defaultWorkspace, ws);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("normalizeSettings defaults approvalMode to write and drops unsupported thinking levels", () => {
+  assert.equal(normalizeSettings({}).approvalMode, "write");
+  assert.equal(normalizeSettings({ approvalMode: "bogus" }).approvalMode, "write");
+  assert.equal(normalizeSettings({ approvalMode: "yolo" }).approvalMode, "yolo");
+  assert.equal(normalizeSettings({ thinkingLevel: "bogus" }).thinkingLevel, undefined);
+  assert.equal(normalizeSettings({ thinkingLevel: "auto" }).thinkingLevel, undefined);
+  assert.equal(normalizeSettings({ thinkingLevel: "high" }).thinkingLevel, "high");
+});
+
+test("validateSettingsInput rejects invalid providers, duplicate models, and unsupported thinking levels", () => {
+  const errors = validateSettingsInput({
+    providers: [
+      { id: "bad id!", models: [{ id: "m 1" }, { id: "dup" }, { id: "dup" }] },
+      { id: "good", models: [] },
+      { id: "GOOD", models: [] },
+    ],
+    thinkingLevel: "bogus",
+    env: { PI_CONFIG_ROOT: "/evil", NODE_OPTIONS: "--bad", GOOD_KEY: "v" },
+  });
+  assert.equal(errors.some((message) => message.includes("服务 ID 只能包含")), true);
+  assert.equal(errors.some((message) => message.includes("不能包含空白字符")), true);
+  assert.equal(errors.some((message) => message.includes('模型 ID "dup" 重复')), true);
+  assert.equal(errors.some((message) => message.includes("服务 ID 与 #2 重复")), true);
+  assert.equal(errors.some((message) => message.includes("思考强度不受支持")), true);
+  assert.equal(errors.some((message) => message.includes("PI_CONFIG_ROOT")), true);
+  assert.equal(errors.some((message) => message.includes("NODE_OPTIONS")), true);
+  assert.deepEqual(
+    validateSettingsInput({
+      providers: [{ id: "good", models: [{ id: "m1" }] }],
+      thinkingLevel: "high",
+      env: { GOOD_KEY: "v" },
+    }),
+    [],
+  );
+});
+
+test("SettingsStore rolls back settings.json when models.yml write fails and keeps previous backup", () => {
+  const dir = tempDir("settings-rollback");
+  const ws = path.join(dir, "workspace");
+  fs.mkdirSync(ws);
+  const store = new SettingsStore(dir, ws);
+  store.save({ approvalMode: "write" });
+  store.save({ approvalMode: "yolo" });
+  const previous = JSON.parse(fs.readFileSync(`${store.file}.bak`, "utf8"));
+  assert.equal(previous.approvalMode, "write");
+
+  const before = store.get();
+  store.writeOmpConfig = () => {
+    throw new Error("disk full");
+  };
+  assert.throws(() => store.save({ thinkingLevel: "high" }), /disk full/);
+  assert.equal(store.get().thinkingLevel, before.thinkingLevel);
+  const reread = new SettingsStore(dir, ws);
+  assert.equal(reread.get().thinkingLevel, before.thinkingLevel);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("SettingsStore persists and reads last-good snapshots for rollback", () => {
+  const dir = tempDir("settings-last-good");
+  const ws = path.join(dir, "workspace");
+  fs.mkdirSync(ws);
+  const store = new SettingsStore(dir, ws);
+  store.save({ approvalMode: "write", thinkingLevel: "low" });
+  store.writeLastGoodSnapshot();
+  store.save({ approvalMode: "yolo", thinkingLevel: "high" });
+  const snapshot = store.readLastGoodSnapshot();
+  assert.equal(snapshot.approvalMode, "write");
+  assert.equal(snapshot.thinkingLevel, "low");
+  assert.equal(fs.existsSync(store.lastGoodFile), true);
+  store.clearLastGoodSnapshot();
+  assert.equal(store.readLastGoodSnapshot(), null);
+  assert.equal(fs.existsSync(store.lastGoodFile), false);
+  store.writeLastGoodSnapshot(snapshot);
+  store.restoreSnapshot(snapshot);
+  assert.equal(fs.existsSync(store.lastGoodFile), false);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -449,6 +601,8 @@ test("normalizeSettings drops invalid and reserved kernel env keys and keeps val
       PI_PROFILE: "evil",
       OMP_PROFILE: "evil",
       PI_NO_PTY: "0",
+      NODE_OPTIONS: "--inspect",
+      ELECTRON_RUN_AS_NODE: "1",
       pi_profile: "evil",
       pi_config_root: "/evil",
       omp_profile: "evil",
@@ -509,6 +663,8 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
     PI_CONFIG_ROOT: process.env.PI_CONFIG_ROOT,
     PI_CONFIG_DIR: process.env.PI_CONFIG_DIR,
     PB_HOME: process.env.PB_HOME,
+    NODE_OPTIONS: process.env.NODE_OPTIONS,
+    ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE,
     HOST_NEUTRAL_KEY: process.env.HOST_NEUTRAL_KEY,
   };
   process.env.OMP_PROFILE = "host";
@@ -516,6 +672,8 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
   process.env.PI_CONFIG_ROOT = "/host/omp";
   process.env.PI_CONFIG_DIR = "/host/dir";
   process.env.PB_HOME = "/host/pb";
+  process.env.NODE_OPTIONS = "--inspect";
+  process.env.ELECTRON_RUN_AS_NODE = "1";
   process.env.HOST_NEUTRAL_KEY = "keep";
   try {
     const env = buildKernelEnv({
@@ -536,6 +694,8 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
     assert.equal(env.PI_PROFILE, undefined);
     assert.equal(env.PI_CONFIG_DIR, undefined);
     assert.equal(env.PB_HOME, undefined);
+    assert.equal(env.NODE_OPTIONS, undefined);
+    assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
     assert.equal(env.PI_CONFIG_ROOT, "/app/omp");
     assert.equal(env.PI_CODING_AGENT_DIR, "/app/omp/agent");
     assert.equal(env.PI_NO_PTY, "1");

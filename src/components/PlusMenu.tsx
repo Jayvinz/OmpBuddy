@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BookOpen,
   Bot,
   ChevronRight,
   LayoutGrid,
@@ -24,7 +23,6 @@ interface PlusMenuProps {
   onToggleAsk: (enabled: boolean) => void;
   onAddAttachment: (item: InputAttachment) => void;
   onInsertText: (text: string) => void;
-  onOpenLibrary: () => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onFocusInput?: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -46,7 +44,6 @@ export function PlusMenu({
   onToggleAsk,
   onAddAttachment,
   onInsertText,
-  onOpenLibrary,
   onOpenCapabilities,
   onFocusInput,
   onToast,
@@ -193,17 +190,6 @@ export function PlusMenu({
                 <button type="button" className="nt-menu-row" onClick={() => void pickFiles()}>
                   <Upload size={15} />
                   <span className="nt-menu-row-label">本地文件</span>
-                </button>
-                <button
-                  type="button"
-                  className="nt-menu-row"
-                  onClick={() => {
-                    close();
-                    onOpenLibrary();
-                  }}
-                >
-                  <BookOpen size={15} />
-                  <span className="nt-menu-row-label">全部会话</span>
                 </button>
                 <div className="nt-menu-divider" />
                 <button

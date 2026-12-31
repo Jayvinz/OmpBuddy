@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
   listOmpSettings: (workspace: string) => ipcRenderer.invoke("pibuddy:omp-settings:list", workspace),
   applyOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
     ipcRenderer.invoke("pibuddy:omp-settings:apply", workspace, changes),
+  validateOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
+    ipcRenderer.invoke("pibuddy:omp-settings:validate", workspace, changes),
   listSessions: () => ipcRenderer.invoke("pibuddy:sessions:list"),
   searchQuery: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:search:query", request),
   searchRecent: () => ipcRenderer.invoke("pibuddy:search:recent"),

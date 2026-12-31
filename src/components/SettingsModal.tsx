@@ -24,8 +24,10 @@ import type {
   ApprovalMode,
   CustomProvider,
   EnvEntry,
+  KernelState,
   OmpSettingChange,
   OmpSettingsSnapshot,
+  RoleMatrixData,
   Settings,
   Toast,
 } from "../types";
@@ -56,6 +58,8 @@ interface SettingsModalProps {
   onSave: (next: Settings) => Promise<void>;
   onSaveDefaultModel: (selector: string | null) => Promise<void>;
   onSaveOmp: (changes: OmpSettingChange[]) => Promise<OmpSettingsSnapshot>;
+  kernelState: KernelState | null;
+  loadRoleData: (workspace: string) => Promise<RoleMatrixData>;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onOpenPath: (target: string) => void;
 }
@@ -114,6 +118,8 @@ export function SettingsModal({
   onSave,
   onSaveDefaultModel,
   onSaveOmp,
+  kernelState,
+  loadRoleData,
   onToast,
   onOpenPath,
 }: SettingsModalProps) {
@@ -128,6 +134,7 @@ export function SettingsModal({
   const [ompLoading, setOmpLoading] = useState(false);
   const [ompError, setOmpError] = useState("");
   const [ompChanges, setOmpChanges] = useState<Record<string, OmpSettingChange>>({});
+  const [disabledProvidersDraft, setDisabledProvidersDraft] = useState<string[] | null>(null);
   const [ompReload, setOmpReload] = useState(0);
   const pickedAddedRef = useRef<string | null>(null);
   const isOmpSection = section.startsWith("omp:");
@@ -140,6 +147,7 @@ export function SettingsModal({
     setProviderDrafts(JSON.parse(JSON.stringify(settings.providers)) as CustomProvider[]);
     setDefaultModelDraft(defaultModel ?? "");
     setModelErrors([]);
+    setDisabledProvidersDraft(null);
   }, [open, settings, defaultModel]);
 
   useEffect(() => {
@@ -148,7 +156,7 @@ export function SettingsModal({
       setOmpError("");
       return;
     }
-    if (!isOmpSection) return;
+    if (!isOmpSection && section !== "models") return;
     let canceled = false;
     setOmpLoading(true);
     setOmpError("");
@@ -165,26 +173,40 @@ export function SettingsModal({
     return () => {
       canceled = true;
     };
-  }, [open, isOmpSection, workspace, ompReload]);
+  }, [open, isOmpSection, section, workspace, ompReload]);
 
   const workspaces = useMemo(() => draft?.workspaces ?? [], [draft]);
+  const dirty = useMemo(() => {
+    if (!open || !settings || !draft) return false;
+    const next = { ...draft, env: envEntriesToRecord(envEntries), providers: providerDrafts };
+    if (JSON.stringify(next) !== JSON.stringify(settings)) return true;
+    if ((defaultModelDraft.trim() || null) !== (defaultModel ?? null)) return true;
+    if (Object.keys(ompChanges).length > 0) return true;
+    return disabledProvidersDraft !== null;
+  }, [open, settings, draft, envEntries, providerDrafts, defaultModelDraft, defaultModel, ompChanges, disabledProvidersDraft]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape") return;
+      if (dirty && !window.confirm("有未保存的设置，确定放弃修改吗？")) return;
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open, dirty, onClose]);
 
   if (!open || !draft) return null;
+  const requestClose = () => {
+    if (dirty && !window.confirm("有未保存的设置，确定放弃修改吗？")) return;
+    onClose();
+  };
 
   const sectionTitle =
     SECTION_LIST.find((s) => s.id === section)?.label ??
     OMP_SECTION_LIST.find((s) => s.id === section)?.label ??
     "";
-  const ompPendingCount = Object.keys(ompChanges).length;
+  const ompPendingCount = Object.keys(ompChanges).length + (disabledProvidersDraft !== null ? 1 : 0);
   const patchDraft = (patch: Partial<Settings>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
   const pickDefaultWorkspace = async () => {
     try {
@@ -234,6 +256,31 @@ export function SettingsModal({
         nextDefault = reconciled.defaultModel;
         clearedInvalidDefault = reconciled.cleared;
       }
+      const defaultChanged = nextDefault !== beforeDefault || clearedInvalidDefault;
+      const pendingChanges = Object.values(ompChanges).map((change) => {
+        if (
+          !defaultChanged ||
+          change.key !== "modelRoles" ||
+          !change.value ||
+          typeof change.value !== "object" ||
+          Array.isArray(change.value)
+        ) {
+          return change;
+        }
+        // The hero/default control saves through onSaveDefaultModel; keep the whole-record write in sync with it.
+        const roles = { ...(change.value as Record<string, string>) };
+        if (nextDefault) roles.default = nextDefault;
+        else delete roles.default;
+        return { ...change, value: roles };
+      });
+      if (disabledProvidersDraft !== null) {
+        const filtered = pendingChanges.filter((change) => change.key !== "disabledProviders");
+        filtered.push({ key: "disabledProviders", value: disabledProvidersDraft });
+        pendingChanges.splice(0, pendingChanges.length, ...filtered);
+      }
+      if (pendingChanges.length > 0) {
+        await unwrap(api.validateOmpSettings(workspace || draft.defaultWorkspace || "", pendingChanges));
+      }
       await onSave(next);
       if (clearedInvalidDefault || nextDefault !== beforeDefault) {
         await onSaveDefaultModel(nextDefault);
@@ -241,11 +288,17 @@ export function SettingsModal({
       if (clearedInvalidDefault) {
         onToast("warning", `默认模型 ${beforeDefault} 已随服务商/模型调整失效，已自动清空`);
       }
-      const pending = Object.values(ompChanges);
-      if (pending.length > 0) {
-        const snapshot = await onSaveOmp(pending);
+      if (pendingChanges.length > 0) {
+        const snapshot = await onSaveOmp(pendingChanges);
         setOmpSnapshot(snapshot);
         setOmpChanges({});
+        setDisabledProvidersDraft(null);
+      } else if (defaultChanged) {
+        try {
+          setOmpSnapshot(await unwrap(api.listOmpSettings(workspace)));
+        } catch {
+          setOmpReload((n) => n + 1);
+        }
       }
       setModelCatalogTick((tick) => tick + 1);
       onToast("success", "设置已保存");
@@ -257,7 +310,7 @@ export function SettingsModal({
   };
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className="settings-modal">
         <aside className="settings-nav">
           <div className="settings-nav-title">
@@ -291,7 +344,7 @@ export function SettingsModal({
         <div className="settings-content">
           <div className="settings-head">
             <div className="settings-title">{sectionTitle}</div>
-            <button type="button" className="icon-plain" onClick={onClose}>
+            <button type="button" className="icon-plain" onClick={requestClose}>
               <X size={18} />
             </button>
           </div>
@@ -379,8 +432,16 @@ export function SettingsModal({
                 refreshTick={modelCatalogTick}
                 onDefaultModelChange={setDefaultModelDraft}
                 onSelectSection={onSelectSection}
+                onDisabledProvidersChange={setDisabledProvidersDraft}
                 onToast={onToast}
                 onErrorsChange={setModelErrors}
+                ompSnapshot={ompSnapshot}
+                ompLoading={ompLoading}
+                ompError={ompError}
+                ompChanges={ompChanges}
+                onOmpDraftChange={setOmpChange}
+                kernelState={kernelState}
+                loadRoleData={loadRoleData}
               />
             )}
 
@@ -470,6 +531,9 @@ export function SettingsModal({
                     <FolderOpen size={14} /> 打开
                   </button>
                 </div>
+                {appInfo?.settingsRecoveryWarning && (
+                  <div className="settings-note">{appInfo.settingsRecoveryWarning}</div>
+                )}
                 <div className="settings-note">
                   debug 与 prod 使用独立的 profile 目录；PiBuddy 的 omp 内核使用独立的 <code>PI_CONFIG_ROOT</code> 与{" "}
                   <code>PI_CODING_AGENT_DIR</code>，不会读取或修改本机 <code>~/.omp</code> 中的 omp 安装状态。应用自身环境变量统一使用{" "}
@@ -518,7 +582,7 @@ export function SettingsModal({
           {section !== "about" && (
             <div className="settings-foot">
               {ompPendingCount > 0 && <span className="settings-foot-note">omp 设置：{ompPendingCount} 项待保存</span>}
-              <button type="button" className="ghost-btn" onClick={onClose}>
+              <button type="button" className="ghost-btn" onClick={requestClose}>
                 取消
               </button>
               <button type="button" className="primary-btn" disabled={saving} onClick={() => void save()}>

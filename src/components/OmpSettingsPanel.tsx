@@ -56,6 +56,10 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
   const text = change ? (change.reset ? defaultText : (change.text ?? originalText)) : originalText;
   const value = change ? (change.reset ? entry.defaultValue : (change.value !== undefined ? change.value : entry.value)) : entry.value;
   const isBlockControl = entry.control === "json" || entry.control === "multiselect";
+  const effectiveDiffers =
+    !entry.secret &&
+    entry.effective !== undefined &&
+    JSON.stringify(entry.effective) !== JSON.stringify(entry.value);
 
   const setText = (next: string) => {
     if (entry.secret) {
@@ -249,7 +253,20 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
             {entry.label !== entry.id && <code className="omp-setting-id">{entry.id}</code>}
           </div>
           {entry.warning && <div className="omp-warning">{entry.warning}</div>}
+          {entry.provenance === "project" && (
+            <div className="omp-warning">当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。</div>
+          )}
+          {entry.provenance === "env" && (
+            <div className="omp-warning">
+              当前生效值来自环境变量{entry.envName ? ` ${entry.envName}` : ""}；此处保存全局值不会覆盖环境变量。
+            </div>
+          )}
           {entry.description && <div className="settings-desc">{entry.description}</div>}
+          {effectiveDiffers && (
+            <div className="settings-desc">
+              生效值：<code>{jsonText(entry.effective)}</code>
+            </div>
+          )}
           {badges.length > 0 && (
             <div className="omp-badges">
               {badges.map((badge) => (

@@ -1,16 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { Eye, EyeOff, FlaskConical, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api, unwrap } from "../bridge";
+import { envEntriesToRecord } from "../lib/modelConfig";
+import { ModelRolesPanel } from "./ModelRolesPanel";
 import type {
   AppInfo,
   CustomModelConfig,
   CustomProvider,
   EnvEntry,
+  KernelState,
+  OmpSettingChange,
   OmpModelRow,
   OmpModelsRunResult,
+  OmpSettingsSnapshot,
+  RoleMatrixData,
   Toast,
 } from "../types";
 
+const EMPTY_MODELS: OmpModelRow[] = [];
 const API_TYPES = [
   "openai-completions",
   "openai-responses",
@@ -38,6 +45,8 @@ const RESERVED_ENV_NAMES: Record<string, true> = {
   PI_PROFILE: true,
   OMP_PROFILE: true,
   PI_NO_PTY: true,
+  NODE_OPTIONS: true,
+  ELECTRON_RUN_AS_NODE: true,
 };
 
 type CredentialMode = "key" | "env" | "command" | "none" | "oauth";
@@ -147,8 +156,16 @@ interface ModelsSettingsPanelProps {
   refreshTick?: number;
   onDefaultModelChange: (selector: string) => void;
   onSelectSection: (section: "omp:model" | "omp:providers") => void;
+  onDisabledProvidersChange?: (providers: string[]) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onErrorsChange: (errors: string[]) => void;
+  ompSnapshot: OmpSettingsSnapshot | null;
+  ompLoading: boolean;
+  ompError: string;
+  ompChanges: Record<string, OmpSettingChange>;
+  onOmpDraftChange: (key: string, change: OmpSettingChange | null) => void;
+  kernelState: KernelState | null;
+  loadRoleData: (workspace: string) => Promise<RoleMatrixData>;
 }
 
 export function ModelsSettingsPanel({
@@ -162,8 +179,16 @@ export function ModelsSettingsPanel({
   refreshTick = 0,
   onDefaultModelChange,
   onSelectSection,
+  onDisabledProvidersChange,
   onToast,
   onErrorsChange,
+  ompSnapshot,
+  ompLoading,
+  ompError,
+  ompChanges,
+  onOmpDraftChange,
+  kernelState,
+  loadRoleData,
 }: ModelsSettingsPanelProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [catalog, setCatalog] = useState<OmpModelsRunResult | null>(null);
@@ -181,7 +206,7 @@ export function ModelsSettingsPanel({
     setCatalogLoading(true);
     setCatalogError("");
     try {
-      const result = await unwrap(api.runOmpModels({ mode: refresh ? "refresh" : "list" }));
+      const result = await unwrap(api.runOmpModels({ mode: refresh ? "refresh" : "list", workspace, kind: "all" }));
       setCatalog(result);
       setCatalogError(result.ok ? "" : (result.message ?? "omp models 执行失败"));
     } catch (err) {
@@ -193,25 +218,23 @@ export function ModelsSettingsPanel({
 
   useEffect(() => {
     void loadCatalog(false);
-  }, [refreshTick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshTick, workspace]);
+
+  // The chat catalog stays the provider UI source; non-chat rows feed the role matrix kind roles.
+  const chatModels = useMemo(
+    () => (catalog?.models ?? []).filter((model) => (model.kind ?? "chat") === "chat"),
+    [catalog],
+  );
+
+  const snapshotDisabled = useMemo(() => {
+    const entry = ompSnapshot?.entries.find((item) => item.id === "disabledProviders");
+    return Array.isArray(entry?.value) ? entry.value.map((item) => String(item)) : [];
+  }, [ompSnapshot]);
 
   useEffect(() => {
-    let canceled = false;
-    void (async () => {
-      try {
-        const snapshot = await unwrap(api.listOmpSettings(workspace));
-        if (canceled) return;
-        const entry = snapshot.entries.find((item) => item.id === "disabledProviders");
-        setDisabledProviders(Array.isArray(entry?.value) ? entry!.value.map((item) => String(item)) : []);
-      } catch {
-        /* native settings unavailable; enable toggles still work after first successful read */
-      }
-    })();
-    return () => {
-      canceled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace]);
+    if (ompSnapshot) setDisabledProviders(snapshotDisabled);
+  }, [ompSnapshot, snapshotDisabled]);
 
   useEffect(() => {
     if (selectedIndex >= providers.length) setSelectedIndex(Math.max(0, providers.length - 1));
@@ -328,7 +351,7 @@ export function ModelsSettingsPanel({
     else updateProvider(index, { auth: undefined, apiKey: provider.apiKey ?? "" });
   };
 
-  const setDisabled = async (id: string, disabled: boolean) => {
+  const setDisabled = (id: string, disabled: boolean) => {
     if (disabled && defaultModel.startsWith(`${id}/`)) {
       onToast("warning", `默认模型 ${defaultModel} 属于 ${id}，请先更换默认模型并保存后再停用`, "无法停用");
       return;
@@ -336,14 +359,8 @@ export function ModelsSettingsPanel({
     const next = disabled
       ? [...new Set([...disabledProviders, id])]
       : disabledProviders.filter((item) => item !== id);
-    try {
-      await unwrap(api.applyOmpSettings(workspace, [{ key: "disabledProviders", value: next }]));
-      setDisabledProviders(next);
-      onToast("success", disabled ? `已停用 ${id}` : `已启用 ${id}`, "模型服务");
-      void loadCatalog(false);
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "更新失败");
-    }
+    setDisabledProviders(next);
+    onDisabledProvidersChange?.(next);
   };
 
   const runTest = async () => {
@@ -352,7 +369,14 @@ export function ModelsSettingsPanel({
     setTestResult(null);
     try {
       const result = await unwrap(
-        api.runOmpModels({ mode: "test", providers: [selected], targetProvider: selected.id.trim() || undefined }),
+        api.runOmpModels({
+          mode: "test",
+          providers: [selected],
+          targetProvider: selected.id.trim() || undefined,
+          targetCredentialMode: selectedMode,
+          workspace,
+          env: envEntriesToRecord(envEntries),
+        }),
       );
       setTestResult(result);
       const valid = result.ok && !result.configInvalid;
@@ -395,18 +419,18 @@ export function ModelsSettingsPanel({
     if (!selected) return [];
     const byId = new Map<string, OmpModelRow>();
     const id = selected.id.trim();
-    for (const model of catalog?.models ?? []) {
+    for (const model of chatModels) {
       if (id && model.provider === id) byId.set(model.id, model);
     }
     if (testResult?.ok) {
       for (const model of testResult.models) byId.set(model.id, model);
     }
     return [...byId.values()];
-  }, [selected, catalog, testResult]);
+  }, [selected, chatModels, testResult]);
 
   const defaultOptions = useMemo(() => {
     const map = new Map<string, string>();
-    for (const model of catalog?.models ?? []) {
+    for (const model of chatModels) {
       map.set(`${model.provider}/${model.id}`, `${model.provider}/${model.id}${model.name ? ` · ${model.name}` : ""}`);
     }
     for (const provider of providers) {
@@ -418,18 +442,18 @@ export function ModelsSettingsPanel({
     }
     if (defaultModel && !map.has(defaultModel)) map.set(defaultModel, `${defaultModel}（未在当前目录中）`);
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [catalog, providers, defaultModel]);
+  }, [chatModels, providers, defaultModel]);
 
   const builtinProviders = useMemo(() => {
     const counts = new Map<string, number>();
     const customIds = new Set(providers.map((provider) => provider.id.trim()));
-    for (const model of catalog?.models ?? []) {
+    for (const model of chatModels) {
       if (customIds.has(model.provider)) continue;
       counts.set(model.provider, (counts.get(model.provider) ?? 0) + 1);
     }
     for (const id of disabledProviders) if (!customIds.has(id) && !counts.has(id)) counts.set(id, 0);
     return [...counts.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [catalog, providers, disabledProviders]);
+  }, [chatModels, providers, disabledProviders]);
 
   const warningCount = (catalog?.warnings.length ?? 0) + (catalog?.discoveryFailures.length ?? 0);
 
@@ -452,7 +476,7 @@ export function ModelsSettingsPanel({
               ))}
             </select>
             <button type="button" className="mdl-link-btn" onClick={() => onSelectSection("omp:model")}>
-              模型角色与预设…
+              omp 模型设置与预设…
             </button>
           </div>
           <p className="mdl-hint">
@@ -469,8 +493,8 @@ export function ModelsSettingsPanel({
                 ? "正在读取模型目录…"
                 : catalogError
                   ? "模型目录不可用"
-                  : catalog
-                    ? `${catalog.models.length} 个模型 · ${warningCount} 条告警`
+                    : catalog
+                      ? `${chatModels.length} 个对话模型 · ${warningCount} 条告警`
                     : "未加载"}
             </span>
             <button type="button" className="mdl-btn mdl-btn-ghost" disabled={catalogLoading} onClick={() => void loadCatalog(true)}>
@@ -494,6 +518,23 @@ export function ModelsSettingsPanel({
           )}
         </div>
       </section>
+
+      <ModelRolesPanel
+        workspace={workspace}
+        snapshot={ompSnapshot}
+        loading={ompLoading}
+        error={ompError}
+        changes={ompChanges}
+        onDraftChange={onOmpDraftChange}
+        defaultModel={defaultModel}
+        onDefaultModelChange={onDefaultModelChange}
+        kernelState={kernelState}
+        loadRoleData={loadRoleData}
+        catalogModels={catalog?.models ?? EMPTY_MODELS}
+        catalogLoading={catalogLoading}
+        catalogError={catalogError}
+        onRefreshCatalog={() => void loadCatalog(true)}
+      />
 
       <section className="mdl-card">
         <div className="mdl-card-head">
