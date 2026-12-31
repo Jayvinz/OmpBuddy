@@ -6,8 +6,8 @@ import {
   Copy,
   Download,
   GitFork,
-  Info,
   Loader2,
+  Menu,
   PanelRightOpen,
   Share2,
 } from "lucide-react";
@@ -56,7 +56,7 @@ import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
 import { InternalUrlText } from "./InternalUrl";
 import { ModeToggle } from "./ModeToggle";
-import { SessionInfoPopover } from "./SessionInfoPopover";
+import { SessionMenu } from "./SessionMenu";
 import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 import { TtsrEventCard } from "./TtsrEventCard";
@@ -843,13 +843,13 @@ export function ChatView({
           <button
             type="button"
             className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
-            title="会话信息"
-            aria-haspopup="dialog"
+            title="会话菜单"
+            aria-haspopup="menu"
             aria-expanded={showInspector}
             data-session-info-trigger
             onClick={onToggleInspector}
           >
-            <Info size={17} />
+            <Menu size={17} />
           </button>
           <button
             type="button"
@@ -859,7 +859,8 @@ export function ChatView({
           >
             <PanelRightOpen size={17} />
           </button>
-          <SessionInfoPopover open={showInspector} onClose={onToggleInspector}>
+          <SessionMenu open={showInspector} onClose={onToggleInspector}>
+            <div className="session-menu-heading">会话信息</div>
             {(sessionMeta.worktree || showGroupField) && (
               <>
                 <div className="inspector-field">
@@ -1020,7 +1021,7 @@ export function ChatView({
                 </div>
               </div>
             )}
-          </SessionInfoPopover>
+          </SessionMenu>
         </div>
       </header>
 

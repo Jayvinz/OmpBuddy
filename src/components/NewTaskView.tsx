@@ -22,6 +22,7 @@ import {
   GitFork,
   Info,
   Loader2,
+  Menu,
   MoreHorizontal,
   PanelRightOpen,
   RefreshCw,
@@ -61,7 +62,7 @@ import { ModelPicker } from "./ModelPicker";
 import { ModelVendorIcon } from "./ModelVendorIcon";
 import { PermissionControl } from "./PermissionControl";
 import { PlusMenu } from "./PlusMenu";
-import { SessionInfoPopover } from "./SessionInfoPopover";
+import { SessionMenu } from "./SessionMenu";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 
 interface NewTaskViewProps {
@@ -531,13 +532,13 @@ export function NewTaskView({
         <button
           type="button"
           className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
-          title="会话信息"
-          aria-haspopup="dialog"
+          title="会话菜单"
+          aria-haspopup="menu"
           aria-expanded={showInspector}
           data-session-info-trigger
           onClick={onToggleInspector}
         >
-          <Info size={17} />
+          <Menu size={17} />
         </button>
         <button
           type="button"
@@ -547,7 +548,8 @@ export function NewTaskView({
         >
           <PanelRightOpen size={17} />
         </button>
-        <SessionInfoPopover open={showInspector} onClose={onToggleInspector}>
+        <SessionMenu open={showInspector} onClose={onToggleInspector}>
+          <div className="session-menu-heading">会话信息</div>
           <div className="inspector-field">
             <div className="inspector-label">工作区</div>
             <div className="inspector-value" title={workspace ?? settings?.defaultWorkspace ?? ""}>
@@ -572,7 +574,7 @@ export function NewTaskView({
               {cliMode ? "启动后进入内嵌 CLI 终端" : kernelState?.model ? "已就绪" : "首次发送时启动"}
             </div>
           </div>
-        </SessionInfoPopover>
+        </SessionMenu>
       </div>
 
       <div className="chat-main">

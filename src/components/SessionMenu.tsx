@@ -1,13 +1,12 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
 
-interface SessionInfoPopoverProps {
+interface SessionMenuProps {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
 }
 
-export function SessionInfoPopover({ open, onClose, children }: SessionInfoPopoverProps) {
+export function SessionMenu({ open, onClose, children }: SessionMenuProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -33,14 +32,8 @@ export function SessionInfoPopover({ open, onClose, children }: SessionInfoPopov
   if (!open) return null;
 
   return (
-    <div className="session-info-popover" role="dialog" aria-label="会话信息" ref={ref}>
-      <div className="session-info-popover-head">
-        <span>会话信息</span>
-        <button type="button" className="icon-plain" onClick={onClose} title="关闭">
-          <X size={14} />
-        </button>
-      </div>
-      <div className="session-info-popover-body">{children}</div>
+    <div className="session-menu" role="menu" aria-label="会话菜单" ref={ref}>
+      {children}
     </div>
   );
 }
