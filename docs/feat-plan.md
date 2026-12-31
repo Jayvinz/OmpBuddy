@@ -26,7 +26,7 @@
 |---|---|---|---|---|---|---|
 | P1 | Goal + Loop 自动任务面板 | P0 | merged | `docs/prd-goal-loop.md` | `dcacc53` | RPC `goal` + `/loop` + `goal_updated`/`loop_updated`；实机验证与复审修复完成 |
 | P2 | TTSR 规则拦截事件卡 | P0 | merged | `docs/prd-ttsr.md` | `7c1d26b` | `ttsr_triggered` 事件已在 RPC；实机验证与复审完成 |
-| P3 | 会话分叉 / 导出 / 分享 | P0 | pending | `docs/prd-session-ops.md` | — | RPC `fork` / `export_html`；分享需桥接 |
+| P3 | 会话分叉 / 导出 / 分享 | P0 | implementing | `docs/prd-session-ops.md` | — | RPC `fork` / `export_html`；`command_output` 桥接 `/share`；PRD 已审核 |
 | P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | pending | `docs/prd-reviewable-edits.md` | — | 工具卡交互；冲突链接解析 |
 | P5 | Prewalk + 回退链可视化 | P1 | pending | `docs/prd-prewalk-fallback.md` | — | 承接模型角色矩阵，PRD P1 预留 |
 | P6 | Memory 记忆中心 | P1 | pending | `docs/prd-memory-center.md` | — | 后端设置 + 记忆查看/整理 |
@@ -184,6 +184,7 @@
 | 2026-12-31 | P2 | Gate 3 | 实现 `lib/ttsr.ts`、`TtsrEventCard`、App 事件合并/会话过滤、ChatView 时间线插入、样式、2 组单测；typecheck/test/build 通过 | — |
 | 2026-12-31 | P2 | Gate 4 | 隔离 PB_HOME + mock + 两条规则实测：事件卡显示规则数/名称/路径、展开内容、规则设置跳转 `omp:context`、会话切换过滤；截图确认视觉 | — |
 | 2026-12-31 | P2 | Gate 5 | 自审通过（事件不持久化、1.5s 合并、20 条上限、解析容错、无新增依赖）；提交 `7c1d26b` + 样式补提交合入 main | `7c1d26b` |
+| 2026-12-31 | P3 | Gate 1-2 | PRD 已产出并审核（`docs/prd-session-ops.md`）；确认 fork/export_html/`/share` + `command_output` 契约，开始实施 | — |
 
 ## 7. 中断恢复说明
 

@@ -1088,6 +1088,13 @@ export interface Toast {
   message: string;
 }
 
+export type SessionActionBusy = "fork" | "export" | "share";
+
+export interface SessionShareResult {
+  url: string;
+  text: string;
+}
+
 export interface SessionMeta {
   workspace: string;
   groupWorkspace?: string;

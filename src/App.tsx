@@ -29,6 +29,7 @@ import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { buildContextUsageDetails } from "./lib/contextUsage";
 import { continuationModesWithRpc, parseGoalUpdatedFrame, parseLoopUpdatedFrame } from "./lib/goalLoop";
 import { mergeTtsrRules, parseTtsrTriggeredFrame } from "./lib/ttsr";
+import { buildSessionSummary, extractShareUrl } from "./lib/sessionOps";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import { resolveRoleAssignments } from "./lib/modelRoles";
@@ -77,9 +78,11 @@ import type {
   RawMessage,
   RoleMatrixData,
   SearchResult,
+  SessionActionBusy,
   SessionFilterState,
   SessionInfo,
   SessionMode,
+  SessionShareResult,
   SessionStatus,
   SessionWorktreeInfo,
   Settings,
@@ -307,6 +310,9 @@ export default function App() {
   const [kernelState, setKernelState] = useState<KernelState | null>(null);
   const [advisorCatchup, setAdvisorCatchup] = useState(false);
   const [ttsrEvents, setTtsrEvents] = useState<TtsrEvent[]>([]);
+  const [sessionActionBusy, setSessionActionBusy] = useState<SessionActionBusy | null>(null);
+  const [sessionExport, setSessionExport] = useState<string | null>(null);
+  const [sessionShare, setSessionShare] = useState<SessionShareResult | null>(null);
   const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJob[]>([]);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [toolStates, setToolStates] = useState<Record<string, ToolRunState>>({});
@@ -383,6 +389,7 @@ export default function App() {
   const kernelStateRef = useRef<KernelState | null>(null);
   const advisorRefreshTimerRef = useRef<number | null>(null);
   const ttsrSeqRef = useRef(0);
+  const shareCaptureRef = useRef<string[] | null>(null);
   const messagesRef = useRef<UiMessage[]>([]);
   const kernelStatusRef = useRef<KernelStatus>("idle");
   const turnStartRef = useRef<number | null>(null);
@@ -912,6 +919,8 @@ export default function App() {
   const loadSessionHistory = useCallback(
     async (ws: string, expectedSeq?: number) => {
       setAdvisorCatchup(false);
+      setSessionExport(null);
+      setSessionShare(null);
       const [stData, msgData, cmdData] = await Promise.all([
         cmd(ws, { type: "get_state" }),
         cmd(ws, { type: "get_messages" }),
@@ -1716,6 +1725,11 @@ export default function App() {
       if (type === "ttsr_triggered") {
         const rules = parseTtsrTriggeredFrame(frame);
         if (rules) appendTtsrEvent(rules);
+        return;
+      }
+      if (type === "command_output") {
+        const text = typeof frame.text === "string" ? frame.text : "";
+        if (text && shareCaptureRef.current) shareCaptureRef.current.push(text);
         return;
       }
       if (type === "subagent_lifecycle") {
@@ -2791,6 +2805,101 @@ export default function App() {
     });
   }, []);
 
+  const forkSession = useCallback(async () => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    const seq = switchSeqRef.current;
+    if (!ws || sessionActionBusy) return;
+    setSessionActionBusy("fork");
+    try {
+      const response = await cmd(ws, { type: "fork" });
+      if (seq !== switchSeqRef.current) return;
+      if (isRecord(response) && response.cancelled === true) {
+        pushToast("warning", "会话当前忙碌或被取消，无法分叉", "分叉会话");
+        return;
+      }
+      await loadSessionHistory(ws, seq);
+      await refreshSessions();
+      if (seq === switchSeqRef.current) pushToast("success", "已分叉为新会话", "分叉会话");
+    } catch (err) {
+      const message = errorText(err);
+      pushToast("error", /busy|session_busy/i.test(message) ? "会话正忙，请等待当前轮次结束后再分叉" : message, "分叉会话失败");
+    } finally {
+      setSessionActionBusy(null);
+    }
+  }, [cmd, loadSessionHistory, pushToast, refreshSessions, sessionActionBusy]);
+
+  const exportSession = useCallback(async () => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    const seq = switchSeqRef.current;
+    if (!ws || sessionActionBusy) return;
+    setSessionActionBusy("export");
+    try {
+      const response = await cmd(ws, { type: "export_html" });
+      if (seq !== switchSeqRef.current) return;
+      const path = isRecord(response) && typeof response.path === "string" ? response.path : "";
+      if (!path) throw new Error("omp 未返回导出文件路径");
+      setSessionExport(path);
+      pushToast("success", `已导出：${path}`, "导出 HTML");
+    } catch (err) {
+      pushToast("error", errorText(err), "导出 HTML 失败");
+    } finally {
+      setSessionActionBusy(null);
+    }
+  }, [cmd, pushToast, sessionActionBusy]);
+
+  const shareSession = useCallback(async () => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    const seq = switchSeqRef.current;
+    if (!ws || sessionActionBusy) return;
+    if (!window.confirm("将生成端到端加密的分享链接并上传会话快照（默认脱敏），确定继续吗？")) return;
+    setSessionActionBusy("share");
+    const capture: string[] = [];
+    shareCaptureRef.current = capture;
+    try {
+      await cmd(ws, { type: "prompt", message: "/share" });
+      await sleep(200);
+      if (seq !== switchSeqRef.current) return;
+      const text = capture.join("\n").trim();
+      const url = extractShareUrl(text);
+      if (!url) {
+        pushToast("error", text || "未获取到分享链接", "分享失败");
+        return;
+      }
+      setSessionShare({ url, text });
+      try {
+        await navigator.clipboard.writeText(url);
+        pushToast("success", "分享链接已复制到剪贴板", "分享成功");
+      } catch {
+        pushToast("warning", "分享链接已生成，但复制到剪贴板失败", "分享成功");
+      }
+    } catch (err) {
+      pushToast("error", errorText(err), "分享失败");
+    } finally {
+      shareCaptureRef.current = null;
+      setSessionActionBusy(null);
+    }
+  }, [cmd, pushToast, sessionActionBusy]);
+
+  const copySessionSummary = useCallback(async () => {
+    const cur = currentRef.current;
+    const state = kernelStateRef.current;
+    const model = state?.model ? `${state.model.provider}/${state.model.id}` : defaultModelRef.current ?? undefined;
+    const summary = buildSessionSummary({
+      title: cur.title,
+      workspace: cur.workspace || activeWorkspaceRef.current,
+      model,
+      sessionId: state?.sessionId ?? cur.id,
+      sessionFile: state?.sessionFile ?? cur.file,
+      messages: messagesRef.current,
+    });
+    try {
+      await navigator.clipboard.writeText(summary);
+      pushToast("success", "会话摘要已复制到剪贴板", "复制摘要");
+    } catch (err) {
+      pushToast("error", errorText(err), "复制摘要失败");
+    }
+  }, [pushToast]);
+
   const cancelBackgroundJob = useCallback(
     async (jobId: string) => {
       const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -3692,6 +3801,13 @@ export default function App() {
                 ttsrEvents={ttsrEvents.filter(
                   (event) => event.sessionId === (current.id ?? "") || (!event.sessionId && !current.id),
                 )}
+                sessionActionBusy={sessionActionBusy}
+                sessionExport={sessionExport}
+                sessionShare={sessionShare}
+                onForkSession={forkSession}
+                onExportSession={exportSession}
+                onShareSession={shareSession}
+                onCopySessionSummary={copySessionSummary}
                 running={running}
                 elapsedMs={elapsedMs}
                 turnDuration={turnDuration}
@@ -3748,7 +3864,7 @@ export default function App() {
                 }
               >
                 <GoalLoopBar
-                  key={current.file ?? current.id ?? current.workspace}
+                  key={`goal-${current.file ?? current.id ?? current.workspace}`}
                   goal={kernelState?.goal ?? null}
                   loop={kernelState?.loop ?? null}
                   kernelStatus={kernelStatus}

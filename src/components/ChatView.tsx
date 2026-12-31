@@ -3,10 +3,13 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
+  Copy,
+  Download,
   GitFork,
   Info,
   Loader2,
   PanelRightOpen,
+  Share2,
 } from "lucide-react";
 import type {
   BackgroundJob,
@@ -14,8 +17,10 @@ import type {
   ImageBlock,
   ImagePreviewInput,
   KernelState,
+  SessionActionBusy,
   SessionMeta,
   SessionMode,
+  SessionShareResult,
   TextBlock,
   ThinkingBlock,
   Toast,
@@ -25,6 +30,7 @@ import type {
   TtsrEvent,
   UiMessage,
 } from "../types";
+import { api } from "../bridge";
 import { samePath } from "../lib/workspaces";
 import {
   collectToolResults,
@@ -54,6 +60,13 @@ interface ChatViewProps {
   state: KernelState | null;
   advisorCatchup?: boolean;
   ttsrEvents?: TtsrEvent[];
+  sessionActionBusy?: SessionActionBusy | null;
+  sessionExport?: string | null;
+  sessionShare?: SessionShareResult | null;
+  onForkSession?: () => Promise<void> | void;
+  onExportSession?: () => Promise<void> | void;
+  onShareSession?: () => Promise<void> | void;
+  onCopySessionSummary?: () => Promise<void> | void;
   running: boolean;
   elapsedMs: number;
   turnDuration: number | null;
@@ -590,6 +603,13 @@ export function ChatView({
   state,
   advisorCatchup = false,
   ttsrEvents,
+  sessionActionBusy = null,
+  sessionExport = null,
+  sessionShare = null,
+  onForkSession,
+  onExportSession,
+  onShareSession,
+  onCopySessionSummary,
   running,
   elapsedMs,
   turnDuration,
@@ -834,6 +854,114 @@ export function ChatView({
               <div className="inspector-label">会话文件</div>
               <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
             </div>
+            <div className="session-actions">
+              <button
+                type="button"
+                className="session-action-btn"
+                disabled={kernelStatus !== "ready" || running || !!sessionActionBusy || !onForkSession}
+                title="基于当前会话创建分叉会话"
+                onClick={() => void onForkSession?.()}
+              >
+                <GitFork size={13} />
+                <span>分叉会话</span>
+              </button>
+              <button
+                type="button"
+                className="session-action-btn"
+                disabled={kernelStatus !== "ready" || running || !!sessionActionBusy || !onExportSession}
+                title="导出为 HTML 文件"
+                onClick={() => void onExportSession?.()}
+              >
+                <Download size={13} />
+                <span>导出 HTML</span>
+              </button>
+              <button
+                type="button"
+                className="session-action-btn"
+                disabled={kernelStatus !== "ready" || running || !!sessionActionBusy || !onShareSession}
+                title="生成端到端加密的分享链接"
+                onClick={() => void onShareSession?.()}
+              >
+                <Share2 size={13} />
+                <span>分享链接</span>
+              </button>
+              <button
+                type="button"
+                className="session-action-btn"
+                disabled={!!sessionActionBusy || !onCopySessionSummary}
+                title="复制会话摘要到剪贴板"
+                onClick={() => void onCopySessionSummary?.()}
+              >
+                <Copy size={13} />
+                <span>复制摘要</span>
+              </button>
+            </div>
+            {sessionExport && (
+              <div className="session-result-box">
+                <div className="inspector-label">导出文件</div>
+                <div className="session-result-text mono" title={sessionExport}>
+                  {sessionExport}
+                </div>
+                <div className="session-result-actions">
+                  <button
+                    type="button"
+                    className="goal-action-btn"
+                    onClick={() =>
+                      void navigator.clipboard
+                        .writeText(sessionExport)
+                        .then(() => onToast("success", "导出路径已复制", "导出 HTML"))
+                        .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), "复制失败"))
+                    }
+                  >
+                    复制路径
+                  </button>
+                  <button
+                    type="button"
+                    className="goal-action-btn"
+                    onClick={() =>
+                      void api.openPath(sessionExport).then((result) => {
+                        if (!result.ok) onToast("error", result.error, "打开文件失败");
+                      })
+                    }
+                  >
+                    打开文件
+                  </button>
+                </div>
+              </div>
+            )}
+            {sessionShare && (
+              <div className="session-result-box">
+                <div className="inspector-label">分享链接</div>
+                <div className="session-result-text mono" title={sessionShare.url}>
+                  {sessionShare.url}
+                </div>
+                <div className="session-result-actions">
+                  <button
+                    type="button"
+                    className="goal-action-btn"
+                    onClick={() =>
+                      void navigator.clipboard
+                        .writeText(sessionShare.url)
+                        .then(() => onToast("success", "分享链接已复制", "分享"))
+                        .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), "复制失败"))
+                    }
+                  >
+                    复制链接
+                  </button>
+                  <button
+                    type="button"
+                    className="goal-action-btn"
+                    onClick={() =>
+                      void api.openExternal(sessionShare.url).then((result) => {
+                        if (!result.ok) onToast("error", result.error, "打开链接失败");
+                      })
+                    }
+                  >
+                    打开链接
+                  </button>
+                </div>
+              </div>
+            )}
           </SessionInfoPopover>
         </div>
       </header>
