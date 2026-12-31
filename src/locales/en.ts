@@ -1459,6 +1459,7 @@ const messages: Messages = {
   "记忆配置写入隔离的 config.yml；保存后内核热重载。": "Memory configuration is written to the isolated config.yml; the kernel hot-reloads after saving.",
   "设为仅手动调用": "Set to manual invocation only",
   "设置": "Settings",
+  "设置(&&S)": "Settings(&&S)",
   "设置尚未加载": "Settings not loaded yet",
   "设置已保存": "Settings saved",
   "设置来自 omp 设置注册表，保存后写入": "Settings come from the omp settings registry; saving writes to",

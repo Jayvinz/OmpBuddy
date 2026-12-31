@@ -26,7 +26,7 @@ interface TitleBarProps {
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
-type MenuId = "edit" | "window" | "help" | "about";
+type MenuId = "edit" | "window" | "help" | "settings" | "about";
 
 interface MenuEntry {
   id: string;
@@ -42,6 +42,7 @@ interface MenuDefinition {
   id: MenuId;
   label: string;
   items: MenuEntry[];
+  action?: () => void;
 }
 
 interface CapturedFocus {
@@ -56,6 +57,7 @@ const MENU_MNEMONICS: Array<{ id: MenuId; letter: string }> = [
   { id: "edit", letter: "e" },
   { id: "window", letter: "w" },
   { id: "help", letter: "h" },
+  { id: "settings", letter: "s" },
   { id: "about", letter: "a" },
 ];
 
@@ -238,8 +240,13 @@ export function TitleBar({
           },
         },
         { id: "helpFeedback", label: t("意见反馈"), action: onOpenFeedback },
-        { id: "openSettings", label: t("设置"), action: onOpenSettings },
       ],
+    },
+    {
+      id: "settings",
+      label: t("设置(&&S)"),
+      items: [],
+      action: onOpenSettings,
     },
     {
       id: "about",
@@ -311,7 +318,17 @@ export function TitleBar({
         if (target) {
           event.preventDefault();
           event.stopPropagation();
-          openPanel(target.id);
+          const menu = menus.find((entry) => entry.id === target.id);
+          if (menu?.action) {
+            setMenuOpen(false);
+            setOpenSubmenu(null);
+            setMenuFocusIndex(-1);
+            setFocusedIndex(-1);
+            capturedFocusRef.current = null;
+            menu.action();
+          } else {
+            openPanel(target.id);
+          }
         }
         return;
       }
@@ -350,10 +367,11 @@ export function TitleBar({
   };
 
   const cycleSubmenu = (current: MenuId, delta: number) => {
-    const ids = menus.map((menu) => menu.id);
+    const entries = menus.filter((menu) => !menu.action);
+    const ids = entries.map((menu) => menu.id);
     const index = ids.indexOf(current);
     const nextIndex = (index + delta + ids.length) % ids.length;
-    setMenuFocusIndex(nextIndex);
+    setMenuFocusIndex(menus.findIndex((menu) => menu.id === ids[nextIndex]));
     setOpenSubmenu(ids[nextIndex]);
   };
 
@@ -400,7 +418,9 @@ export function TitleBar({
       case "ArrowRight": {
         event.preventDefault();
         const menu = menus[position];
-        if (menu) openSubmenuById(menu.id);
+        if (!menu) break;
+        if (menu.action) handleItemActivate({ id: menu.id, label: menu.label, action: menu.action });
+        else openSubmenuById(menu.id);
         break;
       }
       case "Escape":
@@ -549,28 +569,39 @@ export function TitleBar({
             >
               <div className="titlebar-menu-heading">PiBuddy</div>
               {menus.map((menu, menuIndex) => {
-                const open = openSubmenu === menu.id;
+                const open = !menu.action && openSubmenu === menu.id;
                 return (
                   <div className="titlebar-menu-entry" key={menu.id}>
                     <button
                       type="button"
                       role="menuitem"
-                      aria-haspopup="menu"
-                      aria-expanded={open}
+                      aria-haspopup={menu.action ? undefined : "menu"}
+                      aria-expanded={menu.action ? undefined : open}
                       tabIndex={-1}
                       className={`titlebar-menu-row${open ? " is-open" : ""}${
                         menuFocusIndex === menuIndex ? " is-focused" : ""
                       }`}
                       onMouseDown={(event) => event.preventDefault()}
                       onMouseEnter={() => {
+                        if (menu.action) {
+                          if (openSubmenu !== null) setOpenSubmenu(null);
+                          setMenuFocusIndex(menuIndex);
+                          return;
+                        }
                         if (openSubmenu !== menu.id) openSubmenuById(menu.id);
                       }}
-                      onClick={() => openSubmenuById(menu.id)}
+                      onClick={() => {
+                        if (menu.action) {
+                          handleItemActivate({ id: menu.id, label: menu.label, action: menu.action });
+                        } else {
+                          openSubmenuById(menu.id);
+                        }
+                      }}
                     >
                       <span className="titlebar-menu-row-label">{formatMenuLabel(menu.label)}</span>
-                      <ChevronRight size={14} />
+                      {!menu.action && <ChevronRight size={14} />}
                     </button>
-                    {open && (
+                    {!menu.action && open && (
                       <div
                         className="titlebar-dropdown"
                         role="menu"
