@@ -30,7 +30,7 @@
 | P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | merged | `docs/prd-reviewable-edits.md` | `5094e26` | `ast_edit` 待接受/接受拒绝 + 冲突卡；vendored `resolve_pending` RPC；实机验证完成 |
 | P5 | Prewalk + 回退链可视化 | P1 | merged | `docs/prd-prewalk-fallback.md` | `87e259a` | 角色行备用链编辑 + Prewalk 省钱模式卡片；实机验证与未知键保留完成 |
 | P6 | Memory 记忆中心 | P1 | merged | `docs/prd-memory-center.md` | `0d0e75e` | 记忆中心后端选择 + /memory 查看/统计/队列/整理/清空；实机验证完成 |
-| P7 | 扩展 / Marketplace 中心 | P1 | implementing | `docs/prd-extensions-marketplace.md` | — | 能力中心新增扩展 tab；CLI 桥接；PRD 已审核 |
+| P7 | 扩展 / Marketplace 中心 | P1 | merged | `docs/prd-extensions-marketplace.md` | `2708a16` | 能力中心扩展 tab：已安装启停/卸载、市场添加/更新/移除、可用插件搜索/安装；实机验证完成 |
 | P8 | Vibe 模式（常驻 worker 团队） | P2 | pending | `docs/prd-vibe.md` | — | 先核实 `/vibe` RPC 可用性 |
 | P9 | Autoresearch 指标面板 | P2 | pending | `docs/prd-autoresearch.md` | — | 先核实命令/结果库/事件桥 |
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | pending | `docs/prd-composer-polish.md` | — | 纯前端包装，低成本 |
@@ -201,6 +201,9 @@
 | 2026-12-31 | P6 | Gate 4 | 隔离 PB_HOME + local memory 实测：后端 off/local 保存写 config.yml；/memory view 显示 learned/Memory Guidance，stats/queue 返回不支持提示，sync 返回成功；清空取消不删、确认删除 memory root 并提示；截图确认视觉 | — |
 | 2026-12-31 | P6 | Gate 5 | 自审通过（无会话禁用、命令失败反馈、输出滚动、后端待保存提示、高级设置无重复键）；typecheck/121 tests/build debug+prod 通过；提交 `0d0e75e` 合入 main | `0d0e75e` |
 | 2026-12-31 | P7 | Gate 1-2 | PRD 已产出并审核（`docs/prd-extensions-marketplace.md`）；实测 `omp plugin list --json`/marketplace/discover/install/enable/disable/uninstall 输出格式与本地市场 fixture，开始实施 | — |
+| 2026-12-31 | P7 | Gate 3 | 实现 electron/omp/plugins.ts（CLI 桥接 + 解析/校验）、IPC/preload/bridge/types、CapabilitiesView 扩展 tab 与 ExtensionsPanel（已安装/市场/可用/命令提示）、4 组解析单测 | — |
+| 2026-12-31 | P7 | Gate 4 | 隔离 PB_HOME + 本地市场实测：添加市场→发现 2 插件→user 安装/禁用/启用（CLI 确认 enabled=false/true）→project 安装→卸载取消/确认→更新市场→无效来源错误提示→移除市场；搜索过滤与技能 tab 正常；截图确认视觉 | — |
+| 2026-12-31 | P7 | Gate 5 | 自审通过（参数以 - 拒绝、scope 校验、CLI 超时杀树、discover 失败不阻塞、卸载/移除确认、重启内核提示）；typecheck/125 tests/build debug+prod 通过；提交 `2708a16` 合入 main | `2708a16` |
 
 ## 7. 中断恢复说明
 
