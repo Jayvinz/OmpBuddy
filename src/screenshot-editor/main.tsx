@@ -2,9 +2,14 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Editor } from "./Editor";
 import type { OverlayPushMessage, OverlaySnapshot } from "./types";
+import { setLanguage } from "../lib/i18n";
+import { resolveLanguage } from "../lib/locale";
+import "../styles/rtl.css";
 import "./editor.css";
 
-const displayId = Number(new URLSearchParams(window.location.search).get("display") ?? "");
+const params = new URLSearchParams(window.location.search);
+const displayId = Number(params.get("display") ?? "");
+setLanguage(resolveLanguage(undefined, params.get("lang") ?? navigator.language));
 const rootElement = document.getElementById("screenshot-root");
 
 function ScreenshotApp() {

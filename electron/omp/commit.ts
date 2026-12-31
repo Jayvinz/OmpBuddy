@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { buildKernelEnv } from "./kernel";
 import type { PluginsOptions } from "./plugins";
+import { t } from "../i18n";
 
 const COMMIT_TIMEOUT_MS = 120_000;
 
@@ -34,7 +35,7 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
       windowsHide: true,
     });
     if (probe.status !== 0) {
-      reject(new Error(probe.stderr.trim() || "当前工作区不是 Git 仓库"));
+      reject(new Error(probe.stderr.trim() || t("当前工作区不是 Git 仓库")));
       return;
     }
     const indexRel = probe.stdout.trim();
@@ -48,7 +49,7 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
     try {
       if (hadIndex) fs.copyFileSync(indexFile, backupFile);
     } catch (err) {
-      reject(new Error(`无法备份暂存区：${err instanceof Error ? err.message : String(err)}`));
+      reject(new Error(t("无法备份暂存区：{value}", { value: err instanceof Error ? err.message : String(err) })));
       return;
     }
     const restore = () => {
@@ -72,7 +73,7 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
       });
     } catch (err) {
       restore();
-      reject(new Error(`无法启动 omp commit：${err instanceof Error ? err.message : String(err)}`));
+      reject(new Error(t("无法启动 omp commit：{value}", { value: err instanceof Error ? err.message : String(err) })));
       return;
     }
 
@@ -88,7 +89,7 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
     };
     const timer = setTimeout(() => {
       killProcessTree(child);
-      finish(() => reject(new Error("生成提交建议超时（120s）")));
+      finish(() => reject(new Error(t("生成提交建议超时（120s）"))));
     }, COMMIT_TIMEOUT_MS);
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
@@ -98,7 +99,7 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
     child.stderr?.on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(-64 * 1024);
     });
-    child.on("error", (err) => finish(() => reject(new Error(`无法启动 omp commit：${err.message}`))));
+    child.on("error", (err) => finish(() => reject(new Error(t("无法启动 omp commit：{message}", { message: err.message })))));
     child.on("close", (code) => {
       finish(() => resolve({ raw, stderr, exitCode: code }));
     });

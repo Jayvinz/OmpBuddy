@@ -7,6 +7,7 @@ import type {
   UiMessage,
 } from "../types";
 import { isRecord, normalizeRawMessage, toUiMessage } from "./messages";
+import { t } from "./i18n";
 
 const ASSIGNMENT_PREFIX = /^\s*Complete assignment thoroughly:\s*/i;
 
@@ -20,9 +21,9 @@ export function vibeTierOf(info: Pick<SubagentInfo, "description" | "vibeTier">)
 }
 
 export function vibeStateText(state: VibeWorkerState | undefined): string {
-  if (state === "running") return "运行中";
-  if (state === "idle") return "待命";
-  if (state === "stopped") return "已停止";
+  if (state === "running") return t("运行中");
+  if (state === "idle") return t("待命");
+  if (state === "stopped") return t("已停止");
   return "";
 }
 
@@ -281,7 +282,7 @@ export function subagentTaskText(info: Pick<SubagentInfo, "assignment" | "task" 
 }
 
 export function subagentRole(info: Pick<SubagentInfo, "agent" | "description">): string {
-  const agent = info.agent?.trim() || "子代理";
+  const agent = info.agent?.trim() || t("子代理");
   if (agent === "task" && info.description?.trim()) return info.description.trim();
   return agent;
 }
@@ -298,15 +299,15 @@ export function isSubagentActive(status: SubagentStatus): boolean {
 export function subagentStatusText(status: SubagentStatus): string {
   switch (status) {
     case "pending":
-      return "等待中";
+      return t("等待中");
     case "running":
-      return "执行中";
+      return t("执行中");
     case "completed":
-      return "已完成";
+      return t("已完成");
     case "failed":
-      return "失败";
+      return t("失败");
     case "aborted":
-      return "已取消";
+      return t("已取消");
   }
 }
 

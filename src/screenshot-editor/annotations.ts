@@ -1,4 +1,5 @@
 import type { Point, Rect, Size } from "./types";
+import { t } from "../lib/i18n";
 
 export type AnnotationTool = "rect" | "ellipse" | "arrow" | "freedraw" | "mosaic" | "text";
 
@@ -10,10 +11,10 @@ export type Mark =
   | { id: string; kind: "text"; point: Point; text: string; color: string; fontSize: number };
 
 export const ANNOTATION_COLORS: Array<{ value: string; label: string }> = [
-  { value: "#ff453a", label: "红色" },
-  { value: "#ffd60a", label: "黄色" },
-  { value: "#32d74b", label: "绿色" },
-  { value: "#0a84ff", label: "蓝色" },
+  { value: "#ff453a", label: t("红色") },
+  { value: "#ffd60a", label: t("黄色") },
+  { value: "#32d74b", label: t("绿色") },
+  { value: "#0a84ff", label: t("蓝色") },
 ];
 
 export const DEFAULT_COLOR = ANNOTATION_COLORS[0].value;

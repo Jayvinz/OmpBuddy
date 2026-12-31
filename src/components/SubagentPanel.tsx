@@ -13,6 +13,7 @@ import {
 } from "../lib/subagents";
 import { AssistantTurnBlocks } from "./ChatView";
 import { Markdown } from "./Markdown";
+import { t } from "../lib/i18n";
 
 interface SubagentPanelProps {
   subagent: SubagentInfo;
@@ -71,7 +72,7 @@ export function SubagentPanel({
   const hasAssistant = items.some((item) => item.kind === "assistant");
 
   return (
-    <aside className="subagent-panel" aria-label="子代理会话">
+    <aside className="subagent-panel" aria-label={t("子代理会话")}>
       <div className="subagent-panel-head">
         <span className="subagent-avatar" aria-hidden="true">
           <List size={13} />
@@ -80,9 +81,9 @@ export function SubagentPanel({
           <strong>{role}</strong>
           {tier && <span className={`vibe-tier-badge is-${tier}`}>{tier}</span>}
           {name && <span className="subagent-panel-name">{name}</span>}
-          <span className="subagent-panel-suffix">{tier ? `· ${statusText}` : "的任务"}</span>
+          <span className="subagent-panel-suffix">{tier ? `· ${statusText}` : t("的任务")}</span>
         </div>
-        <button type="button" className="subagent-panel-close" title="关闭" onClick={onClose}>
+        <button type="button" className="subagent-panel-close" title={t("关闭")} onClick={onClose}>
           <X size={16} />
         </button>
       </div>
@@ -91,27 +92,22 @@ export function SubagentPanel({
           {tier && (
             <div className="vibe-panel-banner" role="note">
               <div>
-                只读模式：RPC 未暴露 <code>/vibe</code> 与 <code>vibe_send</code> / <code>vibe_kill</code>；当前仅展示 worker
-                输出，发送消息/终止请在 omp TUI/CLI 中操作。
-              </div>
+                {t("只读模式：RPC 未暴露")}<code>/vibe</code> {" "}{t("与")}{" "}<code>vibe_send</code> / <code>vibe_kill</code>{t("；当前仅展示 worker 输出，发送消息/终止请在 omp TUI/CLI 中操作。")}</div>
               <div className="vibe-readonly-actions">
-                <button type="button" className="ghost-btn" disabled title="RPC 模式不支持 vibe_send">
-                  发送消息
-                </button>
-                <button type="button" className="ghost-btn is-danger" disabled title="RPC 模式不支持 vibe_kill">
-                  终止 worker
-                </button>
+                <button type="button" className="ghost-btn" disabled title={t("RPC 模式不支持 vibe_send")}>
+                  {t("发送消息")}</button>
+                <button type="button" className="ghost-btn is-danger" disabled title={t("RPC 模式不支持 vibe_kill")}>
+                  {t("终止 worker")}</button>
               </div>
             </div>
           )}
           {loading && messages.length === 0 && (
             <div className="subagent-panel-state">
-              <Loader2 size={15} className="spin" /> 正在加载子代理会话…
-            </div>
+              <Loader2 size={15} className="spin" /> {t("正在加载子代理会话…")}</div>
           )}
 
           {!loading && messages.length === 0 && !active && (
-            <div className="subagent-panel-state">该子代理没有可显示的会话消息</div>
+            <div className="subagent-panel-state">{t("该子代理没有可显示的会话消息")}</div>
           )}
 
           {items.map((item) => {
@@ -127,8 +123,8 @@ export function SubagentPanel({
                 <div className="subagent-dispatch" key={item.msg.key}>
                   <div className="subagent-dispatch-head">
                     <Bot size={14} />
-                    <span>主代理</span>
-                    {isDispatch && <span className="subagent-dispatch-tag">下发任务</span>}
+                    <span>{t("主代理")}</span>
+                    {isDispatch && <span className="subagent-dispatch-tag">{t("下发任务")}</span>}
                   </div>
                   <div className="subagent-dispatch-body">
                     <Markdown
@@ -192,7 +188,7 @@ export function SubagentPanel({
                 <span>{statusText}</span>
               </div>
               <div className="assistant-typing">
-                <Loader2 size={14} className="spin" /> {subagent.lastIntent || (subagent.currentTool ? `正在执行 ${subagent.currentTool}` : "正在思考…")}
+                <Loader2 size={14} className="spin" /> {subagent.lastIntent || (subagent.currentTool ? t("正在执行 {currentTool}", { currentTool: subagent.currentTool }) : t("正在思考…"))}
               </div>
             </div>
           )}

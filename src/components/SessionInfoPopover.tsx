@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { t } from "../lib/i18n";
 
 interface SessionInfoPopoverProps {
   open: boolean;
@@ -33,10 +34,10 @@ export function SessionInfoPopover({ open, onClose, children }: SessionInfoPopov
   if (!open) return null;
 
   return (
-    <div className="session-info-popover" role="dialog" aria-label="会话信息" ref={ref}>
+    <div className="session-info-popover" role="dialog" aria-label={t("会话信息")} ref={ref}>
       <div className="session-info-popover-head">
-        <span>会话信息</span>
-        <button type="button" className="icon-plain" onClick={onClose} title="关闭" aria-label="关闭会话信息">
+        <span>{t("会话信息")}</span>
+        <button type="button" className="icon-plain" onClick={onClose} title={t("关闭")} aria-label={t("关闭会话信息")}>
           <X size={14} />
         </button>
       </div>

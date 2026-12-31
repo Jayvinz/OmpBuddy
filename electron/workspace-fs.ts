@@ -2,6 +2,7 @@ import { shell } from "electron";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { assertRealPathInside, IGNORED_DIR_NAMES, resolveWorkspacePath } from "./workspace-fs-core";
+import { t } from "./i18n";
 
 interface WatchEntry {
   watcher: fs.FSWatcher;
@@ -61,6 +62,6 @@ export async function revealWorkspaceItem(workspace: string, rel: string): Promi
   const root = path.resolve(workspace);
   const target = resolveWorkspacePath(root, rel);
   assertRealPathInside(root, target);
-  if (!fs.existsSync(target)) throw new Error("文件不存在");
+  if (!fs.existsSync(target)) throw new Error(t("文件不存在"));
   shell.showItemInFolder(target);
 }

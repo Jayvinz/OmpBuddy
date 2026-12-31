@@ -8,6 +8,7 @@ import {
   formatAutoresearchMetric,
   loggedAutoresearchRuns,
 } from "../lib/autoresearch";
+import { t } from "../lib/i18n";
 
 interface AutoresearchPanelProps {
   snapshot: AutoresearchSnapshot | null;
@@ -20,17 +21,17 @@ interface AutoresearchPanelProps {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  keep: "保留",
-  discard: "丢弃",
-  crash: "崩溃",
-  checks_failed: "检查失败",
+  keep: t("保留"),
+  discard: t("丢弃"),
+  crash: t("崩溃"),
+  checks_failed: t("检查失败"),
 };
 
 function runStatusLabel(run: AutoresearchRun): string {
-  if (run.flagged) return "已标记";
+  if (run.flagged) return t("已标记");
   if (run.status) return STATUS_LABELS[run.status] ?? run.status;
-  if (run.abandonedAt) return "已放弃";
-  return "待记录";
+  if (run.abandonedAt) return t("已放弃");
+  return t("待记录");
 }
 
 function formatDuration(ms: number | null): string {
@@ -60,13 +61,13 @@ export function AutoresearchPanel({
   const modeOn = !closed && (controlMode === "on" || (controlMode === null && !!session));
   const statusText = !session
     ? controlMode === "on"
-      ? "等待实验"
-      : "无实验"
+      ? t("等待实验")
+      : t("无实验")
     : closed || controlMode === "clear"
-      ? "已关闭"
+      ? t("已关闭")
       : modeOn
-        ? "运行中"
-        : "已停止";
+        ? t("运行中")
+        : t("已停止");
   const statusTone = !session
     ? controlMode === "on"
       ? "is-running"
@@ -86,7 +87,7 @@ export function AutoresearchPanel({
 
   const runAction = async (key: string, command: string, title: string, confirmText?: string) => {
     if (!kernelReady) {
-      onToast("warning", "请先打开一个会话后再操作 Autoresearch", title);
+      onToast("warning", t("请先打开一个会话后再操作 Autoresearch"), title);
       return;
     }
     if (busy) return;
@@ -94,7 +95,7 @@ export function AutoresearchPanel({
     setBusy(key);
     try {
       const output = await onCommand(command);
-      onToast("success", output || `已执行 ${command}`, title);
+      onToast("success", output || t("已执行 {command}", { command: command }), title);
       await new Promise((resolve) => window.setTimeout(resolve, 150));
       onRefresh();
     } catch (err) {
@@ -105,20 +106,20 @@ export function AutoresearchPanel({
   };
 
   return (
-    <section className="autoresearch-panel" aria-label="Autoresearch 实验">
+    <section className="autoresearch-panel" aria-label={t("Autoresearch 实验")}>
       <div className="ar-head">
         <div className="ar-head-main">
           <FlaskConical size={14} />
           <span className="ar-title">Autoresearch</span>
           <span className={`ar-status ${statusTone}`}>{statusText}</span>
-          {session && <span className="ar-goal-inline">{session.goal || session.name || "未设置目标"}</span>}
+          {session && <span className="ar-goal-inline">{session.goal || session.name || t("未设置目标")}</span>}
         </div>
         <div className="ar-head-actions">
-          {loading && <span className="ar-loading">读取中…</span>}
-          <button type="button" className="icon-plain" title="刷新实验数据" onClick={onRefresh} disabled={loading}>
+          {loading && <span className="ar-loading">{t("读取中…")}</span>}
+          <button type="button" className="icon-plain" title={t("刷新实验数据")} onClick={onRefresh} disabled={loading}>
             <RefreshCw size={13} />
           </button>
-          <button type="button" className="icon-plain" title={open ? "收起" : "展开"} onClick={() => setOpen((v) => !v)}>
+          <button type="button" className="icon-plain" title={open ? t("收起") : t("展开")} onClick={() => setOpen((v) => !v)}>
             {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
         </div>
@@ -129,25 +130,24 @@ export function AutoresearchPanel({
             <div className="ar-error">
               <AlertTriangle size={13} /> {error}
               <button type="button" className="ar-link-btn" onClick={onRefresh}>
-                重试
-              </button>
+                {t("重试")}</button>
             </div>
           )}
           {session && (
             <>
               <div className="ar-summary">
                 <div className="ar-goal">
-                  <span>目标</span>
-                  <strong>{session.goal || session.name || "（未设置目标）"}</strong>
+                  <span>{t("目标")}</span>
+                  <strong>{session.goal || session.name || t("（未设置目标）")}</strong>
                 </div>
                 <div className="ar-meta">
-                  指标 <code>{session.primaryMetric}</code>
-                  {session.metricUnit && <span>（{session.metricUnit}）</span>} ·{" "}
-                  {session.direction === "higher" ? "越高越好" : "越低越好"} · 分支{" "}
-                  <code>{session.branch ?? "无"}</code> · baseline{" "}
-                  <code>{session.baselineCommit ? session.baselineCommit.slice(0, 8) : "—"}</code> · 段{" "}
+                  {t("指标")}<code>{session.primaryMetric}</code>
+                  {session.metricUnit && <span>{t("（")}{session.metricUnit}{t("）")}</span>} ·{" "}
+                  {session.direction === "higher" ? t("越高越好") : t("越低越好")} {" "}{t("· 分支")}{" "}
+                  <code>{session.branch ?? t("无")}</code> · baseline{" "}
+                  <code>{session.baselineCommit ? session.baselineCommit.slice(0, 8) : "—"}</code> {" "}{t("· 段")}{" "}
                   {session.currentSegment}
-                  {session.maxIterations !== null && <> · 上限 {session.maxIterations}</>}
+                  {session.maxIterations !== null && <> {" "}{t("· 上限")}{" "}{session.maxIterations}</>}
                 </div>
               </div>
               <div className="ar-stats">
@@ -160,17 +160,17 @@ export function AutoresearchPanel({
                   <strong>{formatAutoresearchMetric(best, session.metricUnit)}</strong>
                 </div>
                 <div>
-                  <span>最新</span>
+                  <span>{t("最新")}</span>
                   <strong>{formatAutoresearchMetric(latest, session.metricUnit)}</strong>
                 </div>
                 <div>
-                  <span>已记录</span>
+                  <span>{t("已记录")}</span>
                   <strong>{logged.length}</strong>
                 </div>
               </div>
               <div className="ar-chart">
                 {chart.points.length === 0 ? (
-                  <div className="ar-chart-empty">暂无已记录运行</div>
+                  <div className="ar-chart-empty">{t("暂无已记录运行")}</div>
                 ) : (
                   <>
                     <svg
@@ -178,7 +178,7 @@ export function AutoresearchPanel({
                       viewBox="0 0 260 64"
                       preserveAspectRatio="none"
                       role="img"
-                      aria-label="最近运行指标折线"
+                      aria-label={t("最近运行指标折线")}
                     >
                       {chart.baselineY !== null && (
                         <line className="ar-chart-base" x1="6" x2="254" y1={chart.baselineY} y2={chart.baselineY} />
@@ -205,15 +205,15 @@ export function AutoresearchPanel({
                       ))}
                     </svg>
                     <div className="ar-chart-range">
-                      <span>最低 {formatAutoresearchMetric(chart.min, session.metricUnit)}</span>
-                      <span>最高 {formatAutoresearchMetric(chart.max, session.metricUnit)}</span>
+                      <span>{t("最低")}{" "}{formatAutoresearchMetric(chart.min, session.metricUnit)}</span>
+                      <span>{t("最高")}{" "}{formatAutoresearchMetric(chart.max, session.metricUnit)}</span>
                     </div>
                   </>
                 )}
               </div>
               {recentRuns.length > 0 && (
                 <div className="ar-runs">
-                  <div className="ar-runs-title">最近运行</div>
+                  <div className="ar-runs-title">{t("最近运行")}</div>
                   <div className="ar-run-list">
                     {recentRuns.map((run) => (
                       <div className="ar-run-row" key={run.id}>
@@ -238,37 +238,34 @@ export function AutoresearchPanel({
                   type="button"
                   className="ghost-btn ar-action-btn"
                   disabled={busy !== null || !kernelReady || !modeOn}
-                  title={modeOn ? "执行 /autoresearch off" : "当前模式未开启"}
-                  onClick={() => void runAction("stop", "/autoresearch off", "停止 Autoresearch")}
+                  title={modeOn ? t("执行 /autoresearch off") : t("当前模式未开启")}
+                  onClick={() => void runAction("stop", "/autoresearch off", t("停止 Autoresearch"))}
                 >
-                  <Square size={12} /> 停止
-                </button>
+                  <Square size={12} /> {t("停止")}</button>
                 <button
                   type="button"
                   className="ghost-btn ar-action-btn"
                   disabled={busy !== null || !kernelReady || modeOn}
-                  title="执行 /autoresearch 继续"
-                  onClick={() => void runAction("continue", "/autoresearch", "继续 Autoresearch")}
+                  title={t("执行 /autoresearch 继续")}
+                  onClick={() => void runAction("continue", "/autoresearch", t("继续 Autoresearch"))}
                 >
-                  <Play size={12} /> 继续
-                </button>
+                  <Play size={12} /> {t("继续")}</button>
                 <button
                   type="button"
                   className="ghost-btn ar-action-btn is-danger"
                   disabled={busy !== null || !kernelReady || closed}
-                  title="关闭实验并删除 autoresearch 文件（保留工作区改动）"
+                  title={t("关闭实验并删除 autoresearch 文件（保留工作区改动）")}
                   onClick={() =>
                     void runAction(
                       "clear",
                       "/autoresearch clear --keep-tree",
-                      "清空 Autoresearch",
-                      "确定清空并关闭当前 Autoresearch 实验吗？将关闭实验并删除 autoresearch 文件（--keep-tree 保留工作区改动，不执行 git reset）。",
+                      t("清空 Autoresearch"),
+                      t("确定清空并关闭当前 Autoresearch 实验吗？将关闭实验并删除 autoresearch 文件（--keep-tree 保留工作区改动，不执行 git reset）。"),
                     )
                   }
                 >
-                  <Trash2 size={12} /> 清空
-                </button>
-                {busy && <span className="ar-busy">正在执行 {busy}…</span>}
+                  <Trash2 size={12} /> {t("清空")}</button>
+                {busy && <span className="ar-busy">{t("正在执行")}{" "}{busy}…</span>}
               </div>
             </>
           )}

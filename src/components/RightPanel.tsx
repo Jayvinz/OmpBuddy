@@ -24,6 +24,7 @@ import { NewTabPage, type NewTabAction } from "./right-panel/NewTabPage";
 import { TempChatTab } from "./right-panel/TempChatTab";
 import { TerminalTab } from "./right-panel/TerminalTab";
 import { WorkspaceFilesTab } from "./right-panel/WorkspaceFilesTab";
+import { t } from "../lib/i18n";
 
 interface PanelImageRequest {
   id: number;
@@ -150,7 +151,7 @@ function PanelWorkspace({
       }
     }
     if (previous && previous !== sessionId) {
-      onToast("info", "主会话已切换，已关闭临时对话", "临时对话");
+      onToast("info", t("主会话已切换，已关闭临时对话"), t("临时对话"));
     }
     const staleIds = new Set(stale.map((tab) => tab.id));
     const remaining = current.filter((tab) => !staleIds.has(tab.id));
@@ -297,7 +298,7 @@ function PanelWorkspace({
   const handleNewTabAction = useCallback(
     async (action: NewTabAction) => {
       if (action === "browser") {
-        openResource({ id: createTabId(), kind: "browser", url: "about:blank", title: "新标签页" });
+        openResource({ id: createTabId(), kind: "browser", url: "about:blank", title: t("新标签页") });
         return;
       }
       if (action === "files") {
@@ -306,7 +307,7 @@ function PanelWorkspace({
       }
       if (action === "changes") {
         if (!hasGit) {
-          onToast("warning", "当前工作区不是 Git 仓库", "文件变更");
+          onToast("warning", t("当前工作区不是 Git 仓库"), t("文件变更"));
           return;
         }
         openSingleton("changes");
@@ -315,15 +316,15 @@ function PanelWorkspace({
       if (action === "terminal") {
         try {
           const created = await unwrap(api.terminalCreate(workspace, 80, 24));
-          openResource({ id: createTabId(), kind: "terminal", termId: created.id, title: created.title || "终端" });
+          openResource({ id: createTabId(), kind: "terminal", termId: created.id, title: created.title || t("终端") });
         } catch (err) {
-          onToast("error", err instanceof Error ? err.message : String(err), "打开终端失败");
+          onToast("error", err instanceof Error ? err.message : String(err), t("打开终端失败"));
         }
         return;
       }
       if (action === "tempChat") {
         if (!sessionId || !kernelReady) {
-          onToast("warning", "进入会话并等待内核就绪后才能使用临时对话", "临时对话");
+          onToast("warning", t("进入会话并等待内核就绪后才能使用临时对话"), t("临时对话"));
           return;
         }
         openResource({
@@ -331,7 +332,7 @@ function PanelWorkspace({
           kind: "tempChat",
           recordId: null,
           sessionId,
-          title: "临时对话",
+          title: t("临时对话"),
         });
       }
     },
@@ -342,12 +343,12 @@ function PanelWorkspace({
     if (!active) return;
     const offOpen = api.onBrowserOpenTab((payload) => {
       if (!payload.url) return;
-      const tab: RightTab = { id: createTabId(), kind: "browser", url: payload.url, title: "新标签页" };
+      const tab: RightTab = { id: createTabId(), kind: "browser", url: payload.url, title: t("新标签页") };
       setTabs((current) => [...current, tab]);
       setActiveTabId(tab.id);
     });
     const offNotice = api.onBrowserNotice((notice) => {
-      onToast(notice.kind === "download-blocked" ? "warning" : "info", notice.message, "浏览器");
+      onToast(notice.kind === "download-blocked" ? "warning" : "info", notice.message, t("浏览器"));
     });
     return () => {
       offOpen();
@@ -498,7 +499,7 @@ function PanelWorkspace({
               }}
               onDoubleClick={() => {
                 if (tab.kind === "terminal" || tab.kind === "tempChat") {
-                  const next = window.prompt("重命名标签页", tab.title);
+                  const next = window.prompt(t("重命名标签页"), tab.title);
                   if (next?.trim()) updateTab(tab.id, { title: next.trim() });
                 }
               }}
@@ -508,7 +509,7 @@ function PanelWorkspace({
               <button
                 type="button"
                 className="rp-tab-close"
-                title="关闭标签页"
+                title={t("关闭标签页")}
                 onClick={(event) => {
                   event.stopPropagation();
                   closeTab(tab.id);
@@ -523,7 +524,7 @@ function PanelWorkspace({
           <button
             type="button"
             className="rp-icon-btn"
-            title="新标签页"
+            title={t("新标签页")}
             onClick={() => {
               const id = createTabId();
               setTabs((current) => [...current, { id, kind: "newTab" }]);
@@ -535,12 +536,12 @@ function PanelWorkspace({
           <button
             type="button"
             className="rp-icon-btn"
-            title={maximized ? "还原面板" : "最大化面板"}
+            title={maximized ? t("还原面板") : t("最大化面板")}
             onClick={() => setMaximized((value) => !value)}
           >
             {maximized ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
           </button>
-          <button type="button" className="rp-icon-btn" title="收起右侧面板" onClick={onClose}>
+          <button type="button" className="rp-icon-btn" title={t("收起右侧面板")} onClick={onClose}>
             <X size={15} />
           </button>
         </div>
@@ -558,8 +559,7 @@ function PanelWorkspace({
               setContextTabId(null);
             }}
           >
-            关闭标签页
-          </button>
+            {t("关闭标签页")}</button>
           <button
             type="button"
             onClick={() => {
@@ -567,8 +567,7 @@ function PanelWorkspace({
               setContextTabId(null);
             }}
           >
-            关闭其他标签页
-          </button>
+            {t("关闭其他标签页")}</button>
           <button
             type="button"
             onClick={() => {
@@ -576,13 +575,12 @@ function PanelWorkspace({
               setContextTabId(null);
             }}
           >
-            关闭右侧标签页
-          </button>
+            {t("关闭右侧标签页")}</button>
         </div>
       )}
       <div className="rp-panes">
         {tabs.length === 0 && (
-          <div className="rp-empty">点击右上角 + 打开新标签页</div>
+          <div className="rp-empty">{t("点击右上角 + 打开新标签页")}</div>
         )}
         {tabs.map((tab) => (
           <div key={tab.id} className="rp-pane" hidden={tab.id !== activeTabId}>
@@ -650,7 +648,7 @@ export function RightPanel({
           className="rp-resizer"
           role="separator"
           aria-orientation="vertical"
-          aria-label="调整右侧面板宽度"
+          aria-label={t("调整右侧面板宽度")}
           onPointerDown={onResizeStart}
           onPointerMove={onResizeMove}
           onPointerUp={onResizeEnd}
@@ -674,7 +672,7 @@ export function RightPanel({
           onToast={onToast}
         />
       ))}
-      {!workspace && showPanel && <div className="rp-panel rp-empty">请选择工作区</div>}
+      {!workspace && showPanel && <div className="rp-panel rp-empty">{t("请选择工作区")}</div>}
     </div>
   );
 }

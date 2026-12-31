@@ -2,6 +2,7 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import * as path from "node:path";
 import { buildKernelEnv } from "./kernel";
 import type { PluginsOptions } from "./plugins";
+import { t } from "../i18n";
 
 const HELPER_FILE = path.join(__dirname, "autoresearch-helper.js");
 const HELPER_MARKER = "__PB_OMP_AUTORESEARCH__";
@@ -77,14 +78,14 @@ export function parseAutoresearchHelperOutput(stdout: string): AutoresearchSnaps
     .split(/\r?\n/)
     .reverse()
     .find((candidate) => candidate.startsWith(HELPER_MARKER));
-  if (!line) throw new Error("autoresearch helper 未返回结果");
+  if (!line) throw new Error(t("autoresearch helper 未返回结果"));
   let parsed: unknown;
   try {
     parsed = JSON.parse(line.slice(HELPER_MARKER.length));
   } catch {
-    throw new Error("autoresearch helper 返回了非法 JSON");
+    throw new Error(t("autoresearch helper 返回了非法 JSON"));
   }
-  if (!isRecord(parsed)) throw new Error("autoresearch helper 返回了无效数据");
+  if (!isRecord(parsed)) throw new Error(t("autoresearch helper 返回了无效数据"));
   if (typeof parsed.error === "string" && parsed.error.trim()) throw new Error(parsed.error);
   const controlMode =
     parsed.controlMode === "on" || parsed.controlMode === "off" || parsed.controlMode === "clear"
@@ -122,7 +123,7 @@ export function getAutoresearchSnapshot(options: PluginsOptions, sessionFile?: s
         windowsHide: true,
       });
     } catch (err) {
-      reject(new Error(`无法启动 autoresearch helper：${errorMessage(err)}`));
+      reject(new Error(t("无法启动 autoresearch helper：{value}", { value: errorMessage(err) })));
       return;
     }
     let stdout = "";
@@ -136,7 +137,7 @@ export function getAutoresearchSnapshot(options: PluginsOptions, sessionFile?: s
     };
     const timer = setTimeout(() => {
       killProcessTree(child);
-      finish(() => reject(new Error("autoresearch helper 超时")));
+      finish(() => reject(new Error(t("autoresearch helper 超时"))));
     }, HELPER_TIMEOUT_MS);
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
@@ -146,13 +147,13 @@ export function getAutoresearchSnapshot(options: PluginsOptions, sessionFile?: s
     child.stderr?.on("data", (chunk: string) => {
       stderr = (stderr + chunk).slice(-16 * 1024);
     });
-    child.on("error", (err) => finish(() => reject(new Error(`无法启动 autoresearch helper：${err.message}`))));
+    child.on("error", (err) => finish(() => reject(new Error(t("无法启动 autoresearch helper：{message}", { message: err.message })))));
     child.on("close", (code) => {
       finish(() => {
         try {
           resolve(parseAutoresearchHelperOutput(stdout));
         } catch (err) {
-          reject(new Error(stderr.trim() || `${errorMessage(err)}（退出码 ${code ?? "null"}）`));
+          reject(new Error(stderr.trim() || t("{value}（退出码 {value2}）", { value: errorMessage(err), value2: code ?? "null" })));
         }
       });
     });

@@ -10,6 +10,7 @@ import {
   vibeStateText,
   vibeTierOf,
 } from "../lib/subagents";
+import { t } from "../lib/i18n";
 
 interface SubagentDockProps {
   subagents: SubagentInfo[];
@@ -32,14 +33,14 @@ export function SubagentDock({ subagents, selectedId, onSelect }: SubagentDockPr
   const kicker =
     vibeCount > 0
       ? activeCount > 0
-        ? "Vibe 常驻 worker 运行中 · 只读"
-        : "Vibe 常驻 worker · 只读"
+        ? t("Vibe 常驻 worker 运行中 · 只读")
+        : t("Vibe 常驻 worker · 只读")
       : activeCount > 0
-        ? "正在执行子任务"
-        : "子任务已结束";
+        ? t("正在执行子任务")
+        : t("子任务已结束");
 
   return (
-    <section className="subagent-dock" aria-label="子代理列表">
+    <section className="subagent-dock" aria-label={t("子代理列表")}>
       <div className="subagent-dock-kicker">{kicker}</div>
       <button
         type="button"
@@ -50,15 +51,14 @@ export function SubagentDock({ subagents, selectedId, onSelect }: SubagentDockPr
         <span className="subagent-dock-toggle-icon" aria-hidden="true">
           <List size={13} />
         </span>
-        <span>{subagents.length} 位团队成员</span>
+        <span>{t("{count} 位团队成员", { count: subagents.length })}</span>
         <span className="subagent-dock-toggle-chevron" aria-hidden="true">
           {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </span>
       </button>
        {vibeCount > 0 && (
         <div className="vibe-readonly-note" role="note">
-          RPC 未暴露 /vibe 切换与 vibe_send / vibe_kill 控制；此处只读展示 worker 状态与输出，控制请在 omp TUI/CLI 中使用 /vibe。
-        </div>
+          {t("RPC 未暴露 /vibe 切换与 vibe_send / vibe_kill 控制；此处只读展示 worker 状态与输出，控制请在 omp TUI/CLI 中使用 /vibe。")}</div>
       )}
       {open && (
         <div className="subagent-dock-list">

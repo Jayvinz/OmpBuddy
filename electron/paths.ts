@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { t } from "./i18n";
 
 export type AppVariant = "debug" | "prod";
 
@@ -41,7 +42,7 @@ export function resolveVariant(options: { packaged: boolean; bundleDir: string }
   } catch {
     /* fall through to error */
   }
-  throw new Error(`无法确定构建变体（缺少或损坏 ${file}）。请运行 npm run build:debug 或 npm run build:prod`);
+  throw new Error(t("无法确定构建变体（缺少或损坏 {file}）。请运行 npm run build:debug 或 npm run build:prod", { file: file }));
 }
 
 /** Single source of truth for every directory PiBuddy reads or writes. */
@@ -56,7 +57,7 @@ export function resolveAppPaths(options: ResolvePathsOptions): AppPaths {
     const rawHome = env.PB_HOME?.trim();
     if (rawHome) {
       if (path.isAbsolute(rawHome)) homeOverride = path.resolve(rawHome);
-      else warnings.push("PB_HOME 必须是绝对路径，已忽略");
+      else warnings.push(t("PB_HOME 必须是绝对路径，已忽略"));
     }
   }
 
@@ -73,7 +74,7 @@ export function resolveAppPaths(options: ResolvePathsOptions): AppPaths {
     if (local && path.isAbsolute(local)) {
       worktreesDir = path.join(local, profileName, "worktrees");
     } else {
-      if (local) warnings.push("LOCALAPPDATA 不是绝对路径，worktree 目录回退到用户数据目录");
+      if (local) warnings.push(t("LOCALAPPDATA 不是绝对路径，worktree 目录回退到用户数据目录"));
       worktreesDir = path.join(userDataDir, "worktrees");
     }
     workspaceRoot = path.join(options.homeDir, profileName, "workspaces");
@@ -84,7 +85,7 @@ export function resolveAppPaths(options: ResolvePathsOptions): AppPaths {
     const rawCwd = env.PB_DEFAULT_CWD?.trim();
     if (rawCwd) {
       if (path.isAbsolute(rawCwd)) defaultWorkspace = path.resolve(rawCwd);
-      else warnings.push("PB_DEFAULT_CWD 必须是绝对路径，已忽略");
+      else warnings.push(t("PB_DEFAULT_CWD 必须是绝对路径，已忽略"));
     }
   }
 

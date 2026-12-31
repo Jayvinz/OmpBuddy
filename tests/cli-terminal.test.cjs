@@ -4,6 +4,20 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
+function loadI18nStub() {
+  return {
+    t: (key, params) => {
+      if (!params) return key;
+      return key.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) =>
+        params[name] === undefined ? match : String(params[name]),
+      );
+    },
+    getLanguage: () => "zh-CN",
+    setLanguage: () => {},
+  };
+}
+
+
 function loadTs(rel) {
   const full = path.join(__dirname, "..", rel);
   const source = fs.readFileSync(full, "utf8");
@@ -12,6 +26,7 @@ function loadTs(rel) {
   });
   const module = { exports: {} };
   const req = (id) => {
+    if (id === "./i18n" || id === "../lib/i18n") return loadI18nStub();
     if (!id.startsWith(".")) throw new Error(`${rel} should not require runtime modules`);
     const target = path.join(path.dirname(full), id.endsWith(".ts") ? id : `${id}.ts`);
     return loadTs(path.relative(path.join(__dirname, ".."), target));

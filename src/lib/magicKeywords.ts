@@ -1,14 +1,15 @@
+import { t } from "./i18n";
 export interface MagicKeyword {
   word: string;
   description: string;
 }
 
 export const MAGIC_KEYWORDS: readonly MagicKeyword[] = [
-  { word: "ultrathink", description: "多步推理，自动思考时提升到最高推理力度" },
-  { word: "chillax", description: "简短推理，直接给出结论；可降低支持模型的思考力度" },
-  { word: "orchestrate", description: "多智能体编排：拆解、并行委派、验证并完成全部任务" },
-  { word: "workflowz", description: "确定性多子代理工作流（需要 eval 与 task 工具）" },
-  { word: "jevify", description: "批量分类/审查契约（需要 eval 工具）" },
+  { word: "ultrathink", description: t("多步推理，自动思考时提升到最高推理力度") },
+  { word: "chillax", description: t("简短推理，直接给出结论；可降低支持模型的思考力度") },
+  { word: "orchestrate", description: t("多智能体编排：拆解、并行委派、验证并完成全部任务") },
+  { word: "workflowz", description: t("确定性多子代理工作流（需要 eval 与 task 工具）") },
+  { word: "jevify", description: t("批量分类/审查契约（需要 eval 工具）") },
 ];
 
 export interface KeywordInsertion {

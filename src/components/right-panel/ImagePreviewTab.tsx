@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ZoomIn, ZoomOut } from "lucide-react";
+import { t } from "../../lib/i18n";
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 8;
@@ -82,8 +83,8 @@ export function ImageCanvas({ src, alt }: { src: string; alt: string }) {
           <button
             type="button"
             className="rp-icon-btn"
-            title="缩小"
-            aria-label="缩小"
+            title={t("缩小")}
+            aria-label={t("缩小")}
             onClick={() => setScale((prev) => clampScale(prev / 1.25))}
           >
             <ZoomOut size={14} />
@@ -91,8 +92,8 @@ export function ImageCanvas({ src, alt }: { src: string; alt: string }) {
           <button
             type="button"
             className="rp-image-zoom"
-            title="重置缩放（适应窗口）"
-            aria-label="重置缩放"
+            title={t("重置缩放（适应窗口）")}
+            aria-label={t("重置缩放")}
             onClick={() => {
               setScale(1);
               setOffset({ x: 0, y: 0 });
@@ -103,8 +104,8 @@ export function ImageCanvas({ src, alt }: { src: string; alt: string }) {
           <button
             type="button"
             className="rp-icon-btn"
-            title="放大"
-            aria-label="放大"
+            title={t("放大")}
+            aria-label={t("放大")}
             onClick={() => setScale((prev) => clampScale(prev * 1.25))}
           >
             <ZoomIn size={14} />

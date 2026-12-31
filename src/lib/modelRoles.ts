@@ -1,4 +1,5 @@
 import type { AdvisorStatusEntry, KernelModel, KernelState, PickerRow, RoleAssignment } from "../types";
+import { t } from "./i18n";
 
 export type RoleSection = "chat" | "kind";
 
@@ -44,128 +45,128 @@ export const ROLE_DEFS: RoleDef[] = [
     id: "default",
     section: "chat",
     tag: "DEFAULT",
-    label: "主对话",
-    description: "主会话每一轮使用的模型；新任务生效，不会切换当前会话已选的模型。",
+    label: t("主对话"),
+    description: t("主会话每一轮使用的模型；新任务生效，不会切换当前会话已选的模型。"),
     accepts: acceptsChat,
   },
   {
     id: "smol",
     section: "chat",
     tag: "SMOL",
-    label: "快速跑腿",
-    description: "子代理批量任务、上下文压缩扫描、技能描述等轻量调用；未配置时继承 default。",
+    label: t("快速跑腿"),
+    description: t("子代理批量任务、上下文压缩扫描、技能描述等轻量调用；未配置时继承 default。"),
     accepts: acceptsChat,
   },
   {
     id: "slow",
     section: "chat",
     tag: "SLOW",
-    label: "深度推理",
-    description: "深度推理任务；未配置时继承 default。advisor 未配置时也会借用 slow 角色。",
+    label: t("深度推理"),
+    description: t("深度推理任务；未配置时继承 default。advisor 未配置时也会借用 slow 角色。"),
     accepts: acceptsChat,
   },
   {
     id: "vision",
     section: "chat",
     tag: "VISION",
-    label: "图片分析",
-    description: "图片分析请求；需要选择支持图片输入的模型。",
+    label: t("图片分析"),
+    description: t("图片分析请求；需要选择支持图片输入的模型。"),
     accepts: acceptsChat,
   },
   {
     id: "plan",
     section: "chat",
     tag: "PLAN",
-    label: "规划模式",
-    description: "规划模式（plan）使用的模型。",
+    label: t("规划模式"),
+    description: t("规划模式（plan）使用的模型。"),
     accepts: acceptsChat,
   },
   {
     id: "commit",
     section: "chat",
     tag: "COMMIT",
-    label: "提交信息",
-    description: "omp commit 生成提交信息；未配置时回退 smol 与默认链。",
+    label: t("提交信息"),
+    description: t("omp commit 生成提交信息；未配置时回退 smol 与默认链。"),
     accepts: acceptsChat,
   },
   {
     id: "tiny",
     section: "chat",
     tag: "TINY",
-    label: "轻量摘要",
-    description: "会话标题、步骤摘要、judge / memory 回退；未配置时走 smol。",
+    label: t("轻量摘要"),
+    description: t("会话标题、步骤摘要、judge / memory 回退；未配置时走 smol。"),
     accepts: acceptsTinyOrChat,
   },
   {
     id: "memory",
     section: "chat",
     tag: "MEMORY",
-    label: "记忆整理",
-    description: "记忆整理调用；未配置时走 tiny。",
+    label: t("记忆整理"),
+    description: t("记忆整理调用；未配置时走 tiny。"),
     accepts: acceptsTinyOrChat,
   },
   {
     id: "task",
     section: "chat",
     tag: "TASK",
-    label: "子代理默认",
-    description: "task 子代理默认模型；agent 定义与 task.agentModelOverrides 优先。",
+    label: t("子代理默认"),
+    description: t("task 子代理默认模型；agent 定义与 task.agentModelOverrides 优先。"),
     accepts: acceptsChat,
   },
   {
     id: "advisor",
     section: "chat",
     tag: "ADVISOR",
-    label: "审稿监工",
-    description: "Advisor 每轮审稿模型；未配置时按 slow 角色与内置优先级解析。",
+    label: t("审稿监工"),
+    description: t("Advisor 每轮审稿模型；未配置时按 slow 角色与内置优先级解析。"),
     accepts: acceptsChat,
   },
   {
     id: "widget",
     section: "chat",
     tag: "WIDGET",
-    label: "任务卡片",
-    description: "后台任务实时 widget 规格生成；未配置时走 smol。",
+    label: t("任务卡片"),
+    description: t("后台任务实时 widget 规格生成；未配置时走 smol。"),
     accepts: acceptsChat,
   },
   {
     id: "image",
     section: "kind",
     tag: "IMAGE",
-    label: "生图",
-    description: "generate_image 使用的图片生成模型。",
+    label: t("生图"),
+    description: t("generate_image 使用的图片生成模型。"),
     accepts: acceptsKind("image"),
   },
   {
     id: "web",
     section: "kind",
     tag: "WEB",
-    label: "联网搜索",
-    description: "web_search 使用的搜索模型或带联网能力的 chat 模型。",
+    label: t("联网搜索"),
+    description: t("web_search 使用的搜索模型或带联网能力的 chat 模型。"),
     accepts: acceptsWeb,
   },
   {
     id: "speech",
     section: "kind",
     tag: "SPEECH",
-    label: "语音合成",
-    description: "tts 文本转语音模型。",
+    label: t("语音合成"),
+    description: t("tts 文本转语音模型。"),
     accepts: acceptsKind("tts"),
   },
   {
     id: "dictation",
     section: "kind",
     tag: "DICTATION",
-    label: "语音转写",
-    description: "STT 语音转文字模型。",
+    label: t("语音转写"),
+    description: t("STT 语音转文字模型。"),
     accepts: acceptsKind("stt"),
   },
   {
     id: "judge",
     section: "kind",
     tag: "JUDGE",
-    label: "打分判定",
-    description: "judge 判定调用；接受 judge / tiny / chat 模型。",
+    label: t("打分判定"),
+    description: t("judge 判定调用；接受 judge / tiny / chat 模型。"),
     accepts: acceptsJudge,
   },
 ];
@@ -413,36 +414,36 @@ interface AdvisorStatusMeta {
 }
 
 const ADVISOR_STATUS_META: Record<string, AdvisorStatusMeta> = {
-  paused: { kind: "paused", label: "已暂停", tone: "muted", rank: 0 },
-  running: { kind: "running", label: "运行中", tone: "ok", rank: 1 },
-  no_model: { kind: "no_model", label: "无可用模型", tone: "warn", rank: 3 },
-  quota_exhausted: { kind: "quota_exhausted", label: "配额耗尽", tone: "err", rank: 4 },
-  error: { kind: "error", label: "运行错误", tone: "err", rank: 5 },
+  paused: { kind: "paused", label: t("已暂停"), tone: "muted", rank: 0 },
+  running: { kind: "running", label: t("运行中"), tone: "ok", rank: 1 },
+  no_model: { kind: "no_model", label: t("无可用模型"), tone: "warn", rank: 3 },
+  quota_exhausted: { kind: "quota_exhausted", label: t("配额耗尽"), tone: "err", rank: 4 },
+  error: { kind: "error", label: t("运行错误"), tone: "err", rank: 5 },
 };
 
 export function advisorStatusMeta(status: string): { label: string; tone: AdvisorTone; kind: AdvisorSummaryKind } {
   const meta = ADVISOR_STATUS_META[status];
   if (meta) return { label: meta.label, tone: meta.tone, kind: meta.kind };
-  return { label: status || "未知状态", tone: "unknown", kind: "unknown" };
+  return { label: status || t("未知状态"), tone: "unknown", kind: "unknown" };
 }
 
 export function advisorSummary(state: Pick<KernelState, "advisorEnabled" | "advisors"> | null | undefined): AdvisorSummary {
   if (!state || typeof state.advisorEnabled !== "boolean") {
-    return { kind: "unknown", label: "启动会话后显示状态", tone: "unknown", entries: [] };
+    return { kind: "unknown", label: t("启动会话后显示状态"), tone: "unknown", entries: [] };
   }
   if (!state.advisorEnabled) {
-    return { kind: "off", label: "已关闭", tone: "muted", entries: [] };
+    return { kind: "off", label: t("已关闭"), tone: "muted", entries: [] };
   }
   const entries = (Array.isArray(state.advisors) ? state.advisors : []).filter(
     (entry): entry is AdvisorStatusEntry => !!entry && typeof entry.name === "string" && typeof entry.status === "string",
   );
   if (entries.length === 0) {
-    return { kind: "pending", label: "已开启，未解析到可用模型", tone: "warn", entries: [] };
+    return { kind: "pending", label: t("已开启，未解析到可用模型"), tone: "warn", entries: [] };
   }
   let best = entries[0];
-  let bestMeta: AdvisorStatusMeta = ADVISOR_STATUS_META[best.status] ?? { kind: "unknown", label: best.status || "未知状态", tone: "unknown", rank: 0 };
+  let bestMeta: AdvisorStatusMeta = ADVISOR_STATUS_META[best.status] ?? { kind: "unknown", label: best.status || t("未知状态"), tone: "unknown", rank: 0 };
   for (const entry of entries) {
-    const meta = ADVISOR_STATUS_META[entry.status] ?? { kind: "unknown", label: entry.status || "未知状态", tone: "unknown", rank: 0 };
+    const meta = ADVISOR_STATUS_META[entry.status] ?? { kind: "unknown", label: entry.status || t("未知状态"), tone: "unknown", rank: 0 };
     if (meta.rank > bestMeta.rank) {
       best = entry;
       bestMeta = meta;

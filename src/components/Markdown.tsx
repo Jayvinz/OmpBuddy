@@ -6,6 +6,7 @@ import { api, unwrap } from "../bridge";
 import type { ImagePreviewInput, Toast } from "../types";
 import { isInternalUrl, parseInternalUrls } from "../lib/internalUrls";
 import { InternalUrlChip } from "./InternalUrl";
+import { t } from "../lib/i18n";
 
 interface MarkdownProps {
   text: string;
@@ -121,7 +122,7 @@ function MarkdownImage({
     return (
       <a
         href={src}
-        title="在浏览器中打开图片"
+        title={t("在浏览器中打开图片")}
         onClick={(event) => {
           event.preventDefault();
           void api.openExternal(src);
@@ -136,7 +137,7 @@ function MarkdownImage({
   const finalSrc = direct ? src : loaded;
   if (!finalSrc) return null;
 
-  const name = direct ? alt || "图片" : src.replace(/\\/g, "/").split("/").pop() || alt || "图片";
+  const name = direct ? alt || t("图片") : src.replace(/\\/g, "/").split("/").pop() || alt || t("图片");
   const preview: ImagePreviewInput = {
     src: finalSrc,
     name,
@@ -148,7 +149,7 @@ function MarkdownImage({
     <button
       type="button"
       className="markdown-image-button"
-      title="点击在右侧栏预览"
+      title={t("点击在右侧栏预览")}
       onClick={() => onOpenImage(preview)}
     >
       {image}
@@ -200,7 +201,7 @@ export const Markdown = memo(function Markdown({
                 <button
                   type="button"
                   className="markdown-image-link"
-                  title={`点击预览 ${path}`}
+                  title={t("点击预览 {path}", { path: path })}
                   onClick={() => onOpenImagePath(path)}
                 >
                   <code className={className} {...rest}>

@@ -5,6 +5,7 @@ import * as readline from "node:readline";
 import type { CapabilitySnapshot } from "./capabilities";
 import type { SessionInfo, SessionStatus } from "./sessions";
 import { IGNORED_DIR_NAMES } from "./workspace-fs-core";
+import { t } from "./i18n";
 
 export type SearchCategory = "task" | "group" | "file" | "capability";
 
@@ -655,22 +656,22 @@ function sanitizeMeta(value: unknown): SearchMeta | undefined {
 }
 
 export function parseSearchRequest(raw: unknown): SearchRequest {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("无效的搜索请求");
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(t("无效的搜索请求"));
   const record = raw as Record<string, unknown>;
   const keywordRaw = typeof record.keyword === "string" ? record.keyword : "";
   const keyword = keywordRaw.trim();
-  if (keyword.length > SEARCH_KEYWORD_MAX) throw new Error("搜索关键词过长");
+  if (keyword.length > SEARCH_KEYWORD_MAX) throw new Error(t("搜索关键词过长"));
   let category: SearchCategory | undefined;
   if (record.category !== undefined && record.category !== null) {
     if (typeof record.category !== "string" || !SEARCH_CATEGORIES.has(record.category)) {
-      throw new Error("无效的搜索分类");
+      throw new Error(t("无效的搜索分类"));
     }
     category = record.category as SearchCategory;
   }
   let limit: number | undefined;
   if (record.limit !== undefined && record.limit !== null) {
     const numeric = Number(record.limit);
-    if (!Number.isFinite(numeric)) throw new Error("无效的结果数量");
+    if (!Number.isFinite(numeric)) throw new Error(t("无效的结果数量"));
     limit = Math.max(1, Math.min(SEARCH_CATEGORY_PAGE_LIMIT, Math.floor(numeric)));
   }
   const currentSessionId = nonEmptyString(record.currentSessionId);
@@ -685,14 +686,14 @@ export function parseSearchRequest(raw: unknown): SearchRequest {
 }
 
 export function parseSearchVisitInput(raw: unknown): SearchVisitInput {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("无效的搜索记录");
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(t("无效的搜索记录"));
   const record = raw as Record<string, unknown>;
   if (typeof record.category !== "string" || !SEARCH_CATEGORIES.has(record.category)) {
-    throw new Error("无效的搜索记录分类");
+    throw new Error(t("无效的搜索记录分类"));
   }
   const id = nonEmptyString(record.id);
   const title = nonEmptyString(record.title);
-  if (!id || !title) throw new Error("无效的搜索记录");
+  if (!id || !title) throw new Error(t("无效的搜索记录"));
   const summary = typeof record.summary === "string" ? record.summary : undefined;
   const anchor = sanitizeAnchor(record.anchor);
   const meta = sanitizeMeta(record.meta);

@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 export type QueueKind = "steering" | "followUp";
 
 export interface QueueSnapshot {
@@ -25,8 +26,8 @@ export function parseQueueSnapshot(value: unknown): QueueSnapshot {
 export function queueItems(snapshot: QueueSnapshot | undefined): QueueItem[] {
   if (!snapshot) return [];
   return [
-    ...snapshot.steering.map((text) => ({ queue: "steering" as const, label: "插话", text })),
-    ...snapshot.followUp.map((text) => ({ queue: "followUp" as const, label: "排队", text })),
+    ...snapshot.steering.map((text) => ({ queue: "steering" as const, label: t("插话"), text })),
+    ...snapshot.followUp.map((text) => ({ queue: "followUp" as const, label: t("排队"), text })),
   ];
 }
 
@@ -42,8 +43,8 @@ export interface CompactionEndInfo {
 
 export function compactionEndMessage(frame: Record<string, unknown>): CompactionEndInfo {
   const error = typeof frame.errorMessage === "string" ? frame.errorMessage.trim() : "";
-  if (frame.aborted === true) return { kind: "info", message: "上下文压缩已中止" };
-  if (frame.skipped === true) return { kind: "info", message: error || "没有可压缩的内容" };
+  if (frame.aborted === true) return { kind: "info", message: t("上下文压缩已中止") };
+  if (frame.skipped === true) return { kind: "info", message: error || t("没有可压缩的内容") };
   if (error) return { kind: "error", message: error };
-  return { kind: "success", message: "上下文已压缩" };
+  return { kind: "success", message: t("上下文已压缩") };
 }

@@ -34,16 +34,17 @@ import {
 } from "./annotations";
 import { clamp, computePixelSize, maskPath, resizeRegion } from "./geometry";
 import type { OverlayInputMessage, OverlaySnapshot, Point, Rect } from "./types";
+import { t } from "../lib/i18n";
 
 const STROKE_COLORS = ANNOTATION_COLORS;
 
 const TOOL_BUTTONS: Array<{ id: AnnotationTool; label: string; icon: ReactNode }> = [
-  { id: "rect", label: "矩形", icon: <Square size={16} /> },
-  { id: "ellipse", label: "椭圆", icon: <Circle size={16} /> },
-  { id: "arrow", label: "箭头", icon: <ArrowUpRight size={16} /> },
-  { id: "freedraw", label: "自由绘制", icon: <PenLine size={16} /> },
-  { id: "mosaic", label: "马赛克", icon: <Grid3X3 size={16} /> },
-  { id: "text", label: "文字", icon: <Type size={16} /> },
+  { id: "rect", label: t("矩形"), icon: <Square size={16} /> },
+  { id: "ellipse", label: t("椭圆"), icon: <Circle size={16} /> },
+  { id: "arrow", label: t("箭头"), icon: <ArrowUpRight size={16} /> },
+  { id: "freedraw", label: t("自由绘制"), icon: <PenLine size={16} /> },
+  { id: "mosaic", label: t("马赛克"), icon: <Grid3X3 size={16} /> },
+  { id: "text", label: t("文字"), icon: <Type size={16} /> },
 ];
 
 const RESIZE_HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
@@ -419,7 +420,7 @@ export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {
         style={{ left: toolbarLeft, top: toolbarTop }}
         onPointerDown={(event) => event.stopPropagation()}
       >
-        <span className="ss-toolbar-grip" title="拖动工具栏" onPointerDown={startToolbarDrag}>
+        <span className="ss-toolbar-grip" title={t("拖动工具栏")} onPointerDown={startToolbarDrag}>
           <GripVertical size={16} />
         </span>
         {TOOL_BUTTONS.map((item) => (
@@ -449,8 +450,8 @@ export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {
         <span className="ss-toolbar-divider" />
         <button
           type="button"
-          title="撤销"
-          aria-label="撤销"
+          title={t("撤销")}
+          aria-label={t("撤销")}
           className="ss-tool-btn"
           disabled={history.index === 0}
           onClick={undo}
@@ -459,8 +460,8 @@ export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {
         </button>
         <button
           type="button"
-          title="重做"
-          aria-label="重做"
+          title={t("重做")}
+          aria-label={t("重做")}
           className="ss-tool-btn"
           disabled={history.index >= history.entries.length - 1}
           onClick={redo}
@@ -469,8 +470,8 @@ export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {
         </button>
         <button
           type="button"
-          title="删除最后一个标注"
-          aria-label="删除最后一个标注"
+          title={t("删除最后一个标注")}
+          aria-label={t("删除最后一个标注")}
           className="ss-tool-btn"
           disabled={marks.length === 0}
           onClick={deleteLast}
@@ -480,8 +481,8 @@ export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {
         <span className="ss-toolbar-divider" />
         <button
           type="button"
-          title="取消 (Esc)"
-          aria-label="取消"
+          title={t("取消 (Esc)")}
+          aria-label={t("取消")}
           className="ss-tool-btn ss-cancel-btn"
           disabled={busy}
           onClick={() => sendInput({ type: "cancel" })}
@@ -490,8 +491,8 @@ export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {
         </button>
         <button
           type="button"
-          title="确认"
-          aria-label="确认"
+          title={t("确认")}
+          aria-label={t("确认")}
           className="ss-tool-btn ss-confirm-btn"
           disabled={busy || !imageReady || imageError}
           onClick={handleConfirm}
@@ -508,8 +509,8 @@ export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {
       >
         {targetPixelSize.width} × {targetPixelSize.height}
       </div>
-      {busy && <div className="ss-busy">正在处理截图…</div>}
-      {imageError && <div className="ss-error">无法加载截图图像</div>}
+      {busy && <div className="ss-busy">{t("正在处理截图…")}</div>}
+      {imageError && <div className="ss-error">{t("无法加载截图图像")}</div>}
     </div>
   );
 }

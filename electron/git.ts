@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { t } from "./i18n";
 
 const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 20_000;
@@ -98,6 +99,8 @@ interface LinkedWorktree {
   prunable: boolean;
 }
 
+class GitNotFoundError extends Error {}
+
 interface GitExecError extends Error {
   code?: number | string;
   stderr?: string;
@@ -127,11 +130,11 @@ async function runGit(cwd: string, args: string[], timeout = GIT_TIMEOUT_MS): Pr
     return String(stdout ?? "");
   } catch (err) {
     const e = err as GitExecError;
-    if (e.code === "ENOENT") throw new Error("未检测到 Git，请先安装 Git 并加入 PATH");
-    if (e.killed || e.signal === "SIGTERM") throw new Error("Git 命令执行超时");
+    if (e.code === "ENOENT") throw new GitNotFoundError(t("未检测到 Git，请先安装 Git 并加入 PATH"));
+    if (e.killed || e.signal === "SIGTERM") throw new Error(t("Git 命令执行超时"));
     const stderr = String(e.stderr ?? "").trim();
     const stdout = String(e.stdout ?? "").trim();
-    throw new Error(stderr || stdout || e.message || "Git 命令执行失败");
+    throw new Error(stderr || stdout || e.message || t("Git 命令执行失败"));
   }
 }
 
@@ -141,7 +144,7 @@ async function repoRootOf(workspace: string): Promise<string | null> {
     const top = (await runGit(workspace, ["rev-parse", "--show-toplevel"])).trim();
     return top ? path.resolve(top) : null;
   } catch (err) {
-    if (err instanceof Error && err.message.startsWith("未检测到 Git")) throw err;
+    if (err instanceof GitNotFoundError) throw err;
     return null;
   }
 }
@@ -242,7 +245,7 @@ export async function getGitInfo(workspace: string, worktreeRoot?: string): Prom
 export async function fetchGitInfo(workspace: string, worktreeRoot?: string): Promise<GitInfo> {
   const cwd = path.resolve(workspace);
   const repoRoot = await repoRootOf(cwd);
-  if (!repoRoot) throw new Error("当前分组不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前分组不是 Git 仓库"));
   await runGit(repoRoot, ["fetch", "--all", "--prune"], GIT_FETCH_TIMEOUT_MS);
   return getGitInfo(cwd, worktreeRoot);
 }
@@ -285,50 +288,50 @@ export async function checkoutGitBranch(
 ): Promise<GitInfo> {
   const cwd = path.resolve(workspace);
   const name = String(rawName ?? "").trim();
-  if (!name || name.startsWith("-") || /\s/.test(name)) throw new Error("无效的分支名称");
+  if (!name || name.startsWith("-") || /\s/.test(name)) throw new Error(t("无效的分支名称"));
   const info = await getGitInfo(cwd, worktreeRoot);
-  if (!info.isGit || !info.repoRoot) throw new Error("当前分组不是 Git 仓库");
+  if (!info.isGit || !info.repoRoot) throw new Error(t("当前分组不是 Git 仓库"));
   const repoRoot = info.repoRoot;
 
   let localName = name;
   if (rawType === "remote") {
     const slash = name.indexOf("/");
-    if (slash <= 0 || slash === name.length - 1) throw new Error("无效的远程分支");
+    if (slash <= 0 || slash === name.length - 1) throw new Error(t("无效的远程分支"));
     localName = name.slice(slash + 1);
-    if (!info.branches.some((b) => b.type === "remote" && b.name === name)) throw new Error("远程分支不存在");
+    if (!info.branches.some((b) => b.type === "remote" && b.name === name)) throw new Error(t("远程分支不存在"));
     if (info.branches.some((b) => b.type === "local" && b.name === localName)) {
-      throw new Error(`本地已存在同名分支 ${localName}，请直接选择本地分支`);
+      throw new Error(t("本地已存在同名分支 {localName}，请直接选择本地分支", { localName: localName }));
     }
   } else {
-    if (!info.branches.some((b) => b.type === "local" && b.name === name)) throw new Error("分支不存在");
+    if (!info.branches.some((b) => b.type === "local" && b.name === name)) throw new Error(t("分支不存在"));
     if (name === info.currentBranch) return info;
   }
 
   const dirty = await getGitDirtyInfo(cwd);
   if (dirty.files.length > 0) {
     if (action.policy === "abort") {
-      throw new Error("当前工作区存在未提交改动，请先提交或暂存后再切换分支");
+      throw new Error(t("当前工作区存在未提交改动，请先提交或暂存后再切换分支"));
     }
     if (action.policy === "commit") {
       const dirtyPaths = new Set(dirty.files.map((file) => file.path));
       const selected = Array.from(
         new Set(action.files.map((file) => String(file ?? "").trim())),
       ).filter((file) => file && dirtyPaths.has(file));
-      if (selected.length === 0) throw new Error("请选择要提交的文件");
+      if (selected.length === 0) throw new Error(t("请选择要提交的文件"));
       const message = String(action.message ?? "").trim();
-      if (!message) throw new Error("请输入提交信息");
+      if (!message) throw new Error(t("请输入提交信息"));
       try {
         await runGit(repoRoot, ["add", "-A", "--", ...selected], GIT_CLEANUP_TIMEOUT_MS);
         await runGit(repoRoot, ["commit", "-m", message, "--", ...selected], GIT_CLEANUP_TIMEOUT_MS);
       } catch (err) {
         const messageText = err instanceof Error ? err.message : String(err);
         if (/Please tell me who you are|unable to auto-detect email|empty ident name/i.test(messageText)) {
-          throw new Error("未配置 Git 提交身份，请先设置 user.name 和 user.email，或选择“暂存”后重试");
+          throw new Error(t("未配置 Git 提交身份，请先设置 user.name 和 user.email，或选择“暂存”后重试"));
         }
         throw err;
       }
       const remaining = await getGitDirtyInfo(cwd);
-      if (remaining.files.length > 0) throw new Error("仍有未提交改动，请全部勾选提交后再切换分支");
+      if (remaining.files.length > 0) throw new Error(t("仍有未提交改动，请全部勾选提交后再切换分支"));
     } else if (action.policy === "stash") {
       await runGit(
         repoRoot,
@@ -375,16 +378,16 @@ export async function createWorktree(
 ): Promise<WorktreeCreateResult> {
   const cwd = path.resolve(workspace);
   const repoRoot = await repoRootOf(cwd);
-  if (!repoRoot) throw new Error("当前分组不是 Git 仓库，无法创建 Worktree");
+  if (!repoRoot) throw new Error(t("当前分组不是 Git 仓库，无法创建 Worktree"));
   const baseRef = String(rawBaseRef ?? "").trim();
-  if (!/^(?:HEAD|refs\/(?:heads|remotes)\/[^\s]+)$/.test(baseRef)) throw new Error("无效的基础分支");
+  if (!/^(?:HEAD|refs\/(?:heads|remotes)\/[^\s]+)$/.test(baseRef)) throw new Error(t("无效的基础分支"));
   const withoutRef = baseRef.replace(/^refs\/(?:heads|remotes)\//, "");
   const baseDisplay = baseRef.startsWith("refs/remotes/") ? withoutRef.slice(withoutRef.indexOf("/") + 1) : withoutRef;
-  if (baseDisplay.startsWith(TASK_BRANCH_PREFIX)) throw new Error("不能使用 Worktree 任务分支作为基础分支");
+  if (baseDisplay.startsWith(TASK_BRANCH_PREFIX)) throw new Error(t("不能使用 Worktree 任务分支作为基础分支"));
   try {
     await runGit(repoRoot, ["rev-parse", "--verify", "--quiet", `${baseRef}^{commit}`]);
   } catch {
-    throw new Error("基础分支不存在或不可用");
+    throw new Error(t("基础分支不存在或不可用"));
   }
 
   const uid = randomUUID().replace(/-/g, "").slice(0, 8);
@@ -421,11 +424,11 @@ export async function removeCreatedWorktree(
   worktreeRoot: string,
 ): Promise<void> {
   const repoRoot = await repoRootOf(path.resolve(workspace));
-  if (!repoRoot) throw new Error("当前分组不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前分组不是 Git 仓库"));
   const worktreePath = path.resolve(String(rawWorktreePath ?? ""));
-  if (!isPathInside(worktreeRoot, worktreePath)) throw new Error("无效的 Worktree 路径");
+  if (!isPathInside(worktreeRoot, worktreePath)) throw new Error(t("无效的 Worktree 路径"));
   const branch = String(rawBranch ?? "").trim();
-  if (!branch.startsWith(TASK_BRANCH_PREFIX)) throw new Error("无效的 Worktree 分支");
+  if (!branch.startsWith(TASK_BRANCH_PREFIX)) throw new Error(t("无效的 Worktree 分支"));
   await runGit(repoRoot, ["worktree", "remove", "--force", worktreePath], GIT_CLEANUP_TIMEOUT_MS).catch(() => undefined);
   await fsp.rm(worktreePath, { recursive: true, force: true }).catch(() => undefined);
   await runGit(repoRoot, ["worktree", "prune"]).catch(() => undefined);
@@ -436,10 +439,10 @@ function normalizeCleanupCriteria(raw: WorktreeCleanupCriteria): { mode: "days" 
   if (raw?.mode === "all") return { mode: "all" };
   if (raw?.mode === "days") {
     const days = Number(raw.olderThanDays);
-    if (!Number.isInteger(days) || days <= 0) throw new Error("请输入正整数天数");
+    if (!Number.isInteger(days) || days <= 0) throw new Error(t("请输入正整数天数"));
     return { mode: "days", olderThanDays: days };
   }
-  throw new Error("无效的清理条件");
+  throw new Error(t("无效的清理条件"));
 }
 
 async function assessWorktree(
@@ -518,7 +521,7 @@ export async function previewWorktreeCleanup(
   baseRefByPath: Map<string, string> = new Map(),
 ): Promise<WorktreeCleanupPreview> {
   const repoRoot = await repoRootOf(path.resolve(workspace));
-  if (!repoRoot) throw new Error("当前分组不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前分组不是 Git 仓库"));
   const criteria = normalizeCleanupCriteria(rawCriteria);
   const protectedSet = new Set(protectedPaths.map(normalizeFsPath));
   const linked = (await listLinkedWorktrees(repoRoot)).filter((entry) => isTaskWorktree(entry, worktreeRoot));
@@ -570,7 +573,7 @@ export async function cleanupWorktrees(
         await runGit(preview.repoCwd, ["branch", "-D", entry.branch], GIT_CLEANUP_TIMEOUT_MS);
         branchRemoved = true;
       } catch (err) {
-        branchError = `分支清理失败：${err instanceof Error ? err.message : String(err)}`;
+        branchError = t("分支清理失败：{value}", { value: err instanceof Error ? err.message : String(err) });
       }
     }
     results.push({
@@ -773,10 +776,10 @@ export async function getGitChanges(workspace: string): Promise<GitChangesInfo> 
 async function requireChange(workspace: string, filePath: string): Promise<{ repoRoot: string; file: GitChangeFile }> {
   const cwd = path.resolve(workspace);
   const repoRoot = await repoRootOf(cwd);
-  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前工作区不是 Git 仓库"));
   const info = await getGitChanges(cwd);
   const file = info.files.find((item) => item.path === filePath);
-  if (!file) throw new Error("文件已不在变更列表中，请刷新后重试");
+  if (!file) throw new Error(t("文件已不在变更列表中，请刷新后重试"));
   return { repoRoot, file };
 }
 
@@ -838,18 +841,18 @@ export async function getGitFileDiff(workspace: string, filePath: string, staged
 
 async function validatePaths(workspace: string, paths: string[]): Promise<string[]> {
   const unique = Array.from(new Set(paths.map((item) => String(item ?? "")).filter(Boolean)));
-  if (unique.length === 0) throw new Error("未选择文件");
+  if (unique.length === 0) throw new Error(t("未选择文件"));
   const info = await getGitChanges(workspace);
   const known = new Set(info.files.map((file) => file.path));
   const invalid = unique.find((file) => !known.has(file));
-  if (invalid) throw new Error(`文件已不在变更列表中：${invalid}`);
+  if (invalid) throw new Error(t("文件已不在变更列表中：{invalid}", { invalid: invalid }));
   return unique;
 }
 
 export async function stageGitFiles(workspace: string, paths: string[]): Promise<GitChangesInfo> {
   const valid = await validatePaths(workspace, paths);
   const repoRoot = await repoRootOf(path.resolve(workspace));
-  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前工作区不是 Git 仓库"));
   await runGit(repoRoot, ["--literal-pathspecs", "add", "-A", "--", ...valid]);
   return getGitChanges(workspace);
 }
@@ -857,7 +860,7 @@ export async function stageGitFiles(workspace: string, paths: string[]): Promise
 export async function unstageGitFiles(workspace: string, paths: string[]): Promise<GitChangesInfo> {
   const valid = await validatePaths(workspace, paths);
   const repoRoot = await repoRootOf(path.resolve(workspace));
-  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前工作区不是 Git 仓库"));
   let hasHead = true;
   try {
     await runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]);
@@ -874,22 +877,22 @@ export async function unstageGitFiles(workspace: string, paths: string[]): Promi
 
 export async function discardGitFile(workspace: string, filePath: string): Promise<GitChangesInfo> {
   const { repoRoot, file } = await requireChange(workspace, filePath);
-  if (file.untracked) throw new Error("未跟踪文件请使用删除");
-  if (!file.unstaged) throw new Error("该文件没有未暂存的改动");
+  if (file.untracked) throw new Error(t("未跟踪文件请使用删除"));
+  if (!file.unstaged) throw new Error(t("该文件没有未暂存的改动"));
   await runGit(repoRoot, ["--literal-pathspecs", "restore", "--worktree", "--", file.path]);
   return getGitChanges(workspace);
 }
 
 export async function restoreGitFile(workspace: string, filePath: string): Promise<GitChangesInfo> {
   const { repoRoot, file } = await requireChange(workspace, filePath);
-  if (file.untracked) throw new Error("未跟踪文件无法恢复，请删除");
+  if (file.untracked) throw new Error(t("未跟踪文件无法恢复，请删除"));
   let hasHead = true;
   try {
     await runGit(repoRoot, ["rev-parse", "--verify", "HEAD"]);
   } catch {
     hasHead = false;
   }
-  if (!hasHead) throw new Error("仓库尚无提交，无法恢复到 HEAD");
+  if (!hasHead) throw new Error(t("仓库尚无提交，无法恢复到 HEAD"));
   await runGit(repoRoot, ["--literal-pathspecs", "restore", "--source=HEAD", "--staged", "--worktree", "--", file.path]);
   return getGitChanges(workspace);
 }
@@ -897,23 +900,23 @@ export async function restoreGitFile(workspace: string, filePath: string): Promi
 /** Validate an untracked file and return its absolute path for the main process to move to the trash. */
 export async function resolveUntrackedForTrash(workspace: string, filePath: string): Promise<string> {
   const { repoRoot, file } = await requireChange(workspace, filePath);
-  if (!file.untracked) throw new Error("只能删除未跟踪文件");
+  if (!file.untracked) throw new Error(t("只能删除未跟踪文件"));
   return path.join(repoRoot, file.path);
 }
 
 export async function commitGitChanges(workspace: string, paths: string[], message: string): Promise<GitChangesInfo> {
   const text = String(message ?? "").trim();
-  if (!text) throw new Error("请输入提交信息");
+  if (!text) throw new Error(t("请输入提交信息"));
   const valid = await validatePaths(workspace, paths);
   const repoRoot = await repoRootOf(path.resolve(workspace));
-  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前工作区不是 Git 仓库"));
   await runGit(repoRoot, ["--literal-pathspecs", "add", "-A", "--", ...valid]);
   try {
     await runGit(repoRoot, ["--literal-pathspecs", "commit", "-m", text, "--", ...valid], GIT_CLEANUP_TIMEOUT_MS);
   } catch (err) {
     const messageText = err instanceof Error ? err.message : String(err);
     if (/Please tell me who you are|unable to auto-detect email|empty ident name/i.test(messageText)) {
-      throw new Error("未配置 Git 提交身份，请先设置 user.name 和 user.email");
+      throw new Error(t("未配置 Git 提交身份，请先设置 user.name 和 user.email"));
     }
     throw err;
   }
@@ -922,6 +925,6 @@ export async function commitGitChanges(workspace: string, paths: string[], messa
 
 export async function pushGitChanges(workspace: string): Promise<string> {
   const repoRoot = await repoRootOf(path.resolve(workspace));
-  if (!repoRoot) throw new Error("当前工作区不是 Git 仓库");
+  if (!repoRoot) throw new Error(t("当前工作区不是 Git 仓库"));
   return (await runGit(repoRoot, ["push"], GIT_FETCH_TIMEOUT_MS)).trim();
 }

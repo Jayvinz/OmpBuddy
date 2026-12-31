@@ -4,6 +4,20 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
+function loadI18nStub() {
+  return {
+    t: (key, params) => {
+      if (!params) return key;
+      return key.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) =>
+        params[name] === undefined ? match : String(params[name]),
+      );
+    },
+    getLanguage: () => "zh-CN",
+    setLanguage: () => {},
+  };
+}
+
+
 function loadTsModule(rel, cache = new Map()) {
   if (cache.has(rel)) return cache.get(rel);
   const source = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
@@ -13,6 +27,7 @@ function loadTsModule(rel, cache = new Map()) {
   const module = { exports: {} };
   cache.set(rel, module.exports);
   const localRequire = (id) => {
+    if (id === "./i18n" || id === "../lib/i18n") return loadI18nStub();
     if (id === "./messages") return loadTsModule("src/lib/messages.ts", cache);
     throw new Error(`Unexpected require: ${id}`);
   };

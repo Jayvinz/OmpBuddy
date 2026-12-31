@@ -1,0 +1,94 @@
+/* RTL (Arabic) overrides. LTR-first stylesheets stay intact; the main chrome flips here. */
+
+[dir="rtl"] .titlebar {
+  /* Windows caption buttons stay top-right; reserve their width so the left group does not sit under them. */
+  padding-right: 140px;
+}
+
+[dir="rtl"] .titlebar-left::after {
+  right: auto;
+  left: 0;
+}
+
+[dir="rtl"] .titlebar-menu-panel {
+  left: auto;
+  right: 0;
+}
+
+[dir="rtl"] .titlebar-menu-row svg {
+  transform: scaleX(-1);
+}
+
+[dir="rtl"] .titlebar-dropdown {
+  left: auto;
+  right: calc(100% + 6px);
+}
+
+[dir="rtl"] .titlebar-filter-popover {
+  left: auto;
+  right: 0;
+}
+
+[dir="rtl"] .titlebar-filter-dot {
+  right: auto;
+  left: 3px;
+}
+
+[dir="rtl"] .sidebar-resizer::after {
+  left: auto;
+  right: 2px;
+}
+
+[dir="rtl"] .toast-stack {
+  right: auto;
+  left: 18px;
+}
+
+[dir="rtl"] .settings-nav {
+  border-right: none;
+  border-left: 1px solid #e6efe8;
+}
+
+[dir="rtl"] .mdl-hero-side {
+  padding-left: 0;
+  padding-right: 16px;
+  border-left: none;
+  border-right: 1px solid #e8eee9;
+}
+
+[dir="rtl"] .rp-panel {
+  border-left: none;
+  border-right: 1px solid var(--wb-border-subtle);
+}
+
+[dir="rtl"] .rp-panel.is-maximized {
+  border-right: 0;
+}
+
+[dir="rtl"] .new-task-topbar {
+  right: auto;
+  left: 16px;
+}
+
+[dir="rtl"] .nt-plus-menu,
+[dir="rtl"] .nt-group-popup,
+[dir="rtl"] .nt-branch-popup {
+  left: auto;
+  right: 0;
+}
+
+[dir="rtl"] .nt-worktree-menu {
+  right: auto;
+  left: 0;
+}
+
+/* Code, paths, shortcuts and terminals stay LTR inside Arabic text. */
+[dir="rtl"] code,
+[dir="rtl"] pre,
+[dir="rtl"] .mono,
+[dir="rtl"] .titlebar-dropdown-keybinding,
+[dir="rtl"] .xterm {
+  direction: ltr;
+  text-align: left;
+  unicode-bidi: isolate;
+}

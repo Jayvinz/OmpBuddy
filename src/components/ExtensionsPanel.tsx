@@ -10,6 +10,7 @@ import type {
   PluginScope,
   Toast,
 } from "../types";
+import { t } from "../lib/i18n";
 
 interface ExtensionsPanelProps {
   workspace: string;
@@ -43,7 +44,7 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
       } catch (err) {
         const message = errorMessage(err);
         setError(message);
-        if (!quiet) onToast("error", message, "读取扩展失败");
+        if (!quiet) onToast("error", message, t("读取扩展失败"));
       } finally {
         setLoading(false);
       }
@@ -96,10 +97,10 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
   const addMarketplace = async () => {
     const source = marketSource.trim();
     if (!source) {
-      onToast("warning", "请填写市场来源（owner/repo、URL 或本地目录）", "添加市场");
+      onToast("warning", t("请填写市场来源（owner/repo、URL 或本地目录）"), t("添加市场"));
       return;
     }
-    const ok = await runAction("market:add", { kind: "addMarketplace", source }, "添加市场");
+    const ok = await runAction("market:add", { kind: "addMarketplace", source }, t("添加市场"));
     if (ok) setMarketSource("");
   };
 
@@ -108,17 +109,17 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
     void runAction(
       `toggle:${plugin.id}`,
       { kind: plugin.enabled ? "disable" : "enable", pluginId: plugin.id, ...(scope ? { scope } : {}) },
-      plugin.enabled ? "禁用插件" : "启用插件",
+      plugin.enabled ? t("禁用插件") : t("启用插件"),
     );
   };
 
   const uninstallPlugin = (plugin: PluginInfo) => {
-    if (!window.confirm(`确定卸载插件「${plugin.name}」吗？`)) return;
+    if (!window.confirm(t("确定卸载插件「{name}」吗？", { name: plugin.name }))) return;
     const scope = plugin.source === "marketplace" ? plugin.scope : undefined;
     void runAction(
       `uninstall:${plugin.id}`,
       { kind: "uninstall", pluginId: plugin.id, ...(scope ? { scope } : {}) },
-      "卸载插件",
+      t("卸载插件"),
     );
   };
 
@@ -126,17 +127,17 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
     void runAction(
       `install:${plugin.id}`,
       { kind: "install", pluginId: plugin.id, scope: installScope },
-      "安装插件",
+      t("安装插件"),
     );
   };
 
   const updateMarketplace = (marketplace: MarketplaceInfo) => {
-    void runAction(`market:update:${marketplace.name}`, { kind: "updateMarketplaces", name: marketplace.name }, "更新市场");
+    void runAction(`market:update:${marketplace.name}`, { kind: "updateMarketplaces", name: marketplace.name }, t("更新市场"));
   };
 
   const removeMarketplace = (marketplace: MarketplaceInfo) => {
-    if (!window.confirm(`确定移除市场「${marketplace.name}」吗？已安装的插件不会被卸载。`)) return;
-    void runAction(`market:remove:${marketplace.name}`, { kind: "removeMarketplace", name: marketplace.name }, "移除市场");
+    if (!window.confirm(t("确定移除市场「{name}」吗？已安装的插件不会被卸载。", { name: marketplace.name }))) return;
+    void runAction(`market:remove:${marketplace.name}`, { kind: "removeMarketplace", name: marketplace.name }, t("移除市场"));
   };
 
   const disabled = busyKey !== "";
@@ -146,48 +147,46 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
       <div className="cap-banner ext-hint">
         <Terminal size={14} />
         <span>
-          扩展插件由 <code>omp plugin</code> CLI 管理；安装/卸载/启用/禁用后请点击右上角「重启内核生效」。会话内可用{" "}
-          <code>/plugins list</code>、<code>/marketplace discover</code>、<code>/plugins enable|disable</code>。
-        </span>
+          {t("扩展插件由")}<code>omp plugin</code> {" "}{t("CLI 管理；安装/卸载/启用/禁用后请点击右上角「重启内核生效」。会话内可用")}{" "}
+          <code>/plugins list</code>{t("、")}<code>/marketplace discover</code>{t("、")}<code>/plugins enable|disable</code>{t("。")}</span>
       </div>
       {error && (
         <div className="cap-banner cap-banner-error">
           <AlertTriangle size={14} /> {error}
           <button type="button" className="cap-link-btn" onClick={() => void load()}>
-            重试
-          </button>
+            {t("重试")}</button>
         </div>
       )}
       {snapshot?.discoverError && (
         <div className="cap-banner cap-banner-warn">
-          <AlertTriangle size={14} /> 部分市场插件发现失败：{snapshot.discoverError}
+          <AlertTriangle size={14} /> {" "}{t("部分市场插件发现失败：")}{snapshot.discoverError}
         </div>
       )}
 
       <div className="ext-toolbar">
         <div className="search-box cap-search ext-search">
           <Search size={14} />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索已安装插件与市场插件" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("搜索已安装插件与市场插件")} />
         </div>
         <span className="ext-count">
-          {installed.length} 个已安装 · {marketplaces.length} 个市场 · {available.length} 个可用
-        </span>
-        {loading && snapshot && <span className="ext-loading">刷新中…</span>}
+          {t("{count} 个已安装", { count: installed.length })} · {t("{count} 个市场", { count: marketplaces.length })} ·{" "}
+          {t("{count} 个可用", { count: available.length })}</span>
+        {loading && snapshot && <span className="ext-loading">{t("刷新中…")}</span>}
       </div>
 
       {loading && !snapshot ? (
-        <div className="cap-state">正在读取扩展插件列表…</div>
+        <div className="cap-state">{t("正在读取扩展插件列表…")}</div>
       ) : snapshot ? (
         <>
           <section className="ext-section">
             <div className="ext-section-head">
               <div className="ext-section-title">
-                已安装 <span className="cap-badge">{installed.length}</span>
+                {t("已安装")}<span className="cap-badge">{installed.length}</span>
               </div>
             </div>
             {filteredInstalled.length === 0 ? (
               <div className="cap-state ext-empty">
-                {trimmed ? "没有匹配的已安装插件" : "还没有安装任何插件。可在下方浏览市场插件并安装。"}
+                {trimmed ? t("没有匹配的已安装插件") : t("还没有安装任何插件。可在下方浏览市场插件并安装。")}
               </div>
             ) : (
               <div className="cap-list">
@@ -203,10 +202,10 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                       <div className="cap-row-title">
                         <span className="cap-row-name">{plugin.name}</span>
                         {plugin.version && <span className="cap-badge">{plugin.version}</span>}
-                        <span className="cap-badge">{plugin.source === "npm" ? "npm" : "市场"}</span>
+                        <span className="cap-badge">{plugin.source === "npm" ? "npm" : t("市场")}</span>
                         {plugin.scope && <span className="cap-badge cap-badge-muted">{plugin.scope}</span>}
-                        {plugin.shadowedBy && <span className="cap-badge cap-badge-warn">被项目安装覆盖</span>}
-                        {!plugin.enabled && <span className="cap-badge cap-badge-warn">已禁用</span>}
+                        {plugin.shadowedBy && <span className="cap-badge cap-badge-warn">{t("被项目安装覆盖")}</span>}
+                        {!plugin.enabled && <span className="cap-badge cap-badge-warn">{t("已禁用")}</span>}
                       </div>
                       {plugin.description && <div className="cap-row-desc">{plugin.description}</div>}
                       <div className="cap-row-sub">{plugin.id}</div>
@@ -216,8 +215,8 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                         type="button"
                         role="switch"
                         aria-checked={plugin.enabled}
-                        aria-label={`${plugin.enabled ? "禁用" : "启用"} ${plugin.name}`}
-                        title={plugin.enabled ? "禁用" : "启用"}
+                        aria-label={`${plugin.enabled ? t("禁用") : t("启用")} ${plugin.name}`}
+                        title={plugin.enabled ? t("禁用") : t("启用")}
                         disabled={disabled}
                         className={`nt-switch ${plugin.enabled ? "is-on" : ""}`}
                         onClick={() => togglePlugin(plugin)}
@@ -227,7 +226,7 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                       <button
                         type="button"
                         className="cap-icon-btn cap-icon-danger"
-                        title="卸载"
+                        title={t("卸载")}
                         disabled={disabled}
                         onClick={() => uninstallPlugin(plugin)}
                       >
@@ -243,28 +242,26 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
           <section className="ext-section">
             <div className="ext-section-head">
               <div className="ext-section-title">
-                市场与可用插件 <span className="cap-badge">{available.length}</span>
+                {t("市场与可用插件")}<span className="cap-badge">{available.length}</span>
               </div>
               <div className="ext-section-actions">
                 <label className="ext-scope-label">
-                  安装范围
-                  <select
+                  {t("安装范围")}<select
                     className="settings-select ext-scope-select"
                     value={installScope}
                     onChange={(event) => setInstallScope(event.target.value === "project" ? "project" : "user")}
                   >
-                    <option value="user">user（全局）</option>
-                    <option value="project">project（当前项目）</option>
+                    <option value="user">{t("user（全局）")}</option>
+                    <option value="project">{t("project（当前项目）")}</option>
                   </select>
                 </label>
                 <button
                   type="button"
                   className="ghost-btn ext-small-btn"
                   disabled={disabled || marketplaces.length === 0}
-                  onClick={() => void runAction("market:update-all", { kind: "updateMarketplaces" }, "更新全部市场")}
+                  onClick={() => void runAction("market:update-all", { kind: "updateMarketplaces" }, t("更新全部市场"))}
                 >
-                  <RefreshCw size={13} /> 更新全部
-                </button>
+                  <RefreshCw size={13} /> {t("更新全部")}</button>
               </div>
             </div>
             <div className="ext-market-add">
@@ -272,18 +269,17 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                 className="settings-input"
                 value={marketSource}
                 spellCheck={false}
-                placeholder="添加市场：owner/repo、URL 或本地目录"
+                placeholder={t("添加市场：owner/repo、URL 或本地目录")}
                 onChange={(event) => setMarketSource(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter") addMarketplace();
                 }}
               />
               <button type="button" className="primary-btn" disabled={disabled} onClick={addMarketplace}>
-                <Plus size={14} /> 添加市场
-              </button>
+                <Plus size={14} /> {t("添加市场")}</button>
             </div>
             {marketplaces.length === 0 ? (
-              <div className="ext-empty-line">尚未配置市场。添加 Git 仓库、目录 URL 或本地目录后即可浏览插件。</div>
+              <div className="ext-empty-line">{t("尚未配置市场。添加 Git 仓库、目录 URL 或本地目录后即可浏览插件。")}</div>
             ) : (
               <div className="ext-market-list">
                 {marketplaces.map((marketplace) => (
@@ -299,12 +295,11 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                         disabled={disabled}
                         onClick={() => updateMarketplace(marketplace)}
                       >
-                        <RefreshCw size={13} /> 更新
-                      </button>
+                        <RefreshCw size={13} /> {t("更新")}</button>
                       <button
                         type="button"
                         className="cap-icon-btn cap-icon-danger"
-                        title="移除市场"
+                        title={t("移除市场")}
                         disabled={disabled}
                         onClick={() => removeMarketplace(marketplace)}
                       >
@@ -318,10 +313,10 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
             {filteredAvailable.length === 0 ? (
               <div className="cap-state ext-empty">
                 {marketplaces.length === 0
-                  ? "添加市场后可浏览可用插件。"
+                  ? t("添加市场后可浏览可用插件。")
                   : trimmed
-                    ? "没有匹配的可用插件"
-                    : "市场中暂无可用插件"}
+                    ? t("没有匹配的可用插件")
+                    : t("市场中暂无可用插件")}
               </div>
             ) : (
               <div className="cap-list">
@@ -335,7 +330,7 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                         <span className="cap-row-name">{plugin.name}</span>
                         {plugin.version && <span className="cap-badge">{plugin.version}</span>}
                         {plugin.marketplace && <span className="cap-badge cap-badge-muted">{plugin.marketplace}</span>}
-                        {installedIds.has(plugin.id) && <span className="cap-badge cap-badge-ok">已安装</span>}
+                        {installedIds.has(plugin.id) && <span className="cap-badge cap-badge-ok">{t("已安装")}</span>}
                       </div>
                       {plugin.description && <div className="cap-row-desc">{plugin.description}</div>}
                       <div className="cap-row-sub">{plugin.id}</div>
@@ -348,8 +343,7 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                           disabled={disabled}
                           onClick={() => installPlugin(plugin)}
                         >
-                          <Download size={13} /> 安装
-                        </button>
+                          <Download size={13} /> {t("安装")}</button>
                       )}
                     </div>
                   </div>
@@ -359,18 +353,18 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
           </section>
 
           <section className="ext-commands">
-            <div className="ext-commands-title">会话内扩展命令</div>
+            <div className="ext-commands-title">{t("会话内扩展命令")}</div>
             <div className="ext-command-list">
               <code>/marketplace add &lt;source&gt;</code>
-              <span>添加市场来源</span>
+              <span>{t("添加市场来源")}</span>
               <code>/marketplace discover [marketplace]</code>
-              <span>浏览可用插件</span>
+              <span>{t("浏览可用插件")}</span>
               <code>/marketplace install name@marketplace</code>
-              <span>安装市场插件</span>
+              <span>{t("安装市场插件")}</span>
               <code>/plugins list</code>
-              <span>查看已安装插件</span>
+              <span>{t("查看已安装插件")}</span>
               <code>/plugins enable|disable &lt;id&gt;</code>
-              <span>启用或禁用插件（运行中会话即时刷新）</span>
+              <span>{t("启用或禁用插件（运行中会话即时刷新）")}</span>
             </div>
           </section>
         </>

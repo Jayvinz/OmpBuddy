@@ -266,7 +266,7 @@
   color: var(--wb-text-secondary);
   font-family: inherit;
   font-size: 12px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 

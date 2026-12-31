@@ -66,6 +66,7 @@ import { PlusMenu } from "./PlusMenu";
 import { SessionInfoPopover } from "./SessionInfoPopover";
 import { SessionMenu } from "./SessionMenu";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
+import { t } from "../lib/i18n";
 
 interface NewTaskViewProps {
   settings: SettingsType | null;
@@ -129,7 +130,7 @@ function readFileBase64(file: File): Promise<string> {
       const comma = result.indexOf(",");
       resolve(comma >= 0 ? result.slice(comma + 1) : result);
     };
-    reader.onerror = () => reject(reader.error ?? new Error("读取图片失败"));
+    reader.onerror = () => reject(reader.error ?? new Error(t("读取图片失败")));
     reader.readAsDataURL(file);
   });
 }
@@ -256,16 +257,16 @@ export function NewTaskView({
   const effectiveBranchLabel = selectedBranch ? branchDisplayName(selectedBranch) : gitInfo?.currentBranch ?? "";
   const canUseWorktree = !!gitInfo?.isGit && !!baseBranchRef;
   const branchChipLabel = gitLoading
-    ? "读取分支…"
+    ? t("读取分支…")
     : gitInfo?.isGit
       ? switchingBranch
-        ? "切换中…"
+        ? t("切换中…")
         : selectedBranch
           ? branchDisplayName(selectedBranch)
-          : gitInfo.currentBranch || "选择分支"
+          : gitInfo.currentBranch || t("选择分支")
           : gitInfo
-            ? "非 Git 仓库"
-            : "选择分支";
+            ? t("非 Git 仓库")
+            : t("选择分支");
 
   useEffect(() => {
     setCategoryPage(0);
@@ -303,13 +304,13 @@ export function NewTaskView({
         if (res.ok) setGitInfo(res.data);
         else {
           setGitInfo({ isGit: false, branches: [] });
-          onToast("error", res.error, "读取 Git 分支失败");
+          onToast("error", res.error, t("读取 Git 分支失败"));
         }
       })
       .catch((err) => {
         if (canceled) return;
         setGitInfo({ isGit: false, branches: [] });
-        onToast("error", err instanceof Error ? err.message : String(err), "读取 Git 分支失败");
+        onToast("error", err instanceof Error ? err.message : String(err), t("读取 Git 分支失败"));
       })
       .finally(() => {
         if (!canceled) setGitLoading(false);
@@ -355,9 +356,9 @@ export function NewTaskView({
     for (const file of files.slice(0, 3)) {
       try {
         const data = await readFileBase64(file);
-        addAttachment({ kind: "image", name: file.name || "粘贴的图片", mimeType: file.type || "image/png", data });
+        addAttachment({ kind: "image", name: file.name || t("粘贴的图片"), mimeType: file.type || "image/png", data });
       } catch {
-        onToast("error", "无法读取粘贴的图片");
+        onToast("error", t("无法读取粘贴的图片"));
       }
     }
   };
@@ -369,7 +370,7 @@ export function NewTaskView({
     let gitOptions: NewTaskGitOptions | undefined;
     if (useWorktree) {
       if (!effectiveBranchRef) {
-        onToast("warning", "请选择 Worktree 的基础分支");
+        onToast("warning", t("请选择 Worktree 的基础分支"));
         return;
       }
       gitOptions = { useWorktree: true, baseBranch: effectiveBranchRef };
@@ -470,9 +471,9 @@ export function NewTaskView({
       setSelectedBranch(null);
       setBranchOpen(false);
       setBranchQuery("");
-      onToast("success", `已切换到分支 ${branchDisplayName(branch)}`);
+      onToast("success", t("已切换到分支 {value}", { value: branchDisplayName(branch) }));
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "切换分支失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("切换分支失败"));
     } finally {
       setSwitchingBranch(false);
     }
@@ -489,10 +490,10 @@ export function NewTaskView({
       if (workspaceRef.current !== target) return;
       setGitInfo(info);
       setSelectedBranch(null);
-      onToast("success", `已切换到分支 ${dirtySwitch.targetLabel}`);
+      onToast("success", t("已切换到分支 {targetLabel}", { targetLabel: dirtySwitch.targetLabel }));
       setDirtySwitch(null);
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "切换分支失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("切换分支失败"));
     } finally {
       setDirtyBusy(false);
     }
@@ -515,9 +516,9 @@ export function NewTaskView({
       const info = await unwrap(api.gitFetchBranches(target));
       if (workspaceRef.current !== target) return;
       setGitInfo(info);
-      onToast("success", "分支列表已更新");
+      onToast("success", t("分支列表已更新"));
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "拉取分支失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("拉取分支失败"));
     } finally {
       setGitFetching(false);
     }
@@ -526,9 +527,9 @@ export function NewTaskView({
   const workspaceIsDefault = isDefaultWorkspace(settings, workspace);
   const defaultSelected = !workspace || workspaceIsDefault;
   const activeWorkspaceLabel = !workspace
-    ? "选择分组"
+    ? t("选择分组")
     : workspaceIsDefault
-      ? "默认工作区"
+      ? t("默认工作区")
       : groupLabel(settings, workspace);
   const canSend = (cliMode ? true : input.trim().length > 0 || attachments.length > 0) && !switchingBranch;
   const customModel =
@@ -541,7 +542,7 @@ export function NewTaskView({
         <button
           type="button"
           className={`header-icon-btn ${sessionMenuOpen ? "is-active" : ""}`}
-          title="会话菜单"
+          title={t("会话菜单")}
           aria-haspopup="menu"
           aria-expanded={sessionMenuOpen}
           data-session-info-trigger
@@ -552,7 +553,7 @@ export function NewTaskView({
         <button
           type="button"
           className={`header-icon-btn ${rightPanelOpen ? "is-active" : ""}`}
-          title="右侧面板"
+          title={t("右侧面板")}
           onClick={onToggleRightPanel}
         >
           <PanelRightOpen size={17} />
@@ -562,37 +563,37 @@ export function NewTaskView({
             <button
               type="button"
               className="session-action-btn"
-              title="查看会话信息"
+              title={t("查看会话信息")}
               onClick={onOpenSessionInfo}
             >
               <Info size={13} />
-              <span>会话信息</span>
+              <span>{t("会话信息")}</span>
             </button>
           </div>
         </SessionMenu>
         <SessionInfoPopover open={sessionInfoOpen} onClose={onCloseSessionInfo}>
           <div className="inspector-field">
-            <div className="inspector-label">工作区</div>
+            <div className="inspector-label">{t("工作区")}</div>
             <div className="inspector-value" title={workspace ?? settings?.defaultWorkspace ?? ""}>
               {workspace ?? settings?.defaultWorkspace ?? "—"}
             </div>
           </div>
           <div className="inspector-field">
-            <div className="inspector-label">模型</div>
+            <div className="inspector-label">{t("模型")}</div>
             <div className="inspector-value">{modelLabel}</div>
           </div>
           <div className="inspector-field">
-            <div className="inspector-label">权限模式</div>
-            <div className="inspector-value">{approvalMode === "yolo" ? "允许完全访问" : "默认权限"}</div>
+            <div className="inspector-label">{t("权限模式")}</div>
+            <div className="inspector-value">{approvalMode === "yolo" ? t("允许完全访问") : t("默认权限")}</div>
           </div>
           <div className="inspector-field">
-            <div className="inspector-label">模式</div>
-            <div className="inspector-value">{askMode ? "仅问答 Ask（映射 omp 计划模式）" : "默认模式"}</div>
+            <div className="inspector-label">{t("模式")}</div>
+            <div className="inspector-value">{askMode ? t("仅问答 Ask（映射 omp 计划模式）") : t("默认模式")}</div>
           </div>
           <div className="inspector-field">
-            <div className="inspector-label">内核状态</div>
+            <div className="inspector-label">{t("内核状态")}</div>
             <div className="inspector-value">
-              {cliMode ? "启动后进入内嵌 CLI 终端" : kernelState?.model ? "已就绪" : "首次发送时启动"}
+              {cliMode ? t("启动后进入内嵌 CLI 终端") : kernelState?.model ? t("已就绪") : t("首次发送时启动")}
             </div>
           </div>
         </SessionInfoPopover>
@@ -602,7 +603,7 @@ export function NewTaskView({
         <div className="new-task-scroll">
           <div className="new-task-page">
             <div className="new-task-main">
-              <h1 className="new-task-title">PiBuddy，我帮你</h1>
+              <h1 className="new-task-title">{t("PiBuddy，我帮你")}</h1>
 
               <div className="home-composer">
                 {!cliMode && (
@@ -622,7 +623,7 @@ export function NewTaskView({
                     <button
                       type="button"
                       className="home-chip-next"
-                      title="查看更多分类"
+                      title={t("查看更多分类")}
                       onClick={() => chipsRef.current?.scrollBy({ left: 180, behavior: "smooth" })}
                     >
                       <ChevronRight size={15} />
@@ -632,8 +633,7 @@ export function NewTaskView({
 
                 {sending && useWorktree && (
                   <div className="nt-worktree-progress">
-                    <Loader2 size={14} className="spin" /> 正在创建独立工作区…
-                  </div>
+                    <Loader2 size={14} className="spin" /> {t("正在创建独立工作区…")}</div>
                 )}
                 <div className="nt-input-wrap">
                   <div className={`nt-input-card ${focused ? "is-focused" : ""}`}>
@@ -667,8 +667,8 @@ export function NewTaskView({
                         value={input}
                         placeholder={
                           cliMode
-                            ? "可选：输入启动 CLI 后立即发送的初始指令，留空直接进入终端"
-                            : "今天帮你做些什么？/ 调用技能与指令"
+                            ? t("可选：输入启动 CLI 后立即发送的初始指令，留空直接进入终端")
+                            : t("今天帮你做些什么？/ 调用技能与指令")
                         }
                         onChange={(e) => onInputChange(e.target.value)}
                         onFocus={() => setFocused(true)}
@@ -703,7 +703,7 @@ export function NewTaskView({
                             <button
                               type="button"
                               className={`nt-model-chip ${modelOpen ? "is-open" : ""}`}
-                              title="切换模型"
+                              title={t("切换模型")}
                               onClick={() => setModelOpen((v) => !v)}
                             >
                               <ModelVendorIcon
@@ -720,7 +720,7 @@ export function NewTaskView({
                           <button
                             type="button"
                             className={`nt-send-btn ${canSend ? "is-ready" : ""}`}
-                            title={cliMode ? "启动 CLI 会话" : "发送"}
+                            title={cliMode ? t("启动 CLI 会话") : t("发送")}
                             disabled={!canSend || sending}
                             onClick={() => void submit()}
                           >
@@ -748,7 +748,7 @@ export function NewTaskView({
                               <input
                                 autoFocus
                                 value={groupQuery}
-                                placeholder="搜索分组"
+                                placeholder={t("搜索分组")}
                                 onChange={(e) => setGroupQuery(e.target.value)}
                               />
                             </div>
@@ -760,7 +760,7 @@ export function NewTaskView({
                                 onClick={() => selectGroup(settings?.defaultWorkspace ?? null)}
                               >
                                 <House size={15} />
-                                <span className="nt-group-name">默认工作区</span>
+                                <span className="nt-group-name">{t("默认工作区")}</span>
                                 {defaultSelected && <Check size={14} />}
                               </button>
                               {filteredWorkspaces.map((ws) => {
@@ -781,7 +781,7 @@ export function NewTaskView({
                                 );
                               })}
                               {filteredWorkspaces.length === 0 && (
-                                <div className="nt-sub-empty">{groupQuery.trim() ? "未找到分组" : "暂无分组"}</div>
+                                <div className="nt-sub-empty">{groupQuery.trim() ? t("未找到分组") : t("暂无分组")}</div>
                               )}
                             </div>
                             <div className="nt-menu-divider" />
@@ -794,7 +794,7 @@ export function NewTaskView({
                               }}
                             >
                               <FolderPlus size={15} />
-                              <span className="nt-group-name">新建分组</span>
+                              <span className="nt-group-name">{t("新建分组")}</span>
                             </button>
                             <button
                               type="button"
@@ -805,7 +805,7 @@ export function NewTaskView({
                               }}
                             >
                               <FolderOpen size={15} />
-                              <span className="nt-group-name">选择本地文件夹</span>
+                              <span className="nt-group-name">{t("选择本地文件夹")}</span>
                             </button>
                           </div>
                         )}
@@ -817,14 +817,14 @@ export function NewTaskView({
                           disabled={!gitInfo?.isGit || switchingBranch}
                           title={
                             gitLoading
-                              ? "正在读取分支"
+                              ? t("正在读取分支")
                               : !gitInfo
-                                ? "选择分支"
+                                ? t("选择分支")
                                 : !gitInfo.isGit
-                                  ? "当前分组不是 Git 仓库"
+                                  ? t("当前分组不是 Git 仓库")
                                   : useWorktree
-                                    ? `本次使用 Worktree（基础分支：${effectiveBranchLabel || "当前分支"}）`
-                                    : "切换分支"
+                                    ? t("本次使用 Worktree（基础分支：{value}）", { value: effectiveBranchLabel || t("当前分支") })
+                                    : t("切换分支")
                           }
                           onClick={toggleBranchMenu}
                         >
@@ -839,19 +839,19 @@ export function NewTaskView({
                               <input
                                 autoFocus
                                 value={branchQuery}
-                                placeholder="搜索分支"
+                                placeholder={t("搜索分支")}
                                 onChange={(event) => setBranchQuery(event.target.value)}
                               />
                             </div>
                             {useWorktree && (
                               <div className="nt-branch-base-hint">
-                                <span>基础分支</span>
-                                <strong title={effectiveBranchLabel}>{effectiveBranchLabel || "未选择"}</strong>
+                                <span>{t("基础分支")}</span>
+                                <strong title={effectiveBranchLabel}>{effectiveBranchLabel || t("未选择")}</strong>
                               </div>
                             )}
                             <div className="nt-branch-list">
                               {branchRows.local.length > 0 && (
-                                <div className="nt-branch-group-title">本地分支</div>
+                                <div className="nt-branch-group-title">{t("本地分支")}</div>
                               )}
                               {branchRows.local.map(({ branch, label }) => {
                                 const checked = useWorktree ? branch.ref === effectiveBranchRef : !!branch.isCurrent;
@@ -870,7 +870,7 @@ export function NewTaskView({
                                 );
                               })}
                               {branchRows.remote.length > 0 && (
-                                <div className="nt-branch-group-title">远程分支</div>
+                                <div className="nt-branch-group-title">{t("远程分支")}</div>
                               )}
                               {branchRows.remote.map(({ branch, label }) => {
                                 const checked = useWorktree ? branch.ref === effectiveBranchRef : false;
@@ -889,7 +889,7 @@ export function NewTaskView({
                                 );
                               })}
                               {branchRows.local.length === 0 && branchRows.remote.length === 0 && (
-                                <div className="nt-sub-empty">{branchQuery.trim() ? "未找到分支" : "暂无可用分支"}</div>
+                                <div className="nt-sub-empty">{branchQuery.trim() ? t("未找到分支") : t("暂无可用分支")}</div>
                               )}
                             </div>
                             <div className="nt-branch-divider" />
@@ -900,7 +900,7 @@ export function NewTaskView({
                               onClick={() => void fetchBranches()}
                             >
                               <RefreshCw size={14} className={gitFetching ? "spin" : ""} />
-                              <span>{gitFetching ? "拉取中…" : "拉取更新"}</span>
+                              <span>{gitFetching ? t("拉取中…") : t("拉取更新")}</span>
                             </button>
                             <div className="nt-branch-divider" />
                             <div className="nt-branch-worktree-head">
@@ -911,8 +911,8 @@ export function NewTaskView({
                               <button
                                 type="button"
                                 className="nt-worktree-more"
-                                title="Worktree 操作"
-                                aria-label="Worktree 操作"
+                                title={t("Worktree 操作")}
+                                aria-label={t("Worktree 操作")}
                                 aria-expanded={worktreeMenuOpen}
                                 onClick={() => setWorktreeMenuOpen((prev) => !prev)}
                               >
@@ -932,7 +932,7 @@ export function NewTaskView({
                                     }}
                                   >
                                     <Trash2 size={14} />
-                                    <span>清理 Worktree</span>
+                                    <span>{t("清理 Worktree")}</span>
                                     <em>{gitInfo.worktreeCount ?? 0}</em>
                                   </button>
                                 </div>
@@ -943,11 +943,10 @@ export function NewTaskView({
                                 <GitFork size={15} />
                               </span>
                               <label className="nt-worktree-label" htmlFor="nt-worktree-toggle">
-                                本次使用 Worktree
-                              </label>
+                                {t("本次使用 Worktree")}</label>
                               <span
                                 className="nt-worktree-info"
-                                title="启用后，PiBuddy 会基于所选分支为任务创建独立工作区，避免直接修改原工作目录中的文件。"
+                                title={t("启用后，PiBuddy 会基于所选分支为任务创建独立工作区，避免直接修改原工作目录中的文件。")}
                               >
                                 <Info size={14} />
                               </span>
@@ -956,7 +955,7 @@ export function NewTaskView({
                                 type="button"
                                 role="switch"
                                 aria-checked={useWorktree}
-                                aria-label="本次使用 Worktree"
+                                aria-label={t("本次使用 Worktree")}
                                 disabled={!canUseWorktree}
                                 className={`nt-switch nt-worktree-switch${useWorktree ? " is-on" : ""}`}
                                 onClick={toggleWorktree}
@@ -966,8 +965,7 @@ export function NewTaskView({
                             </div>
                             {useWorktree && (
                               <div className="nt-branch-worktree-hint">
-                                将基于 {effectiveBranchLabel || "当前分支"} 创建独立工作目录
-                              </div>
+                                {t("将基于")}{effectiveBranchLabel || t("当前分支")} {t("创建独立工作目录")}</div>
                             )}
                           </div>
                         )}
@@ -1007,7 +1005,7 @@ export function NewTaskView({
                       <span className={`home-prompt-refresh-icon ${refreshSpin ? "is-spinning" : ""}`}>
                         <RefreshCw size={14} />
                       </span>
-                      <span>换一批</span>
+                      <span>{t("换一批")}</span>
                     </button>
                   </div>
                 )}
@@ -1021,7 +1019,7 @@ export function NewTaskView({
       {dirtySwitch && (
         <BranchSwitchDialog
           key={`${dirtySwitch.target.ref}:${dirtySwitch.files.map((file) => file.path).join("|")}`}
-          currentBranch={gitInfo?.currentBranch ?? "当前分支"}
+          currentBranch={gitInfo?.currentBranch ?? t("当前分支")}
           target={dirtySwitch.target}
           targetLabel={dirtySwitch.targetLabel}
           files={dirtySwitch.files}

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { validateGroupName } from "../lib/workspaces";
+import { t } from "../lib/i18n";
 
 interface GroupDialogProps {
   mode: "create" | "rename";
@@ -49,7 +50,7 @@ export function GroupDialog({ mode, initialName, existingNames, busy, onClose, o
     >
       <div className="newgroup-card">
         <div className="newgroup-head">
-          <div className="newgroup-title">{mode === "create" ? "新建分组" : "重命名分组"}</div>
+          <div className="newgroup-title">{mode === "create" ? t("新建分组") : t("重命名分组")}</div>
           <button type="button" className="icon-plain" disabled={busy} onClick={onClose}>
             <X size={17} />
           </button>
@@ -59,7 +60,7 @@ export function GroupDialog({ mode, initialName, existingNames, busy, onClose, o
           className="newgroup-input"
           value={value}
           maxLength={255}
-          placeholder="输入分组名称"
+          placeholder={t("输入分组名称")}
           onChange={(event) => {
             setValue(event.target.value);
             setTouched(true);
@@ -74,15 +75,14 @@ export function GroupDialog({ mode, initialName, existingNames, busy, onClose, o
         <div className="newgroup-error">{error || "\u00a0"}</div>
         <div className="newgroup-desc">
           {mode === "create"
-            ? "分组可用于整理你的任务列表，本地会自动创建同名文件夹，让 PiBuddy 参考其中的资料并优先将产物保存到该文件夹内。"
-            : "仅修改显示名称，不会改变实际文件夹路径。"}
+            ? t("分组可用于整理你的任务列表，本地会自动创建同名文件夹，让 PiBuddy 参考其中的资料并优先将产物保存到该文件夹内。")
+            : t("仅修改显示名称，不会改变实际文件夹路径。")}
         </div>
         <div className="newgroup-actions">
           <button type="button" className="ghost-btn" disabled={busy} onClick={onClose}>
-            取消
-          </button>
+            {t("取消")}</button>
           <button type="button" className="primary-btn primary-dark" disabled={disabled} onClick={submit}>
-            {busy ? "保存中…" : "保存"}
+            {busy ? t("保存中…") : t("保存")}
           </button>
         </div>
       </div>

@@ -5,6 +5,20 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
+function loadI18nStub() {
+  return {
+    t: (key, params) => {
+      if (!params) return key;
+      return key.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) =>
+        params[name] === undefined ? match : String(params[name]),
+      );
+    },
+    getLanguage: () => "zh-CN",
+    setLanguage: () => {},
+  };
+}
+
+
 const {
   SettingsStore,
   normalizeSettings,
@@ -34,7 +48,10 @@ function loadRendererModule(rel) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const module = { exports: {} };
-  new Function("exports", "module", outputText)(module.exports, module);
+  new Function("exports", "module", "require", outputText)(module.exports, module, (id) => {
+    if (id === "./i18n" || id === "../lib/i18n") return loadI18nStub();
+    throw new Error(`${rel} should not require runtime module ${id}`);
+  });
   return module.exports;
 }
 
@@ -1090,4 +1107,35 @@ test("menu placement flips above the trigger and clamps inside the viewport", ()
   assert.deepEqual(placeSubmenu({ left: 100, right: 296 }, { top: 150 }, size, viewport), { left: 300, top: 142 });
   assert.deepEqual(placeSubmenu({ left: 650, right: 846 }, { top: 150 }, size, viewport), { left: 450, top: 142 });
   assert.deepEqual(placeSubmenu({ left: 100, right: 296 }, { top: 560 }, size, viewport), { left: 300, top: 292 });
+});
+
+test("settings language normalization, validation and migration", () => {
+  assert.equal(normalizeSettings({ language: "ar" }).language, "ar");
+  assert.equal(normalizeSettings({ language: "ja" }).language, "ja");
+  assert.equal(normalizeSettings({ language: "fr" }).language, undefined);
+  assert.equal(normalizeSettings({ language: 7 }).language, undefined);
+  assert.equal(normalizeSettings({}).language, undefined);
+
+  assert.equal(validateSettingsInput({ language: "ja" }).length, 0);
+  assert.ok(validateSettingsInput({ language: "fr" }).length > 0);
+
+  const legacyDir = tempDir("lang-legacy");
+  const invalidDir = tempDir("lang-invalid");
+  const freshDir = tempDir("lang-fresh");
+  try {
+    fs.writeFileSync(path.join(legacyDir, "settings.json"), JSON.stringify({ version: 1, workspaces: [legacyDir] }));
+    assert.equal(new SettingsStore(legacyDir, legacyDir).get().language, "zh-CN");
+
+    fs.writeFileSync(
+      path.join(invalidDir, "settings.json"),
+      JSON.stringify({ version: 1, language: "fr", workspaces: [invalidDir] }),
+    );
+    assert.equal(new SettingsStore(invalidDir, invalidDir).get().language, undefined);
+
+    assert.equal(new SettingsStore(freshDir, freshDir).get().language, undefined);
+  } finally {
+    fs.rmSync(legacyDir, { recursive: true, force: true });
+    fs.rmSync(invalidDir, { recursive: true, force: true });
+    fs.rmSync(freshDir, { recursive: true, force: true });
+  }
 });

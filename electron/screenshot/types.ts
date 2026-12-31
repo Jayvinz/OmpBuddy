@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 export type ScreenshotErrorCode =
   | "BUSY"
   | "CAPTURE_FAILED"
@@ -24,21 +25,21 @@ export type ScreenshotCaptureResult =
 export function screenshotFailureMessage(code: ScreenshotErrorCode): string {
   switch (code) {
     case "BUSY":
-      return "截图进行中，请先完成当前截图";
+      return t("截图进行中，请先完成当前截图");
     case "EMPTY_IMAGE":
-      return "没有可用的屏幕内容";
+      return t("没有可用的屏幕内容");
     case "DISPLAY_CHANGED":
-      return "显示器配置已变化，请重新截图";
+      return t("显示器配置已变化，请重新截图");
     case "TARGET_LOST":
-      return "目标窗口已关闭，请重新选择";
+      return t("目标窗口已关闭，请重新选择");
     case "TIMEOUT":
-      return "截图超时，请重试";
+      return t("截图超时，请重试");
     case "CAPTURE_FAILED":
     case "RENDERER_CLOSED":
     case "EXPORT_FAILED":
     case "INTERNAL_ERROR":
     default:
-      return "截图失败，请重试";
+      return t("截图失败，请重试");
   }
 }
 

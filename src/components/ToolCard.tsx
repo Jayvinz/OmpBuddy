@@ -26,6 +26,7 @@ import { parseAstEditResult, parseConflictBlocks, parseConflictSummary, type Edi
 import { InternalUrlText } from "./InternalUrl";
 import { ReviewFindingsCard } from "./ReviewFindingsCard";
 import { parseReviewVerdict } from "../lib/reviewCommit";
+import { t } from "../lib/i18n";
 
 interface ToolCardProps {
   call: ToolCallBlock;
@@ -41,11 +42,11 @@ interface ToolCardProps {
 }
 
 const AST_EDIT_STATE_LABELS: Record<string, string> = {
-  pending: "待接受",
-  applied: "已应用",
-  discarded: "已拒绝",
-  noop: "无变更",
-  error: "失败",
+  pending: t("待接受"),
+  applied: t("已应用"),
+  discarded: t("已拒绝"),
+  noop: t("无变更"),
+  error: t("失败"),
 };
 
 function toolIcon(name: string) {
@@ -120,8 +121,8 @@ export function ToolCard({
     const uri = `conflict://${id}`;
     void navigator.clipboard
       .writeText(uri)
-      .then(() => onToast?.("success", `已复制 ${uri}`, "冲突"))
-      .catch((err) => onToast?.("error", err instanceof Error ? err.message : String(err), "复制失败"));
+      .then(() => onToast?.("success", t("已复制 {uri}", { uri: uri }), t("冲突")))
+      .catch((err) => onToast?.("error", err instanceof Error ? err.message : String(err), t("复制失败")));
   };
 
   const command = typeof argsObj.command === "string" ? argsObj.command : "";
@@ -141,7 +142,7 @@ export function ToolCard({
         {astSummary && astState && (
           <span className={`tool-badge tool-badge-${astState}`}>{AST_EDIT_STATE_LABELS[astState] ?? astState}</span>
         )}
-        {conflictWriteResolved && <span className="tool-badge tool-badge-applied">已解决</span>}
+        {conflictWriteResolved && <span className="tool-badge tool-badge-applied">{t("已解决")}</span>}
         {status === "running" && (
           <span className="tool-status">
             <Loader2 size={13} className="spin" />
@@ -162,27 +163,27 @@ export function ToolCard({
        {astSummary && astState === "pending" && onResolveEdit && (
         <div className="edit-review-bar">
           <span className="edit-review-meta">
-            {astSummary.totalReplacements} 处替换 · {astSummary.filesTouched} 个文件
-          </span>
+            {t("{count} 处替换 ·", { count: astSummary.totalReplacements })}{" "}
+            {t("{count} 个文件", { count: astSummary.filesTouched })}</span>
           <button
             type="button"
             className="edit-review-btn is-accept"
             disabled={!canResolveEdit || resolvingEdit}
-            title={canResolveEdit ? "应用这次 AST 改写" : "会话就绪且空闲时可操作"}
+            title={canResolveEdit ? t("应用这次 AST 改写") : t("会话就绪且空闲时可操作")}
             onClick={() => void onResolveEdit(call.id, "apply")}
           >
             {resolvingEdit ? <Loader2 size={12} className="spin" /> : <CheckCircle2 size={12} />}
-            <span>接受</span>
+            <span>{t("接受")}</span>
           </button>
           <button
             type="button"
             className="edit-review-btn is-reject"
             disabled={!canResolveEdit || resolvingEdit}
-            title={canResolveEdit ? "放弃这次 AST 改写" : "会话就绪且空闲时可操作"}
+            title={canResolveEdit ? t("放弃这次 AST 改写") : t("会话就绪且空闲时可操作")}
             onClick={() => void onResolveEdit(call.id, "discard")}
           >
             <XCircle size={12} />
-            <span>拒绝</span>
+            <span>{t("拒绝")}</span>
           </button>
         </div>
       )}
@@ -190,10 +191,9 @@ export function ToolCard({
         <div className="conflict-card">
           <div className="conflict-card-head">
             <GitMerge size={13} />
-            <span>冲突解决</span>
+            <span>{t("冲突解决")}</span>
             <span className="conflict-count">
-              {conflictBlocks.length > 0 ? conflictBlocks.length : conflictSummary.length} 处
-            </span>
+              {conflictBlocks.length > 0 ? conflictBlocks.length : conflictSummary.length} {t("处")}</span>
           </div>
           {conflictBlocks.map((block) => {
             const resolved = resolvedConflictIds?.has(block.id) ?? false;
@@ -205,12 +205,12 @@ export function ToolCard({
                     {block.range ? ` · ${block.range}` : ""}
                   </span>
                   {resolved ? (
-                    <span className="tool-badge tool-badge-applied">已解决</span>
+                    <span className="tool-badge tool-badge-applied">{t("已解决")}</span>
                   ) : (
                     <button
                       type="button"
                       className="conflict-uri-btn"
-                      title="复制 conflict:// URI"
+                      title={t("复制 conflict:// URI")}
                       onClick={() => copyConflictUri(block.id)}
                     >
                       <Copy size={11} />
@@ -221,17 +221,17 @@ export function ToolCard({
                 <div className="conflict-sides">
                   <div className="conflict-side">
                     <div className="conflict-side-label">ours</div>
-                    <pre className="conflict-side-pre">{block.ours || "(空)"}</pre>
+                    <pre className="conflict-side-pre">{block.ours || t("(空)")}</pre>
                   </div>
                   {block.base !== undefined && (
                     <div className="conflict-side">
                       <div className="conflict-side-label">base</div>
-                      <pre className="conflict-side-pre">{block.base || "(空)"}</pre>
+                      <pre className="conflict-side-pre">{block.base || t("(空)")}</pre>
                     </div>
                   )}
                   <div className="conflict-side">
                     <div className="conflict-side-label">theirs</div>
-                    <pre className="conflict-side-pre">{block.theirs || "(空)"}</pre>
+                    <pre className="conflict-side-pre">{block.theirs || t("(空)")}</pre>
                   </div>
                 </div>
               </div>
@@ -245,12 +245,12 @@ export function ToolCard({
                   #{entry.id} · {entry.range}
                 </span>
                 {resolved ? (
-                  <span className="tool-badge tool-badge-applied">已解决</span>
+                  <span className="tool-badge tool-badge-applied">{t("已解决")}</span>
                 ) : (
                   <button
                     type="button"
                     className="conflict-uri-btn"
-                    title="复制 conflict:// URI"
+                    title={t("复制 conflict:// URI")}
                     onClick={() => copyConflictUri(entry.id)}
                   >
                     <Copy size={11} />
@@ -266,7 +266,7 @@ export function ToolCard({
         <div className="tool-body">
           {argsText && (
             <div className="tool-section">
-              <div className="tool-section-label">{call.name === "bash" ? "命令" : "参数"}</div>
+              <div className="tool-section-label">{call.name === "bash" ? t("命令") : t("参数")}</div>
               <pre className="tool-pre">
                 <InternalUrlText text={argsText} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />
               </pre>
@@ -274,7 +274,7 @@ export function ToolCard({
           )}
           {output && (
             <div className="tool-section">
-               <div className="tool-section-label">{result?.isError ? "错误输出" : "输出"}</div>
+               <div className="tool-section-label">{result?.isError ? t("错误输出") : t("输出")}</div>
                <pre className={`tool-pre ${result?.isError ? "is-error" : ""}`}>
                  <InternalUrlText text={output} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />
                </pre>

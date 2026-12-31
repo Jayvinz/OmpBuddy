@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, RefreshCw, RotateCcw, Search, Undo2 } from "lucide-react";
 import type { OmpSettingChange, OmpSettingEntry, OmpSettingsSnapshot } from "../types";
+import { t } from "../lib/i18n";
 
 export const OMP_TABS = [
   "appearance",
@@ -19,17 +20,17 @@ export const OMP_TABS = [
 export type OmpTab = (typeof OMP_TABS)[number];
 
 export const OMP_TAB_LABELS: Record<string, string> = {
-  appearance: "外观",
-  model: "模型",
-  interaction: "交互",
-  context: "上下文",
-  memory: "记忆",
-  files: "文件",
-  shell: "终端",
-  tools: "工具",
-  tasks: "任务",
-  providers: "服务商",
-  advanced: "高级键",
+  appearance: t("外观"),
+  model: t("模型"),
+  interaction: t("交互"),
+  context: t("上下文"),
+  memory: t("记忆"),
+  files: t("文件"),
+  shell: t("终端"),
+  tools: t("工具"),
+  tasks: t("任务"),
+  providers: t("服务商"),
+  advanced: t("高级键"),
 };
 
 function jsonText(value: unknown): string {
@@ -76,22 +77,22 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
 
   const badges: Array<{ text: string; className?: string }> = [];
   if (entry.provenance === "env") {
-    badges.push({ text: entry.envName ? `环境变量 ${entry.envName}` : "环境变量", className: "is-env" });
+    badges.push({ text: entry.envName ? t("环境变量 {envName}", { envName: entry.envName }) : t("环境变量"), className: "is-env" });
   } else if (entry.provenance === "project") {
-    badges.push({ text: "项目设置覆盖", className: "is-project" });
+    badges.push({ text: t("项目设置覆盖"), className: "is-project" });
   } else if (entry.provenance === "overlay") {
-    badges.push({ text: "配置覆盖层", className: "is-project" });
+    badges.push({ text: t("配置覆盖层"), className: "is-project" });
   }
   if (entry.hasGlobal) badges.push({ text: "config.yml" });
-  if (change) badges.push({ text: change.reset ? "待重置" : "待保存", className: "is-pending" });
+  if (change) badges.push({ text: change.reset ? t("待重置") : t("待保存"), className: "is-pending" });
 
   const secretPlaceholder = change?.reset
-    ? "保存后清除"
+    ? t("保存后清除")
     : entry.isSet
       ? entry.control === "json"
-        ? "已设置（输入完整 JSON 以替换）"
-        : "已设置（输入新值以替换）"
-      : "未设置";
+        ? t("已设置（输入完整 JSON 以替换）")
+        : t("已设置（输入新值以替换）")
+      : t("未设置");
 
   const renderInlineControl = () => {
     if (entry.control === "boolean") {
@@ -134,7 +135,7 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
               setValue(entry.valueType === "number" ? numericOption(option.value) : option.value);
             }}
           >
-            {!hasMatch && <option value={raw}>{raw === "" ? "未设置" : `${raw}（当前值）`}</option>}
+            {!hasMatch && <option value={raw}>{raw === "" ? t("未设置") : t("{raw}（当前值）", { raw: raw })}</option>}
             {options.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -219,7 +220,7 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
                       type="button"
                       className="icon-plain"
                       disabled={position <= 0}
-                      title="上移"
+                      title={t("上移")}
                       onClick={() => move(position, -1)}
                     >
                       <ArrowUp size={12} />
@@ -228,7 +229,7 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
                       type="button"
                       className="icon-plain"
                       disabled={position >= current.length - 1}
-                      title="下移"
+                      title={t("下移")}
                       onClick={() => move(position, 1)}
                     >
                       <ArrowDown size={12} />
@@ -254,17 +255,16 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
           </div>
           {entry.warning && <div className="omp-warning">{entry.warning}</div>}
           {entry.provenance === "project" && (
-            <div className="omp-warning">当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。</div>
+            <div className="omp-warning">{t("当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。")}</div>
           )}
           {entry.provenance === "env" && (
             <div className="omp-warning">
-              当前生效值来自环境变量{entry.envName ? ` ${entry.envName}` : ""}；此处保存全局值不会覆盖环境变量。
-            </div>
+              {t("当前生效值来自环境变量")}{entry.envName ? ` ${entry.envName}` : ""}{t("；此处保存全局值不会覆盖环境变量。")}</div>
           )}
           {entry.description && <div className="settings-desc">{entry.description}</div>}
           {effectiveDiffers && (
             <div className="settings-desc">
-              生效值：<code>{jsonText(entry.effective)}</code>
+              {t("生效值：")}<code>{jsonText(entry.effective)}</code>
             </div>
           )}
           {badges.length > 0 && (
@@ -282,7 +282,7 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
             <button
               type="button"
               className="icon-plain omp-row-action"
-              title="撤销未保存修改"
+              title={t("撤销未保存修改")}
               onClick={() => onDraft(entry.id, null)}
             >
               <Undo2 size={13} />
@@ -292,7 +292,7 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
               <button
                 type="button"
                 className="icon-plain omp-row-action"
-                title="重置（从 config.yml 移除该键）"
+                title={t("重置（从 config.yml 移除该键）")}
                 onClick={() => onDraft(entry.id, { key: entry.id, reset: true })}
               >
                 <RotateCcw size={13} />
@@ -344,10 +344,9 @@ export function OmpSettingsPanel({
       <div className="omp-note">
         {snapshot ? (
           <>
-            设置来自 omp 设置注册表，保存后写入 <code>{snapshot.configPath}</code>，内核会即时重载。
-          </>
+            {t("设置来自 omp 设置注册表，保存后写入")}<code>{snapshot.configPath}</code>{t("，内核会即时重载。")}</>
         ) : (
-          "设置来自 omp 设置注册表，写入隔离的 config.yml。"
+          t("设置来自 omp 设置注册表，写入隔离的 config.yml。")
         )}
       </div>
       <div className="omp-search-row">
@@ -355,26 +354,25 @@ export function OmpSettingsPanel({
         <input
           className="settings-input"
           value={query}
-          placeholder="搜索全部 omp 设置（键 / 名称 / 说明）"
+          placeholder={t("搜索全部 omp 设置（键 / 名称 / 说明）")}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <button type="button" className="icon-plain" title="刷新" onClick={onRetry} disabled={loading}>
+        <button type="button" className="icon-plain" title={t("刷新")} onClick={onRetry} disabled={loading}>
           <RefreshCw size={14} />
         </button>
-        <span className="omp-count">{trimmed ? `${visible.length} 项匹配` : `${visible.length} 项`}</span>
+        <span className="omp-count">{trimmed ? t("{length} 项匹配", { length: visible.length }) : t("{length} 项", { length: visible.length })}</span>
       </div>
 
-      {loading && !snapshot && <div className="settings-empty">正在读取 omp 设置…</div>}
+      {loading && !snapshot && <div className="settings-empty">{t("正在读取 omp 设置…")}</div>}
       {!loading && error && (
         <div className="settings-empty omp-error">
-          <span>读取 omp 设置失败：{error}</span>
+          <span>{t("读取 omp 设置失败：")}{error}</span>
           <button type="button" className="ghost-btn" onClick={onRetry}>
-            重试
-          </button>
+            {t("重试")}</button>
         </div>
       )}
       {!error && snapshot && visible.length === 0 && (
-        <div className="settings-empty">{trimmed ? "没有匹配的设置" : "此分类暂无设置"}</div>
+        <div className="settings-empty">{trimmed ? t("没有匹配的设置") : t("此分类暂无设置")}</div>
       )}
       {visible.map((entry, index) => {
         const previous = visible[index - 1];

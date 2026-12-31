@@ -6,6 +6,7 @@ import * as crypto from "node:crypto";
 import * as yauzl from "yauzl";
 import { buildKernelEnv, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
+import { t } from "./i18n";
 
 export type CapabilityKind = "skill" | "expert" | "connector";
 export type CapabilityReload = "none" | "reload" | "restart";
@@ -353,7 +354,7 @@ async function readMeta(deps: CapabilitiesDeps, strict: boolean): Promise<{ meta
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === "ENOENT") return { meta: emptyMeta() };
-    const message = `capabilities.json 无法解析：${err instanceof Error ? err.message : String(err)}`;
+    const message = t("capabilities.json 无法解析：{value}", { value: err instanceof Error ? err.message : String(err) });
     if (strict) throw new Error(message);
     return { meta: emptyMeta(), warning: message };
   }
@@ -476,18 +477,18 @@ async function helperList(deps: CapabilitiesDeps): Promise<Record<string, unknow
     return helperListCache.payload;
   }
   const payload = await deps.runHelper({ action: "list", cwd: deps.cwd, agentDir: deps.agentDir });
-  if (payload.ok !== true) throw new Error(asString(payload.error) ?? "扫描能力失败");
+  if (payload.ok !== true) throw new Error(asString(payload.error) ?? t("扫描能力失败"));
   helperListCache = { key, at: Date.now(), payload };
   return payload;
 }
 
 async function helperValidateSkill(deps: CapabilitiesDeps, dir: string): Promise<{ name: string; description: string }> {
   const payload = await deps.runHelper({ action: "validate-skill", dir });
-  if (payload.ok !== true) throw new Error(asString(payload.error) ?? "SKILL.md 校验失败");
+  if (payload.ok !== true) throw new Error(asString(payload.error) ?? t("SKILL.md 校验失败"));
   const skill = isRecord(payload.skill) ? payload.skill : {};
   const name = asString(skill.name);
   const description = asString(skill.description);
-  if (!name || !description) throw new Error("SKILL.md 校验结果缺失 name/description");
+  if (!name || !description) throw new Error(t("SKILL.md 校验结果缺失 name/description"));
   return { name, description };
 }
 
@@ -497,18 +498,18 @@ async function helperValidateAgent(
   content: string,
 ): Promise<{ name: string; description: string }> {
   const payload = await deps.runHelper({ action: "validate-agent", filePath, content });
-  if (payload.ok !== true) throw new Error(asString(payload.error) ?? "专家定义校验失败");
+  if (payload.ok !== true) throw new Error(asString(payload.error) ?? t("专家定义校验失败"));
   const agent = isRecord(payload.agent) ? payload.agent : {};
   const name = asString(agent.name);
   const description = asString(agent.description);
-  if (!name || !description) throw new Error("专家定义校验结果缺失 name/description");
+  if (!name || !description) throw new Error(t("专家定义校验结果缺失 name/description"));
   return { name, description };
 }
 
 function validateServerName(name: string): string | undefined {
-  if (!name) return "连接器名称不能为空";
-  if (name.length > 100) return "连接器名称过长（最多 100 个字符）";
-  if (!SERVER_NAME_PATTERN.test(name)) return "连接器名称只能包含字母、数字、- _ . : 和单个空格";
+  if (!name) return t("连接器名称不能为空");
+  if (name.length > 100) return t("连接器名称过长（最多 100 个字符）");
+  if (!SERVER_NAME_PATTERN.test(name)) return t("连接器名称只能包含字母、数字、- _ . : 和单个空格");
   return undefined;
 }
 
@@ -516,31 +517,31 @@ function validateServerName(name: string): string | undefined {
 export function validateConnectorEntry(name: string, config: unknown): string | undefined {
   const nameError = validateServerName(name);
   if (nameError) return nameError;
-  if (!isRecord(config)) return `连接器「${name}」配置必须是 JSON 对象`;
+  if (!isRecord(config)) return t("连接器「{name}」配置必须是 JSON 对象", { name: name });
   const hasCommand = typeof config.command === "string" && config.command.trim().length > 0;
   const hasUrl = typeof config.url === "string" && config.url.trim().length > 0;
-  if (hasCommand && hasUrl) return `连接器「${name}」不能同时设置 command 和 url`;
+  if (hasCommand && hasUrl) return t("连接器「{name}」不能同时设置 command 和 url", { name: name });
   const type = asString(config.type) ?? "stdio";
   if (type === "stdio") {
-    if (!hasCommand) return `连接器「${name}」的 stdio 类型需要 command`;
+    if (!hasCommand) return t("连接器「{name}」的 stdio 类型需要 command", { name: name });
   } else if (type === "http" || type === "sse") {
-    if (!hasUrl) return `连接器「${name}」的 ${type} 类型需要 url`;
+    if (!hasUrl) return t("连接器「{name}」的 {type} 类型需要 url", { name: name, type: type });
   } else {
-    return `连接器「${name}」的 type 无效：${type}`;
+    return t("连接器「{name}」的 type 无效：{type}", { name: name, type: type });
   }
   if (config.args !== undefined && (!Array.isArray(config.args) || config.args.some((arg) => typeof arg !== "string"))) {
-    return `连接器「${name}」的 args 必须是字符串数组`;
+    return t("连接器「{name}」的 args 必须是字符串数组", { name: name });
   }
   for (const field of ["env", "headers"] as const) {
     const value = config[field];
     if (value === undefined) continue;
     if (!isRecord(value) || Object.values(value).some((entry) => typeof entry !== "string")) {
-      return `连接器「${name}」的 ${field} 必须是字符串键值对象`;
+      return t("连接器「{name}」的 {field} 必须是字符串键值对象", { name: name, field: field });
     }
   }
-  if (config.cwd !== undefined && typeof config.cwd !== "string") return `连接器「${name}」的 cwd 必须是字符串`;
+  if (config.cwd !== undefined && typeof config.cwd !== "string") return t("连接器「{name}」的 cwd 必须是字符串", { name: name });
   if (config.enabled !== undefined && typeof config.enabled !== "boolean") {
-    return `连接器「${name}」的 enabled 必须是布尔值`;
+    return t("连接器「{name}」的 enabled 必须是布尔值", { name: name });
   }
   return undefined;
 }
@@ -603,7 +604,7 @@ async function copyTreeSafe(source: string, target: string, limits = ZIP_LIMITS)
   let total = 0;
   const walk = async (src: string, dst: string): Promise<void> => {
     const stat = await fsp.lstat(src);
-    if (stat.isSymbolicLink()) throw new Error("不支持包含符号链接的包");
+    if (stat.isSymbolicLink()) throw new Error(t("不支持包含符号链接的包"));
     if (stat.isDirectory()) {
       await fsp.mkdir(dst, { recursive: true });
       for (const entry of await fsp.readdir(src)) {
@@ -611,12 +612,12 @@ async function copyTreeSafe(source: string, target: string, limits = ZIP_LIMITS)
       }
       return;
     }
-    if (!stat.isFile()) throw new Error("包中包含不支持的文件类型");
+    if (!stat.isFile()) throw new Error(t("包中包含不支持的文件类型"));
     entries += 1;
     total += stat.size;
-    if (entries > limits.maxEntries) throw new Error("包内文件数量超过限制");
-    if (stat.size > limits.maxEntryBytes) throw new Error(`文件过大：${path.basename(src)}`);
-    if (total > limits.maxTotalBytes) throw new Error("包体积超过限制");
+    if (entries > limits.maxEntries) throw new Error(t("包内文件数量超过限制"));
+    if (stat.size > limits.maxEntryBytes) throw new Error(t("文件过大：{value}", { value: path.basename(src) }));
+    if (total > limits.maxTotalBytes) throw new Error(t("包体积超过限制"));
     await fsp.mkdir(path.dirname(dst), { recursive: true });
     await fsp.copyFile(src, dst);
   };
@@ -624,11 +625,11 @@ async function copyTreeSafe(source: string, target: string, limits = ZIP_LIMITS)
 }
 
 function normalizeZipEntryName(raw: string): string {
-  if (!raw || raw.includes("\u0000")) throw new Error("压缩包包含非法路径");
+  if (!raw || raw.includes("\u0000")) throw new Error(t("压缩包包含非法路径"));
   const normalized = raw.replace(/\\/g, "/");
-  if (normalized.startsWith("/") || /^[a-zA-Z]:/.test(normalized)) throw new Error(`压缩包包含绝对路径：${raw}`);
+  if (normalized.startsWith("/") || /^[a-zA-Z]:/.test(normalized)) throw new Error(t("压缩包包含绝对路径：{raw}", { raw: raw }));
   const segments = normalized.split("/").filter((segment) => segment.length > 0 && segment !== ".");
-  if (segments.some((segment) => segment === "..")) throw new Error(`压缩包包含越界路径：${raw}`);
+  if (segments.some((segment) => segment === "..")) throw new Error(t("压缩包包含越界路径：{raw}", { raw: raw }));
   if (segments.length === 0) return "";
   return segments.join(path.sep);
 }
@@ -642,7 +643,7 @@ export function extractZipSafely(
   return new Promise((resolve, reject) => {
     yauzl.open(zipPath, { lazyEntries: true, autoClose: true }, (openError, zipfile) => {
       if (openError || !zipfile) {
-        reject(new Error(`无法打开压缩包：${openError?.message ?? "unknown"}`));
+        reject(new Error(t("无法打开压缩包：{value}", { value: openError?.message ?? "unknown" })));
         return;
       }
       let entries = 0;
@@ -658,15 +659,15 @@ export function extractZipSafely(
           resolve();
         }
       };
-      zipfile.on("error", (err) => finish(new Error(`压缩包读取失败：${err.message}`)));
+      zipfile.on("error", (err) => finish(new Error(t("压缩包读取失败：{message}", { message: err.message }))));
       zipfile.on("end", () => finish());
       zipfile.on("entry", (entry: yauzl.Entry) => {
         const handle = async (): Promise<void> => {
           entries += 1;
-          if (entries > limits.maxEntries) throw new Error("压缩包条目数量超过限制");
+          if (entries > limits.maxEntries) throw new Error(t("压缩包条目数量超过限制"));
           const mode = (entry.externalFileAttributes >>> 16) & 0o170000;
-          if (mode === 0o120000) throw new Error("压缩包不支持符号链接");
-          if ((entry.generalPurposeBitFlag & 0x1) !== 0) throw new Error("压缩包不支持加密条目");
+          if (mode === 0o120000) throw new Error(t("压缩包不支持符号链接"));
+          if ((entry.generalPurposeBitFlag & 0x1) !== 0) throw new Error(t("压缩包不支持加密条目"));
           const relative = normalizeZipEntryName(entry.fileName);
           if (!relative) {
             zipfile.readEntry();
@@ -674,21 +675,21 @@ export function extractZipSafely(
           }
           const target = path.resolve(destDir, relative);
           if (!isWithin(destDir, target) && path.resolve(destDir) !== target) {
-            throw new Error(`压缩包条目越界：${entry.fileName}`);
+            throw new Error(t("压缩包条目越界：{fileName}", { fileName: entry.fileName }));
           }
           if (entry.fileName.endsWith("/")) {
             await fsp.mkdir(target, { recursive: true });
             zipfile.readEntry();
             return;
           }
-          if (entry.uncompressedSize > limits.maxEntryBytes) throw new Error(`压缩包内文件过大：${entry.fileName}`);
+          if (entry.uncompressedSize > limits.maxEntryBytes) throw new Error(t("压缩包内文件过大：{fileName}", { fileName: entry.fileName }));
           total += entry.uncompressedSize;
-          if (total > limits.maxTotalBytes) throw new Error("压缩包体积超过限制");
+          if (total > limits.maxTotalBytes) throw new Error(t("压缩包体积超过限制"));
           await fsp.mkdir(path.dirname(target), { recursive: true });
           await new Promise<void>((resolveStream, rejectStream) => {
             zipfile.openReadStream(entry, (streamError, stream) => {
               if (streamError || !stream) {
-                rejectStream(new Error(`无法读取压缩包条目：${streamError?.message ?? entry.fileName}`));
+                rejectStream(new Error(t("无法读取压缩包条目：{value}", { value: streamError?.message ?? entry.fileName })));
                 return;
               }
               const output = fs.createWriteStream(target, { flags: "wx" });
@@ -884,11 +885,11 @@ async function readMcpConfigFile(deps: CapabilitiesDeps): Promise<Record<string,
   const dirs = capabilityDirs(deps);
   try {
     const parsed = JSON.parse(await fsp.readFile(dirs.mcpConfigPath, "utf-8")) as unknown;
-    if (!isRecord(parsed)) throw new Error("mcp.json 顶层必须是 JSON 对象");
+    if (!isRecord(parsed)) throw new Error(t("mcp.json 顶层必须是 JSON 对象"));
     return parsed;
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === "ENOENT") return { mcpServers: {} };
-    throw new Error(`无法读取 mcp.json：${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(t("无法读取 mcp.json：{value}", { value: err instanceof Error ? err.message : String(err) }));
   }
 }
 
@@ -986,7 +987,7 @@ export async function listCapabilities(deps: CapabilitiesDeps): Promise<Capabili
       enabled: item.enabled === true,
       managed: asBoolean(item.managed),
       source: asString(item.source) ?? "",
-      sourceLabel: asString(item.sourceLabel) ?? "用户配置",
+      sourceLabel: asString(item.sourceLabel) ?? t("用户配置"),
       warnings: asStringArray(item.warnings),
       ...(metaConnector?.description ? { description: metaConnector.description } : {}),
       ...(metaConnector?.authNote ? { authNote: metaConnector.authNote } : {}),
@@ -1047,7 +1048,7 @@ export async function readCapabilityDetail(deps: CapabilitiesDeps, kind: Capabil
     }
     const snapshot = await listCapabilities(deps);
     const skill = snapshot.skills.find((item) => item.name === name);
-    if (!skill) throw new Error(`未找到技能「${name}」`);
+    if (!skill) throw new Error(t("未找到技能「{name}」", { name: name }));
     if (!skill.filePath) return { kind, name, description: skill.description };
     return { kind, name, content: await fsp.readFile(skill.filePath, "utf-8"), description: skill.description };
   }
@@ -1070,7 +1071,7 @@ export async function readCapabilityDetail(deps: CapabilitiesDeps, kind: Capabil
     }
     const snapshot = await listCapabilities(deps);
     const expert = snapshot.experts.find((item) => item.name === name);
-    if (!expert) throw new Error(`未找到专家「${name}」`);
+    if (!expert) throw new Error(t("未找到专家「{name}」", { name: name }));
     if (!expert.filePath) return { kind, name, description: expert.description };
     return { kind, name, content: await fsp.readFile(expert.filePath, "utf-8"), description: expert.description };
   }
@@ -1084,7 +1085,7 @@ export async function readCapabilityDetail(deps: CapabilitiesDeps, kind: Capabil
   }
   const snapshot = await listCapabilities(deps);
   const connector = snapshot.connectors.find((item) => item.name === name);
-  if (!connector) throw new Error(`未找到连接器「${name}」`);
+  if (!connector) throw new Error(t("未找到连接器「{name}」", { name: name }));
   return {
     kind,
     name,
@@ -1136,8 +1137,8 @@ async function stageExtractedZip(txn: CapabilityTransaction, zipPath: string): P
 async function resolveSourceDir(txn: CapabilityTransaction, sourcePath: string): Promise<string> {
   const stat = await fsp.stat(sourcePath);
   if (stat.isDirectory()) return normalizeSourceRoot(sourcePath);
-  if (!stat.isFile()) throw new Error("不支持的安装来源");
-  if (path.extname(sourcePath).toLowerCase() !== ".zip") throw new Error("安装来源必须是文件夹或 .zip 压缩包");
+  if (!stat.isFile()) throw new Error(t("不支持的安装来源"));
+  if (path.extname(sourcePath).toLowerCase() !== ".zip") throw new Error(t("安装来源必须是文件夹或 .zip 压缩包"));
   return stageExtractedZip(txn, sourcePath);
 }
 
@@ -1154,7 +1155,7 @@ export async function installCapability(deps: CapabilitiesDeps, input: InstallCa
     await ensureCapabilityDirs(deps);
     const source = path.resolve(input.sourcePath);
     const sourceStat = await fsp.stat(source).catch(() => undefined);
-    if (!sourceStat) throw new Error(`来源不存在：${source}`);
+    if (!sourceStat) throw new Error(t("来源不存在：{source}", { source: source }));
     if (input.kind === "skill") return installSkill(deps, source, input.overwrite === true);
     if (input.kind === "expert") return installExpert(deps, source, input.overwrite === true);
     return installConnector(deps, source, input.overwrite === true);
@@ -1166,10 +1167,10 @@ async function installSkill(deps: CapabilitiesDeps, sourcePath: string, overwrit
   const before = await mintBase(deps);
   return withTransaction(deps, async (txn) => {
     const kind = await detectInputKind(sourcePath);
-    if (kind === "file") throw new Error("技能导入需要包含 SKILL.md 的文件夹或 .zip 压缩包");
+    if (kind === "file") throw new Error(t("技能导入需要包含 SKILL.md 的文件夹或 .zip 压缩包"));
     const extracted = await resolveSourceDir(txn, sourcePath);
     const skillRoot = await locateRootWithMarker(extracted, (dir) => fs.existsSync(path.join(dir, "SKILL.md")));
-    if (!skillRoot) throw new Error("所选来源中未找到 SKILL.md");
+    if (!skillRoot) throw new Error(t("所选来源中未找到 SKILL.md"));
     const staged = await txn.stageDir("skill");
     await copyTreeSafe(skillRoot, staged);
     const validated = await helperValidateSkill(deps, staged);
@@ -1201,7 +1202,7 @@ async function parseExpertPackage(
   const stat = await fsp.stat(base);
   if (stat.isFile()) {
     if (!allowBareMd || path.extname(base).toLowerCase() !== ".md") {
-      throw new Error("专家导入需要 .md 文件、包含 .codebuddy-plugin/plugin.json 的文件夹或 .zip 压缩包");
+      throw new Error(t("专家导入需要 .md 文件、包含 .codebuddy-plugin/plugin.json 的文件夹或 .zip 压缩包"));
     }
     const content = await fsp.readFile(base, "utf-8");
     const validated = await helperValidateAgent(deps, base, content);
@@ -1227,7 +1228,7 @@ async function parseExpertPackage(
       const validated = await helperValidateAgent(deps, barePath, content);
       return { bare: { ...validated, content } };
     }
-    throw new Error("未找到专家包清单（.codebuddy-plugin/plugin.json）或单个 .md 专家定义");
+    throw new Error(t("未找到专家包清单（.codebuddy-plugin/plugin.json）或单个 .md 专家定义"));
   }
   const manifestPath = fs.existsSync(path.join(pkgRoot, ".codebuddy-plugin", "plugin.json"))
     ? path.join(pkgRoot, ".codebuddy-plugin", "plugin.json")
@@ -1236,19 +1237,19 @@ async function parseExpertPackage(
   try {
     manifest = JSON.parse(await fsp.readFile(manifestPath, "utf-8"));
   } catch (err) {
-    throw new Error(`plugin.json 无法解析：${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(t("plugin.json 无法解析：{value}", { value: err instanceof Error ? err.message : String(err) }));
   }
-  if (!isRecord(manifest)) throw new Error("plugin.json 必须是 JSON 对象");
+  if (!isRecord(manifest)) throw new Error(t("plugin.json 必须是 JSON 对象"));
   if (Array.isArray(manifest.members) && manifest.members.length > 0) {
-    throw new CapabilityUnsupportedError("专家团（members）暂不支持导入");
+    throw new CapabilityUnsupportedError(t("专家团（members）暂不支持导入"));
   }
   const agents = asStringArray(manifest.agents);
   if (agents.length !== 1) {
-    throw new CapabilityUnsupportedError("一个专家包必须且只能声明一个 agents 文件（当前仅支持单专家包）");
+    throw new CapabilityUnsupportedError(t("一个专家包必须且只能声明一个 agents 文件（当前仅支持单专家包）"));
   }
   const agentPath = path.resolve(pkgRoot, agents[0]);
   if (!isWithin(pkgRoot, agentPath) || path.extname(agentPath).toLowerCase() !== ".md" || !fs.existsSync(agentPath)) {
-    throw new Error("专家包声明的 agents 文件不存在或越界");
+    throw new Error(t("专家包声明的 agents 文件不存在或越界"));
   }
   const agentContent = await fsp.readFile(agentPath, "utf-8");
   await helperValidateAgent(deps, agentPath, agentContent);
@@ -1489,9 +1490,9 @@ function resolveConnectorPackageConfig(
 ): ConnectorPackageInfo {
   const allowedTopLevel = new Set(["$schema", "mcpServers"]);
   for (const key of Object.keys(mcpConfig)) {
-    if (!allowedTopLevel.has(key)) throw new Error(`连接器包 mcp.json 含未知顶层字段：${key}`);
+    if (!allowedTopLevel.has(key)) throw new Error(t("连接器包 mcp.json 含未知顶层字段：{key}", { key: key }));
   }
-  if (!isRecord(mcpConfig.mcpServers)) throw new Error("连接器包 mcp.json 缺少 mcpServers");
+  if (!isRecord(mcpConfig.mcpServers)) throw new Error(t("连接器包 mcp.json 缺少 mcpServers"));
   const servers: Record<string, Record<string, unknown>> = {};
   const replaceAll = (value: string): string =>
     value
@@ -1499,7 +1500,7 @@ function resolveConnectorPackageConfig(
       .replaceAll("${PLUGIN_DATA}", dataDir)
       .replaceAll("${CLAUDE_PLUGIN_ROOT}", finalPackageDir);
   for (const [name, raw] of Object.entries(mcpConfig.mcpServers)) {
-    if (!isRecord(raw)) throw new Error(`连接器「${name}」配置必须是对象`);
+    if (!isRecord(raw)) throw new Error(t("连接器「{name}」配置必须是对象", { name: name }));
     const config: Record<string, unknown> = { ...raw };
     for (const key of ["command", "cwd", "url"] as const) {
       if (typeof config[key] === "string") config[key] = replaceAll(config[key] as string);
@@ -1536,7 +1537,7 @@ function resolveConnectorPackageConfig(
   const authMode = auth ? asString(auth.mode) : undefined;
   const authNote =
     authMode === "server-side"
-      ? "此连接器包声明了服务端授权，本地无法完成云端授权；请在编辑中填写所需的 headers/env/Token 后再启用。"
+      ? t("此连接器包声明了服务端授权，本地无法完成云端授权；请在编辑中填写所需的 headers/env/Token 后再启用。")
       : undefined;
   return {
     id,
@@ -1560,22 +1561,22 @@ async function parseConnectorSource(
     try {
       parsed = JSON.parse(await fsp.readFile(sourcePath, "utf-8"));
     } catch (err) {
-      throw new Error(`JSON 无法解析：${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(t("JSON 无法解析：{value}", { value: err instanceof Error ? err.message : String(err) }));
     }
-    if (!isRecord(parsed)) throw new Error("连接器配置必须是 JSON 对象");
+    if (!isRecord(parsed)) throw new Error(t("连接器配置必须是 JSON 对象"));
     const serversRaw = isRecord(parsed.mcpServers) ? parsed.mcpServers : parsed;
     const servers: Record<string, Record<string, unknown>> = {};
     for (const [name, value] of Object.entries(serversRaw)) {
-      if (!isRecord(value)) throw new Error(`连接器「${name}」配置必须是对象`);
+      if (!isRecord(value)) throw new Error(t("连接器「{name}」配置必须是对象", { name: name }));
       const error = validateConnectorEntry(name, value);
       if (error) throw new Error(error);
       servers[name] = { ...value };
     }
-    if (Object.keys(servers).length === 0) throw new Error("文件中没有可导入的 mcpServers");
+    if (Object.keys(servers).length === 0) throw new Error(t("文件中没有可导入的 mcpServers"));
     return { configs: servers, plugin: null, packageSourceRoot: null, pluginManifest: null };
   }
   const kind = stat.isDirectory() ? "dir" : path.extname(sourcePath).toLowerCase() === ".zip" ? "zip" : "file";
-  if (kind === "file") throw new Error("连接器导入需要文件夹、.zip 或 .json 配置文件");
+  if (kind === "file") throw new Error(t("连接器导入需要文件夹、.zip 或 .json 配置文件"));
   const extracted = kind === "zip" ? await stageExtractedZip(txn, sourcePath) : normalizeSourceRoot(sourcePath);
   const pkgRoot = await locateRootWithMarker(
     extracted,
@@ -1584,22 +1585,22 @@ async function parseConnectorSource(
   const root = pkgRoot ?? extracted;
   const pluginManifestPath = [path.join(root, ".codebuddy-plugin", "plugin.json"), path.join(root, "plugin.json")].find((p) => fs.existsSync(p));
   const mcpPath = path.join(root, "mcp.json");
-  if (!fs.existsSync(mcpPath)) throw new Error("未找到 mcp.json");
+  if (!fs.existsSync(mcpPath)) throw new Error(t("未找到 mcp.json"));
   let mcpConfig: unknown;
   try {
     mcpConfig = JSON.parse(await fsp.readFile(mcpPath, "utf-8"));
   } catch (err) {
-    throw new Error(`mcp.json 无法解析：${err instanceof Error ? err.message : String(err)}`);
+    throw new Error(t("mcp.json 无法解析：{value}", { value: err instanceof Error ? err.message : String(err) }));
   }
-  if (!isRecord(mcpConfig)) throw new Error("mcp.json 必须是 JSON 对象");
+  if (!isRecord(mcpConfig)) throw new Error(t("mcp.json 必须是 JSON 对象"));
   if (pluginManifestPath) {
     let manifest: unknown;
     try {
       manifest = JSON.parse(await fsp.readFile(pluginManifestPath, "utf-8"));
     } catch (err) {
-      throw new Error(`plugin.json 无法解析：${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(t("plugin.json 无法解析：{value}", { value: err instanceof Error ? err.message : String(err) }));
     }
-    if (!isRecord(manifest)) throw new Error("plugin.json 必须是 JSON 对象");
+    if (!isRecord(manifest)) throw new Error(t("plugin.json 必须是 JSON 对象"));
     const id = sanitizeDirName(asString(manifest.name) ?? path.basename(root));
     const finalPackageDir = path.join(deps.userDataDir, PACKAGES_DIR, `connector-${id}`);
     const dataDir = path.join(deps.userDataDir, DATA_DIR, id);
@@ -1621,17 +1622,17 @@ async function parseConnectorSource(
   // Raw mcp.json folder.
   const allowedTopLevel = new Set(["$schema", "mcpServers"]);
   for (const key of Object.keys(mcpConfig)) {
-    if (!allowedTopLevel.has(key)) throw new Error(`mcp.json 含未知顶层字段：${key}`);
+    if (!allowedTopLevel.has(key)) throw new Error(t("mcp.json 含未知顶层字段：{key}", { key: key }));
   }
-  if (!isRecord(mcpConfig.mcpServers)) throw new Error("mcp.json 缺少 mcpServers");
+  if (!isRecord(mcpConfig.mcpServers)) throw new Error(t("mcp.json 缺少 mcpServers"));
   const servers: Record<string, Record<string, unknown>> = {};
   for (const [name, value] of Object.entries(mcpConfig.mcpServers)) {
-    if (!isRecord(value)) throw new Error(`连接器「${name}」配置必须是对象`);
+    if (!isRecord(value)) throw new Error(t("连接器「{name}」配置必须是对象", { name: name }));
     const error = validateConnectorEntry(name, value);
     if (error) throw new Error(error);
     servers[name] = { ...value };
   }
-  if (Object.keys(servers).length === 0) throw new Error("mcp.json 中没有可导入的 mcpServers");
+  if (Object.keys(servers).length === 0) throw new Error(t("mcp.json 中没有可导入的 mcpServers"));
   return { configs: servers, plugin: null, packageSourceRoot: null, pluginManifest: null };
 }
 
@@ -1688,7 +1689,7 @@ async function installConnector(deps: CapabilitiesDeps, sourcePath: string, over
         const src = path.join(parsed.packageSourceRoot, entry.name);
         const dst = path.join(stagedPackage, entry.name);
         const stat = await fsp.lstat(src);
-        if (stat.isSymbolicLink()) throw new Error("连接器包不支持符号链接");
+        if (stat.isSymbolicLink()) throw new Error(t("连接器包不支持符号链接"));
         if (stat.isDirectory()) await copyTreeSafe(src, dst);
         else await fsp.copyFile(src, dst);
       }
@@ -1765,11 +1766,11 @@ async function saveSkill(deps: CapabilitiesDeps, input: SaveCapabilityInput): Pr
     await fsp.writeFile(path.join(stage, "SKILL.md"), content, "utf-8");
     const validated = await helperValidateSkill(deps, stage);
     if (input.name && validated.name !== input.name) {
-      throw new Error(`不能修改技能名称（原名称：${input.name}，新名称：${validated.name}）`);
+      throw new Error(t("不能修改技能名称（原名称：{name}，新名称：{value}）", { name: input.name, value: validated.name }));
     }
     const existing = before.skills.find((skill) => skill.managed && skill.name === validated.name);
     if (input.name) {
-      if (!existing) throw new Error(`未找到可编辑的技能「${input.name}」`);
+      if (!existing) throw new Error(t("未找到可编辑的技能「{name}」", { name: input.name }));
       const targetFile = path.join(existing.dir, "SKILL.md");
       const stagedFile = path.join(txn.root, "files", `${crypto.randomUUID()}`);
       await fsp.mkdir(path.dirname(stagedFile), { recursive: true });
@@ -1800,11 +1801,11 @@ async function saveExpert(deps: CapabilitiesDeps, input: SaveCapabilityInput): P
   return withTransaction(deps, async (txn) => {
     const validated = await helperValidateAgent(deps, path.join(dirs.agentsDir, `${input.name ?? "new"}.md`), content);
     if (input.name && validated.name !== input.name) {
-      throw new Error(`不能修改专家名称（原名称：${input.name}，新名称：${validated.name}）`);
+      throw new Error(t("不能修改专家名称（原名称：{name}，新名称：{value}）", { name: input.name, value: validated.name }));
     }
     const existingExpert = before.experts.find((expert) => expert.managed && expert.name === validated.name);
     if (input.name) {
-      if (!existingExpert) throw new Error(`未找到可编辑的专家「${input.name}」`);
+      if (!existingExpert) throw new Error(t("未找到可编辑的专家「{name}」", { name: input.name }));
       const { meta } = await readMeta(deps, true);
       const metaExpert = meta.experts[validated.name];
       if (!metaExpert?.packageDir || !metaExpert.agentFile) {
@@ -1857,7 +1858,7 @@ async function saveExpert(deps: CapabilitiesDeps, input: SaveCapabilityInput): P
 async function saveConnector(deps: CapabilitiesDeps, input: SaveCapabilityInput): Promise<CapabilityMutationResult> {
   const dirs = capabilityDirs(deps);
   const name = (input.name ?? "").trim();
-  if (!name) throw new Error("连接器名称不能为空");
+  if (!name) throw new Error(t("连接器名称不能为空"));
   const config = isRecord(input.config) ? { ...input.config } : {};
   const nameError = validateServerName(name);
   if (nameError) throw new Error(nameError);
@@ -1870,7 +1871,7 @@ async function saveConnector(deps: CapabilitiesDeps, input: SaveCapabilityInput)
       cwd: deps.cwd,
       agentDir: deps.agentDir,
     }).catch((err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
-    if (validation.ok !== true) throw new Error(asString(validation.error) ?? "连接器配置无效");
+    if (validation.ok !== true) throw new Error(asString(validation.error) ?? t("连接器配置无效"));
     const raw = await readMcpConfigFile(deps);
     const servers = mcpServersOf(raw);
     const isEdit = !!input.name && Object.hasOwn(servers, name);
@@ -1949,7 +1950,7 @@ export async function toggleCapability(deps: CapabilitiesDeps, input: ToggleCapa
       return finalizeMutation(deps, "reload");
     }
     if (input.kind === "expert") {
-      if (input.enabled === undefined) throw new Error("专家仅支持启用/停用");
+      if (input.enabled === undefined) throw new Error(t("专家仅支持启用/停用"));
       const payload = await helperList(deps);
       const global = isRecord(payload.settings) && isRecord(payload.settings.global) ? payload.settings.global : {};
       const disabled = new Set(asStringArray(global.disabledAgents));
@@ -1958,7 +1959,7 @@ export async function toggleCapability(deps: CapabilitiesDeps, input: ToggleCapa
       await deps.applyOmpSettings([{ key: "task.disabledAgents", value: [...disabled].sort() }]);
       return finalizeMutation(deps, "reload");
     }
-    if (input.enabled === undefined) throw new Error("连接器仅支持启用/停用");
+    if (input.enabled === undefined) throw new Error(t("连接器仅支持启用/停用"));
     const dirs = capabilityDirs(deps);
     return withTransaction(deps, async (txn) => {
       const raw = await readMcpConfigFile(deps);
@@ -1994,7 +1995,7 @@ export async function removeCapability(deps: CapabilitiesDeps, input: RemoveCapa
     const dirs = capabilityDirs(deps);
     if (input.kind === "skill") {
       const skill = before.skills.find((item) => item.managed && item.name === input.name);
-      if (!skill) throw new Error(`未找到可删除的技能「${input.name}」（只读来源不支持删除）`);
+      if (!skill) throw new Error(t("未找到可删除的技能「{name}」（只读来源不支持删除）", { name: input.name }));
       await withTransaction(deps, async (txn) => {
         await txn.remove(skill.dir);
         const { meta } = await readMeta(deps, true);
@@ -2006,7 +2007,7 @@ export async function removeCapability(deps: CapabilitiesDeps, input: RemoveCapa
     }
     if (input.kind === "expert") {
       const expert = before.experts.find((item) => item.managed && item.name === input.name);
-      if (!expert) throw new Error(`未找到可删除的专家「${input.name}」（只读来源不支持删除）`);
+      if (!expert) throw new Error(t("未找到可删除的专家「{name}」（只读来源不支持删除）", { name: input.name }));
       const { meta } = await readMeta(deps, true);
       const metaExpert = meta.experts[input.name];
       await withTransaction(deps, async (txn) => {
@@ -2028,7 +2029,7 @@ export async function removeCapability(deps: CapabilitiesDeps, input: RemoveCapa
     const raw = await readMcpConfigFile(deps);
     const servers = mcpServersOf(raw);
     if (!Object.hasOwn(servers, input.name)) {
-      throw new Error(`只读来源的连接器「${input.name}」不能删除；可在列表中停用`);
+      throw new Error(t("只读来源的连接器「{name}」不能删除；可在列表中停用", { name: input.name }));
     }
     const { meta } = await readMeta(deps, true);
     const metaConnector = meta.connectors[input.name];

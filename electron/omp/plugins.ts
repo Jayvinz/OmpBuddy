@@ -1,5 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { buildKernelEnv, type KernelPaths } from "./kernel";
+import { t } from "../i18n";
 
 export type PluginScope = "user" | "project";
 export type PluginSource = "npm" | "marketplace";
@@ -81,15 +82,15 @@ function nonEmptyString(value: unknown): string {
 function parseScope(value: unknown): PluginScope | undefined {
   if (value === undefined || value === null || value === "") return undefined;
   if (value === "user" || value === "project") return value;
-  throw new Error("scope 必须是 user 或 project");
+  throw new Error(t("scope 必须是 user 或 project"));
 }
 
 function argumentValue(value: unknown, label: string, allowSpaces: boolean): string {
-  if (typeof value !== "string") throw new Error(`缺少${label}`);
+  if (typeof value !== "string") throw new Error(t("缺少{label}", { label: label }));
   const trimmed = value.trim();
-  if (!trimmed) throw new Error(`缺少${label}`);
-  if (trimmed.startsWith("-")) throw new Error(`${label}不能以 - 开头`);
-  if (!allowSpaces && /\s/.test(trimmed)) throw new Error(`${label}不能包含空白字符`);
+  if (!trimmed) throw new Error(t("缺少{label}", { label: label }));
+  if (trimmed.startsWith("-")) throw new Error(t("{label}不能以 - 开头", { label: label }));
+  if (!allowSpaces && /\s/.test(trimmed)) throw new Error(t("{label}不能包含空白字符", { label: label }));
   return trimmed;
 }
 
@@ -100,31 +101,31 @@ function optionalArgumentValue(value: unknown, label: string, allowSpaces: boole
 
 /** Validate an untrusted renderer action before mapping it to `omp plugin` argv. */
 export function parsePluginAction(raw: unknown): PluginCenterAction {
-  if (!isRecord(raw)) throw new Error("无效的扩展操作参数");
+  if (!isRecord(raw)) throw new Error(t("无效的扩展操作参数"));
   const kind = raw.kind;
   switch (kind) {
     case "addMarketplace":
-      return { kind, source: argumentValue(raw.source, "市场来源", true) };
+      return { kind, source: argumentValue(raw.source, t("市场来源"), true) };
     case "removeMarketplace":
-      return { kind, name: argumentValue(raw.name, "市场名称", false) };
+      return { kind, name: argumentValue(raw.name, t("市场名称"), false) };
     case "updateMarketplaces": {
-      const name = optionalArgumentValue(raw.name, "市场名称", false);
+      const name = optionalArgumentValue(raw.name, t("市场名称"), false);
       return name ? { kind, name } : { kind };
     }
     case "install": {
-      const pluginId = argumentValue(raw.pluginId, "插件标识", false);
+      const pluginId = argumentValue(raw.pluginId, t("插件标识"), false);
       const scope = parseScope(raw.scope);
       return scope ? { kind, pluginId, scope, force: raw.force === true } : { kind, pluginId, force: raw.force === true };
     }
     case "uninstall":
     case "enable":
     case "disable": {
-      const pluginId = argumentValue(raw.pluginId, "插件标识", false);
+      const pluginId = argumentValue(raw.pluginId, t("插件标识"), false);
       const scope = parseScope(raw.scope);
       return scope ? { kind, pluginId, scope } : { kind, pluginId };
     }
     case "upgrade": {
-      const pluginId = optionalArgumentValue(raw.pluginId, "插件标识", false);
+      const pluginId = optionalArgumentValue(raw.pluginId, t("插件标识"), false);
       const scope = parseScope(raw.scope);
       return {
         kind,
@@ -133,7 +134,7 @@ export function parsePluginAction(raw: unknown): PluginCenterAction {
       };
     }
     default:
-      throw new Error("不支持的扩展操作");
+      throw new Error(t("不支持的扩展操作"));
   }
 }
 
@@ -143,7 +144,7 @@ export function parsePluginListJson(text: string): PluginInfo[] {
   try {
     parsed = JSON.parse(text.trim());
   } catch {
-    throw new Error("omp plugin list --json 输出无法解析");
+    throw new Error(t("omp plugin list --json 输出无法解析"));
   }
   if (!isRecord(parsed)) return [];
   const result: PluginInfo[] = [];
@@ -287,10 +288,10 @@ async function runCliChecked(options: PluginsOptions, args: string[], timeoutMs 
   const run = await runPluginCli(options, args, timeoutMs);
   const stdout = stripAnsi(run.stdout).trim();
   const stderr = stripAnsi(run.stderr).trim();
-  if (run.timedOut) throw new Error(`omp plugin ${args[0] ?? ""} 超时`);
-  if (run.spawnError) throw new Error(`无法启动 omp plugin CLI：${run.spawnError}`);
+  if (run.timedOut) throw new Error(t("omp plugin {value} 超时", { value: args[0] ?? "" }));
+  if (run.spawnError) throw new Error(t("无法启动 omp plugin CLI：{spawnError}", { spawnError: run.spawnError }));
   if (run.code !== 0) {
-    throw new Error(stderr || stdout || `omp plugin ${args[0] ?? ""} 失败（退出码 ${run.code ?? "?"}）`);
+    throw new Error(stderr || stdout || t("omp plugin {value} 失败（退出码 {value2}）", { value: args[0] ?? "", value2: run.code ?? "?" }));
   }
   return stdout;
 }
@@ -319,7 +320,7 @@ export async function getPluginSnapshot(options: PluginsOptions): Promise<Plugin
     installed,
     marketplaces,
     available: availableGroups.flat(),
-    ...(errors.length > 0 ? { discoverError: errors.join("；") } : {}),
+    ...(errors.length > 0 ? { discoverError: errors.join(t("；")) } : {}),
   };
 }
 
@@ -362,6 +363,6 @@ export async function runPluginAction(options: PluginsOptions, action: PluginCen
   const { args, timeoutMs } = actionArgs(action);
   const stdout = await runCliChecked(options, args, timeoutMs);
   const snapshot = await getPluginSnapshot(options);
-  const message = (stdout || "操作完成").split(/\r?\n/).filter(Boolean).slice(0, 4).join(" ").slice(0, 600);
+  const message = (stdout || t("操作完成")).split(/\r?\n/).filter(Boolean).slice(0, 4).join(" ").slice(0, 600);
   return { message, snapshot };
 }

@@ -18,6 +18,7 @@ import {
 import { api, unwrap } from "../../bridge";
 import type { Toast } from "../../types";
 import type { WebviewElement } from "../../webview";
+import { t } from "../../lib/i18n";
 
 interface BrowserTabProps {
   initialUrl: string;
@@ -136,7 +137,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
       if (detail.isMainFrame === false) return;
       if (detail.errorCode === -3 || detail.errorCode === 0) return;
       setLoading(false);
-      setError(`${detail.errorDescription || "页面加载失败"}（${detail.errorCode ?? "unknown"}）`);
+      setError(t("{value}（{value2}）", { value: detail.errorDescription || t("页面加载失败"), value2: detail.errorCode ?? "unknown" }));
     };
     const onAttach = () => {
       try {
@@ -233,15 +234,15 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
   };
   const openExternal = () => {
     if (/^https?:\/\//i.test(url)) void api.openExternal(url);
-    else onToast("warning", "当前没有可打开的链接", "浏览器");
+    else onToast("warning", t("当前没有可打开的链接"), t("浏览器"));
   };
   const copyLink = async () => {
     if (!url || url === "about:blank") return;
     try {
       await api.writeClipboard(url);
-      onToast("success", "已复制链接", "浏览器");
+      onToast("success", t("已复制链接"), t("浏览器"));
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "复制失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("复制失败"));
     }
   };
   const changeZoom = (next: number) => {
@@ -255,7 +256,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
     if (id === null || !findText.trim()) return;
     void api
       .browserFind(id, findText, { forward, findNext, matchCase: false })
-      .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), "页内查找"));
+      .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), t("页内查找")));
   };
   const closeFind = () => {
     setFindOpen(false);
@@ -269,41 +270,41 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
     setMenuOpen(false);
     try {
       await unwrap(api.browserClearData());
-      onToast("success", "已清除 Cookie 与缓存", "浏览器");
+      onToast("success", t("已清除 Cookie 与缓存"), t("浏览器"));
       try {
         webviewRef.current?.reload();
       } catch {
         /* ignore */
       }
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "清除数据失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("清除数据失败"));
     }
   };
   const capture = async () => {
     setMenuOpen(false);
     const id = webContentsId();
     if (id === null) {
-      onToast("warning", "页面尚未加载", "截图");
+      onToast("warning", t("页面尚未加载"), t("截图"));
       return;
     }
     try {
       await unwrap(api.browserCapture(id));
-      onToast("success", "截图已复制到剪贴板", "浏览器");
+      onToast("success", t("截图已复制到剪贴板"), t("浏览器"));
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "截图失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("截图失败"));
     }
   };
 
   return (
     <div className="rp-browser">
       <div className="rp-browser-toolbar">
-        <button type="button" className="rp-icon-btn" title="后退" disabled={!canBack} onClick={back}>
+        <button type="button" className="rp-icon-btn" title={t("后退")} disabled={!canBack} onClick={back}>
           <ArrowLeft size={15} />
         </button>
-        <button type="button" className="rp-icon-btn" title="前进" disabled={!canForward} onClick={forward}>
+        <button type="button" className="rp-icon-btn" title={t("前进")} disabled={!canForward} onClick={forward}>
           <ArrowRight size={15} />
         </button>
-        <button type="button" className="rp-icon-btn" title={loading ? "停止" : "刷新"} onClick={reload}>
+        <button type="button" className="rp-icon-btn" title={loading ? t("停止") : t("刷新")} onClick={reload}>
           {loading ? <X size={15} /> : <RotateCw size={15} />}
         </button>
         <form
@@ -317,7 +318,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
           <input
             className="rp-address-input"
             value={input}
-            placeholder="搜索或输入网址"
+            placeholder={t("搜索或输入网址")}
             onChange={(event) => setInput(event.target.value)}
             spellCheck={false}
           />
@@ -325,7 +326,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
             <button
               type="button"
               className="rp-address-clear"
-              title="清空"
+              title={t("清空")}
               onClick={() => {
                 setInput("");
                 webviewRef.current?.focus();
@@ -335,36 +336,29 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
             </button>
           )}
         </form>
-        <button type="button" className="rp-icon-btn" title="在系统浏览器打开" onClick={openExternal}>
+        <button type="button" className="rp-icon-btn" title={t("在系统浏览器打开")} onClick={openExternal}>
           <ExternalLink size={15} />
         </button>
         <div className="rp-browser-menu-wrap">
-          <button type="button" className="rp-icon-btn" title="更多操作" onClick={() => setMenuOpen((value) => !value)}>
+          <button type="button" className="rp-icon-btn" title={t("更多操作")} onClick={() => setMenuOpen((value) => !value)}>
             <span className="rp-more-dots">⋯</span>
           </button>
           {menuOpen && (
             <div className="rp-menu" onMouseLeave={() => setMenuOpen(false)}>
               <button type="button" onClick={() => void copyLink()}>
-                复制链接
-              </button>
+                {t("复制链接")}</button>
               <button type="button" onClick={() => setFindOpen(true)}>
-                <Search size={13} /> 页内查找
-              </button>
+                <Search size={13} /> {t("页内查找")}</button>
               <button type="button" onClick={() => changeZoom(zoom - 0.1)}>
-                <ZoomOut size={13} /> 缩小
-              </button>
+                <ZoomOut size={13} /> {t("缩小")}</button>
               <button type="button" onClick={() => changeZoom(zoom + 0.1)}>
-                <ZoomIn size={13} /> 放大
-              </button>
+                <ZoomIn size={13} /> {t("放大")}</button>
               <button type="button" onClick={() => changeZoom(1)}>
-                <Minus size={13} /> 重置缩放
-              </button>
+                <Minus size={13} /> {t("重置缩放")}</button>
               <button type="button" onClick={() => void capture()}>
-                <Camera size={13} /> 截图到剪贴板
-              </button>
+                <Camera size={13} /> {t("截图到剪贴板")}</button>
               <button type="button" onClick={() => void clearData()}>
-                <Eraser size={13} /> 清除 Cookie 与缓存
-              </button>
+                <Eraser size={13} /> {t("清除 Cookie 与缓存")}</button>
             </div>
           )}
         </div>
@@ -374,7 +368,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
           <input
             autoFocus
             value={findText}
-            placeholder="在页面中查找"
+            placeholder={t("在页面中查找")}
             onChange={(event) => {
               setFindText(event.target.value);
               if (!event.target.value) {
@@ -394,13 +388,13 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
           <span className="rp-find-count">
             {findMatches > 0 ? `${findIndex}/${findMatches}` : findText ? "0/0" : ""}
           </span>
-          <button type="button" className="rp-icon-btn" title="上一个" onClick={() => runFind(false, true)}>
+          <button type="button" className="rp-icon-btn" title={t("上一个")} onClick={() => runFind(false, true)}>
             <Plus size={13} style={{ transform: "rotate(45deg)" }} />
           </button>
-          <button type="button" className="rp-icon-btn" title="下一个" onClick={() => runFind(true, true)}>
+          <button type="button" className="rp-icon-btn" title={t("下一个")} onClick={() => runFind(true, true)}>
             <Plus size={13} />
           </button>
-          <button type="button" className="rp-icon-btn" title="关闭查找" onClick={closeFind}>
+          <button type="button" className="rp-icon-btn" title={t("关闭查找")} onClick={closeFind}>
             <X size={14} />
           </button>
         </div>
@@ -414,8 +408,8 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
         />
         {startPage && !error && (
           <div className="rp-browser-start">
-            <div className="rp-browser-start-title">浏览器</div>
-            <div className="rp-browser-start-hint">输入网址或搜索内容，在应用内打开页面</div>
+            <div className="rp-browser-start-title">{t("浏览器")}</div>
+            <div className="rp-browser-start-hint">{t("输入网址或搜索内容，在应用内打开页面")}</div>
             <form
               className="rp-browser-start-form"
               onSubmit={(event) => {
@@ -426,26 +420,23 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
               <input
                 autoFocus
                 value={input}
-                placeholder="搜索或输入网址"
+                placeholder={t("搜索或输入网址")}
                 onChange={(event) => setInput(event.target.value)}
               />
               <button type="submit" className="rp-small-btn is-primary">
-                前往
-              </button>
+                {t("前往")}</button>
             </form>
           </div>
         )}
         {error && (
           <div className="rp-browser-error">
-            <div className="rp-browser-error-title">无法访问此页面</div>
+            <div className="rp-browser-error-title">{t("无法访问此页面")}</div>
             <div className="rp-browser-error-detail">{error}</div>
             <div className="rp-browser-error-actions">
               <button type="button" className="rp-small-btn" onClick={reload}>
-                重试
-              </button>
+                {t("重试")}</button>
               <button type="button" className="rp-small-btn" onClick={openExternal}>
-                在系统浏览器打开
-              </button>
+                {t("在系统浏览器打开")}</button>
             </div>
           </div>
         )}

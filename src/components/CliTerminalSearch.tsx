@@ -6,6 +6,7 @@ import {
   formatSearchStatus,
   isValidRegex,
 } from "../lib/cliTerminal";
+import { t } from "../lib/i18n";
 
 interface CliTerminalSearchProps {
   isOpen: boolean;
@@ -28,7 +29,7 @@ export function CliTerminalSearch({
   const [regex, setRegex] = useState(false);
   const [results, setResults] = useState<ISearchResultChangeEvent | null>(null);
 
-  const error = query && regex && !isValidRegex(query) ? "正则无效" : null;
+  const error = query && regex && !isValidRegex(query) ? t("正则无效") : null;
   const requestQuery = query && !error ? query : "";
 
   const clearSearch = () => {
@@ -140,8 +141,8 @@ export function CliTerminalSearch({
             className="cli-search-input"
             type="text"
             value={query}
-            placeholder="搜索…"
-            aria-label="搜索终端"
+            placeholder={t("搜索…")}
+            aria-label={t("搜索终端")}
             aria-invalid={!!error}
             spellCheck={false}
             onChange={(event) => setQuery(event.target.value)}
@@ -155,8 +156,8 @@ export function CliTerminalSearch({
           <button
             type="button"
             className={`cli-search-btn ${caseSensitive ? "is-active" : ""}`}
-            title="区分大小写"
-            aria-label="区分大小写"
+            title={t("区分大小写")}
+            aria-label={t("区分大小写")}
             aria-pressed={caseSensitive}
             onClick={() => setCaseSensitive((value) => !value)}
           >
@@ -165,8 +166,8 @@ export function CliTerminalSearch({
           <button
             type="button"
             className={`cli-search-btn ${regex ? "is-active" : ""}`}
-            title="正则表达式"
-            aria-label="正则表达式"
+            title={t("正则表达式")}
+            aria-label={t("正则表达式")}
             aria-pressed={regex}
             onClick={() => setRegex((value) => !value)}
           >
@@ -180,8 +181,8 @@ export function CliTerminalSearch({
           <button
             type="button"
             className="cli-search-btn"
-            title="上一个匹配"
-            aria-label="上一个匹配"
+            title={t("上一个匹配")}
+            aria-label={t("上一个匹配")}
             disabled={unavailable}
             onClick={() => step("previous")}
           >
@@ -190,15 +191,15 @@ export function CliTerminalSearch({
           <button
             type="button"
             className="cli-search-btn"
-            title="下一个匹配"
-            aria-label="下一个匹配"
+            title={t("下一个匹配")}
+            aria-label={t("下一个匹配")}
             disabled={unavailable}
             onClick={() => step("next")}
           >
             <ChevronDown size={14} />
           </button>
           <span className="cli-search-sep" />
-          <button type="button" className="cli-search-btn" title="关闭搜索" aria-label="关闭搜索" onClick={onClose}>
+          <button type="button" className="cli-search-btn" title={t("关闭搜索")} aria-label={t("关闭搜索")} onClick={onClose}>
             <X size={14} />
           </button>
         </div>

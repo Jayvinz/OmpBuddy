@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as pty from "node-pty";
+import { t } from "./i18n";
 
 export interface TerminalCreateResult {
   id: string;
@@ -92,8 +93,8 @@ export class PtyManager {
 
   create(workspace: string, cols: number, rows: number): TerminalCreateResult {
     const cwd = path.resolve(workspace);
-    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error("工作区目录不存在");
-    if (this.sessions.size >= MAX_TERMINALS) throw new Error(`最多同时打开 ${MAX_TERMINALS} 个终端`);
+    if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(t("工作区目录不存在"));
+    if (this.sessions.size >= MAX_TERMINALS) throw new Error(t("最多同时打开 {MAX_TERMINALS} 个终端", { MAX_TERMINALS: MAX_TERMINALS }));
     const shell = resolveTerminalShell();
     const id = randomUUID();
     const size = { cols: Math.max(2, Math.min(500, Math.floor(cols) || 80)), rows: Math.max(1, Math.min(300, Math.floor(rows) || 24)) };
@@ -111,7 +112,7 @@ export class PtyManager {
     } catch {
       proc = pty.spawn(shell.file, shell.args, { ...options, useConpty: false });
     }
-    const title = path.basename(shell.file).replace(/\.exe$/i, "") || "终端";
+    const title = path.basename(shell.file).replace(/\.exe$/i, "") || t("终端");
     const session: PtySession = {
       id,
       pty: proc,

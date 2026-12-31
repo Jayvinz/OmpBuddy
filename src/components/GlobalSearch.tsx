@@ -41,6 +41,7 @@ import type {
   SearchResult,
   SearchVisit,
 } from "../types";
+import { t } from "../lib/i18n";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const IME_GUARD_MS = 100;
@@ -54,11 +55,11 @@ const CATEGORY_ICONS: Record<SearchCategory, typeof MessageSquare> = {
 };
 
 const STATUS_LABELS: Record<string, string> = {
-  working: "进行中",
-  completed: "已完成",
-  failed: "失败",
-  pending: "待处理",
-  planning: "规划中",
+  working: t("进行中"),
+  completed: t("已完成"),
+  failed: t("失败"),
+  pending: t("待处理"),
+  planning: t("规划中"),
 };
 
 interface GlobalSearchProps {
@@ -501,9 +502,9 @@ export function GlobalSearch({
   if (showRecent) {
     if (recentVisits.length > 0) {
       body = (
-        <section className="gs-group gs-recent" role="listbox" aria-label="最近访问">
+        <section className="gs-group gs-recent" role="listbox" aria-label={t("最近访问")}>
           <header className="gs-group__header">
-            <span>最近访问</span>
+            <span>{t("最近访问")}</span>
             <span className="gs-group__count">({recentVisits.length})</span>
           </header>
           {recentVisits.map((visit) => {
@@ -527,8 +528,8 @@ export function GlobalSearch({
       body = (
         <PlaceholderState
           icon={<Search size={28} />}
-          title="输入关键词开始搜索"
-          hint="搜索会话标题与正文、分组、当前工作区文件、能力"
+          title={t("输入关键词开始搜索")}
+          hint={t("搜索会话标题与正文、分组、当前工作区文件、能力")}
         />
       );
     }
@@ -536,7 +537,7 @@ export function GlobalSearch({
     body = (
       <div className="gs-state gs-state--loading" role="status" aria-busy="true">
         <Loader2 size={24} className="gs-spin" />
-        <span>搜索中…</span>
+        <span>{t("搜索中…")}</span>
       </div>
     );
   } else if (queryError) {
@@ -550,19 +551,19 @@ export function GlobalSearch({
           }}
         >
           <RefreshCw size={14} />
-          <span>搜索失败，点击重试</span>
+          <span>{t("搜索失败，点击重试")}</span>
         </button>
       </div>
     );
   } else if (groups.length === 0 && !bestMatch) {
-    body = <PlaceholderState icon={<Search size={28} />} title="没有找到匹配结果" />;
+    body = <PlaceholderState icon={<Search size={28} />} title={t("没有找到匹配结果")} />;
   } else {
     body = (
-      <div className="gs-groups" role="listbox" aria-label="搜索结果">
+      <div className="gs-groups" role="listbox" aria-label={t("搜索结果")}>
         {bestMatch && (
           <section className="gs-group">
             <header className="gs-group__header">
-              <span>最佳匹配</span>
+              <span>{t("最佳匹配")}</span>
             </header>
             {renderResult(bestMatch, flatSearchItemKey({ kind: "result", result: bestMatch }))}
           </section>
@@ -594,7 +595,7 @@ export function GlobalSearch({
                     switchTab(group.category);
                   }}
                 >
-                  <span>查看全部</span>
+                  <span>{t("查看全部")}</span>
                   <span className="gs-viewall__count">({countText})</span>
                 </button>
               )}
@@ -612,7 +613,7 @@ export function GlobalSearch({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="global-search-panel" role="dialog" aria-modal="true" aria-label="全局搜索">
+      <div className="global-search-panel" role="dialog" aria-modal="true" aria-label={t("全局搜索")}>
         <div className="gs-header">
           <div className="gs-search">
             <Search size={16} className="gs-search__icon" aria-hidden="true" />
@@ -620,8 +621,8 @@ export function GlobalSearch({
               ref={inputRef}
               className="gs-search__input"
               value={keyword}
-              placeholder="搜索会话、分组、文件、能力"
-              aria-label="全局搜索"
+              placeholder={t("搜索会话、分组、文件、能力")}
+              aria-label={t("全局搜索")}
               autoComplete="off"
               spellCheck={false}
               onChange={handleInputChange}
@@ -633,8 +634,8 @@ export function GlobalSearch({
               <button
                 type="button"
                 className="gs-search__clear"
-                aria-label="清空"
-                title="清空"
+                aria-label={t("清空")}
+                title={t("清空")}
                 onMouseDown={(event) => {
                   event.preventDefault();
                   clearKeyword();
@@ -644,7 +645,7 @@ export function GlobalSearch({
               </button>
             )}
           </div>
-          <div className="gs-tabs" role="tablist" aria-label="搜索分类">
+          <div className="gs-tabs" role="tablist" aria-label={t("搜索分类")}>
             {SEARCH_TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -669,20 +670,20 @@ export function GlobalSearch({
           <span className="gs-footer__hint">
             <ArrowUp size={12} />
             <ArrowDown size={12} />
-            <span>选择</span>
+            <span>{t("选择")}</span>
           </span>
           <span className="gs-footer__hint">
             <kbd>↵</kbd>
-            <span>打开</span>
+            <span>{t("打开")}</span>
           </span>
           <span className="gs-footer__hint">
             <kbd>Ctrl</kbd>
             <kbd>Tab</kbd>
-            <span>切换分类</span>
+            <span>{t("切换分类")}</span>
           </span>
           <span className="gs-footer__hint">
             <kbd>ESC</kbd>
-            <span>关闭</span>
+            <span>{t("关闭")}</span>
           </span>
         </div>
       </div>

@@ -3,6 +3,7 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { MAX_IMAGE_BYTES } from "./workspace-fs-core";
+import { t } from "./i18n";
 
 export interface SessionWorktreeInfo {
   path: string;
@@ -307,7 +308,7 @@ export function sessionFilePath(agentDir: string, file: string): string {
   const resolved = path.resolve(String(file ?? ""));
   const rel = path.relative(root, resolved);
   if (!rel || rel.startsWith("..") || path.isAbsolute(rel) || !resolved.toLowerCase().endsWith(".jsonl")) {
-    throw new Error("无效的会话文件");
+    throw new Error(t("无效的会话文件"));
   }
   return resolved;
 }
@@ -402,7 +403,7 @@ async function writeMetaMap(userDataDir: string, map: Record<string, SessionMeta
 
 export function setSessionWorktree(userDataDir: string, meta: SessionWorktreeMeta): Promise<void> {
   const worktree = normalizeWorktreeInfo(meta);
-  if (!worktree) return Promise.reject(new Error("无效的 Worktree 元数据"));
+  if (!worktree) return Promise.reject(new Error(t("无效的 Worktree 元数据")));
   return withMetaLock(async () => {
     const map = await readSessionMeta(userDataDir);
     const existing = map[meta.sessionId];
@@ -423,8 +424,8 @@ export function setSessionMode(
   mode: SessionMode,
 ): Promise<void> {
   const id = sessionId.trim();
-  if (!id) return Promise.reject(new Error("无效的会话 ID"));
-  if (!isSessionMode(mode)) return Promise.reject(new Error("无效的会话模式"));
+  if (!id) return Promise.reject(new Error(t("无效的会话 ID")));
+  if (!isSessionMode(mode)) return Promise.reject(new Error(t("无效的会话模式")));
   return withMetaLock(async () => {
     const map = await readSessionMeta(userDataDir);
     const existing = map[id] ?? { sessionId: id, createdAt: Date.now() };
@@ -439,7 +440,7 @@ export function setSessionGroup(
   groupCwd: string | null,
 ): Promise<void> {
   const id = sessionId.trim();
-  if (!id) return Promise.reject(new Error("无效的会话 ID"));
+  if (!id) return Promise.reject(new Error(t("无效的会话 ID")));
   return withMetaLock(async () => {
     const map = await readSessionMeta(userDataDir);
     const existing = map[id] ?? { sessionId: id, createdAt: Date.now() };
@@ -530,7 +531,7 @@ function serializeTitleSlot(title: string, updatedAt: string): string {
   }
   const padLength = TITLE_SLOT_BYTES - byteLength(best);
   const line = makeLine(best, " ".repeat(padLength));
-  if (Buffer.byteLength(line, "utf8") !== TITLE_SLOT_BYTES) throw new Error("会话标题序列化失败");
+  if (Buffer.byteLength(line, "utf8") !== TITLE_SLOT_BYTES) throw new Error(t("会话标题序列化失败"));
   return line;
 }
 
@@ -538,8 +539,8 @@ function serializeTitleSlot(title: string, updatedAt: string): string {
 export async function renameSession(agentDir: string, file: string, rawTitle: string): Promise<string> {
   const resolved = sessionFilePath(agentDir, file);
   const title = String(rawTitle ?? "").replace(/[\r\n]+/g, " ").trim();
-  if (!title) throw new Error("会话名称不能为空");
-  if ([...title].length > 200) throw new Error("会话名称不能超过 200 个字符");
+  if (!title) throw new Error(t("会话名称不能为空"));
+  if ([...title].length > 200) throw new Error(t("会话名称不能超过 200 个字符"));
   const stat = await fsp.stat(resolved);
   const buf = await fsp.readFile(resolved);
 
@@ -564,7 +565,7 @@ export async function renameSession(agentDir: string, file: string, rawTitle: st
       break;
     }
   }
-  if (!slot && !headerUpdated) throw new Error("无法识别会话文件格式");
+  if (!slot && !headerUpdated) throw new Error(t("无法识别会话文件格式"));
 
   const rest = Buffer.from(lines.join("\n"), "utf8");
   const output = slot ? Buffer.concat([slot, rest]) : rest;

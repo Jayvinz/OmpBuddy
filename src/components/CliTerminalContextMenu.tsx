@@ -9,6 +9,7 @@ import {
   Search,
   TextSelect,
 } from "lucide-react";
+import { t } from "../lib/i18n";
 
 interface CliTerminalContextMenuProps {
   x: number;
@@ -114,34 +115,34 @@ export function CliTerminalContextMenu({
       ref={menuRef}
       className="cli-menu"
       role="menu"
-      aria-label="终端菜单"
+      aria-label={t("终端菜单")}
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(event) => event.preventDefault()}
     >
       <MenuItem
         icon={<Copy size={13} />}
-        label="复制"
+        label={t("复制")}
         shortcut="Ctrl+Shift+C"
         disabled={!canCopy}
         onSelect={select(onCopy)}
       />
-      <MenuItem icon={<Clipboard size={13} />} label="粘贴" shortcut="Ctrl+V" onSelect={select(onPaste)} />
+      <MenuItem icon={<Clipboard size={13} />} label={t("粘贴")} shortcut="Ctrl+V" onSelect={select(onPaste)} />
       <MenuItem
         icon={<TextSelect size={13} />}
-        label="全选"
+        label={t("全选")}
         shortcut="Ctrl+Shift+A"
         onSelect={select(onSelectAll)}
       />
       <div className="cli-menu-sep" role="separator" />
-      <MenuItem icon={<Search size={13} />} label="搜索…" shortcut="Ctrl+F" onSelect={select(onSearch)} />
-      <MenuItem icon={<Eraser size={13} />} label="清除屏幕" onSelect={select(onClearScreen)} />
-      <MenuItem icon={<RotateCcw size={13} />} label="重置终端" onSelect={select(onResetTerminal)} />
+      <MenuItem icon={<Search size={13} />} label={t("搜索…")} shortcut="Ctrl+F" onSelect={select(onSearch)} />
+      <MenuItem icon={<Eraser size={13} />} label={t("清除屏幕")} onSelect={select(onClearScreen)} />
+      <MenuItem icon={<RotateCcw size={13} />} label={t("重置终端")} onSelect={select(onResetTerminal)} />
       <div className="cli-menu-sep" role="separator" />
-      <MenuItem icon={<Copy size={13} />} label="复制会话 ID" onSelect={select(onCopySessionId)} />
+      <MenuItem icon={<Copy size={13} />} label={t("复制会话 ID")} onSelect={select(onCopySessionId)} />
       <div className="cli-menu-sep" role="separator" />
       <MenuItem
         icon={<RotateCw size={13} />}
-        label="重启 CLI 会话"
+        label={t("重启 CLI 会话")}
         disabled={!canRestart}
         onSelect={select(onRestart)}
       />

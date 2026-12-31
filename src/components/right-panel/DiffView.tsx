@@ -1,4 +1,5 @@
 import type { DiffFile, DiffLine } from "../../lib/diff";
+import { t } from "../../lib/i18n";
 
 interface DiffViewProps {
   files: DiffFile[];
@@ -50,7 +51,7 @@ export function DiffView({ files, mode, wordWrap }: DiffViewProps) {
               <span className="rp-diff-old-path">← {file.oldPath}</span>
             )}
           </div>
-          {file.hunks.length === 0 && <div className="rp-empty">没有可显示的差异</div>}
+          {file.hunks.length === 0 && <div className="rp-empty">{t("没有可显示的差异")}</div>}
           {file.hunks.map((hunk, hunkIndex) => (
             <div className="rp-diff-hunk" key={`${hunk.header}-${hunkIndex}`}>
               <div className="rp-diff-hunk-head">{hunk.header}</div>

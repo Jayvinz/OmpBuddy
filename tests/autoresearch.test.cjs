@@ -4,6 +4,20 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
+function loadI18nStub() {
+  return {
+    t: (key, params) => {
+      if (!params) return key;
+      return key.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) =>
+        params[name] === undefined ? match : String(params[name]),
+      );
+    },
+    getLanguage: () => "zh-CN",
+    setLanguage: () => {},
+  };
+}
+
+
 const { parseAutoresearchHelperOutput } = require("../out/debug/electron/omp/autoresearch.js");
 
 function loadAutoresearchLib() {
@@ -12,7 +26,8 @@ function loadAutoresearchLib() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const module = { exports: {} };
-  new Function("exports", "module", "require", outputText)(module.exports, module, () => {
+  new Function("exports", "module", "require", outputText)(module.exports, module, (id) => {
+    if (id === "./i18n" || id === "../lib/i18n") return loadI18nStub();
     throw new Error("autoresearch lib should not require runtime modules");
   });
   return module.exports;

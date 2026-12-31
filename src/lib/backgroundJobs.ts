@@ -1,4 +1,5 @@
 import type { BackgroundJob } from "../types";
+import { t } from "./i18n";
 
 export function parseBackgroundJobs(data: unknown): BackgroundJob[] {
   if (typeof data !== "object" || data === null || !("jobs" in data) || !Array.isArray(data.jobs)) return [];
@@ -32,7 +33,7 @@ export function sameBackgroundJobs(a: BackgroundJob[], b: BackgroundJob[]): bool
 
 export function backgroundJobTitle(job: BackgroundJob): string {
   const intent = job.intent?.trim();
-  if (!intent) return job.label.trim() || "后台任务";
+  if (!intent) return job.label.trim() || t("后台任务");
   const separator = intent.search(/:(?=\s|$)/);
   return separator > 0 ? intent.slice(0, separator).trim() || intent : intent;
 }

@@ -9,6 +9,8 @@ import type {
   ResourceSnapshot,
   Toast,
 } from "../types";
+import { getLanguage, t } from "../lib/i18n";
+import { formatDateTime } from "../lib/locale";
 
 interface DialogShellProps {
   title: string;
@@ -20,17 +22,17 @@ interface DialogShellProps {
 }
 
 const CATEGORY_LABELS: Record<ResourceProcessCategory, string> = {
-  main: "主程序",
-  window: "界面",
-  gpu: "图形加速",
-  utility: "辅助进程",
-  other: "其他",
+  main: t("主程序"),
+  window: t("界面"),
+  gpu: t("图形加速"),
+  utility: t("辅助进程"),
+  other: t("其他"),
 };
 
 const DIAGNOSTIC_STATUS_LABELS: Record<DiagnosticItem["status"], string> = {
-  pass: "通过",
-  warn: "警告",
-  fail: "失败",
+  pass: t("通过"),
+  warn: t("警告"),
+  fail: t("失败"),
 };
 
 function errorText(err: unknown): string {
@@ -88,7 +90,7 @@ function DialogShell({ title, subtitle, onClose, children, footer, wide }: Dialo
             <div className="topbar-dialog-title">{title}</div>
             {subtitle && <div className="topbar-dialog-subtitle">{subtitle}</div>}
           </div>
-          <button type="button" className="icon-plain" aria-label="关闭" onClick={onClose}>
+          <button type="button" className="icon-plain" aria-label={t("关闭")} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
@@ -138,30 +140,29 @@ export function DiagnosticsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <DialogShell
-      title="诊断工具"
-      subtitle={loading ? "检测中..." : error ? `检测失败：${error}` : "检测已完成"}
+      title={t("诊断工具")}
+      subtitle={loading ? t("检测中...") : error ? t("检测失败：{error}", { error: error }) : t("检测已完成")}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="ghost-btn" onClick={onClose}>
-            关闭
-          </button>
+            {t("关闭")}</button>
           <button type="button" className="primary-btn" disabled={loading} onClick={() => void run()}>
-            <RefreshCw size={14} className={loading ? "spin" : ""} /> 重新检测
-          </button>
+            <RefreshCw size={14} className={loading ? "spin" : ""} /> {t("重新检测")}</button>
         </>
       }
     >
-      {loading && !report && <div className="topbar-dialog-state">正在检测...</div>}
+      {loading && !report && <div className="topbar-dialog-state">{t("正在检测...")}</div>}
       {error && !loading && <div className="topbar-dialog-error">{error}</div>}
       {report && (
         <>
           <div className="diag-summary">
-            <span className="diag-badge diag-badge-pass">{counts.pass} 通过</span>
-            {counts.warn > 0 && <span className="diag-badge diag-badge-warn">{counts.warn} 警告</span>}
-            {counts.fail > 0 && <span className="diag-badge diag-badge-fail">{counts.fail} 失败</span>}
+            <span className="diag-badge diag-badge-pass">{counts.pass} {" "}{t("通过")}</span>
+            {counts.warn > 0 && <span className="diag-badge diag-badge-warn">{counts.warn} {" "}{t("警告")}</span>}
+            {counts.fail > 0 && <span className="diag-badge diag-badge-fail">{counts.fail} {" "}{t("失败")}</span>}
             <span className="diag-time">
-              {new Date(report.generatedAt).toLocaleTimeString()} · 耗时 {(report.durationMs / 1000).toFixed(2)}s
+              {formatDateTime(report.generatedAt, getLanguage(), { hour: "2-digit", minute: "2-digit", second: "2-digit" })}{" "}
+              {t("· 耗时")} {(report.durationMs / 1000).toFixed(2)}s
             </span>
           </div>
           {groups.map(([category, items]) => (
@@ -198,7 +199,7 @@ export function DiagnosticsDialog({ onClose }: { onClose: () => void }) {
 
 function buildResourceReport(snapshot: ResourceSnapshot): string {
   const lines = [
-    "## PiBuddy 资源占用诊断",
+    t("## PiBuddy 资源占用诊断"),
     "",
     "```",
     `sampled_at   ${new Date(snapshot.sampledAt).toISOString()}`,
@@ -212,15 +213,15 @@ function buildResourceReport(snapshot: ResourceSnapshot): string {
     `processes    ${snapshot.processCount}`,
     "```",
     "",
-    "### 按模块",
+    t("### 按模块"),
     "",
-    "模块\t进程\t内存\tCPU",
+    t("模块\t进程\t内存\tCPU"),
     ...snapshot.modules.map(
       (item) =>
         `${CATEGORY_LABELS[item.category]}\t${item.processCount}\t${formatBytes(item.rssBytes)}\t${formatCpuPercent(item.cpuPercent)}`,
     ),
     "",
-    "### 进程明细",
+    t("### 进程明细"),
     "",
     ...snapshot.processes.map(
       (proc) =>
@@ -261,10 +262,10 @@ export function ResourceMonitorDialog({
     try {
       await unwrap(api.writeClipboard(buildResourceReport(snapshot)));
       setCopied(true);
-      onToast("success", "诊断信息已复制");
+      onToast("success", t("诊断信息已复制"));
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      onToast("error", "复制失败，请重试");
+      onToast("error", t("复制失败，请重试"));
     }
   };
 
@@ -274,33 +275,32 @@ export function ResourceMonitorDialog({
 
   return (
     <DialogShell
-      title="资源占用"
-      subtitle="实时统计 PiBuddy 各模块的内存与 CPU 占用，仅在本页面打开时采样。"
+      title={t("资源占用")}
+      subtitle={t("实时统计 PiBuddy 各模块的内存与 CPU 占用，仅在本页面打开时采样。")}
       onClose={onClose}
       wide
       footer={
         <>
           <button type="button" className="ghost-btn" disabled={!snapshot} onClick={() => void copyDiagnostics()}>
-            <Copy size={14} /> {copied ? "已复制" : "复制诊断信息"}
+            <Copy size={14} /> {copied ? t("已复制") : t("复制诊断信息")}
           </button>
           <button type="button" className="primary-btn" onClick={onClose}>
-            关闭
-          </button>
+            {t("关闭")}</button>
         </>
       }
     >
       {error && !snapshot && <div className="topbar-dialog-error">{error}</div>}
-      {!snapshot && !error && <div className="topbar-dialog-state">正在读取…</div>}
+      {!snapshot && !error && <div className="topbar-dialog-state">{t("正在读取…")}</div>}
       {snapshot && (
         <>
           <div className="res-overview">
             <div className="res-card">
               <div className="res-card-head">
-                <span>内存</span>
+                <span>{t("内存")}</span>
                 <strong>{formatCpuPercent(memoryPercent * 100)}</strong>
               </div>
               <div className="res-card-main">{formatBytes(snapshot.totalRssBytes)}</div>
-              <div className="res-bar" aria-label="内存占用占比">
+              <div className="res-bar" aria-label={t("内存占用占比")}>
                 <span
                   className="res-bar-self"
                   style={{ width: `${Math.min(100, memoryPercent * 100)}%` }}
@@ -313,7 +313,7 @@ export function ResourceMonitorDialog({
                 />
               </div>
               <div className="res-legend">
-                本程序 {formatBytes(snapshot.totalRssBytes)} / 其他程序 {formatBytes(otherMemoryBytes)} / 可用{" "}
+                {t("本程序")}{formatBytes(snapshot.totalRssBytes)} {" "}{t("/ 其他程序")}{" "}{formatBytes(otherMemoryBytes)} {" "}{t("/ 可用")}{" "}
                 {formatBytes(snapshot.freeMemoryBytes)}
               </div>
             </div>
@@ -322,23 +322,23 @@ export function ResourceMonitorDialog({
                 <span>CPU</span>
                 <strong>{formatCpuPercent(snapshot.totalCpuPercent)}</strong>
               </div>
-              <div className="res-card-main">{snapshot.cpuCount} 个逻辑核心</div>
-              <div className="res-card-sub">运行时长 {formatUptime(snapshot.uptimeSeconds)}</div>
+              <div className="res-card-main">{t("{count} 个逻辑核心", { count: snapshot.cpuCount })}</div>
+              <div className="res-card-sub">{t("运行时长")}{" "}{formatUptime(snapshot.uptimeSeconds)}</div>
             </div>
             <div className="res-card">
               <div className="res-card-head">
-                <span>进程</span>
-                <strong>{snapshot.processCount} 个</strong>
+                <span>{t("进程")}</span>
+                <strong>{t("{count} 个", { count: snapshot.processCount })}</strong>
               </div>
               <div className="res-card-main">{formatBytes(snapshot.totalMemoryBytes)}</div>
-              <div className="res-card-sub">系统内存总量</div>
+              <div className="res-card-sub">{t("系统内存总量")}</div>
             </div>
           </div>
-          <div className="res-table" role="table" aria-label="按模块资源占用">
+          <div className="res-table" role="table" aria-label={t("按模块资源占用")}>
             <div className="res-row res-row-head" role="row">
-              <span role="columnheader">模块</span>
-              <span role="columnheader">进程</span>
-              <span role="columnheader">内存</span>
+              <span role="columnheader">{t("模块")}</span>
+              <span role="columnheader">{t("进程")}</span>
+              <span role="columnheader">{t("内存")}</span>
               <span role="columnheader">CPU</span>
             </div>
             {snapshot.modules.map((item) => (
@@ -347,8 +347,7 @@ export function ResourceMonitorDialog({
                   {CATEGORY_LABELS[item.category]}
                 </span>
                 <span className="res-cell-num" role="cell">
-                  {item.processCount} 个
-                </span>
+                  {t("{count} 个", { count: item.processCount })}</span>
                 <span className="res-cell-num" role="cell">
                   {formatBytes(item.rssBytes)}
                 </span>
@@ -373,7 +372,7 @@ export function FeedbackDialog({
   onClose: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }) {
-  const [category, setCategory] = useState("问题反馈");
+  const [category, setCategory] = useState(t("问题反馈"));
   const [content, setContent] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -382,26 +381,26 @@ export function FeedbackDialog({
     if (!text || submitting) return;
     setSubmitting(true);
     try {
-      const firstLine = text.split("\n")[0]?.trim() || "反馈";
+      const firstLine = text.split("\n")[0]?.trim() || t("反馈");
       const title = `[${category}] ${firstLine.slice(0, 60)}`;
       const body = [
-        "## 反馈内容",
+        t("## 反馈内容"),
         "",
         text,
         "",
-        "## 环境信息",
+        t("## 环境信息"),
         "",
         `- PiBuddy: ${appInfo?.version ?? "unknown"}`,
         `- omp: ${appInfo?.ompVersion ?? "unknown"}`,
         `- Electron: ${appInfo?.electronVersion ?? "unknown"}`,
-        `- 平台: ${appInfo?.platform ?? "unknown"}`,
+        t("- 平台: {value}", { value: appInfo?.platform ?? "unknown" }),
       ].join("\n");
       const url = `https://github.com/Jayvinz/PiBuddy/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
       await unwrap(api.openExternal(url));
-      onToast("info", "已在浏览器打开 GitHub Issue 页面，请继续提交反馈");
+      onToast("info", t("已在浏览器打开 GitHub Issue 页面，请继续提交反馈"));
       onClose();
     } catch (err) {
-      onToast("error", errorText(err), "提交反馈失败");
+      onToast("error", errorText(err), t("提交反馈失败"));
     } finally {
       setSubmitting(false);
     }
@@ -409,38 +408,37 @@ export function FeedbackDialog({
 
   return (
     <DialogShell
-      title="意见反馈"
-      subtitle="提交后会在浏览器打开预填好的 GitHub Issue 页面。"
+      title={t("意见反馈")}
+      subtitle={t("提交后会在浏览器打开预填好的 GitHub Issue 页面。")}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="ghost-btn" onClick={onClose}>
-            取消
-          </button>
+            {t("取消")}</button>
           <button type="button" className="primary-btn" disabled={!content.trim() || submitting} onClick={() => void submit()}>
-            {submitting ? "正在打开…" : "提交反馈"}
+            {submitting ? t("正在打开…") : t("提交反馈")}
           </button>
         </>
       }
     >
       <div className="topbar-form">
         <label className="topbar-field">
-          <span>反馈类型</span>
+          <span>{t("反馈类型")}</span>
           <select className="settings-select" value={category} onChange={(event) => setCategory(event.target.value)}>
-            <option value="问题反馈">问题反馈</option>
-            <option value="功能建议">功能建议</option>
-            <option value="其他">其他</option>
+            <option value={t("问题反馈")}>{t("问题反馈")}</option>
+            <option value={t("功能建议")}>{t("功能建议")}</option>
+            <option value={t("其他")}>{t("其他")}</option>
           </select>
         </label>
         <label className="topbar-field">
-          <span>反馈内容</span>
+          <span>{t("反馈内容")}</span>
           <textarea
             className="settings-textarea"
             rows={6}
             autoFocus
             value={content}
             onChange={(event) => setContent(event.target.value)}
-            placeholder="描述你遇到的问题或希望新增的功能…"
+            placeholder={t("描述你遇到的问题或希望新增的功能…")}
           />
         </label>
       </div>

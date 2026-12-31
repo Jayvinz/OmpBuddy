@@ -9,6 +9,7 @@ import {
 } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import type { Toast, UiMessage } from "../types";
+import { t } from "../lib/i18n";
 
 const HIT_HIGHLIGHT = "pibuddy-chat-search-hit";
 const CURRENT_HIGHLIGHT = "pibuddy-chat-search-current";
@@ -459,7 +460,7 @@ export function ChatSearch({
       event.preventDefault();
       applyQueryNow();
       if (matchesRef.current.length === 0) {
-        if (query.trim().length > 0) onToast?.("info", "未找到匹配内容");
+        if (query.trim().length > 0) onToast?.("info", t("未找到匹配内容"));
         return;
       }
       navigate(event.shiftKey ? -1 : 1);
@@ -477,8 +478,8 @@ export function ChatSearch({
       <button
         type="button"
         className="header-icon-btn"
-        title="对话内搜索 (Ctrl+F)"
-        aria-label="对话内搜索"
+        title={t("对话内搜索 (Ctrl+F)")}
+        aria-label={t("对话内搜索")}
         onClick={openSearch}
       >
         <Search size={17} />
@@ -498,9 +499,9 @@ export function ChatSearch({
         className="chat-search__input"
         type="text"
         value={query}
-        placeholder="搜索对话内容"
+        placeholder={t("搜索对话内容")}
         spellCheck={false}
-        aria-label="搜索对话内容"
+        aria-label={t("搜索对话内容")}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={onInputKeyDown}
       />
@@ -512,8 +513,8 @@ export function ChatSearch({
       <button
         type="button"
         className="chat-search__nav"
-        title="上一个（Shift+Enter）"
-        aria-label="上一个（Shift+Enter）"
+        title={t("上一个（Shift+Enter）")}
+        aria-label={t("上一个（Shift+Enter）")}
         disabled={query.trim().length === 0 || (query === keyword && matchCount === 0)}
         onClick={() => navigate(-1)}
       >
@@ -522,8 +523,8 @@ export function ChatSearch({
       <button
         type="button"
         className="chat-search__nav"
-        title="下一个（Enter）"
-        aria-label="下一个（Enter）"
+        title={t("下一个（Enter）")}
+        aria-label={t("下一个（Enter）")}
         disabled={query.trim().length === 0 || (query === keyword && matchCount === 0)}
         onClick={() => navigate(1)}
       >
@@ -532,8 +533,8 @@ export function ChatSearch({
       <button
         type="button"
         className="chat-search__close"
-        title="关闭搜索（Esc）"
-        aria-label="关闭搜索（Esc）"
+        title={t("关闭搜索（Esc）")}
+        aria-label={t("关闭搜索（Esc）")}
         onClick={closeSearch}
       >
         <X size={14} />

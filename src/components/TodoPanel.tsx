@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Loader2, SquareTerminal, X } from "lucide-react";
 import type { TodoPhase, TodoTask } from "../types";
+import { t } from "../lib/i18n";
 
 type PanelTaskStatus = "pending" | "in_progress" | "completed" | "cancelled";
 
@@ -64,7 +65,7 @@ export function TodoPanel({ phases, active = false, className }: TodoPanelProps)
           <SquareTerminal size={14} />
         </span>
         <span className="todo-panel-head-main">
-          <span className="todo-panel-head-title">任务列表</span>
+          <span className="todo-panel-head-title">{t("任务列表")}</span>
         </span>
         <span className="todo-panel-head-chevron" aria-hidden="true">
           <ChevronDown size={16} />

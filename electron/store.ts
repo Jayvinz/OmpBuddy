@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { RESERVED_KERNEL_ENV } from "./omp/kernel";
+import { isAppLanguage, t, type AppLanguage, type MessageKey } from "./i18n";
 
 export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
 export const PROVIDER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -80,6 +81,7 @@ export interface PinnedItem {
 
 export interface PiBuddySettings {
   version: 1;
+  language?: AppLanguage;
   workspaces: string[];
   workspaceNames: Record<string, string>;
   pinnedItems: PinnedItem[];
@@ -285,6 +287,7 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
   const defaultWorkspace = rawDefault
     ? (workspaces.find((ws) => sameWorkspacePath(ws, rawDefault)) ?? rawDefault)
     : workspaces[0];
+  const language = isAppLanguage(src.language) ? src.language : undefined;
   const env: Record<string, string> = {};
   if (src.env && typeof src.env === "object") {
     for (const [key, value] of Object.entries(src.env)) {
@@ -294,6 +297,7 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
   }
   return {
     version: 1,
+    language,
     workspaces,
     workspaceNames,
     pinnedItems,
@@ -312,56 +316,59 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
 export function validateSettingsInput(input: Partial<PiBuddySettings> | undefined): string[] {
   const errors: string[] = [];
   const src = input ?? {};
+  if (src.language !== undefined && !isAppLanguage(src.language)) {
+    errors.push(t("界面语言无效"));
+  }
   const providers = Array.isArray(src.providers) ? src.providers : [];
   const seenProviders = new Map<string, number>();
   providers.forEach((raw, index) => {
-    const label = `服务商 #${index + 1}`;
+    const label = t("服务商 #{value}", { value: index + 1 });
     if (!isPlainObject(raw)) {
-      errors.push(`${label}：格式不正确`);
+      errors.push(t("{label}：格式不正确", { label: label }));
       return;
     }
     const id = String(raw.id ?? "").trim();
     const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : id || label;
-    if (!id) errors.push(`${label}：缺少服务 ID（provider）`);
-    else if (!PROVIDER_ID_PATTERN.test(id)) errors.push(`${name}：服务 ID 只能包含字母、数字、点、下划线和连字符`);
+    if (!id) errors.push(t("{label}：缺少服务 ID（provider）", { label: label }));
+    else if (!PROVIDER_ID_PATTERN.test(id)) errors.push(t("{name}：服务 ID 只能包含字母、数字、点、下划线和连字符", { name: name }));
     else {
       const key = id.toLowerCase();
       const prev = seenProviders.get(key);
-      if (prev !== undefined) errors.push(`${name}：服务 ID 与 #${prev + 1} 重复`);
+      if (prev !== undefined) errors.push(t("{name}：服务 ID 与 #{value} 重复", { name: name, value: prev + 1 }));
       else seenProviders.set(key, index);
     }
     const models = Array.isArray(raw.models) ? raw.models : [];
     const seenModels = new Set<string>();
     models.forEach((model, modelIndex) => {
       if (!isPlainObject(model)) {
-        errors.push(`${name}：第 ${modelIndex + 1} 个模型格式不正确`);
+        errors.push(t("{name}：第 {value} 个模型格式不正确", { name: name, value: modelIndex + 1 }));
         return;
       }
       const modelId = String(model.id ?? "").trim();
-      if (!modelId) errors.push(`${name}：第 ${modelIndex + 1} 个模型缺少 ID`);
-      else if (/\s/.test(modelId)) errors.push(`${name}：模型 ID "${modelId}" 不能包含空白字符`);
-      else if (seenModels.has(modelId)) errors.push(`${name}：模型 ID "${modelId}" 重复`);
+      if (!modelId) errors.push(t("{name}：第 {value} 个模型缺少 ID", { name: name, value: modelIndex + 1 }));
+      else if (/\s/.test(modelId)) errors.push(t("{name}：模型 ID \"{modelId}\" 不能包含空白字符", { name: name, modelId: modelId }));
+      else if (seenModels.has(modelId)) errors.push(t("{name}：模型 ID \"{modelId}\" 重复", { name: name, modelId: modelId }));
       else seenModels.add(modelId);
     });
   });
   if (src.thinkingLevel !== undefined && src.thinkingLevel !== null) {
     if (typeof src.thinkingLevel !== "string") {
-      errors.push("思考强度必须是字符串");
+      errors.push(t("思考强度必须是字符串"));
     } else {
       const level = src.thinkingLevel.trim();
       if (level && level !== "auto" && !(THINKING_LEVELS as readonly string[]).includes(level)) {
-        errors.push(`思考强度不受支持：${level}`);
+        errors.push(t("思考强度不受支持：{level}", { level: level }));
       }
     }
   }
   if (src.env && typeof src.env === "object" && !Array.isArray(src.env)) {
     for (const [key, value] of Object.entries(src.env)) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
-        errors.push(`环境变量 ${key}：名称不合法（仅字母、数字、下划线，不能以数字开头）`);
+        errors.push(t("环境变量 {key}：名称不合法（仅字母、数字、下划线，不能以数字开头）", { key: key }));
       } else if (RESERVED_KERNEL_ENV[key.toUpperCase()] || key.toUpperCase().startsWith("PB_")) {
-        errors.push(`环境变量 ${key}：名称被 PiBuddy / omp 保留，不能使用`);
+        errors.push(t("环境变量 {key}：名称被 PiBuddy / omp 保留，不能使用", { key: key }));
       } else if (typeof value !== "string" || value.trim().length === 0) {
-        errors.push(`环境变量 ${key}：Value 不能为空`);
+        errors.push(t("环境变量 {key}：Value 不能为空", { key: key }));
       }
     }
   }
@@ -501,19 +508,27 @@ function writeFileAtomicSync(file: string, content: string): void {
 
 export class SettingsStore {
   private settings: PiBuddySettings;
-  recoveryWarning: string | null = null;
+  private recoveryWarningSpec: { key: MessageKey; params?: Record<string, string | number> } | null = null;
   readonly file: string;
+
+  get recoveryWarning(): string | null {
+    const spec = this.recoveryWarningSpec;
+    return spec ? t(spec.key, spec.params) : null;
+  }
 
   constructor(readonly userDataDir: string, readonly defaultWorkspace: string) {
     this.file = path.join(userDataDir, "settings.json");
     this.settings = this.read();
   }
 
-  private parseFile(file: string): PiBuddySettings | null {
+  private parseFile(file: string): { settings: PiBuddySettings; hasLanguageKey: boolean } | null {
     try {
       const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<PiBuddySettings>;
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-      return normalizeSettings(raw);
+      return {
+        settings: normalizeSettings(raw),
+        hasLanguageKey: Object.prototype.hasOwnProperty.call(raw, "language"),
+      };
     } catch {
       return null;
     }
@@ -542,22 +557,31 @@ export class SettingsStore {
 
   private read(): PiBuddySettings {
     const primary = this.parseFile(this.file);
-    if (primary) return this.withDefaults(primary);
+    if (primary) return this.withDefaults(this.migrateLanguage(primary.settings, primary.hasLanguageKey));
     const backup = this.parseFile(`${this.file}.bak`);
     if (backup) {
       const preserved = fs.existsSync(this.file) ? this.preserveCorrupt(this.file) : null;
-      this.recoveryWarning = preserved
-        ? `settings.json 无法读取，已从备份恢复；原文件已保留为 ${path.basename(preserved)}`
-        : "settings.json 无法读取，已从 settings.json.bak 恢复";
-      return this.withDefaults(backup);
+      this.recoveryWarningSpec = preserved
+        ? { key: "settings.json 无法读取，已从备份恢复；原文件已保留为 {name}", params: { name: path.basename(preserved) } }
+        : { key: "settings.json 无法读取，已从 settings.json.bak 恢复" };
+      return this.withDefaults(this.migrateLanguage(backup.settings, backup.hasLanguageKey));
     }
     if (fs.existsSync(this.file)) {
       const preserved = this.preserveCorrupt(this.file);
-      this.recoveryWarning = preserved
-        ? `settings.json 已损坏且备份不可用；原文件已保留为 ${path.basename(preserved)}，当前使用默认设置`
-        : "settings.json 已损坏且备份不可用，当前使用默认设置";
+      this.recoveryWarningSpec = preserved
+        ? {
+            key: "settings.json 已损坏且备份不可用；原文件已保留为 {name}，当前使用默认设置",
+            params: { name: path.basename(preserved) },
+          }
+        : { key: "settings.json 已损坏且备份不可用，当前使用默认设置" };
     }
     return this.withDefaults(normalizeSettings({}));
+  }
+
+  /** Pre-existing files without a language key keep Simplified Chinese; invalid values fall back to the system locale. */
+  private migrateLanguage(settings: PiBuddySettings, hasLanguageKey: boolean): PiBuddySettings {
+    if (!hasLanguageKey) settings.language = "zh-CN";
+    return settings;
   }
 
   get(): PiBuddySettings {

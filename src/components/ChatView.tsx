@@ -62,6 +62,8 @@ import { SessionMenu } from "./SessionMenu";
 import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 import { TtsrEventCard } from "./TtsrEventCard";
+import { getLanguage, t } from "../lib/i18n";
+import { formatNumber } from "../lib/locale";
 
 interface ChatViewProps {
   title: string;
@@ -113,10 +115,10 @@ interface ChatViewProps {
 }
 
 const SUGGESTIONS = [
-  { title: "分析当前项目结构", detail: "梳理技术栈、目录与关键模块" },
-  { title: "解释这段代码", detail: "找到入口并说明它如何工作" },
-  { title: "定位并修复一个问题", detail: "复现、定位根因并给出修复" },
-  { title: "实现一个新功能", detail: "从需求到代码与验证" },
+  { title: t("分析当前项目结构"), detail: t("梳理技术栈、目录与关键模块") },
+  { title: t("解释这段代码"), detail: t("找到入口并说明它如何工作") },
+  { title: t("定位并修复一个问题"), detail: t("复现、定位根因并给出修复") },
+  { title: t("实现一个新功能"), detail: t("从需求到代码与验证") },
 ];
 
 const ReasoningView = memo(function ReasoningView({ text, streaming }: { text: string; streaming?: boolean }) {
@@ -149,7 +151,7 @@ const ReasoningView = memo(function ReasoningView({ text, streaming }: { text: s
   return (
     <section className={`reasoning ${collapsed ? "is-collapsed" : ""} ${streaming ? "is-streaming" : "is-complete"}`}>
       <button type="button" className="reasoning-head" aria-expanded={!collapsed} onClick={toggle}>
-        <span className="reasoning-title">深度思考</span>
+        <span className="reasoning-title">{t("深度思考")}</span>
         {!streaming && (
           <span className="reasoning-chevron">
             <ChevronDown size={12} />
@@ -177,58 +179,58 @@ const GROUP_SUMMARY: Record<
   ToolSummarySpec["group"],
   { withTopic: string; noTopic: string; verb: string }
 > = {
-  read: { withTopic: "查看 {topic}", noTopic: "查看相关文件", verb: "查看文件" },
-  search: { withTopic: "定位{topic}相关代码", noTopic: "搜索相关代码", verb: "定位代码" },
-  research: { withTopic: "收集{topic}资料", noTopic: "收集资料", verb: "收集资料" },
-  modify: { withTopic: "修改{topic}", noTopic: "修改文件", verb: "修改" },
-  command: { withTopic: "运行 {topic}", noTopic: "运行命令", verb: "运行校验" },
-  plan: { withTopic: "整理 {topic} 计划", noTopic: "整理计划", verb: "整理计划" },
-  collab: { withTopic: "协作处理{topic}", noTopic: "协作分派", verb: "协作分派" },
-  external: { withTopic: "获取 {topic}", noTopic: "调用外部服务", verb: "调用服务" },
-  other: { withTopic: "处理{topic}", noTopic: "处理多个步骤", verb: "处理" },
+  read: { withTopic: t("查看 {topic}"), noTopic: t("查看相关文件"), verb: t("查看文件") },
+  search: { withTopic: t("定位{topic}相关代码"), noTopic: t("搜索相关代码"), verb: t("定位代码") },
+  research: { withTopic: t("收集{topic}资料"), noTopic: t("收集资料"), verb: t("收集资料") },
+  modify: { withTopic: t("修改{topic}"), noTopic: t("修改文件"), verb: t("修改") },
+  command: { withTopic: t("运行 {topic}"), noTopic: t("运行命令"), verb: t("运行校验") },
+  plan: { withTopic: t("整理 {topic} 计划"), noTopic: t("整理计划"), verb: t("整理计划") },
+  collab: { withTopic: t("协作处理{topic}"), noTopic: t("协作分派"), verb: t("协作分派") },
+  external: { withTopic: t("获取 {topic}"), noTopic: t("调用外部服务"), verb: t("调用服务") },
+  other: { withTopic: t("处理{topic}"), noTopic: t("处理多个步骤"), verb: t("处理") },
 };
 
 function summarySpec(name: string): ToolSummarySpec {
   if (name.startsWith("mcp__")) {
-    return { group: "external", category: "mcpCall", action: "调用 MCP", noObject: "调用 MCP 工具", fields: ["query", "name", "url"] };
+    return { group: "external", category: "mcpCall", action: t("调用 MCP"), noObject: t("调用 MCP 工具"), fields: ["query", "name", "url"] };
   }
   const bare = name.includes("__") ? name.slice(name.lastIndexOf("__") + 2) : name;
   switch (bare.toLowerCase()) {
     case "read":
     case "read_file":
-      return { group: "read", category: "file_read", action: "读取", noObject: "查看相关文件", fields: SUMMARY_FILE_FIELDS };
+      return { group: "read", category: "file_read", action: t("读取"), noObject: t("查看相关文件"), fields: SUMMARY_FILE_FIELDS };
     case "write":
     case "write_to_file":
-      return { group: "modify", category: "file_write", action: "写入", noObject: "写入文件", fields: SUMMARY_FILE_FIELDS };
+      return { group: "modify", category: "file_write", action: t("写入"), noObject: t("写入文件"), fields: SUMMARY_FILE_FIELDS };
     case "edit":
     case "multi_edit":
     case "apply_patch":
-      return { group: "modify", category: "file_edit", action: "修改", noObject: "修改文件", fields: SUMMARY_FILE_FIELDS };
+      return { group: "modify", category: "file_edit", action: t("修改"), noObject: t("修改文件"), fields: SUMMARY_FILE_FIELDS };
     case "ls":
     case "list_dir":
-      return { group: "read", category: "dir_list", action: "查看文件列表", noObject: "查看文件列表", fields: ["path", "directory", "dir"] };
+      return { group: "read", category: "dir_list", action: t("查看文件列表"), noObject: t("查看文件列表"), fields: ["path", "directory", "dir"] };
     case "glob":
     case "find":
-      return { group: "search", category: "file_search", action: "搜索文件", noObject: "搜索相关文件", fields: ["pattern", "path"] };
+      return { group: "search", category: "file_search", action: t("搜索文件"), noObject: t("搜索相关文件"), fields: ["pattern", "path"] };
     case "grep":
-      return { group: "search", category: "content_search", action: "搜索代码", noObject: "搜索相关代码", fields: ["pattern", "path"] };
+      return { group: "search", category: "content_search", action: t("搜索代码"), noObject: t("搜索相关代码"), fields: ["pattern", "path"] };
     case "bash":
     case "execute_command":
-      return { group: "command", category: "command", action: "运行命令", noObject: "运行命令", fields: [] };
+      return { group: "command", category: "command", action: t("运行命令"), noObject: t("运行命令"), fields: [] };
     case "web_search":
-      return { group: "research", category: "web_search", action: "搜索资料", noObject: "搜索网络资料", fields: ["query"] };
+      return { group: "research", category: "web_search", action: t("搜索资料"), noObject: t("搜索网络资料"), fields: ["query"] };
     case "web_fetch":
-      return { group: "external", category: "web_fetch", action: "读取网页", noObject: "读取网页内容", fields: ["url", "uri"] };
+      return { group: "external", category: "web_fetch", action: t("读取网页"), noObject: t("读取网页内容"), fields: ["url", "uri"] };
     case "todo":
     case "todo_write":
-      return { group: "plan", category: "todo", action: "整理任务计划", noObject: "整理任务计划", fields: [] };
+      return { group: "plan", category: "todo", action: t("整理任务计划"), noObject: t("整理任务计划"), fields: [] };
     case "task":
-      return { group: "collab", category: "subtask", action: "调用子任务", noObject: "调用子任务", fields: ["description", "prompt", "name"] };
+      return { group: "collab", category: "subtask", action: t("调用子任务"), noObject: t("调用子任务"), fields: ["description", "prompt", "name"] };
     case "ask":
     case "ask_user_question":
-      return { group: "collab", category: "userQuestion", action: "等待你的回答", noObject: "等待你的回答", fields: ["question"] };
+      return { group: "collab", category: "userQuestion", action: t("等待你的回答"), noObject: t("等待你的回答"), fields: ["question"] };
     default:
-      return { group: "other", category: "unknown", action: "执行操作", noObject: "执行其他操作", fields: [] };
+      return { group: "other", category: "unknown", action: t("执行操作"), noObject: t("执行其他操作"), fields: [] };
   }
 }
 
@@ -271,7 +273,7 @@ function computeProcessSummary(calls: ToolCallBlock[], adjacentText?: string): s
     return { spec, object, useful: spec.category !== "unknown" || !!object };
   });
   const useful = atoms.filter((atom) => atom.useful);
-  if (useful.length === 0) return "继续执行";
+  if (useful.length === 0) return t("继续执行");
   if (useful.length === 1) {
     const atom = useful[0];
     return atom.object ? `${atom.spec.action} ${atom.object}` : atom.spec.noObject;
@@ -288,10 +290,10 @@ function computeProcessSummary(calls: ToolCallBlock[], adjacentText?: string): s
   if (topic) {
     const verb1 = GROUP_SUMMARY[sortedGroups[0]].verb;
     const verb2 = GROUP_SUMMARY[sortedGroups[1]].verb;
-    return verb1 === verb2 ? `${verb1}：${topic}` : `${verb1}、${verb2}：${topic}`;
+    return verb1 === verb2 ? t("{verb1}：{topic}", { verb1: verb1, topic: topic }) : t("{verb1}、{verb2}：{topic}", { verb1: verb1, verb2: verb2, topic: topic });
   }
   const categories = new Set(useful.map((atom) => atom.spec.category)).size;
-  if (categories > 3) return `${categories} 类操作`;
+  if (categories > 3) return t("{categories} 类操作", { categories: categories });
   return GROUP_SUMMARY[sortedGroups[0]].noTopic;
 }
 
@@ -306,7 +308,7 @@ function ImageThumbs({
   for (const block of blocks) {
     if (block.type !== "image") continue;
     const src = imageDataUrl(block as ImageBlock);
-    if (src) images.push({ src, name: `附件图片 ${images.length + 1}` });
+    if (src) images.push({ src, name: t("附件图片 {value}", { value: images.length + 1 }) });
   }
   if (images.length === 0) return null;
   return (
@@ -316,10 +318,10 @@ function ImageThumbs({
           key={index}
           type="button"
           className="msg-image-btn"
-          title="点击在右侧栏预览"
+          title={t("点击在右侧栏预览")}
           onClick={() => onOpenImage?.(image)}
         >
-          <img src={image.src} alt="附件图片" />
+          <img src={image.src} alt={t("附件图片")} />
         </button>
       ))}
     </div>
@@ -340,10 +342,10 @@ function MediaStrip({
           key={`${index}-${image.name}`}
           type="button"
           className="tool-media-item"
-          title={`点击在右侧栏预览 ${image.name}`}
+          title={t("点击在右侧栏预览 {name}", { name: image.name })}
           onClick={() => onOpenImage?.(image)}
         >
-          <img src={image.src} alt={image.name || `图片 ${index + 1}`} />
+          <img src={image.src} alt={image.name || t("图片 {value}", { value: index + 1 })} />
         </button>
       ))}
     </div>
@@ -389,7 +391,7 @@ function ProcessFold({
     <div className={`process-fold ${open ? "is-open" : ""}`}>
       <button type="button" className="process-fold-head" aria-expanded={open} onClick={toggle}>
         <span className="process-fold-summary">{summary}</span>
-        {errorCount > 0 && <span className="process-fold-error">{errorCount} 个错误</span>}
+        {errorCount > 0 && <span className="process-fold-error">{t("{count} 个错误", { count: errorCount })}</span>}
         <span className="process-fold-arrow">
           <ChevronDown size={16} />
         </span>
@@ -398,8 +400,7 @@ function ProcessFold({
         <div className="process-fold-body">
           {visibleStart > 0 && (
             <button type="button" className="process-fold-more" onClick={() => setPages((v) => v + 1)}>
-              显示更早的 {visibleStart} 条
-            </button>
+              {t("显示更早的 {count} 条", { count: visibleStart })}</button>
           )}
           {items.slice(visibleStart)}
         </div>
@@ -538,7 +539,7 @@ export function AssistantTurnBlocks({
       if (!src) return;
       images.push({
         src,
-        name: blocks.length === 1 ? detail || "图片" : `${detail || "图片"} ${index + 1}`,
+        name: blocks.length === 1 ? detail || t("图片") : `${detail || t("图片")} ${index + 1}`,
         ...(sourcePath ? { path: sourcePath } : {}),
       });
     });
@@ -590,10 +591,10 @@ export function AssistantTurnBlocks({
           key={item.key}
           type="button"
           className="msg-image-btn msg-inline-image-btn"
-          title="点击在右侧栏预览"
-          onClick={() => onOpenImage?.({ src, name: "图片" })}
+          title={t("点击在右侧栏预览")}
+          onClick={() => onOpenImage?.({ src, name: t("图片") })}
         >
-          <img className="msg-inline-image" src={src} alt="图片" />
+          <img className="msg-inline-image" src={src} alt={t("图片")} />
         </button>
       );
     }
@@ -610,7 +611,7 @@ export function AssistantTurnBlocks({
   if (flat.length === 0) {
     return turnStreaming ? (
       <div className="assistant-typing">
-        <Loader2 size={14} className="spin" /> 正在思考{"\u2026"}
+        <Loader2 size={14} className="spin" /> {" "}{t("正在思考")}{"\u2026"}
       </div>
     ) : null;
   }
@@ -793,19 +794,19 @@ export function ChatView({
           .join("\n")
       : advisor.label;
   const advisorBadgeLabel = advisorCatchup
-    ? "Advisor 补审中…"
+    ? t("Advisor 补审中…")
     : advisor.kind === "running"
       ? "Advisor"
       : advisor.kind === "pending"
-        ? "Advisor · 待解析"
+        ? t("Advisor · 待解析")
         : advisor.kind === "no_model"
-          ? "Advisor · 无模型"
+          ? t("Advisor · 无模型")
           : advisor.kind === "quota_exhausted"
-            ? "Advisor · 配额耗尽"
+            ? t("Advisor · 配额耗尽")
             : advisor.kind === "error"
-              ? "Advisor · 错误"
+              ? t("Advisor · 错误")
               : advisor.kind === "paused"
-                ? "Advisor · 已暂停"
+                ? t("Advisor · 已暂停")
                 : "Advisor";
 
   return (
@@ -814,12 +815,12 @@ export function ChatView({
         <header className="chat-header">
         <div className="chat-title-wrap">
           <div className="chat-title" title={title}>
-            {title || "新任务"}
+            {title || t("新任务")}
           </div>
           {sessionMeta.worktree && (
             <span
               className="chat-branch-badge"
-              title={`Worktree 分支：${sessionMeta.worktree.branch}（基于 ${sessionMeta.worktree.baseBranch}）`}
+              title={t("Worktree 分支：{branch}（基于 {baseBranch}）", { branch: sessionMeta.worktree.branch, baseBranch: sessionMeta.worktree.baseBranch })}
             >
               <GitFork size={13} />
               <span>{sessionMeta.worktree.branch.replace(/^workbuddy\//, "")}</span>
@@ -832,7 +833,7 @@ export function ChatView({
             <button
               type="button"
               className={`advisor-badge ${advisorCatchup ? "is-catchup" : ""}`}
-              title={advisorTitle || "Advisor 状态"}
+              title={advisorTitle || t("Advisor 状态")}
               onClick={() => onOpenSettings("models")}
             >
               <span className={`advisor-dot is-${advisorCatchup ? "warn" : advisor.tone}`} />
@@ -851,7 +852,7 @@ export function ChatView({
           <button
             type="button"
             className={`header-icon-btn ${sessionMenuOpen ? "is-active" : ""}`}
-            title="会话菜单"
+            title={t("会话菜单")}
             aria-haspopup="menu"
             aria-expanded={sessionMenuOpen}
             data-session-info-trigger
@@ -862,7 +863,7 @@ export function ChatView({
           <button
             type="button"
             className={`header-icon-btn ${rightPanelOpen ? "is-active" : ""}`}
-            title="右侧面板"
+            title={t("右侧面板")}
             onClick={onToggleRightPanel}
           >
             <PanelRightOpen size={17} />
@@ -873,55 +874,55 @@ export function ChatView({
                 type="button"
                 className="session-action-btn"
                 disabled={kernelStatus !== "ready" || running || !!sessionActionBusy || !onForkSession}
-                title="基于当前会话创建分叉会话"
+                title={t("基于当前会话创建分叉会话")}
                 onClick={() => void onForkSession?.()}
               >
                 <GitFork size={13} />
-                <span>分叉会话</span>
+                <span>{t("分叉会话")}</span>
               </button>
               <button
                 type="button"
                 className="session-action-btn"
                 disabled={kernelStatus !== "ready" || running || !!sessionActionBusy || !onExportSession}
-                title="导出为 HTML 文件"
+                title={t("导出为 HTML 文件")}
                 onClick={() => void onExportSession?.()}
               >
                 <Download size={13} />
-                <span>导出 HTML</span>
+                <span>{t("导出 HTML")}</span>
               </button>
               <button
                 type="button"
                 className="session-action-btn"
                 disabled={kernelStatus !== "ready" || running || !!sessionActionBusy || !onShareSession}
-                title="生成端到端加密的分享链接"
+                title={t("生成端到端加密的分享链接")}
                 onClick={() => void onShareSession?.()}
               >
                 <Share2 size={13} />
-                <span>分享链接</span>
+                <span>{t("分享链接")}</span>
               </button>
               <button
                 type="button"
                 className="session-action-btn"
                 disabled={!!sessionActionBusy || !onCopySessionSummary}
-                title="复制会话摘要到剪贴板"
+                title={t("复制会话摘要到剪贴板")}
                 onClick={() => void onCopySessionSummary?.()}
               >
                 <Copy size={13} />
-                <span>复制摘要</span>
+                <span>{t("复制摘要")}</span>
               </button>
               <button
                 type="button"
                 className="session-action-btn"
-                title="查看会话信息"
+                title={t("查看会话信息")}
                 onClick={onOpenSessionInfo}
               >
                 <Info size={13} />
-                <span>会话信息</span>
+                <span>{t("会话信息")}</span>
               </button>
             </div>
             {sessionExport && (
               <div className="session-result-box">
-                <div className="inspector-label">导出文件</div>
+                <div className="inspector-label">{t("导出文件")}</div>
                 <div className="session-result-text mono" title={sessionExport}>
                   {sessionExport}
                 </div>
@@ -932,29 +933,27 @@ export function ChatView({
                     onClick={() =>
                       void navigator.clipboard
                         .writeText(sessionExport)
-                        .then(() => onToast("success", "导出路径已复制", "导出 HTML"))
-                        .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), "复制失败"))
+                        .then(() => onToast("success", t("导出路径已复制"), t("导出 HTML")))
+                        .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), t("复制失败")))
                     }
                   >
-                    复制路径
-                  </button>
+                    {t("复制路径")}</button>
                   <button
                     type="button"
                     className="goal-action-btn"
                     onClick={() =>
                       void api.openPath(sessionExport).then((result) => {
-                        if (!result.ok) onToast("error", result.error, "打开文件失败");
+                        if (!result.ok) onToast("error", result.error, t("打开文件失败"));
                       })
                     }
                   >
-                    打开文件
-                  </button>
+                    {t("打开文件")}</button>
                 </div>
               </div>
             )}
             {sessionShare && (
               <div className="session-result-box">
-                <div className="inspector-label">分享链接</div>
+                <div className="inspector-label">{t("分享链接")}</div>
                 <div className="session-result-text mono" title={sessionShare.url}>
                   {sessionShare.url}
                 </div>
@@ -965,23 +964,21 @@ export function ChatView({
                     onClick={() =>
                       void navigator.clipboard
                         .writeText(sessionShare.url)
-                        .then(() => onToast("success", "分享链接已复制", "分享"))
-                        .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), "复制失败"))
+                        .then(() => onToast("success", t("分享链接已复制"), t("分享")))
+                        .catch((err) => onToast("error", err instanceof Error ? err.message : String(err), t("复制失败")))
                     }
                   >
-                    复制链接
-                  </button>
+                    {t("复制链接")}</button>
                   <button
                     type="button"
                     className="goal-action-btn"
                     onClick={() =>
                       void api.openExternal(sessionShare.url).then((result) => {
-                        if (!result.ok) onToast("error", result.error, "打开链接失败");
+                        if (!result.ok) onToast("error", result.error, t("打开链接失败"));
                       })
                     }
                   >
-                    打开链接
-                  </button>
+                    {t("打开链接")}</button>
                 </div>
               </div>
             )}
@@ -990,14 +987,14 @@ export function ChatView({
             {(sessionMeta.worktree || showGroupField) && (
               <>
                 <div className="inspector-field">
-                  <div className="inspector-label">分组</div>
+                  <div className="inspector-label">{t("分组")}</div>
                   <div className="inspector-value" title={sessionMeta.groupWorkspace}>
                     {sessionMeta.groupWorkspace || "—"}
                   </div>
                 </div>
                 {sessionMeta.worktree && (
                   <div className="inspector-field">
-                    <div className="inspector-label">Worktree 分支</div>
+                    <div className="inspector-label">{t("Worktree 分支")}</div>
                     <div className="inspector-value mono">{sessionMeta.worktree.branch}</div>
                   </div>
                 )}
@@ -1005,38 +1002,38 @@ export function ChatView({
             )}
             <div className="inspector-field">
               <div className="inspector-label">
-                {sessionMeta.worktree ? "Worktree 路径" : showGroupField ? "任务文件夹" : "工作区"}
+                {sessionMeta.worktree ? t("Worktree 路径") : showGroupField ? t("任务文件夹") : t("工作区")}
               </div>
               <div className="inspector-value" title={sessionMeta.workspace}>
                 {sessionMeta.workspace || "—"}
               </div>
             </div>
             <div className="inspector-field">
-              <div className="inspector-label">模型</div>
+              <div className="inspector-label">{t("模型")}</div>
               <div className="inspector-value">
-                {state?.model ? `${state.model.provider}/${state.model.id}` : "未选择"}
+                {state?.model ? `${state.model.provider}/${state.model.id}` : t("未选择")}
               </div>
             </div>
             <div className="inspector-field">
-              <div className="inspector-label">思考强度</div>
+              <div className="inspector-label">{t("思考强度")}</div>
               <div className="inspector-value">{state?.thinkingLevel ?? state?.configuredThinkingLevel ?? "—"}</div>
             </div>
             {usage && (
               <div className="inspector-field">
-                <div className="inspector-label">上下文用量</div>
+                <div className="inspector-label">{t("上下文用量")}</div>
                 <div className="inspector-value">
                   {typeof usage.tokens === "number"
-                    ? `${usage.tokens.toLocaleString()} tokens${typeof usage.percent === "number" ? ` · ${Math.round(usage.percent)}%` : ""}`
+                    ? `${formatNumber(usage.tokens, getLanguage())} tokens${typeof usage.percent === "number" ? ` · ${Math.round(usage.percent)}%` : ""}`
                     : JSON.stringify(usage)}
                 </div>
               </div>
             )}
             <div className="inspector-field">
-              <div className="inspector-label">会话 ID</div>
+              <div className="inspector-label">{t("会话 ID")}</div>
               <div className="inspector-value mono">{state?.sessionId ?? "—"}</div>
             </div>
             <div className="inspector-field">
-              <div className="inspector-label">会话文件</div>
+              <div className="inspector-label">{t("会话文件")}</div>
               <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
             </div>
           </SessionInfoPopover>
@@ -1050,36 +1047,32 @@ export function ChatView({
               <div className="kernel-error">
                 <AlertCircle size={16} />
                 <div className="kernel-error-body">
-                  <div className="kernel-error-title">执行内核启动失败</div>
+                  <div className="kernel-error-title">{t("执行内核启动失败")}</div>
                   <div className="kernel-error-text">{kernelError}</div>
                 </div>
                 <button type="button" className="ghost-btn" onClick={onRetryKernel}>
-                  重试
-                </button>
+                  {t("重试")}</button>
               </div>
             )}
 
             {kernelStatus === "starting" && messages.length === 0 && (
               <div className="kernel-starting">
-                <Loader2 size={15} className="spin" /> 正在启动内嵌 omp 内核…
-              </div>
+                <Loader2 size={15} className="spin" /> {t("正在启动内嵌 omp 内核…")}</div>
             )}
 
             {loading && (
               <div className="session-loading">
-                <Loader2 size={16} className="spin" /> 正在加载会话…
-              </div>
+                <Loader2 size={16} className="spin" /> {t("正在加载会话…")}</div>
             )}
 
             {showEmpty && (
               <div className="chat-empty">
                 <Logo size={54} />
-                <h1>今天帮你做些什么？</h1>
-                <p>PiBuddy 由源码内嵌的 omp 内核驱动，可以读写代码、执行命令、搜索网络。</p>
+                <h1>{t("今天帮你做些什么？")}</h1>
+                <p>{t("PiBuddy 由源码内嵌的 omp 内核驱动，可以读写代码、执行命令、搜索网络。")}</p>
                 {!modelConfigured && (
                   <button type="button" className="primary-btn" onClick={() => onOpenSettings("models")}>
-                    配置模型服务
-                  </button>
+                    {t("配置模型服务")}</button>
                 )}
                 <div className="suggestion-grid">
                   {SUGGESTIONS.map((s) => (
@@ -1140,17 +1133,17 @@ export function ChatView({
                       {running && streaming ? (
                         <>
                           <Loader2 size={12} className="spin" />
-                          <span>正在处理… {formatClock(elapsedMs)}</span>
+                          <span>{t("正在处理…")}{" "}{formatClock(elapsedMs)}</span>
                         </>
                       ) : running ? (
                         <>
                           <Loader2 size={12} className="spin" />
-                          <span>正在执行… {formatClock(elapsedMs)}</span>
+                          <span>{t("正在执行…")}{" "}{formatClock(elapsedMs)}</span>
                         </>
                       ) : (
                         <>
                           <span>
-                            已完成{derivedDuration != null ? ` ${formatClock(derivedDuration)}` : ""}
+                            {t("已完成")}{derivedDuration != null ? ` ${formatClock(derivedDuration)}` : ""}
                           </span>
                           <ChevronRight size={13} />
                         </>
@@ -1181,7 +1174,7 @@ export function ChatView({
                         </div>
                       )}
                       {thinkingOfBlocks(msg.content) === "" && msg.content.length === 0 && !msg.streaming && (
-                        <div className="msg-muted">（无输出）</div>
+                        <div className="msg-muted">{t("（无输出）")}</div>
                       )}
                     </div>
                   ))}
@@ -1196,7 +1189,7 @@ export function ChatView({
                   <span className="msg-assistant-name">PiBuddy</span>
                 </div>
                 <div className="assistant-typing">
-                  <Loader2 size={14} className="spin" /> 正在思考… {formatClock(elapsedMs)}
+                  <Loader2 size={14} className="spin" /> {" "}{t("正在思考…")}{" "}{formatClock(elapsedMs)}
                 </div>
               </div>
             )}

@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { t } from "./i18n";
 
 /** Only heavy VCS/dependency directories are hidden; everything else (including dotfiles and dist/out) stays visible. */
 export const IGNORED_DIR_NAMES: Record<string, true> = {
@@ -89,10 +90,10 @@ const LANGUAGE_BY_EXT: Record<string, string> = {
 function normalizeRelative(rel: string): string {
   const raw = String(rel ?? "").replace(/\\/g, "/").replace(/^\/+/, "");
   if (!raw || raw === ".") return "";
-  if (raw.includes("\0")) throw new Error("非法路径");
-  if (/^[a-zA-Z]:/.test(raw)) throw new Error("路径超出工作区");
+  if (raw.includes("\0")) throw new Error(t("非法路径"));
+  if (/^[a-zA-Z]:/.test(raw)) throw new Error(t("路径超出工作区"));
   const parts = raw.split("/");
-  if (parts.some((part) => part === "..")) throw new Error("路径超出工作区");
+  if (parts.some((part) => part === "..")) throw new Error(t("路径超出工作区"));
   return parts.filter((part) => part && part !== ".").join("/");
 }
 
@@ -100,18 +101,18 @@ function normalizeRelative(rel: string): string {
 export function resolveWorkspacePath(workspace: string, rel: string): string {
   const root = path.resolve(workspace);
   const raw = String(rel ?? "");
-  if (raw.includes("\0")) throw new Error("非法路径");
+  if (raw.includes("\0")) throw new Error(t("非法路径"));
   const windowsAbsolute = /^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith("\\\\");
   if (path.isAbsolute(raw) || windowsAbsolute) {
-    if (process.platform !== "win32" && windowsAbsolute && !path.isAbsolute(raw)) throw new Error("路径超出工作区");
+    if (process.platform !== "win32" && windowsAbsolute && !path.isAbsolute(raw)) throw new Error(t("路径超出工作区"));
     const target = path.resolve(raw);
     const relative = path.relative(root, target);
-    if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error("路径超出工作区");
+    if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error(t("路径超出工作区"));
     return target;
   }
   const target = path.resolve(root, normalizeRelative(raw));
   const relative = path.relative(root, target);
-  if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error("路径超出工作区");
+  if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error(t("路径超出工作区"));
   return target;
 }
 
@@ -120,7 +121,7 @@ export function assertRealPathInside(workspace: string, target: string): void {
   const rootReal = fs.realpathSync(path.resolve(workspace));
   const targetReal = fs.realpathSync(target);
   const relative = path.relative(rootReal, targetReal);
-  if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error("路径超出工作区");
+  if (relative !== "" && (relative.startsWith("..") || path.isAbsolute(relative))) throw new Error(t("路径超出工作区"));
 }
 
 export function listWorkspaceDir(workspace: string, rel: string): FsListResult {
@@ -128,7 +129,7 @@ export function listWorkspaceDir(workspace: string, rel: string): FsListResult {
   const target = resolveWorkspacePath(root, rel);
   assertRealPathInside(root, target);
   const stat = fs.statSync(target);
-  if (!stat.isDirectory()) throw new Error("不是目录");
+  if (!stat.isDirectory()) throw new Error(t("不是目录"));
   const dirents = fs.readdirSync(target, { withFileTypes: true });
   const entries: FsEntry[] = [];
   let truncated = false;
@@ -210,7 +211,7 @@ export function readWorkspaceFile(workspace: string, rel: string): FsReadResult 
   const target = resolveWorkspacePath(root, rel);
   assertRealPathInside(root, target);
   const stat = fs.statSync(target);
-  if (!stat.isFile()) throw new Error("不是文件");
+  if (!stat.isFile()) throw new Error(t("不是文件"));
   const ext = path.extname(target).toLowerCase();
   const mime = imageMimeForExt(ext);
   if (mime) {

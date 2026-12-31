@@ -1,5 +1,6 @@
 import { ArrowUp, X } from "lucide-react";
 import { queueItems, type QueueKind, type QueueSnapshot } from "../lib/contextQueue";
+import { t } from "../lib/i18n";
 
 interface ContextQueueControlsProps {
   queuedMessages?: QueueSnapshot;
@@ -17,7 +18,7 @@ export function ContextQueueControls({
 
   return (
     <div className="composer-context-controls">
-      <div className="composer-queue" aria-label="消息队列">
+      <div className="composer-queue" aria-label={t("消息队列")}>
         {items.map((item, index) => (
           <div key={`${item.queue}-${index}-${item.text}`} className={`queue-chip is-${item.queue}`}>
             <span className="queue-kind">{item.label}</span>
@@ -28,7 +29,7 @@ export function ContextQueueControls({
               <button
                 type="button"
                 className="queue-btn"
-                title="提升为插话（立即发送）"
+                title={t("提升为插话（立即发送）")}
                 onClick={() => onPromoteQueued(item.text)}
               >
                 <ArrowUp size={11} />
@@ -37,7 +38,7 @@ export function ContextQueueControls({
             <button
               type="button"
               className="queue-btn"
-              title="从队列移除"
+              title={t("从队列移除")}
               onClick={() => onRemoveQueued(item.queue, item.text)}
             >
               <X size={11} />

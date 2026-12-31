@@ -1,5 +1,6 @@
 import type { ITerminalOptions, ITheme } from "@xterm/xterm";
 import { parseColor } from "./terminalTheme";
+import { t } from "./i18n";
 
 /** Pure helpers for the embedded omp CLI terminal (transpiled directly by tests; runtime imports stay relative). */
 
@@ -179,7 +180,7 @@ export function isValidRegex(pattern: string): boolean {
 }
 
 export function formatSearchStatus(resultIndex: number, resultCount: number): string {
-  if (resultCount <= 0) return "无结果";
+  if (resultCount <= 0) return t("无结果");
   if (resultIndex < 0) return `${resultCount}+`;
   return `${resultIndex + 1}/${resultCount}`;
 }

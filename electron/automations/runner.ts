@@ -10,6 +10,7 @@ import {
   type AutomationRun,
   type AutomationRunUsage,
 } from "./schedule";
+import { t } from "../i18n";
 
 export interface RunnerContext {
   automation: Automation;
@@ -250,7 +251,7 @@ function extractPromptError(value: unknown): string | undefined {
   if (typeof value !== "object" || Array.isArray(value)) return undefined;
   const rec = value as Record<string, unknown>;
   const message = typeof rec.message === "string" ? rec.message : "";
-  const code = typeof rec.code === "string" && rec.code ? `（${rec.code}）` : "";
+  const code = typeof rec.code === "string" && rec.code ? t("（{code}）", { code: rec.code }) : "";
   if (!message && !code) return undefined;
   return `${message}${code}`;
 }
@@ -263,8 +264,8 @@ export async function executeRun(ctx: RunnerContext): Promise<RunnerOutcome> {
   } catch {
     isDir = false;
   }
-  if (!isDir) return { status: "failed", error: `工作区不存在：${automation.workspace}` };
-  if (ctx.signal.aborted) return { status: "aborted", error: "运行已取消" };
+  if (!isDir) return { status: "failed", error: t("工作区不存在：{workspace}", { workspace: automation.workspace }) };
+  if (ctx.signal.aborted) return { status: "aborted", error: t("运行已取消") };
 
   let precheckResult: AutomationPrecheckResult | undefined;
   if (run.trigger === "scheduled" && automation.precheck) {
@@ -285,15 +286,15 @@ export async function executeRun(ctx: RunnerContext): Promise<RunnerOutcome> {
       ...(result.output ? { output: result.output } : {}),
       ...(result.error ? { error: result.error } : {}),
     };
-    if (result.aborted) return { status: "aborted", error: "运行已取消", precheck: precheckResult };
+    if (result.aborted) return { status: "aborted", error: t("运行已取消"), precheck: precheckResult };
     if (result.timedOut) {
-      return { status: "skipped", error: `预检超时（${precheck.timeoutSeconds} 秒）`, precheck: precheckResult };
+      return { status: "skipped", error: t("预检超时（{timeoutSeconds} 秒）", { timeoutSeconds: precheck.timeoutSeconds }), precheck: precheckResult };
     }
     if (result.exitCode !== 0) {
       const reason =
         result.exitCode === null
-          ? `预检执行失败：${result.error ?? "未知错误"}`
-          : `预检未通过（退出码 ${result.exitCode}）`;
+          ? t("预检执行失败：{value}", { value: result.error ?? t("未知错误") })
+          : t("预检未通过（退出码 {exitCode}）", { exitCode: result.exitCode });
       return { status: "skipped", error: reason, precheck: precheckResult };
     }
   }
@@ -309,12 +310,12 @@ export async function executeRun(ctx: RunnerContext): Promise<RunnerOutcome> {
       MAX_OUTPUT_CHARS,
     );
     if (result.aborted) {
-      return { status: "aborted", error: "运行已取消", ...(result.output ? { output: result.output } : {}), ...(precheckResult ? { precheck: precheckResult } : {}) };
+      return { status: "aborted", error: t("运行已取消"), ...(result.output ? { output: result.output } : {}), ...(precheckResult ? { precheck: precheckResult } : {}) };
     }
     if (result.timedOut) {
       return {
         status: "failed",
-        error: `运行超时（${Math.round(ctx.timeoutMs / 60_000)} 分钟）`,
+        error: t("运行超时（{value} 分钟）", { value: Math.round(ctx.timeoutMs / 60_000) }),
         ...(result.output ? { output: result.output } : {}),
         ...(precheckResult ? { precheck: precheckResult } : {}),
       };
@@ -323,7 +324,7 @@ export async function executeRun(ctx: RunnerContext): Promise<RunnerOutcome> {
       return { status: "completed", ...(result.output ? { output: result.output } : {}), ...(precheckResult ? { precheck: precheckResult } : {}) };
     }
     const reason =
-      result.exitCode === null ? `命令执行失败：${result.error ?? "未知错误"}` : `命令退出码 ${result.exitCode}`;
+      result.exitCode === null ? t("命令执行失败：{value}", { value: result.error ?? t("未知错误") }) : t("命令退出码 {exitCode}", { exitCode: result.exitCode });
     return {
       status: "failed",
       error: reason,
@@ -341,7 +342,7 @@ async function executePromptRun(
 ): Promise<RunnerOutcome> {
   const { automation, run } = ctx;
   const action = automation.action;
-  if (action.kind !== "prompt") return { status: "failed", error: "动作类型无效" };
+  if (action.kind !== "prompt") return { status: "failed", error: t("动作类型无效") };
   const withPrecheck = (outcome: RunnerOutcome): RunnerOutcome =>
     precheckResult ? { ...outcome, precheck: precheckResult } : outcome;
 
@@ -350,7 +351,7 @@ async function executePromptRun(
     if (!defaultModel) {
       return withPrecheck({
         status: "failed",
-        error: "未配置模型，请先在设置 → 模型与密钥中配置默认模型，或为自动化指定模型",
+        error: t("未配置模型，请先在设置 → 模型与密钥中配置默认模型，或为自动化指定模型"),
       });
     }
   }
@@ -466,13 +467,13 @@ async function executePromptRun(
   let statusStoreSessionId: string | undefined;
 
   try {
-    if (ctx.signal.aborted) return withPrecheck({ status: "aborted", error: "运行已取消" });
+    if (ctx.signal.aborted) return withPrecheck({ status: "aborted", error: t("运行已取消") });
     try {
       await kernel.start();
     } catch (err) {
-      return withPrecheck({ status: "failed", error: `内核启动失败：${errorMessage(err)}` });
+      return withPrecheck({ status: "failed", error: t("内核启动失败：{value}", { value: errorMessage(err) }) });
     }
-    if (ctx.signal.aborted) return withPrecheck({ status: "aborted", error: "运行已取消" });
+    if (ctx.signal.aborted) return withPrecheck({ status: "aborted", error: t("运行已取消") });
 
     if (action.sessionMode === "reuse") {
       sessionId = automation.sessionId ?? randomUUID();
@@ -490,13 +491,13 @@ async function executePromptRun(
       }
       ctx.onSessionId(sessionId);
       if (createdNew) {
-        await kernel.send({ type: "set_session_name", name: `自动化：${automation.name}` }, 30_000).catch(() => undefined);
+        await kernel.send({ type: "set_session_name", name: t("自动化：{name}", { name: automation.name }) }, 30_000).catch(() => undefined);
       }
     } else {
       sessionId = randomUUID();
       await kernel.send({ type: "new_session", sessionId }, 60_000);
       await kernel
-        .send({ type: "set_session_name", name: `自动化：${automation.name} · ${formatShortStamp(Date.now())}` }, 30_000)
+        .send({ type: "set_session_name", name: t("自动化：{name} · {value}", { name: automation.name, value: formatShortStamp(Date.now()) }) }, 30_000)
         .catch(() => undefined);
     }
     if (action.model) {
@@ -530,9 +531,9 @@ async function executePromptRun(
       const ack = await kernel.send<Record<string, unknown>>({ id: promptId, type: "prompt", message: action.prompt }, 60_000);
       agentInvoked = ack?.agentInvoked !== false;
     } catch (err) {
-      if (abortReason === "timeout") return withPrecheck({ status: "failed", error: "运行超时（30 分钟）" });
-      if (abortReason === "cancel") return withPrecheck({ status: "aborted", error: "运行已取消" });
-      return withPrecheck({ status: "failed", error: `提示词发送失败：${errorMessage(err)}` });
+      if (abortReason === "timeout") return withPrecheck({ status: "failed", error: t("运行超时（30 分钟）") });
+      if (abortReason === "cancel") return withPrecheck({ status: "aborted", error: t("运行已取消") });
+      return withPrecheck({ status: "failed", error: t("提示词发送失败：{value}", { value: errorMessage(err) }) });
     }
 
     if (!agentInvoked) {
@@ -581,7 +582,7 @@ async function executePromptRun(
       if (statusStoreSessionId) ctx.statusStore.set(statusStoreSessionId, "failed", "aborted");
       return withPrecheck({
         status: reason === "timeout" ? "failed" : "aborted",
-        error: reason === "timeout" ? "运行超时（30 分钟）" : "运行已取消",
+        error: reason === "timeout" ? t("运行超时（30 分钟）") : t("运行已取消"),
         ...(output ? { output } : {}),
         ...(collected.usage ? { usage: collected.usage } : {}),
         ...(sessionId ? { sessionId } : {}),
@@ -611,8 +612,8 @@ async function executePromptRun(
     if (!resultFrame) {
       const exit = afterWait.exitInfo;
       const reason = exit
-        ? `内核异常退出（${exit.code ?? "null"}${exit.signal ? `/${exit.signal}` : ""}）`
-        : "内核未返回运行结果";
+        ? t("内核异常退出（{value}{value2}）", { value: exit.code ?? "null", value2: exit.signal ? `/${exit.signal}` : "" })
+        : t("内核未返回运行结果");
       if (statusStoreSessionId) ctx.statusStore.set(statusStoreSessionId, "failed", reason);
       return withPrecheck({
         status: "failed",
@@ -623,7 +624,7 @@ async function executePromptRun(
     }
 
     if (resultFrame.status === "error") {
-      const reason = resultFrame.errorMessage ?? "模型返回错误";
+      const reason = resultFrame.errorMessage ?? t("模型返回错误");
       if (statusStoreSessionId) ctx.statusStore.set(statusStoreSessionId, "failed", reason);
       return withPrecheck({
         status: "failed",
@@ -637,7 +638,7 @@ async function executePromptRun(
       if (statusStoreSessionId) ctx.statusStore.set(statusStoreSessionId, "failed", "aborted");
       return withPrecheck({
         status: "aborted",
-        error: "运行已取消",
+        error: t("运行已取消"),
         ...(collected.output ? { output: collected.output } : {}),
         ...(collected.usage ? { usage: collected.usage } : {}),
         ...(sessionId ? { sessionId } : {}),
@@ -656,7 +657,7 @@ async function executePromptRun(
     }
     if (finalState.exitInfo && !finalState.settled && !resultFrame.sessionSettled) {
       const exit = finalState.exitInfo;
-      const reason = `内核异常退出（${exit.code ?? "null"}${exit.signal ? `/${exit.signal}` : ""}）`;
+      const reason = t("内核异常退出（{value}{value2}）", { value: exit.code ?? "null", value2: exit.signal ? `/${exit.signal}` : "" });
       if (statusStoreSessionId) ctx.statusStore.set(statusStoreSessionId, "failed", reason);
       return withPrecheck({
         status: "failed",
@@ -683,7 +684,7 @@ async function executePromptRun(
     const abortedBy = readState().abortReason;
     return withPrecheck({
       status: abortedBy === "timeout" ? "failed" : abortedBy === "cancel" ? "aborted" : "failed",
-      error: abortedBy === "timeout" ? "运行超时（30 分钟）" : abortedBy === "cancel" ? "运行已取消" : `运行失败：${reason}`,
+      error: abortedBy === "timeout" ? t("运行超时（30 分钟）") : abortedBy === "cancel" ? t("运行已取消") : t("运行失败：{reason}", { reason: reason }),
       ...(sessionId ? { sessionId } : {}),
       ...(sessionFile ? { sessionFile } : {}),
     });

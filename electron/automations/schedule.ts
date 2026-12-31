@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { t } from "../i18n";
 
 export type AutomationSchedule =
   | { kind: "once"; at: number }
@@ -131,16 +132,16 @@ export interface ParsedCron {
 
 function parseCronNumberList(field: string, min: number, max: number, label: string): Set<number> {
   const out = new Set<number>();
-  if (!field) throw new Error(`${label}字段为空`);
+  if (!field) throw new Error(t("{label}字段为空", { label: label }));
   for (const part of field.split(",")) {
-    if (!part) throw new Error(`${label}字段无效：${field}`);
+    if (!part) throw new Error(t("{label}字段无效：{field}", { label: label, field: field }));
     const [base, stepText, extra] = part.split("/");
-    if (extra !== undefined) throw new Error(`${label}字段步长无效：${part}`);
+    if (extra !== undefined) throw new Error(t("{label}字段步长无效：{part}", { label: label, part: part }));
     let step = 1;
     if (stepText !== undefined) {
-      if (!/^\d+$/.test(stepText)) throw new Error(`${label}字段步长无效：${part}`);
+      if (!/^\d+$/.test(stepText)) throw new Error(t("{label}字段步长无效：{part}", { label: label, part: part }));
       step = Number(stepText);
-      if (!Number.isInteger(step) || step <= 0) throw new Error(`${label}字段步长必须为正整数：${part}`);
+      if (!Number.isInteger(step) || step <= 0) throw new Error(t("{label}字段步长必须为正整数：{part}", { label: label, part: part }));
     }
     let start: number;
     let end: number;
@@ -150,17 +151,17 @@ function parseCronNumberList(field: string, min: number, max: number, label: str
     } else if (base.includes("-")) {
       const [a, b, rest] = base.split("-");
       if (rest !== undefined || !/^\d+$/.test(a) || !/^\d+$/.test(b)) {
-        throw new Error(`${label}字段范围无效：${part}`);
+        throw new Error(t("{label}字段范围无效：{part}", { label: label, part: part }));
       }
       start = Number(a);
       end = Number(b);
-      if (start > end) throw new Error(`${label}字段范围倒置：${part}`);
+      if (start > end) throw new Error(t("{label}字段范围倒置：{part}", { label: label, part: part }));
     } else {
-      if (!/^\d+$/.test(base)) throw new Error(`${label}字段无效：${part}`);
+      if (!/^\d+$/.test(base)) throw new Error(t("{label}字段无效：{part}", { label: label, part: part }));
       start = Number(base);
       end = stepText !== undefined ? max : start;
     }
-    if (start < min || end > max) throw new Error(`${label}字段越界：${part}`);
+    if (start < min || end > max) throw new Error(t("{label}字段越界：{part}", { label: label, part: part }));
     for (let value = start; value <= end; value += step) out.add(value);
   }
   return out;
@@ -172,18 +173,18 @@ export function normalizeCronExpression(expression: string): string {
 
 export function parseCron(expression: string): ParsedCron {
   const normalized = normalizeCronExpression(expression);
-  if (!normalized) throw new Error("cron 表达式不能为空");
+  if (!normalized) throw new Error(t("cron 表达式不能为空"));
   if (Buffer.byteLength(normalized, "utf8") > MAX_CRON_LENGTH) {
-    throw new Error(`cron 表达式不能超过 ${MAX_CRON_LENGTH} 字节`);
+    throw new Error(t("cron 表达式不能超过 {MAX_CRON_LENGTH} 字节", { MAX_CRON_LENGTH: MAX_CRON_LENGTH }));
   }
   const fields = normalized.split(" ");
-  if (fields.length !== 5) throw new Error(`cron 表达式需要 5 个字段（分 时 日 月 周），实际 ${fields.length} 个`);
+  if (fields.length !== 5) throw new Error(t("cron 表达式需要 5 个字段（分 时 日 月 周），实际 {length} 个", { length: fields.length }));
   const [minuteField, hourField, domField, monthField, dowField] = fields;
-  const minutes = parseCronNumberList(minuteField, 0, 59, "分钟");
-  const hours = parseCronNumberList(hourField, 0, 23, "小时");
-  const daysOfMonth = parseCronNumberList(domField, 1, 31, "日");
-  const months = parseCronNumberList(monthField, 1, 12, "月");
-  const dowRaw = parseCronNumberList(dowField, 0, 7, "星期");
+  const minutes = parseCronNumberList(minuteField, 0, 59, t("分钟"));
+  const hours = parseCronNumberList(hourField, 0, 23, t("小时"));
+  const daysOfMonth = parseCronNumberList(domField, 1, 31, t("日"));
+  const months = parseCronNumberList(monthField, 1, 12, t("月"));
+  const dowRaw = parseCronNumberList(dowField, 0, 7, t("星期"));
   const daysOfWeek = new Set<number>();
   for (const value of dowRaw) daysOfWeek.add(value === 7 ? 0 : value);
   return {
@@ -366,61 +367,61 @@ export interface ValidateDraftOptions {
 }
 
 export function normalizeAutomationDraft(raw: unknown, options: ValidateDraftOptions): NormalizedAutomationDraft {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("自动化配置无效");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error(t("自动化配置无效"));
   const draft = raw as Record<string, unknown>;
   const now = options.now;
 
   const name = typeof draft.name === "string" ? draft.name.trim() : "";
-  if (!name) throw new Error("名称不能为空");
-  if (name.length > MAX_NAME_LENGTH) throw new Error(`名称不能超过 ${MAX_NAME_LENGTH} 个字符`);
+  if (!name) throw new Error(t("名称不能为空"));
+  if (name.length > MAX_NAME_LENGTH) throw new Error(t("名称不能超过 {MAX_NAME_LENGTH} 个字符", { MAX_NAME_LENGTH: MAX_NAME_LENGTH }));
 
   const rawAction = draft.action;
-  if (!rawAction || typeof rawAction !== "object" || Array.isArray(rawAction)) throw new Error("动作配置无效");
+  if (!rawAction || typeof rawAction !== "object" || Array.isArray(rawAction)) throw new Error(t("动作配置无效"));
   const actionRec = rawAction as Record<string, unknown>;
   let action: AutomationAction;
   if (actionRec.kind === "prompt") {
     const prompt = typeof actionRec.prompt === "string" ? actionRec.prompt.trim() : "";
-    if (!prompt) throw new Error("提示词不能为空");
-    if (prompt.length > MAX_PROMPT_LENGTH) throw new Error(`提示词不能超过 ${MAX_PROMPT_LENGTH} 个字符`);
+    if (!prompt) throw new Error(t("提示词不能为空"));
+    if (prompt.length > MAX_PROMPT_LENGTH) throw new Error(t("提示词不能超过 {MAX_PROMPT_LENGTH} 个字符", { MAX_PROMPT_LENGTH: MAX_PROMPT_LENGTH }));
     const sessionMode = actionRec.sessionMode === "reuse" ? "reuse" : "new";
     const rawModel = typeof actionRec.model === "string" ? actionRec.model.trim() : "";
     let model: string | undefined;
     if (rawModel) {
-      if (!/^[^/\s]+\/[^/\s]+$/.test(rawModel)) throw new Error("模型格式应为 provider/model");
+      if (!/^[^/\s]+\/[^/\s]+$/.test(rawModel)) throw new Error(t("模型格式应为 provider/model"));
       model = rawModel;
     }
     action = { kind: "prompt", prompt, sessionMode, ...(model ? { model } : {}) };
   } else if (actionRec.kind === "shell") {
     const command = typeof actionRec.command === "string" ? actionRec.command.trim() : "";
-    if (!command) throw new Error("命令不能为空");
-    if (command.length > MAX_COMMAND_LENGTH) throw new Error(`命令不能超过 ${MAX_COMMAND_LENGTH} 个字符`);
+    if (!command) throw new Error(t("命令不能为空"));
+    if (command.length > MAX_COMMAND_LENGTH) throw new Error(t("命令不能超过 {MAX_COMMAND_LENGTH} 个字符", { MAX_COMMAND_LENGTH: MAX_COMMAND_LENGTH }));
     action = { kind: "shell", command };
   } else {
-    throw new Error("动作类型无效");
+    throw new Error(t("动作类型无效"));
   }
 
   const workspace = typeof draft.workspace === "string" ? draft.workspace.trim() : "";
-  if (!workspace) throw new Error("请选择工作区");
-  if (!path.isAbsolute(workspace)) throw new Error("工作区必须是绝对路径");
-  if (!options.workspaceExists(workspace)) throw new Error(`工作区不存在：${workspace}`);
+  if (!workspace) throw new Error(t("请选择工作区"));
+  if (!path.isAbsolute(workspace)) throw new Error(t("工作区必须是绝对路径"));
+  if (!options.workspaceExists(workspace)) throw new Error(t("工作区不存在：{workspace}", { workspace: workspace }));
 
   const rawSchedule = draft.schedule;
   if (!rawSchedule || typeof rawSchedule !== "object" || Array.isArray(rawSchedule)) {
-    throw new Error("调度配置无效");
+    throw new Error(t("调度配置无效"));
   }
   const scheduleRec = rawSchedule as Record<string, unknown>;
   let schedule: AutomationSchedule;
   if (scheduleRec.kind === "once") {
     const at = Number(scheduleRec.at);
-    if (!Number.isFinite(at) || at <= 0) throw new Error("单次执行时间无效");
+    if (!Number.isFinite(at) || at <= 0) throw new Error(t("单次执行时间无效"));
     const keepPast =
       options.existing?.schedule.kind === "once" && options.existing.schedule.at === at;
-    if (at <= now && !keepPast) throw new Error("单次执行时间必须晚于当前时间");
+    if (at <= now && !keepPast) throw new Error(t("单次执行时间必须晚于当前时间"));
     schedule = { kind: "once", at: Math.floor(at) };
   } else if (scheduleRec.kind === "interval") {
     const everyMinutes = Number(scheduleRec.everyMinutes);
     if (!Number.isInteger(everyMinutes) || everyMinutes < MIN_INTERVAL_MINUTES || everyMinutes > MAX_INTERVAL_MINUTES) {
-      throw new Error(`间隔必须在 ${MIN_INTERVAL_MINUTES} 到 ${MAX_INTERVAL_MINUTES} 分钟之间`);
+      throw new Error(t("间隔必须在 {MIN_INTERVAL_MINUTES} 到 {MAX_INTERVAL_MINUTES} 分钟之间", { MIN_INTERVAL_MINUTES: MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES: MAX_INTERVAL_MINUTES }));
     }
     const rawAnchor = Number(scheduleRec.anchorAt);
     const anchorAt =
@@ -432,19 +433,19 @@ export function normalizeAutomationDraft(raw: unknown, options: ValidateDraftOpt
     schedule = { kind: "interval", everyMinutes, anchorAt };
   } else if (scheduleRec.kind === "cron") {
     const expression = typeof scheduleRec.expression === "string" ? normalizeCronExpression(scheduleRec.expression) : "";
-    if (!expression) throw new Error("cron 表达式不能为空");
+    if (!expression) throw new Error(t("cron 表达式不能为空"));
     const parsed = parseCron(expression);
     schedule = { kind: "cron", expression: parsed.expression };
   } else {
-    throw new Error("调度类型无效");
+    throw new Error(t("调度类型无效"));
   }
 
   const rawTz = typeof draft.timezone === "string" ? draft.timezone.trim() : "";
   const timezone = rawTz || options.systemTz;
-  if (!isValidTimeZone(timezone)) throw new Error(`无效的时区：${timezone}`);
+  if (!isValidTimeZone(timezone)) throw new Error(t("无效的时区：{timezone}", { timezone: timezone }));
   if (schedule.kind === "cron") {
     const next = nextOccurrenceAfter(schedule, now, timezone);
-    if (next === null) throw new Error("该 cron 表达式永不触发");
+    if (next === null) throw new Error(t("该 cron 表达式永不触发"));
   }
 
   let precheck: AutomationPrecheck | undefined;
@@ -453,10 +454,10 @@ export function normalizeAutomationDraft(raw: unknown, options: ValidateDraftOpt
     const rec = rawPrecheck as Record<string, unknown>;
     const command = typeof rec.command === "string" ? rec.command.trim() : "";
     if (command) {
-      if (command.length > 1000) throw new Error("预检命令不能超过 1000 个字符");
+      if (command.length > 1000) throw new Error(t("预检命令不能超过 1000 个字符"));
       const timeoutRaw = rec.timeoutSeconds === undefined || rec.timeoutSeconds === null ? DEFAULT_PRECHECK_TIMEOUT_SECONDS : Number(rec.timeoutSeconds);
       if (!Number.isInteger(timeoutRaw) || timeoutRaw < 1 || timeoutRaw > 600) {
-        throw new Error("预检超时必须在 1 到 600 秒之间");
+        throw new Error(t("预检超时必须在 1 到 600 秒之间"));
       }
       precheck = { command, timeoutSeconds: timeoutRaw };
     }
@@ -464,7 +465,7 @@ export function normalizeAutomationDraft(raw: unknown, options: ValidateDraftOpt
 
   const missedRaw = draft.missedGraceMinutes === undefined || draft.missedGraceMinutes === null ? DEFAULT_MISSED_GRACE_MINUTES : Number(draft.missedGraceMinutes);
   if (!Number.isInteger(missedRaw) || missedRaw < 0 || missedRaw > MAX_MISSED_GRACE_MINUTES) {
-    throw new Error(`错过宽限必须在 0 到 ${MAX_MISSED_GRACE_MINUTES} 分钟之间`);
+    throw new Error(t("错过宽限必须在 0 到 {MAX_MISSED_GRACE_MINUTES} 分钟之间", { MAX_MISSED_GRACE_MINUTES: MAX_MISSED_GRACE_MINUTES }));
   }
 
   let expiresAt: number | undefined;
@@ -475,7 +476,7 @@ export function normalizeAutomationDraft(raw: unknown, options: ValidateDraftOpt
       options.existing?.expiresAt !== undefined &&
       Math.floor(parsedExpires) === options.existing.expiresAt;
     if (!Number.isFinite(parsedExpires) || (parsedExpires <= now && !keepExistingPast)) {
-      throw new Error("有效期结束时间必须晚于当前时间");
+      throw new Error(t("有效期结束时间必须晚于当前时间"));
     }
     expiresAt = Math.floor(parsedExpires);
   }

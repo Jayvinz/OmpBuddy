@@ -17,6 +17,7 @@ import {
 import { api, unwrap } from "../bridge";
 import { MAGIC_KEYWORDS } from "../lib/magicKeywords";
 import type { CapabilitySnapshot, InputAttachment, SlashCommand, Toast } from "../types";
+import { t } from "../lib/i18n";
 
 interface PlusMenuProps {
   commands: SlashCommand[];
@@ -132,7 +133,7 @@ export function PlusMenu({
         }
       }
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "添加文件失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("添加文件失败"));
     }
   }, [close, onAddAttachment, onToast]);
 
@@ -147,12 +148,12 @@ export function PlusMenu({
       if (result.status === "captured") {
         onAddAttachment({ kind: "image", name: result.name, mimeType: result.mimeType, data: result.data });
         onFocusInput?.();
-        onToast("success", "截图已添加到输入框");
+        onToast("success", t("截图已添加到输入框"));
       } else if (result.status === "failed") {
-        onToast("error", result.message || "截图失败，请重试", "截图失败");
+        onToast("error", result.message || t("截图失败，请重试"), t("截图失败"));
       }
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "截图失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("截图失败"));
     } finally {
       capturingRef.current = false;
       setCapturing(false);
@@ -164,7 +165,7 @@ export function PlusMenu({
       <button
         type="button"
         className={`${buttonClassName} ${open ? "is-active" : ""}`}
-        title="可添加文件、专家、技能、连接器"
+        title={t("可添加文件、专家、技能、连接器")}
         onClick={() => {
           if (open) close();
           else {
@@ -186,14 +187,14 @@ export function PlusMenu({
               onMouseEnter={() => setSub("files")}
             >
               <Paperclip size={16} />
-              <span className="nt-menu-row-label">添加文件</span>
+              <span className="nt-menu-row-label">{t("添加文件")}</span>
               <ChevronRight size={14} className="nt-menu-arrow" />
             </button>
             {sub === "files" && (
               <div className="nt-submenu nt-submenu-files">
                 <button type="button" className="nt-menu-row" onClick={() => void pickFiles()}>
                   <Upload size={15} />
-                  <span className="nt-menu-row-label">本地文件</span>
+                  <span className="nt-menu-row-label">{t("本地文件")}</span>
                 </button>
                 <div className="nt-menu-divider" />
                 <button
@@ -203,7 +204,7 @@ export function PlusMenu({
                   onMouseEnter={() => setSub("skills")}
                 >
                   <Sparkles size={15} />
-                  <span className="nt-menu-row-label">技能</span>
+                  <span className="nt-menu-row-label">{t("技能")}</span>
                   <ChevronRight size={14} className="nt-menu-arrow" />
                 </button>
                 <button
@@ -213,7 +214,7 @@ export function PlusMenu({
                   onMouseEnter={() => setSub("connectors")}
                 >
                   <Link2 size={15} />
-                  <span className="nt-menu-row-label">连接器</span>
+                  <span className="nt-menu-row-label">{t("连接器")}</span>
                   <ChevronRight size={14} className="nt-menu-arrow" />
                 </button>
               </div>
@@ -228,7 +229,7 @@ export function PlusMenu({
             onClick={() => void captureScreen()}
           >
             <Scissors size={16} />
-            <span className="nt-menu-row-label">{capturing ? "截图中…" : "截图提问"}</span>
+            <span className="nt-menu-row-label">{capturing ? t("截图中…") : t("截图提问")}</span>
           </button>
 
           <div className="nt-menu-divider" />
@@ -241,20 +242,20 @@ export function PlusMenu({
               onMouseEnter={() => setSub("mode")}
             >
               <LayoutGrid size={16} />
-              <span className="nt-menu-row-label">模式</span>
+              <span className="nt-menu-row-label">{t("模式")}</span>
               <ChevronRight size={14} className="nt-menu-arrow" />
             </button>
             {sub === "mode" && (
               <div className="nt-submenu nt-submenu-mode">
                 <div className="nt-mode-desc">
                   {askMode
-                    ? "当前为问答模式，适合问问题，找思路，无法做执行。"
-                    : "当前为默认模式，可高效执行并完成任务。"}
+                    ? t("当前为问答模式，适合问问题，找思路，无法做执行。")
+                    : t("当前为默认模式，可高效执行并完成任务。")}
                 </div>
                 <div className="nt-menu-divider" />
                 <div className="nt-mode-row">
                   <span className="nt-mode-label">
-                    仅问答 <em>Ask</em>
+                    {t("仅问答")}<em>Ask</em>
                   </span>
                   <button
                     type="button"
@@ -278,7 +279,7 @@ export function PlusMenu({
               onMouseEnter={() => setSub("magic")}
             >
               <Wand2 size={16} />
-              <span className="nt-menu-row-label">魔法词</span>
+              <span className="nt-menu-row-label">{t("魔法词")}</span>
               <ChevronRight size={14} className="nt-menu-arrow" />
             </button>
             {sub === "magic" && (
@@ -312,7 +313,7 @@ export function PlusMenu({
               onMouseEnter={() => setSub("experts")}
             >
               <Bot size={16} />
-              <span className="nt-menu-row-label">专家</span>
+              <span className="nt-menu-row-label">{t("专家")}</span>
               <ChevronRight size={14} className="nt-menu-arrow" />
             </button>
             {sub === "experts" && (
@@ -322,7 +323,7 @@ export function PlusMenu({
                   <input
                     autoFocus
                     value={expertQuery}
-                    placeholder="搜索专家"
+                    placeholder={t("搜索专家")}
                     onChange={(e) => setExpertQuery(e.target.value)}
                   />
                 </div>
@@ -334,7 +335,7 @@ export function PlusMenu({
                       className="nt-sub-row"
                       title={agent.description || agent.name}
                       onClick={() => {
-                        onInsertText(`请使用 task 工具调用「${agent.name}」子代理完成以下任务：\n`);
+                        onInsertText(t("请使用 task 工具调用「{name}」子代理完成以下任务：\n", { name: agent.name }));
                         close();
                       }}
                     >
@@ -350,7 +351,7 @@ export function PlusMenu({
                     </button>
                   ))}
                   {filteredAgents.length === 0 && (
-                    <div className="nt-sub-empty">{expertQuery ? "未找到专家" : "暂无自定义专家"}</div>
+                    <div className="nt-sub-empty">{expertQuery ? t("未找到专家") : t("暂无自定义专家")}</div>
                   )}
                 </div>
                 <div className="nt-sub-foot">
@@ -363,7 +364,7 @@ export function PlusMenu({
                     }}
                   >
                     <Settings size={15} />
-                    <span className="nt-menu-row-label">管理专家</span>
+                    <span className="nt-menu-row-label">{t("管理专家")}</span>
                   </button>
                 </div>
               </div>
@@ -378,7 +379,7 @@ export function PlusMenu({
               onMouseEnter={() => setSub("skills")}
             >
               <Sparkles size={16} />
-              <span className="nt-menu-row-label">技能</span>
+              <span className="nt-menu-row-label">{t("技能")}</span>
               <ChevronRight size={14} className="nt-menu-arrow" />
             </button>
             {sub === "skills" && (
@@ -388,7 +389,7 @@ export function PlusMenu({
                   <input
                     autoFocus
                     value={skillQuery}
-                    placeholder="搜索技能"
+                    placeholder={t("搜索技能")}
                     onChange={(e) => setSkillQuery(e.target.value)}
                   />
                 </div>
@@ -408,12 +409,12 @@ export function PlusMenu({
                       </span>
                       <span className="nt-skill-text">
                         <span className="nt-sub-name">{cmd.name.replace(/^skill:/, "")}</span>
-                        <span className="nt-sub-desc">{cmd.description || "斜杠指令"}</span>
+                        <span className="nt-sub-desc">{cmd.description || t("斜杠指令")}</span>
                       </span>
                     </button>
                   ))}
                   {skillCommands.length === 0 && (
-                    <div className="nt-sub-empty">{skillQuery ? "未找到技能" : "暂无可用技能"}</div>
+                    <div className="nt-sub-empty">{skillQuery ? t("未找到技能") : t("暂无可用技能")}</div>
                   )}
                 </div>
                 <div className="nt-sub-foot">
@@ -426,7 +427,7 @@ export function PlusMenu({
                     }}
                   >
                     <Settings size={15} />
-                    <span className="nt-menu-row-label">管理技能</span>
+                    <span className="nt-menu-row-label">{t("管理技能")}</span>
                   </button>
                 </div>
               </div>
@@ -441,7 +442,7 @@ export function PlusMenu({
               onMouseEnter={() => setSub("connectors")}
             >
               <Link2 size={16} />
-              <span className="nt-menu-row-label">连接器</span>
+              <span className="nt-menu-row-label">{t("连接器")}</span>
               <ChevronRight size={14} className="nt-menu-arrow" />
             </button>
             {sub === "connectors" && (
@@ -451,7 +452,7 @@ export function PlusMenu({
                   <input
                     autoFocus
                     value={connectorQuery}
-                    placeholder="搜索连接器"
+                    placeholder={t("搜索连接器")}
                     onChange={(e) => setConnectorQuery(e.target.value)}
                   />
                 </div>
@@ -464,7 +465,7 @@ export function PlusMenu({
                       <span className="nt-skill-text">
                         <span className="nt-sub-name">
                           {server.name}
-                          {!server.enabled && <span className="nt-sub-tag">未启用</span>}
+                          {!server.enabled && <span className="nt-sub-tag">{t("未启用")}</span>}
                         </span>
                         <span className="nt-sub-desc">
                           {server.description || server.url || [server.command, ...(server.args ?? [])].filter(Boolean).join(" ")}
@@ -473,7 +474,7 @@ export function PlusMenu({
                     </div>
                   ))}
                   {filteredConnectors.length === 0 && (
-                    <div className="nt-sub-empty">{connectorQuery ? "未找到连接器" : "暂无已配置连接器"}</div>
+                    <div className="nt-sub-empty">{connectorQuery ? t("未找到连接器") : t("暂无已配置连接器")}</div>
                   )}
                 </div>
                 <div className="nt-sub-foot">
@@ -486,7 +487,7 @@ export function PlusMenu({
                     }}
                   >
                     <Settings size={15} />
-                    <span className="nt-menu-row-label">管理连接器</span>
+                    <span className="nt-menu-row-label">{t("管理连接器")}</span>
                   </button>
                 </div>
               </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import type { GitBranchInfo, GitDirtyAction, GitDirtyFile } from "../types";
+import { t } from "../lib/i18n";
 
 interface BranchSwitchDialogProps {
   currentBranch: string;
@@ -15,19 +16,19 @@ interface BranchSwitchDialogProps {
 type DirtyPolicy = "commit" | "stash" | "discard";
 
 function statusLabel(file: GitDirtyFile): string {
-  if (file.untracked) return "未跟踪";
+  if (file.untracked) return t("未跟踪");
   switch (file.status) {
     case "M":
-      return "修改";
+      return t("修改");
     case "A":
-      return "新增";
+      return t("新增");
     case "D":
-      return "删除";
+      return t("删除");
     case "R":
     case "RM":
-      return "重命名";
+      return t("重命名");
     default:
-      return file.status || "变更";
+      return file.status || t("变更");
   }
 }
 
@@ -89,15 +90,14 @@ export function BranchSwitchDialog({
     >
       <div className="branch-switch-card" role="dialog" aria-modal="true">
         <div className="branch-switch-head">
-          <div className="branch-switch-title">切换分支</div>
+          <div className="branch-switch-title">{t("切换分支")}</div>
           <button type="button" className="icon-plain" disabled={busy} onClick={onCancel}>
             <X size={17} />
           </button>
         </div>
         <div className="branch-switch-lead">
-          当前「{currentBranch}」空间内容归属 {currentBranch} 分支，且存在未提交的变更，请选择处理方式，完成后将自动切换至{" "}
-          <strong>{targetLabel}</strong> 分支并创建任务。
-        </div>
+          {t("当前「")}{currentBranch}{t("」空间内容归属")}{" "}{currentBranch} {" "}{t("分支，且存在未提交的变更，请选择处理方式，完成后将自动切换至")}{" "}
+          <strong>{targetLabel}</strong> {t("分支并创建任务。")}</div>
 
         <div className="branch-policy-list">
           <label className={`branch-policy${policy === "commit" ? " is-selected" : ""}`}>
@@ -113,10 +113,9 @@ export function BranchSwitchDialog({
             />
             <span className="branch-policy-body">
               <span className="branch-policy-title">
-                提交至 {currentBranch} 分支
-                <em className="branch-policy-badge">推荐</em>
+                {t("提交至")}{currentBranch} {t("分支")}<em className="branch-policy-badge">{t("推荐")}</em>
               </span>
-              <span className="branch-policy-desc">将勾选的变更提交到当前分支，然后切换到目标分支。</span>
+              <span className="branch-policy-desc">{t("将勾选的变更提交到当前分支，然后切换到目标分支。")}</span>
             </span>
           </label>
 
@@ -147,11 +146,11 @@ export function BranchSwitchDialog({
                 value={message}
                 disabled={busy}
                 maxLength={200}
-                placeholder="输入提交信息"
+                placeholder={t("输入提交信息")}
                 onChange={(event) => setMessage(event.target.value)}
               />
               {files.length > checkedFiles.length && (
-                <div className="branch-commit-hint">仍有未勾选的变更，需全部处理后才能完成分支切换。</div>
+                <div className="branch-commit-hint">{t("仍有未勾选的变更，需全部处理后才能完成分支切换。")}</div>
               )}
             </div>
           )}
@@ -168,8 +167,8 @@ export function BranchSwitchDialog({
               }}
             />
             <span className="branch-policy-body">
-              <span className="branch-policy-title">暂存，包含未跟踪文件</span>
-              <span className="branch-policy-desc">自动暂存当前全部改动（含未跟踪文件），稍后可通过 git stash 恢复。</span>
+              <span className="branch-policy-title">{t("暂存，包含未跟踪文件")}</span>
+              <span className="branch-policy-desc">{t("自动暂存当前全部改动（含未跟踪文件），稍后可通过 git stash 恢复。")}</span>
             </span>
           </label>
 
@@ -185,23 +184,22 @@ export function BranchSwitchDialog({
               }}
             />
             <span className="branch-policy-body">
-              <span className="branch-policy-title">丢弃，此操作无法撤销</span>
-              <span className="branch-policy-desc">放弃所有未提交的改动后切换分支。</span>
+              <span className="branch-policy-title">{t("丢弃，此操作无法撤销")}</span>
+              <span className="branch-policy-desc">{t("放弃所有未提交的改动后切换分支。")}</span>
             </span>
           </label>
 
           {policy === "discard" && discardConfirm && (
             <div className="branch-discard-confirm" role="alert">
               <AlertCircle size={15} />
-              <span>未提交的改动将永久丢失且无法恢复，请再次确认。</span>
+              <span>{t("未提交的改动将永久丢失且无法恢复，请再次确认。")}</span>
             </div>
           )}
         </div>
 
         <div className="branch-switch-actions">
           <button type="button" className="ghost-btn" disabled={busy} onClick={onCancel}>
-            取消
-          </button>
+            {t("取消")}</button>
           <button
             type="button"
             className={policy === "discard" ? "danger-btn" : "primary-btn primary-dark"}
@@ -209,12 +207,12 @@ export function BranchSwitchDialog({
             onClick={confirm}
           >
             {busy
-              ? "处理中…"
+              ? t("处理中…")
               : policy === "discard"
                 ? discardConfirm
-                  ? "确认丢弃并切换"
-                  : "丢弃变更"
-                : "确认"}
+                  ? t("确认丢弃并切换")
+                  : t("丢弃变更")
+                : t("确认")}
           </button>
         </div>
       </div>

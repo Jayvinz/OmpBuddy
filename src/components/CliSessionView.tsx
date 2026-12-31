@@ -42,6 +42,7 @@ import type { SessionMeta, SessionMode, Toast } from "../types";
 import { ModeToggle } from "./ModeToggle";
 import { CliTerminalContextMenu } from "./CliTerminalContextMenu";
 import { CliTerminalSearch } from "./CliTerminalSearch";
+import { t } from "../lib/i18n";
 
 export interface CliRuntimeState {
   id: string;
@@ -128,13 +129,13 @@ function CliTerminal({
     try {
       const result = await api.readClipboard();
       if (!result.ok) {
-        onToastRef.current("error", "读取剪贴板失败", "CLI");
+        onToastRef.current("error", t("读取剪贴板失败"), "CLI");
         return;
       }
       const text = result.data;
       if (!text || exitedRef.current) return;
       if (utf8ByteLength(text) > CLI_TERMINAL_PASTE_MAX_BYTES) {
-        onToastRef.current("warning", "粘贴内容过大（上限 16 MB）", "CLI");
+        onToastRef.current("warning", t("粘贴内容过大（上限 16 MB）"), "CLI");
         return;
       }
       sendCustomRef.current(() => {
@@ -142,7 +143,7 @@ function CliTerminal({
         if (term && !exitedRef.current) term.paste(text);
       });
     } catch {
-      onToastRef.current("error", "读取剪贴板失败", "CLI");
+      onToastRef.current("error", t("读取剪贴板失败"), "CLI");
     }
   }, []);
 
@@ -191,9 +192,9 @@ function CliTerminal({
       void api
         .openExternal(uri)
         .then((result) => {
-          if (!result.ok) onToastRef.current("error", "打开链接失败", "CLI");
+          if (!result.ok) onToastRef.current("error", t("打开链接失败"), "CLI");
         })
-        .catch(() => onToastRef.current("error", "打开链接失败", "CLI"));
+        .catch(() => onToastRef.current("error", t("打开链接失败"), "CLI"));
     };
     const showLinkTip = (event: MouseEvent, text: string) => {
       linkTipVisibleRef.current = true;
@@ -326,7 +327,7 @@ function CliTerminal({
         for (const chunk of chunks) {
           if (disposed) return;
           if (Date.now() > deadline) {
-            onToastRef.current("error", "粘贴超时", "CLI");
+            onToastRef.current("error", t("粘贴超时"), "CLI");
             return;
           }
           await api.cliWrite(runtimeId, chunk).catch(() => undefined);
@@ -654,7 +655,7 @@ function CliTerminal({
       {!ready && (
         <div className="cli-starting-overlay" role="status" aria-live="polite">
           <Loader2 size={18} className="spin" />
-          <span>正在启动 CLI 终端…</span>
+          <span>{t("正在启动 CLI 终端…")}</span>
         </div>
       )}
       {linkTip && (
@@ -706,10 +707,10 @@ function CliTerminal({
 
 function exitTitle(exitCode: number | null, signal?: number): string {
   if (exitCode === null) {
-    return signal !== undefined ? `CLI 会话已终止（信号 ${signal}）` : "CLI 会话已终止";
+    return signal !== undefined ? t("CLI 会话已终止（信号 {signal}）", { signal: signal }) : t("CLI 会话已终止");
   }
-  if (exitCode === 0) return "CLI 会话已结束";
-  return `CLI 会话已结束（退出码 ${exitCode}）`;
+  if (exitCode === 0) return t("CLI 会话已结束");
+  return t("CLI 会话已结束（退出码 {exitCode}）", { exitCode: exitCode });
 }
 
 export function CliSessionView({
@@ -731,12 +732,12 @@ export function CliSessionView({
         <header className="chat-header">
           <div className="chat-title-wrap">
             <div className="chat-title" title={title}>
-              {title || "CLI 会话"}
+              {title || t("CLI 会话")}
             </div>
             {sessionMeta.worktree && (
               <span
                 className="chat-branch-badge"
-                title={`Worktree 分支：${sessionMeta.worktree.branch}（基于 ${sessionMeta.worktree.baseBranch}）`}
+                title={t("Worktree 分支：{branch}（基于 {baseBranch}）", { branch: sessionMeta.worktree.branch, baseBranch: sessionMeta.worktree.baseBranch })}
               >
                 <GitFork size={13} />
                 <span>{sessionMeta.worktree.branch.replace(/^workbuddy\//, "")}</span>
@@ -748,7 +749,7 @@ export function CliSessionView({
             <button
               type="button"
               className={`header-icon-btn ${rightPanelOpen ? "is-active" : ""}`}
-              title="右侧面板"
+              title={t("右侧面板")}
               onClick={onToggleRightPanel}
             >
               <PanelRightOpen size={17} />
@@ -770,29 +771,26 @@ export function CliSessionView({
           ) : starting ? (
             <div className="cli-state">
               <Loader2 size={18} className="spin" />
-              <span>正在启动 CLI 会话…</span>
+              <span>{t("正在启动 CLI 会话…")}</span>
             </div>
           ) : startError ? (
             <div className="cli-state">
               <AlertCircle size={22} />
-              <div className="cli-state-title">CLI 会话启动失败</div>
+              <div className="cli-state-title">{t("CLI 会话启动失败")}</div>
               <div className="cli-state-detail">{startError}</div>
               <div className="cli-state-actions">
                 <button type="button" className="ghost-btn" onClick={() => onToggleMode("chat")}>
-                  切回对话模式
-                </button>
+                  {t("切回对话模式")}</button>
                 <button type="button" className="primary-btn" onClick={onRetry}>
-                  <RotateCw size={14} /> 重试
-                </button>
+                  <RotateCw size={14} /> {t("重试")}</button>
               </div>
             </div>
           ) : (
             <div className="cli-state">
-              <span>CLI 会话尚未启动</span>
+              <span>{t("CLI 会话尚未启动")}</span>
               <div className="cli-state-actions">
                 <button type="button" className="primary-btn" onClick={onRetry}>
-                  启动 CLI 会话
-                </button>
+                  {t("启动 CLI 会话")}</button>
               </div>
             </div>
           )}
@@ -802,19 +800,17 @@ export function CliSessionView({
                 <div className="cli-state-title">{exitTitle(runtime.exitCode, runtime.signal)}</div>
                 <div className="cli-state-actions">
                   <button type="button" className="ghost-btn" onClick={() => onToggleMode("chat")}>
-                    切回对话模式
-                  </button>
+                    {t("切回对话模式")}</button>
                   <button
                     type="button"
                     className="primary-btn"
                     disabled={modeBusy}
                     onClick={() => {
                       onRetry();
-                      onToast("info", "正在重新启动 CLI 会话");
+                      onToast("info", t("正在重新启动 CLI 会话"));
                     }}
                   >
-                    <RotateCw size={14} /> 重新启动 CLI
-                  </button>
+                    <RotateCw size={14} /> {t("重新启动 CLI")}</button>
                 </div>
               </div>
             </div>

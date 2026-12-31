@@ -4,6 +4,20 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
+function loadI18nStub() {
+  return {
+    t: (key, params) => {
+      if (!params) return key;
+      return key.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) =>
+        params[name] === undefined ? match : String(params[name]),
+      );
+    },
+    getLanguage: () => "zh-CN",
+    setLanguage: () => {},
+  };
+}
+
+
 function loadTs(relativePath, deps = {}) {
   const source = fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -11,6 +25,8 @@ function loadTs(relativePath, deps = {}) {
   });
   const module = { exports: {} };
   new Function("exports", "module", "require", outputText)(module.exports, module, (id) => {
+    if (id === "./i18n" || id === "../lib/i18n") return loadI18nStub();
+    if (id === "./locale") return { formatDateTime: (value, _lang, options) => new Date(value).toLocaleTimeString("zh-CN", options), formatNumber: (n) => String(n) };
     if (id in deps) return deps[id];
     throw new Error(`${relativePath} should not require runtime module ${id}`);
   });

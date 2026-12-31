@@ -29,6 +29,8 @@ import { AutomationsView } from "./components/AutomationsView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
+import { getLanguage, setLanguage, t } from "./lib/i18n";
+import { resolveLanguage } from "./lib/locale";
 import { buildContextUsageDetails } from "./lib/contextUsage";
 import {
   continuationModesWithRpc,
@@ -117,7 +119,7 @@ const SIDEBAR_MIN_WIDTH = 168;
 const SIDEBAR_MAX_WIDTH = 252;
 const SIDEBAR_COLLAPSE_THRESHOLD = 120;
 const SIDEBAR_EXPAND_THRESHOLD = 150;
-const CLI_START_CANCELED = "CLI 启动已取消";
+const CLI_START_CANCELED = t("CLI 启动已取消");
 
 type NewTaskWorkspaceResult =
   | {
@@ -528,12 +530,12 @@ export default function App() {
         if (seen.has(item.runId)) continue;
         seen.add(item.runId);
         if (viewRef.current !== "automations") {
-          pushToast("info", "有自动化任务等待确认", "自动化");
+          pushToast("info", t("有自动化任务等待确认"), t("自动化"));
         }
       }
       return snapshot;
     } catch (err) {
-      pushToast("error", err instanceof Error ? err.message : String(err), "自动化");
+      pushToast("error", err instanceof Error ? err.message : String(err), t("自动化"));
       return null;
     } finally {
       setAutomationsLoading(false);
@@ -580,7 +582,7 @@ export default function App() {
     async (command: string): Promise<string> => {
       const ws = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!ws || kernelStatusRef.current !== "ready") {
-        throw new Error("请先打开一个会话后再操作 Autoresearch");
+        throw new Error(t("请先打开一个会话后再操作 Autoresearch"));
       }
       const capture: string[] = [];
       commandCaptureRef.current = capture;
@@ -624,7 +626,7 @@ export default function App() {
     async (command: string): Promise<string> => {
       const ws = currentRef.current.workspace || activeWorkspaceRef.current;
       if (!ws || kernelStatusRef.current !== "ready") {
-        throw new Error("请先打开一个会话后再操作记忆");
+        throw new Error(t("请先打开一个会话后再操作记忆"));
       }
       const capture: string[] = [];
       commandCaptureRef.current = capture;
@@ -781,7 +783,7 @@ export default function App() {
           data = { messages: history };
         } else {
           const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-          if (!ws) throw new Error("当前没有可用的工作区");
+          if (!ws) throw new Error(t("当前没有可用的工作区"));
           data = await cmd(ws, { type: "get_subagent_messages", subagentId: id });
         }
         if (epoch !== subagentEpochRef.current) return;
@@ -891,7 +893,7 @@ export default function App() {
       setKernelStatus("error");
       kernelStatusRef.current = "error";
       setKernelError(msg);
-      pushToast("error", msg, "执行内核启动失败");
+      pushToast("error", msg, t("执行内核启动失败"));
       return false;
     }
   }, [cmd, pushToast]);
@@ -1119,11 +1121,11 @@ export default function App() {
             },
           };
         } catch (err) {
-          return { ok: false, kind: "error", title: "无法创建任务文件夹", message: errorText(err) };
+          return { ok: false, kind: "error", title: t("无法创建任务文件夹"), message: errorText(err) };
         }
       }
       if (!gitOptions.baseBranch) {
-        return { ok: false, kind: "warning", message: "请选择 Worktree 的基础分支" };
+        return { ok: false, kind: "warning", message: t("请选择 Worktree 的基础分支") };
       }
       let created: WorktreeCreateResult | undefined;
       try {
@@ -1152,7 +1154,7 @@ export default function App() {
           },
         };
       } catch (err) {
-        return { ok: false, kind: "error", title: "无法创建 Worktree", message: errorText(err) };
+        return { ok: false, kind: "error", title: t("无法创建 Worktree"), message: errorText(err) };
       }
     },
     [markDisposing],
@@ -1320,7 +1322,7 @@ export default function App() {
       if (errorText(err) === CLI_START_CANCELED) return;
       const msg = errorText(err);
       setCliError(msg);
-      pushToast("error", msg, "重启 CLI 会话失败");
+      pushToast("error", msg, t("重启 CLI 会话失败"));
     }
   }, [pushToast, startCliSession]);
 
@@ -1336,7 +1338,7 @@ export default function App() {
         }
       }
       if (!switched) {
-        if (!cur.id) throw new Error("缺少当前会话标识");
+        if (!cur.id) throw new Error(t("缺少当前会话标识"));
         await cmd(ws, { type: "new_session", sessionId: cur.id });
       }
       if (seq !== switchSeqRef.current) return false;
@@ -1371,7 +1373,7 @@ export default function App() {
       scheduleSessionsRefresh();
     } catch (err) {
       if (seq === switchSeqRef.current && errorText(err) !== CLI_START_CANCELED) {
-        pushToast("error", errorText(err), "切换对话模式失败");
+        pushToast("error", errorText(err), t("切换对话模式失败"));
       }
     } finally {
       if (seq === switchSeqRef.current) setLoadingSession(false);
@@ -1392,7 +1394,7 @@ export default function App() {
     const cur = currentRef.current;
     const ws = cur.workspace || activeWorkspaceRef.current;
     if (!ws || !cur.id) {
-      pushToast("warning", "请先启动或打开一个会话，再切换到 CLI 模式");
+      pushToast("warning", t("请先启动或打开一个会话，再切换到 CLI 模式"));
       return;
     }
     modeBusyRef.current = true;
@@ -1435,7 +1437,7 @@ export default function App() {
         if (seq === switchSeqRef.current && errorText(err) !== CLI_START_CANCELED) {
           const msg = errorText(err);
           setCliError(msg);
-          pushToast("error", msg, "启动 CLI 会话失败");
+          pushToast("error", msg, t("启动 CLI 会话失败"));
         }
         return;
       }
@@ -1625,7 +1627,7 @@ export default function App() {
           if (seq === switchSeqRef.current && errorText(err) !== CLI_START_CANCELED) {
             const msg = errorText(err);
             setCliError(msg);
-            pushToast("error", msg, "打开 CLI 会话失败");
+            pushToast("error", msg, t("打开 CLI 会话失败"));
           }
         }
         return;
@@ -1641,7 +1643,7 @@ export default function App() {
         void loadSessionSubagents(info.file, seq);
         void seedSubagentsFromKernel(info.cwd, seq);
       } catch (err) {
-        if (seq === switchSeqRef.current) pushToast("error", errorText(err), "打开会话失败");
+        if (seq === switchSeqRef.current) pushToast("error", errorText(err), t("打开会话失败"));
       } finally {
         if (seq === switchSeqRef.current) setLoadingSession(false);
       }
@@ -1837,7 +1839,7 @@ export default function App() {
         const text = typeof frame.text === "string" ? frame.text : "";
         if (!text) return;
         if (commandCaptureRef.current) commandCaptureRef.current.push(text);
-        else pushToast("info", text, "命令");
+        else pushToast("info", text, t("命令"));
         return;
       }
       if (type === "subagent_lifecycle") {
@@ -1929,7 +1931,7 @@ export default function App() {
         case "prompt_result": {
           const status = typeof frame.status === "string" ? frame.status : "";
           const err = isRecord(frame.error) && typeof frame.error.message === "string" ? frame.error.message : "";
-          if (status === "error" && err) pushToast("error", err, "请求失败");
+          if (status === "error" && err) pushToast("error", err, t("请求失败"));
           finishTurn();
           scheduleSessionsRefresh();
           setFsRevision((value) => value + 1);
@@ -1951,7 +1953,7 @@ export default function App() {
         case "auto_retry_start": {
           const attempt = typeof frame.attempt === "number" ? frame.attempt : 0;
           const maxAttempts = typeof frame.maxAttempts === "number" ? frame.maxAttempts : 0;
-          pushToast("warning", `模型请求失败，正在重试（${attempt}/${maxAttempts}）…`, "自动重试");
+          pushToast("warning", t("模型请求失败，正在重试（{attempt}/{maxAttempts}）…", { attempt: attempt, maxAttempts: maxAttempts }), t("自动重试"));
           break;
         }
         case "queue_update": {
@@ -1965,28 +1967,28 @@ export default function App() {
           break;
         }
         case "auto_compaction_start":
-          pushToast("info", "上下文接近上限，正在自动压缩…", "上下文压缩");
+          pushToast("info", t("上下文接近上限，正在自动压缩…"), t("上下文压缩"));
           break;
         case "auto_compaction_end":
           void refreshState(ws, switchSeqRef.current).catch(() => undefined);
           break;
         case "manual_compaction_start":
-          pushToast("info", "正在压缩上下文…", "上下文压缩");
+          pushToast("info", t("正在压缩上下文…"), t("上下文压缩"));
           break;
         case "manual_compaction_end": {
           // `/compact` reports its outcome via command_output; only aborts need this event's toast
           // because the command handler returns silently when interrupted.
-          if (frame.aborted === true) pushToast("info", compactionEndMessage(frame).message, "上下文压缩");
+          if (frame.aborted === true) pushToast("info", compactionEndMessage(frame).message, t("上下文压缩"));
           void refreshState(ws, switchSeqRef.current).catch(() => undefined);
           break;
         }
         case "extension_error": {
-          const message = typeof frame.error === "string" ? frame.error : "扩展执行出错";
-          pushToast("error", message, "扩展错误");
+          const message = typeof frame.error === "string" ? frame.error : t("扩展执行出错");
+          pushToast("error", message, t("扩展错误"));
           break;
         }
         case "rpc_frame_error":
-          pushToast("error", "omp 内核返回了超出传输限制的帧", "协议错误");
+          pushToast("error", t("omp 内核返回了超出传输限制的帧"), t("协议错误"));
           break;
         case "session_info_update": {
           if (typeof frame.title === "string" && frame.title.trim()) {
@@ -2027,10 +2029,10 @@ export default function App() {
       if (!samePath(ws, active)) return;
       setKernelStatus("error");
       kernelStatusRef.current = "error";
-      setKernelError(`omp 内核已退出（code ${code ?? "null"}）`);
+      setKernelError(t("omp 内核已退出（code {value}）", { value: code ?? "null" }));
       finishTurn();
       markSubagentsInterrupted();
-      pushToast("error", `omp 内核已退出（code ${code ?? "null"}）`, "执行内核");
+      pushToast("error", t("omp 内核已退出（code {value}）", { value: code ?? "null" }), t("执行内核"));
     });
 
     return () => {
@@ -2071,7 +2073,7 @@ export default function App() {
       cliRuntimeRef.current = next;
       setCliRuntime(next);
       if (payload.exitCode !== null && payload.exitCode !== 0) {
-        pushToast("warning", `CLI 会话已结束（退出码 ${payload.exitCode}）`, "CLI");
+        pushToast("warning", t("CLI 会话已结束（退出码 {exitCode}）", { exitCode: payload.exitCode }), "CLI");
       }
       void refreshSessions().then((list) => {
         if (!list) return;
@@ -2154,9 +2156,9 @@ export default function App() {
       if (sessionModeRef.current === "cli") {
         if (cliRuntimeRef.current && !cliRuntimeRef.current.exited) {
           await restartCliSession();
-          pushToast("success", "CLI 会话已重启，配置已生效");
+          pushToast("success", t("CLI 会话已重启，配置已生效"));
         } else {
-          pushToast("info", "配置将在下次启动 CLI 会话时生效");
+          pushToast("info", t("配置将在下次启动 CLI 会话时生效"));
         }
         return;
       }
@@ -2164,7 +2166,7 @@ export default function App() {
       if (!isCurrent || kernelStatusRef.current !== "ready") return;
       if (runningRef.current || activeTurnsRef.current.has(normalizePath(ws))) {
         pendingCapabilitySyncRef.current = { workspace: ws, mode };
-        pushToast("info", mode === "restart" ? "连接器配置已保存，当前任务结束后将重启内核使其生效" : "能力配置已保存，当前任务结束后将重载技能与专家");
+        pushToast("info", mode === "restart" ? t("连接器配置已保存，当前任务结束后将重启内核使其生效") : t("能力配置已保存，当前任务结束后将重载技能与专家"));
         return;
       }
       if (mode === "reload") {
@@ -2178,9 +2180,9 @@ export default function App() {
           const st = parseState(stData);
           setKernelState(st);
           kernelStateRef.current = st;
-          pushToast("success", "技能与专家已重载");
+          pushToast("success", t("技能与专家已重载"));
         } catch (err) {
-          pushToast("error", `重载失败：${errorText(err)}`, "能力中心");
+          pushToast("error", t("重载失败：{value}", { value: errorText(err) }), t("能力中心"));
         }
         return;
       }
@@ -2198,9 +2200,9 @@ export default function App() {
           const ready = await ensureKernel(ws);
           if (ready) await reopenCurrent(ws);
         }
-        pushToast("success", "内核已重启，连接器配置已生效");
+        pushToast("success", t("内核已重启，连接器配置已生效"));
       } catch (err) {
-        pushToast("error", errorText(err), "重启内核失败");
+        pushToast("error", errorText(err), t("重启内核失败"));
       } finally {
         window.setTimeout(() => {
           restartingRef.current = false;
@@ -2266,6 +2268,12 @@ export default function App() {
           ),
         ]);
         if (canceled || seq !== switchSeqRef.current) return;
+        const targetLanguage = resolveLanguage(loadedSettings.language, navigator.language);
+        if (targetLanguage !== getLanguage()) {
+          setLanguage(targetLanguage);
+          window.location.reload();
+          return;
+        }
         setAppInfo(info);
         setSettings(loadedSettings);
         settingsRef.current = loadedSettings;
@@ -2307,7 +2315,7 @@ export default function App() {
     const snapshot = await unwrap(api.listOmpSettings(ws));
     const enabledEntry = snapshot.entries.find((entry) => entry.id === "goal.enabled");
     if (enabledEntry && (enabledEntry.effective === false || enabledEntry.value === false)) {
-      throw new Error("目标模式已在 omp 设置中关闭（goal.enabled=false），请先在 omp 设置 → 任务 中开启 Goal Mode");
+      throw new Error(t("目标模式已在 omp 设置中关闭（goal.enabled=false），请先在 omp 设置 → 任务 中开启 Goal Mode"));
     }
     const entry = snapshot.entries.find((item) => item.id === "goal.continuationModes");
     const next = continuationModesWithRpc(entry?.effective, entry?.globalValue);
@@ -2315,7 +2323,7 @@ export default function App() {
     const applied = await unwrap(api.applyOmpSettings(ws, [{ key: "goal.continuationModes", value: next }]));
     const appliedEntry = applied.snapshot.entries.find((item) => item.id === "goal.continuationModes");
     if (Array.isArray(appliedEntry?.effective) && !appliedEntry.effective.includes("rpc")) {
-      throw new Error("goal.continuationModes 已写入全局配置，但当前工作区覆盖了该设置，无法启用 RPC 自动续跑");
+      throw new Error(t("goal.continuationModes 已写入全局配置，但当前工作区覆盖了该设置，无法启用 RPC 自动续跑"));
     }
     return true;
   }, []);
@@ -2341,12 +2349,12 @@ export default function App() {
             if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
           }
         } catch (err) {
-          pushToast("error", errorText(err), "目标模式配置失败");
+          pushToast("error", errorText(err), t("目标模式配置失败"));
           return false;
         }
       }
       if (!cur.title && messagesRef.current.length === 0) {
-        const title = deriveTitle(text || (images.length > 0 ? "图片任务" : ""));
+        const title = deriveTitle(text || (images.length > 0 ? t("图片任务") : ""));
         if (title) {
           try {
             await cmd(ws, { type: "set_session_name", name: title });
@@ -2408,7 +2416,7 @@ export default function App() {
           scheduleSessionsRefresh();
         }
         finishTurn();
-        pushToast("error", errorText(err), "发送失败");
+        pushToast("error", errorText(err), t("发送失败"));
         return false;
       }
     },
@@ -2438,7 +2446,7 @@ export default function App() {
         setInput("");
         return true;
       } catch (err) {
-        pushToast("error", errorText(err), "排队失败");
+        pushToast("error", errorText(err), t("排队失败"));
         return false;
       }
     },
@@ -2451,9 +2459,9 @@ export default function App() {
       if (!ws || kernelStatusRef.current !== "ready") return;
       try {
         const res = await cmd(ws, { type: "remove_queued_message", message, queue });
-        if (isRecord(res) && res.removed === false) pushToast("warning", "队列中已无该消息", "消息队列");
+        if (isRecord(res) && res.removed === false) pushToast("warning", t("队列中已无该消息"), t("消息队列"));
       } catch (err) {
-        pushToast("error", errorText(err), "移除队列消息失败");
+        pushToast("error", errorText(err), t("移除队列消息失败"));
       } finally {
         void refreshState(ws).catch(() => undefined);
       }
@@ -2467,9 +2475,9 @@ export default function App() {
       if (!ws || kernelStatusRef.current !== "ready") return;
       try {
         const res = await cmd(ws, { type: "promote_queued_message", message });
-        if (isRecord(res) && res.promoted === false) pushToast("warning", "没有可提升的排队消息", "消息队列");
+        if (isRecord(res) && res.promoted === false) pushToast("warning", t("没有可提升的排队消息"), t("消息队列"));
       } catch (err) {
-        pushToast("error", errorText(err), "提升队列消息失败");
+        pushToast("error", errorText(err), t("提升队列消息失败"));
       } finally {
         void refreshState(ws).catch(() => undefined);
       }
@@ -2487,7 +2495,7 @@ export default function App() {
       if (!hasModel) {
         setSettingsSection("models");
         setSettingsOpen(true);
-        pushToast("warning", "请先在设置中配置模型服务");
+        pushToast("warning", t("请先在设置中配置模型服务"));
         return false;
       }
       const ready = await ensureKernel(ws);
@@ -2587,7 +2595,7 @@ export default function App() {
       } catch (err) {
         if (seq === switchSeqRef.current) {
           if (errorText(err) !== CLI_START_CANCELED) {
-            pushToast("error", errorText(err), worktree ? "创建 Worktree CLI 会话失败" : "启动 CLI 会话失败");
+            pushToast("error", errorText(err), worktree ? t("创建 Worktree CLI 会话失败") : t("启动 CLI 会话失败"));
           }
           await stopCli();
           setCliError("");
@@ -2636,7 +2644,7 @@ export default function App() {
       if (!hasModel) {
         setSettingsSection("models");
         setSettingsOpen(true);
-        pushToast("warning", "请先在设置中配置模型服务");
+        pushToast("warning", t("请先在设置中配置模型服务"));
         return false;
       }
 
@@ -2721,7 +2729,7 @@ export default function App() {
           await rollbackNewTask();
           return false;
         }
-        if (!st?.sessionId) throw new Error("内核未返回会话 ID");
+        if (!st?.sessionId) throw new Error(t("内核未返回会话 ID"));
         rollbackSessionFile = st.sessionFile;
         const next: CurrentSession = {
           workspace: runWs,
@@ -2756,7 +2764,7 @@ export default function App() {
           }
         }
       } catch (err) {
-        pushToast("error", errorText(err), worktree ? "创建 Worktree 会话失败" : "创建会话失败");
+        pushToast("error", errorText(err), worktree ? t("创建 Worktree 会话失败") : t("创建会话失败"));
         await rollbackNewTask();
         resetBlankSession();
         return false;
@@ -2769,7 +2777,7 @@ export default function App() {
         ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
         : "";
       const message = `${text}${fileBlock}`.trim();
-      const sent = await sendPromptTo(runWs, message || "请阅读附带的文件并说明内容。", images, { planning: planEnabled }, seq);
+      const sent = await sendPromptTo(runWs, message || t("请阅读附带的文件并说明内容。"), images, { planning: planEnabled }, seq);
       if (!sent) {
         if (worktree || taskDir) await rollbackNewTask();
         resetBlankSession();
@@ -2851,12 +2859,12 @@ export default function App() {
               return next;
             });
           }
-          pushToast("success", `已新建分组「${name}」`);
+          pushToast("success", t("已新建分组「{name}」", { name: name }));
         } else {
           const ws = groupDialog.workspace;
           const s = settingsRef.current;
-          if (!s) throw new Error("设置尚未加载");
-          if (!ws) throw new Error("未找到要重命名的分组");
+          if (!s) throw new Error(t("设置尚未加载"));
+          if (!ws) throw new Error(t("未找到要重命名的分组"));
           const invalid = validateGroupName(name, groupLabels(s, ws));
           if (invalid) throw new Error(invalid);
           const workspaceNames = { ...(s.workspaceNames ?? {}) };
@@ -2867,11 +2875,11 @@ export default function App() {
           const saved = await unwrap(api.saveSettings({ ...s, workspaceNames }));
           setSettings(saved);
           settingsRef.current = saved;
-          pushToast("success", "分组已重命名");
+          pushToast("success", t("分组已重命名"));
         }
         setGroupDialog(null);
       } catch (err) {
-        pushToast("error", errorText(err), groupDialog.mode === "create" ? "新建分组失败" : "重命名分组失败");
+        pushToast("error", errorText(err), groupDialog.mode === "create" ? t("新建分组失败") : t("重命名分组失败"));
       } finally {
         setGroupBusy(false);
       }
@@ -2911,7 +2919,7 @@ export default function App() {
         await cmd(ws, { type: "prompt", message: enabled ? "/plan on" : "/plan off" });
         await refreshState(ws);
       } catch (err) {
-        pushToast("error", errorText(err), "切换模式失败");
+        pushToast("error", errorText(err), t("切换模式失败"));
       }
     },
     [cmd, ensureKernel, pushToast, refreshState],
@@ -2939,7 +2947,7 @@ export default function App() {
         if (samePath(currentRef.current.workspace || activeWorkspaceRef.current, ws)) applyGoalState(state);
         await refreshState(ws, seq).catch(() => undefined);
       } catch (err) {
-        pushToast("error", errorText(err), "目标操作失败");
+        pushToast("error", errorText(err), t("目标操作失败"));
       }
     },
     [applyGoalState, cmd, pushToast, refreshState],
@@ -2954,7 +2962,7 @@ export default function App() {
       if (seq !== switchSeqRef.current) return;
       await refreshState(ws, seq).catch(() => undefined);
     } catch (err) {
-      pushToast("error", errorText(err), "暂停循环失败");
+      pushToast("error", errorText(err), t("暂停循环失败"));
     }
   }, [cmd, pushToast, refreshState]);
 
@@ -2967,7 +2975,7 @@ export default function App() {
       if (seq !== switchSeqRef.current) return;
       await refreshState(ws, seq).catch(() => undefined);
     } catch (err) {
-      pushToast("error", errorText(err), "结束循环失败");
+      pushToast("error", errorText(err), t("结束循环失败"));
     }
   }, [cmd, pushToast, refreshState]);
 
@@ -2980,15 +2988,15 @@ export default function App() {
       const response = await cmd(ws, { type: "fork" });
       if (seq !== switchSeqRef.current) return;
       if (isRecord(response) && response.cancelled === true) {
-        pushToast("warning", "会话当前忙碌或被取消，无法分叉", "分叉会话");
+        pushToast("warning", t("会话当前忙碌或被取消，无法分叉"), t("分叉会话"));
         return;
       }
       await loadSessionHistory(ws, seq);
       await refreshSessions();
-      if (seq === switchSeqRef.current) pushToast("success", "已分叉为新会话", "分叉会话");
+      if (seq === switchSeqRef.current) pushToast("success", t("已分叉为新会话"), t("分叉会话"));
     } catch (err) {
       const message = errorText(err);
-      pushToast("error", /busy|session_busy/i.test(message) ? "会话正忙，请等待当前轮次结束后再分叉" : message, "分叉会话失败");
+      pushToast("error", /busy|session_busy/i.test(message) ? t("会话正忙，请等待当前轮次结束后再分叉") : message, t("分叉会话失败"));
     } finally {
       setSessionActionBusy(null);
     }
@@ -3003,11 +3011,11 @@ export default function App() {
       const response = await cmd(ws, { type: "export_html" });
       if (seq !== switchSeqRef.current) return;
       const path = isRecord(response) && typeof response.path === "string" ? response.path : "";
-      if (!path) throw new Error("omp 未返回导出文件路径");
+      if (!path) throw new Error(t("omp 未返回导出文件路径"));
       setSessionExport(path);
-      pushToast("success", `已导出：${path}`, "导出 HTML");
+      pushToast("success", t("已导出：{path}", { path: path }), t("导出 HTML"));
     } catch (err) {
-      pushToast("error", errorText(err), "导出 HTML 失败");
+      pushToast("error", errorText(err), t("导出 HTML 失败"));
     } finally {
       setSessionActionBusy(null);
     }
@@ -3017,7 +3025,7 @@ export default function App() {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
     const seq = switchSeqRef.current;
     if (!ws || sessionActionBusy) return;
-    if (!window.confirm("将生成端到端加密的分享链接并上传会话快照（默认脱敏），确定继续吗？")) return;
+    if (!window.confirm(t("将生成端到端加密的分享链接并上传会话快照（默认脱敏），确定继续吗？"))) return;
     setSessionActionBusy("share");
     const capture: string[] = [];
     commandCaptureRef.current = capture;
@@ -3028,18 +3036,18 @@ export default function App() {
       const text = capture.join("\n").trim();
       const url = extractShareUrl(text);
       if (!url) {
-        pushToast("error", text || "未获取到分享链接", "分享失败");
+        pushToast("error", text || t("未获取到分享链接"), t("分享失败"));
         return;
       }
       setSessionShare({ url, text });
       try {
         await navigator.clipboard.writeText(url);
-        pushToast("success", "分享链接已复制到剪贴板", "分享成功");
+        pushToast("success", t("分享链接已复制到剪贴板"), t("分享成功"));
       } catch {
-        pushToast("warning", "分享链接已生成，但复制到剪贴板失败", "分享成功");
+        pushToast("warning", t("分享链接已生成，但复制到剪贴板失败"), t("分享成功"));
       }
     } catch (err) {
-      pushToast("error", errorText(err), "分享失败");
+      pushToast("error", errorText(err), t("分享失败"));
     } finally {
       commandCaptureRef.current = null;
       setSessionActionBusy(null);
@@ -3060,9 +3068,9 @@ export default function App() {
     });
     try {
       await navigator.clipboard.writeText(summary);
-      pushToast("success", "会话摘要已复制到剪贴板", "复制摘要");
+      pushToast("success", t("会话摘要已复制到剪贴板"), t("复制摘要"));
     } catch (err) {
-      pushToast("error", errorText(err), "复制摘要失败");
+      pushToast("error", errorText(err), t("复制摘要失败"));
     }
   }, [pushToast]);
 
@@ -3082,17 +3090,17 @@ export default function App() {
         const text = isRecord(response) && typeof response.text === "string" ? response.text : "";
         const isError = isRecord(response) && response.isError === true;
         if (isError) {
-          pushToast("error", text || "无法完成该操作", action === "apply" ? "接受改动失败" : "拒绝改动失败");
+          pushToast("error", text || t("无法完成该操作"), action === "apply" ? t("接受改动失败") : t("拒绝改动失败"));
           return;
         }
         setEditResolutions((prev) => ({
           ...prev,
           [toolCallId]: action === "apply" ? "applied" : "discarded",
         }));
-        pushToast("success", text || (action === "apply" ? "已应用 AST 改写" : "已放弃 AST 改写"), action === "apply" ? "接受改动" : "拒绝改动");
+        pushToast("success", text || (action === "apply" ? t("已应用 AST 改写") : t("已放弃 AST 改写")), action === "apply" ? t("接受改动") : t("拒绝改动"));
         if (action === "apply") setFsRevision((value) => value + 1);
       } catch (err) {
-        pushToast("error", errorText(err), action === "apply" ? "接受改动失败" : "拒绝改动失败");
+        pushToast("error", errorText(err), action === "apply" ? t("接受改动失败") : t("拒绝改动失败"));
       } finally {
         setResolvingEditId(null);
       }
@@ -3108,7 +3116,7 @@ export default function App() {
       try {
         await cmd(ws, { type: "cancel_job", jobId });
       } catch (err) {
-        pushToast("error", errorText(err), "停止后台任务失败");
+        pushToast("error", errorText(err), t("停止后台任务失败"));
       }
       if (!samePath(currentRef.current.workspace, ws)) return;
       try {
@@ -3219,7 +3227,7 @@ export default function App() {
           setKernelState(null);
           kernelStateRef.current = null;
         } catch (err) {
-          pushToast("error", errorText(err), "设置默认模型失败");
+          pushToast("error", errorText(err), t("设置默认模型失败"));
         } finally {
           window.setTimeout(() => {
             restartingRef.current = false;
@@ -3236,7 +3244,7 @@ export default function App() {
         await cmd(ws, command);
         await refreshState(ws);
       } catch (err) {
-        pushToast("error", errorText(err), "切换模型失败");
+        pushToast("error", errorText(err), t("切换模型失败"));
       }
     },
     [cmd, ensureKernel, pushToast, refreshState, saveDefaultModel],
@@ -3383,7 +3391,7 @@ export default function App() {
       if (!s) return;
       try {
         await saveSettings({ ...s, approvalMode: mode });
-        pushToast("success", "权限模式已更新");
+        pushToast("success", t("权限模式已更新"));
       } catch (err) {
         pushToast("error", errorText(err));
       }
@@ -3432,8 +3440,8 @@ export default function App() {
   const handleRemoveWorkspace = useCallback(
     async (workspace: string) => {
       const s = settingsRef.current;
-      if (!s) throw new Error("设置尚未加载");
-      if (s.workspaces.length <= 1) throw new Error("至少保留一个分组");
+      if (!s) throw new Error(t("设置尚未加载"));
+      if (s.workspaces.length <= 1) throw new Error(t("至少保留一个分组"));
       const label = groupLabel(s, workspace);
       try {
         const saved = await unwrap(api.removeWorkspace(workspace));
@@ -3454,9 +3462,9 @@ export default function App() {
           setCurrent(next);
           currentRef.current = next;
         }
-        pushToast("success", `已移除分组「${label}」`);
+        pushToast("success", t("已移除分组「{label}」", { label: label }));
       } catch (err) {
-        pushToast("error", errorText(err), "移除分组失败");
+        pushToast("error", errorText(err), t("移除分组失败"));
         throw err;
       }
     },
@@ -3466,7 +3474,7 @@ export default function App() {
   const handleRenameSession = useCallback(
     async (session: SessionInfo, rawTitle: string) => {
       const title = rawTitle.trim();
-      if (!title) throw new Error("会话名称不能为空");
+      if (!title) throw new Error(t("会话名称不能为空"));
       if (title === session.title) return;
       try {
         if (
@@ -3475,7 +3483,7 @@ export default function App() {
           cliRuntimeRef.current &&
           !cliRuntimeRef.current.exited
         ) {
-          throw new Error("CLI 会话运行中，请先在终端退出或切回对话模式后再重命名");
+          throw new Error(t("CLI 会话运行中，请先在终端退出或切回对话模式后再重命名"));
         }
         let renamedByKernel = false;
         if (samePath(currentRef.current.file, session.file) && sessionModeRef.current === "chat") {
@@ -3495,7 +3503,7 @@ export default function App() {
           return next;
         });
       } catch (err) {
-        pushToast("error", errorText(err), "重命名失败");
+        pushToast("error", errorText(err), t("重命名失败"));
         throw err;
       }
     },
@@ -3534,16 +3542,16 @@ export default function App() {
           await startNewTask(groupWs);
         }
         if (targets.length === 1) {
-          pushToast("success", `已删除任务「${targets[0].title || "新会话"}」`);
+          pushToast("success", t("已删除任务「{value}」", { value: targets[0].title || t("新会话") }));
         } else {
-          pushToast("success", `已删除 ${targets.length} 项任务`);
+          pushToast("success", t("已删除 {length} 项任务", { length: targets.length }));
         }
         if (orphanArtifacts.length > 0) {
-          pushToast("error", `子代理记录仍保留在：${orphanArtifacts.join("、")}`, "子代理记录未清理");
+          pushToast("error", t("子代理记录仍保留在：{value}", { value: orphanArtifacts.join(t("、")) }), t("子代理记录未清理"));
         }
       } catch (err) {
         if (deleted.length > 0) await refreshSessions();
-        pushToast("error", errorText(err), "删除失败");
+        pushToast("error", errorText(err), t("删除失败"));
         throw err;
       }
     },
@@ -3556,10 +3564,10 @@ export default function App() {
         await unwrap(api.setSessionGroup(session.id, groupCwd));
         const nextGroup = groupCwd ?? "";
         setSessions((prev) => prev.map((s) => (s.id === session.id ? { ...s, groupCwd: nextGroup } : s)));
-        if (groupCwd) pushToast("success", `已移动到「${groupLabel(settingsRef.current, groupCwd)}」`);
-        else pushToast("success", "已移出分组");
+        if (groupCwd) pushToast("success", t("已移动到「{value}」", { value: groupLabel(settingsRef.current, groupCwd) }));
+        else pushToast("success", t("已移出分组"));
       } catch (err) {
-        pushToast("error", errorText(err), "移动任务失败");
+        pushToast("error", errorText(err), t("移动任务失败"));
         throw err;
       }
     },
@@ -3578,7 +3586,7 @@ export default function App() {
             setSettings(saved);
             settingsRef.current = saved;
           } catch (err) {
-            pushToast("error", errorText(err), "保存设置失败");
+            pushToast("error", errorText(err), t("保存设置失败"));
             throw err;
           }
         });
@@ -3610,7 +3618,7 @@ export default function App() {
           (sessionId && session.id === sessionId) || (sessionFile && session.file === sessionFile),
       );
       if (!found) {
-        pushToast("warning", "会话不存在或已被删除", "自动化");
+        pushToast("warning", t("会话不存在或已被删除"), t("自动化"));
         return;
       }
       await openSession(found);
@@ -3821,12 +3829,12 @@ export default function App() {
             return;
           }
           if (result.kind === "too-large") {
-            pushToast("warning", "图片过大，无法预览", "无法预览图片");
+            pushToast("warning", t("图片过大，无法预览"), t("无法预览图片"));
           } else {
-            pushToast("info", "该文件不是可预览的图片", "无法预览图片");
+            pushToast("info", t("该文件不是可预览的图片"), t("无法预览图片"));
           }
         } catch (err) {
-          pushToast("error", err instanceof Error ? err.message : String(err), "无法预览图片");
+          pushToast("error", err instanceof Error ? err.message : String(err), t("无法预览图片"));
         }
       })();
     },
@@ -3835,7 +3843,7 @@ export default function App() {
 
   const modelConfigured = !!defaultModel || !!kernelState?.model;
   const defaultModelId = defaultModel ? defaultModel.replace(/^[^/]+\//, "") : "";
-  const newTaskModelLabel = defaultModelId || kernelState?.model?.id || "选择模型";
+  const newTaskModelLabel = defaultModelId || kernelState?.model?.id || t("选择模型");
   const chatModel: KernelModel | undefined =
     kernelState?.model ??
     (defaultModel
@@ -3880,7 +3888,7 @@ export default function App() {
           }
         }
         if (!session) {
-          pushToast("error", "会话不存在或已被删除", "打开失败");
+          pushToast("error", t("会话不存在或已被删除"), t("打开失败"));
           return;
         }
         setChatSearchSeed(null);
@@ -3902,7 +3910,7 @@ export default function App() {
         const relPath = result.anchor.path ?? "";
         if (!workspace || !relPath) return;
         if (!samePath(workspace, panelWorkspace)) {
-          pushToast("info", "请在对应工作区中打开该文件", "打开文件");
+          pushToast("info", t("请在对应工作区中打开该文件"), t("打开文件"));
           return;
         }
         if (view !== "chat") setView("chat");
@@ -3975,7 +3983,7 @@ export default function App() {
             className={`sidebar-resizer${sidebarResizing ? " is-dragging" : ""}`}
             role="separator"
             aria-orientation="vertical"
-            aria-label="调整侧边栏宽度"
+            aria-label={t("调整侧边栏宽度")}
             aria-valuemin={SIDEBAR_MIN_WIDTH}
             aria-valuemax={SIDEBAR_MAX_WIDTH}
             aria-valuenow={sidebarWidth}
@@ -4216,12 +4224,12 @@ export default function App() {
               onRefresh={refreshAutomations}
               onSave={async (draft: AutomationDraft) => {
                 await unwrap(api.saveAutomation(draft));
-                pushToast("success", "自动化已保存", "自动化");
+                pushToast("success", t("自动化已保存"), t("自动化"));
                 await refreshAutomations();
               }}
               onDelete={async (id: string) => {
                 await unwrap(api.deleteAutomation(id));
-                pushToast("success", "自动化已删除", "自动化");
+                pushToast("success", t("自动化已删除"), t("自动化"));
                 await refreshAutomations();
               }}
               onSetStatus={async (id: string, status: "active" | "paused") => {

@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { buildKernelEnv, type KernelPaths } from "./kernel";
 import { renderModelsYml, type CustomProvider } from "../store";
+import { t } from "../i18n";
 
 export type OmpModelsMode = "list" | "refresh" | "validate" | "test";
 
@@ -250,9 +251,9 @@ function networkErrorCode(err: unknown): string {
 function probeErrorDetail(err: unknown): string {
   const base = err instanceof Error ? err.message : String(err);
   const code = networkErrorCode(err);
-  if (code && !base.includes(code)) return `${base}（${code}）`;
+  if (code && !base.includes(code)) return t("{base}（{code}）", { base: base, code: code });
   const cause = err instanceof Error && "cause" in err ? err.cause : undefined;
-  if (cause instanceof Error && cause.message && !base.includes(cause.message)) return `${base}：${cause.message}`;
+  if (cause instanceof Error && cause.message && !base.includes(cause.message)) return t("{base}：{message}", { base: base, message: cause.message });
   return base;
 }
 
@@ -277,7 +278,7 @@ export async function probeProviderEndpoint(
   const startedAt = Date.now();
   const baseUrl = provider.baseUrl?.trim() ?? "";
   if (!baseUrl) {
-    return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: "连接测试需要 Base URL" };
+    return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: t("连接测试需要 Base URL") };
   }
   const api = provider.api || "openai-completions";
   let url: URL;
@@ -285,14 +286,14 @@ export async function probeProviderEndpoint(
     url = probeUrlFor(baseUrl, api);
     if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("unsupported protocol");
   } catch {
-    return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: `Base URL 格式不正确：${baseUrl}` };
+    return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: t("Base URL 格式不正确：{baseUrl}", { baseUrl: baseUrl }) };
   }
   const resolved = resolveProbeApiKey(provider.apiKey, provider.auth, env, credentialMode);
   if (resolved.skipped) {
     return {
       status: "skipped",
       latencyMs: 0,
-      message: "命令型凭据（!command）不会在测试连接中执行，仅完成了配置校验",
+      message: t("命令型凭据（!command）不会在测试连接中执行，仅完成了配置校验"),
     };
   }
   if (resolved.missingEnv) {
@@ -300,7 +301,7 @@ export async function probeProviderEndpoint(
       status: "failed",
       latencyMs: 0,
       errorKind: "auth",
-      message: `环境变量 ${resolved.missingEnv} 未设置或为空`,
+      message: t("环境变量 {missingEnv} 未设置或为空", { missingEnv: resolved.missingEnv }),
     };
   }
   const headers: Record<string, string> = { ...(provider.headers ?? {}) };
@@ -324,7 +325,7 @@ export async function probeProviderEndpoint(
         status: "unsupported",
         latencyMs,
         httpStatus: response.status,
-        message: `接口可达，但未提供 /models（HTTP ${response.status}），无法验证 Key`,
+        message: t("接口可达，但未提供 /models（HTTP {status}），无法验证 Key", { status: response.status }),
       };
     }
     if (response.ok) return { status: "ok", latencyMs, httpStatus: response.status };
@@ -338,12 +339,12 @@ export async function probeProviderEndpoint(
             : "unknown";
     const message =
       errorKind === "auth"
-        ? `API Key 无效或无权限（HTTP ${response.status}）`
+        ? t("API Key 无效或无权限（HTTP {status}）", { status: response.status })
         : errorKind === "rate-limit"
-          ? `请求过于频繁（HTTP ${response.status}）`
+          ? t("请求过于频繁（HTTP {status}）", { status: response.status })
           : errorKind === "server"
-            ? `模型服务异常（HTTP ${response.status}）`
-            : `接口返回 HTTP ${response.status}`;
+            ? t("模型服务异常（HTTP {status}）", { status: response.status })
+            : t("接口返回 HTTP {status}", { status: response.status });
     return { status: "failed", latencyMs, httpStatus: response.status, errorKind, message };
   } catch (err) {
     const errorKind = probeErrorKind(err);
@@ -354,10 +355,10 @@ export async function probeProviderEndpoint(
       errorKind,
       message:
         errorKind === "timeout"
-          ? `连接超时（${Math.round(Math.max(1000, timeoutMs) / 1000)}s）`
+          ? t("连接超时（{value}s）", { value: Math.round(Math.max(1000, timeoutMs) / 1000) })
           : errorKind === "network"
-            ? `无法连接到服务（${detail}）`
-            : `连接失败：${detail}`,
+            ? t("无法连接到服务（{detail}）", { detail: detail })
+            : t("连接失败：{detail}", { detail: detail }),
     };
   } finally {
     clearTimeout(timer);
@@ -498,7 +499,7 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
         configInvalid: false,
         stderr: "",
         errorKind: "timeout",
-        message: `omp models ${mode} 超时（${Math.round(timeoutMs / 1000)}s）`,
+        message: t("omp models {mode} 超时（{value}s）", { mode: mode, value: Math.round(timeoutMs / 1000) }),
       };
     }
     if (run.spawnError) {
@@ -511,7 +512,7 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
         configInvalid: false,
         stderr: "",
         errorKind: "spawn",
-        message: `无法启动 omp models：${run.spawnError}`,
+        message: t("无法启动 omp models：{spawnError}", { spawnError: run.spawnError }),
       };
     }
     const parsed = parseOmpModelsOutput(run.stdout, run.stderr, secrets);
@@ -521,7 +522,7 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
         durationMs,
         ...parsed,
         errorKind: parsed.configInvalid ? "config" : "unknown",
-        message: parsed.stderr || parsed.warnings.join("\n") || `omp models 退出码 ${run.code ?? "null"}`,
+        message: parsed.stderr || parsed.warnings.join("\n") || t("omp models 退出码 {value}", { value: run.code ?? "null" }),
       };
     }
     let models = parsed.models;

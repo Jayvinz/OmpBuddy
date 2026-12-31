@@ -39,6 +39,7 @@ import {
 } from "../lib/automations";
 import { AutomationDialog } from "./AutomationDialog";
 import { ExtensionDialog } from "./ExtensionDialog";
+import { t } from "../lib/i18n";
 
 interface AutomationsViewProps {
   snapshot: AutomationSnapshot | null;
@@ -62,10 +63,10 @@ type TaskFilter = "all" | "active" | "paused" | "done";
 type RunFilter = "all" | AutomationRunStatus;
 
 const APPROVAL_LABELS: Record<ApprovalMode, string> = {
-  yolo: "允许完全访问",
-  write: "默认权限",
-  "always-ask": "写入与执行前询问",
-  "always-ask-cached": "记住授权的确认",
+  yolo: t("允许完全访问"),
+  write: t("默认权限"),
+  "always-ask": t("写入与执行前询问"),
+  "always-ask-cached": t("记住授权的确认"),
 };
 
 function errorText(err: unknown): string {
@@ -115,31 +116,29 @@ function RunRow({
             type="button"
             className="automation-link-btn"
             onClick={onShowAutomation}
-            title="查看该自动化的运行记录"
+            title={t("查看该自动化的运行记录")}
           >
             {automationName}
           </button>
         )}
-        <span className="cap-badge">{run.trigger === "scheduled" ? "定时" : "手动"}</span>
+        <span className="cap-badge">{run.trigger === "scheduled" ? t("定时") : t("手动")}</span>
         <span className={`cap-badge automation-badge-${meta.tone}`}>{meta.label}</span>
-        {duration > 0 && <span className="automation-run-meta">耗时 {formatDuration(duration)}</span>}
+        {duration > 0 && <span className="automation-run-meta">{t("耗时")}{" "}{formatDuration(duration)}</span>}
         {run.usage && run.usage.totalTokens > 0 && (
           <span className="automation-run-meta">tokens {formatTokens(run.usage.totalTokens)}</span>
         )}
         {run.error && <span className="automation-run-error">{run.error}</span>}
         <span className="automation-run-actions">
           <button type="button" className="cap-text-btn" onClick={onToggle} disabled={busy}>
-            {expanded ? "收起输出" : "输出"}
+            {expanded ? t("收起输出") : t("输出")}
           </button>
           {canOpenSession && (
             <button type="button" className="cap-text-btn" onClick={onOpenSession} disabled={busy}>
-              <FolderOpen size={12} /> 打开会话
-            </button>
+              <FolderOpen size={12} /> {t("打开会话")}</button>
           )}
           {canRunAgain && onRunAgain && (
             <button type="button" className="cap-text-btn" onClick={onRunAgain} disabled={busy}>
-              <RotateCcw size={12} /> 再次运行
-            </button>
+              <RotateCcw size={12} /> {t("再次运行")}</button>
           )}
         </span>
       </div>
@@ -148,15 +147,15 @@ function RunRow({
           {run.precheck && (
             <div className="automation-precheck">
               <div className="automation-precheck-head">
-                预检：<span className="automation-mono">{run.precheck.command}</span> · 退出码{" "}
-                {run.precheck.exitCode ?? "无"} · {formatDuration(run.precheck.durationMs)}
-                {run.precheck.timedOut ? " · 超时" : ""}
+                {t("预检：")}<span className="automation-mono">{run.precheck.command}</span> {" "}{t("· 退出码")}{" "}
+                {run.precheck.exitCode ?? t("无")} · {formatDuration(run.precheck.durationMs)}
+                {run.precheck.timedOut ? t(" · 超时") : ""}
                 {run.precheck.error ? ` · ${run.precheck.error}` : ""}
               </div>
               {run.precheck.output && <pre className="automation-output">{run.precheck.output}</pre>}
             </div>
           )}
-          <pre className="automation-output">{run.output || "无输出"}</pre>
+          <pre className="automation-output">{run.output || t("无输出")}</pre>
         </div>
       )}
     </div>
@@ -214,7 +213,7 @@ export function AutomationsView({
       if (!workspace || seen.has(workspace)) return;
       seen.add(workspace);
       const label = workspaceLabels[workspace] ?? baseName(workspace);
-      list.push({ path: workspace, label: label && label !== workspace ? `${label}（${workspace}）` : workspace });
+      list.push({ path: workspace, label: label && label !== workspace ? t("{label}（{workspace}）", { label: label, workspace: workspace }) : workspace });
     };
     add(settings?.defaultWorkspace);
     for (const workspace of settings?.workspaces ?? []) add(workspace);
@@ -304,7 +303,7 @@ export function AutomationsView({
 
   const handleDelete = (automation: Automation) => {
     const ok = window.confirm(
-      `确定删除自动化「${automation.name}」吗？其运行记录将一并删除，已产生的会话会保留。`,
+      t("确定删除自动化「{name}」吗？其运行记录将一并删除，已产生的会话会保留。", { name: automation.name }),
     );
     if (!ok) return;
     void runAction(`delete:${automation.id}`, () => onDelete(automation.id));
@@ -336,16 +335,14 @@ export function AutomationsView({
     <div className="page-view cap-page">
       <header className="page-header cap-header">
         <div>
-          <div className="page-title">自动化</div>
-          <div className="cap-subtitle">按计划在指定工作区自动发起任务；应用需保持运行</div>
+          <div className="page-title">{t("自动化")}</div>
+          <div className="cap-subtitle">{t("按计划在指定工作区自动发起任务；应用需保持运行")}</div>
         </div>
         <div className="cap-header-actions">
           <button type="button" className="ghost-btn" onClick={() => void onRefresh()} disabled={loading}>
-            <RefreshCw size={14} /> 刷新
-          </button>
+            <RefreshCw size={14} /> {t("刷新")}</button>
           <button type="button" className="primary-btn" onClick={() => setDialog({ mode: "create" })}>
-            <Plus size={14} /> 新建自动化
-          </button>
+            <Plus size={14} /> {t("新建自动化")}</button>
         </div>
       </header>
 
@@ -354,12 +351,9 @@ export function AutomationsView({
           {settings && settings.approvalMode !== "yolo" && (
             <div className="cap-banner cap-banner-warn automation-banner">
               <span>
-                当前审批模式为「{APPROVAL_LABELS[settings.approvalMode]}」：自动化运行到需要确认的工具时会暂停并等待你在这里确认。
-                无人值守任务建议在 设置 → 工具与权限 中切换为「允许完全访问」。
-              </span>
+                {t("当前审批模式为「")}{APPROVAL_LABELS[settings.approvalMode]}{t("」：自动化运行到需要确认的工具时会暂停并等待你在这里确认。 无人值守任务建议在 设置 → 工具与权限 中切换为「允许完全访问」。")}</span>
               <button type="button" className="cap-link-btn" onClick={() => onOpenSettings("permissions")}>
-                打开设置
-              </button>
+                {t("打开设置")}</button>
             </div>
           )}
           {snapshot?.recoveryWarning && (
@@ -377,7 +371,7 @@ export function AutomationsView({
                 className={`cap-tab ${tab === "tasks" ? "is-active" : ""}`}
                 onClick={() => setTab("tasks")}
               >
-                任务 <span className="cap-tab-count">{automations.length}</span>
+                {t("任务")}<span className="cap-tab-count">{automations.length}</span>
               </button>
               <button
                 type="button"
@@ -386,14 +380,14 @@ export function AutomationsView({
                 className={`cap-tab ${tab === "runs" ? "is-active" : ""}`}
                 onClick={() => setTab("runs")}
               >
-                运行记录 <span className="cap-tab-count">{runs.length}</span>
+                {t("运行记录")}<span className="cap-tab-count">{runs.length}</span>
               </button>
             </div>
             <input
               type="search"
               className="settings-input cap-search"
               value={query}
-              placeholder={tab === "tasks" ? "搜索名称、提示词、命令或工作区…" : "搜索自动化名、输出或错误…"}
+              placeholder={tab === "tasks" ? t("搜索名称、提示词、命令或工作区…") : t("搜索自动化名、输出或错误…")}
               onChange={(event) => setQuery(event.target.value)}
             />
             <div className="cap-actions">
@@ -403,10 +397,10 @@ export function AutomationsView({
                   value={taskFilter}
                   onChange={(event) => setTaskFilter(event.target.value as TaskFilter)}
                 >
-                  <option value="all">全部状态</option>
-                  <option value="active">已启用</option>
-                  <option value="paused">已暂停</option>
-                  <option value="done">已完成</option>
+                  <option value="all">{t("全部状态")}</option>
+                  <option value="active">{t("已启用")}</option>
+                  <option value="paused">{t("已暂停")}</option>
+                  <option value="done">{t("已完成")}</option>
                 </select>
               ) : (
                 <select
@@ -414,41 +408,38 @@ export function AutomationsView({
                   value={runFilter}
                   onChange={(event) => setRunFilter(event.target.value as RunFilter)}
                 >
-                  <option value="all">全部状态</option>
-                  <option value="completed">成功</option>
-                  <option value="failed">失败</option>
-                  <option value="skipped">已跳过</option>
-                  <option value="aborted">已中止</option>
-                  <option value="running">运行中</option>
-                  <option value="waiting">等待确认</option>
-                  <option value="pending">排队中</option>
+                  <option value="all">{t("全部状态")}</option>
+                  <option value="completed">{t("成功")}</option>
+                  <option value="failed">{t("失败")}</option>
+                  <option value="skipped">{t("已跳过")}</option>
+                  <option value="aborted">{t("已中止")}</option>
+                  <option value="running">{t("运行中")}</option>
+                  <option value="waiting">{t("等待确认")}</option>
+                  <option value="pending">{t("排队中")}</option>
                 </select>
               )}
               {waitingCount > 0 && (
                 <span className="cap-badge cap-badge-warn automation-waiting-hint">
-                  {waitingCount} 个任务等待确认
-                </span>
+                  {t("{count} 个任务等待确认", { count: waitingCount })}</span>
               )}
             </div>
           </div>
 
           {tab === "tasks" ? (
             <div className="cap-list automation-list">
-              {loading && automations.length === 0 && <div className="cap-state">加载中…</div>}
+              {loading && automations.length === 0 && <div className="cap-state">{t("加载中…")}</div>}
               {!loading && automations.length === 0 && (
                 <div className="automation-empty">
                   <Clock size={28} />
-                  <div className="automation-empty-title">还没有自动化任务</div>
+                  <div className="automation-empty-title">{t("还没有自动化任务")}</div>
                   <div className="automation-empty-desc">
-                    按计划自动在指定工作区运行提示词或命令，例如每天生成项目简报、定期巡检代码。
-                  </div>
+                    {t("按计划自动在指定工作区运行提示词或命令，例如每天生成项目简报、定期巡检代码。")}</div>
                   <button type="button" className="primary-btn" onClick={() => setDialog({ mode: "create" })}>
-                    <Plus size={14} /> 新建自动化
-                  </button>
+                    <Plus size={14} /> {t("新建自动化")}</button>
                 </div>
               )}
               {automations.length > 0 && filteredAutomations.length === 0 && (
-                <div className="cap-state">没有匹配的自动化任务</div>
+                <div className="cap-state">{t("没有匹配的自动化任务")}</div>
               )}
               {filteredAutomations.map((automation) => {
                 const activeRun = activeRunByAutomation.get(automation.id);
@@ -459,23 +450,23 @@ export function AutomationsView({
                 const runNowDisabled = hasActive || automation.status === "done" || busyKey === `run:${automation.id}`;
                 const runNowTitle =
                   automation.status === "done"
-                    ? "单次任务已完成"
+                    ? t("单次任务已完成")
                     : hasActive
-                      ? "该自动化正在运行中"
-                      : "立即运行";
+                      ? t("该自动化正在运行中")
+                      : t("立即运行");
                 const nextLine =
                   automation.status === "done"
-                    ? "已完成"
+                    ? t("已完成")
                     : automation.nextRunAt === null
                       ? automation.status === "paused"
-                        ? "已暂停"
-                        : "未计划"
+                        ? t("已暂停")
+                        : t("未计划")
                       : automation.nextRunAt <= now
-                        ? `下次运行：即将运行（${formatDateTime(automation.nextRunAt)}）`
-                        : `下次运行：${formatAutomationRelative(automation.nextRunAt, now)}（${formatDateTime(automation.nextRunAt)}）`;
+                        ? t("下次运行：即将运行（{value}）", { value: formatDateTime(automation.nextRunAt) })
+                        : t("下次运行：{value}（{value2}）", { value: formatAutomationRelative(automation.nextRunAt, now), value2: formatDateTime(automation.nextRunAt) });
                 const lastLine = automation.lastRunAt
-                  ? `上次运行：${outcomeMeta(automation.lastOutcome ?? "completed").label} · ${formatAutomationRelative(automation.lastRunAt, Math.max(now, Date.now()))}`
-                  : "从未运行";
+                  ? t("上次运行：{label} · {value}", { label: outcomeMeta(automation.lastOutcome ?? "completed").label, value: formatAutomationRelative(automation.lastRunAt, Math.max(now, Date.now())) })
+                  : t("从未运行");
                 return (
                   <div className={`automation-card ${automation.status === "paused" ? "is-paused" : ""}`} key={automation.id}>
                     <div className="automation-card-head">
@@ -495,8 +486,8 @@ export function AutomationsView({
                             type="button"
                             role="switch"
                             aria-checked={automation.status === "active"}
-                            aria-label={automation.status === "active" ? "暂停" : "启用"}
-                            title={automation.status === "active" ? "暂停" : "启用"}
+                            aria-label={automation.status === "active" ? t("暂停") : t("启用")}
+                            title={automation.status === "active" ? t("暂停") : t("启用")}
                             disabled={busyKey === `status:${automation.id}`}
                             className={`nt-switch ${automation.status === "active" ? "is-on" : ""}`}
                             onClick={() =>
@@ -513,23 +504,20 @@ export function AutomationsView({
                           title={runNowTitle}
                           onClick={() => handleRunNow(automation)}
                         >
-                          <Play size={12} /> 立即运行
-                        </button>
+                          <Play size={12} /> {t("立即运行")}</button>
                         <button
                           type="button"
                           className="cap-text-btn"
                           onClick={() => setDialog({ mode: "edit", automation })}
                         >
-                          <Pencil size={12} /> 编辑
-                        </button>
+                          <Pencil size={12} /> {t("编辑")}</button>
                         <button
                           type="button"
                           className="cap-text-btn automation-danger"
                           disabled={busyKey === `delete:${automation.id}`}
                           onClick={() => handleDelete(automation)}
                         >
-                          <Trash2 size={12} /> 删除
-                        </button>
+                          <Trash2 size={12} /> {t("删除")}</button>
                       </div>
                     </div>
                     <div className="automation-card-meta">
@@ -540,18 +528,18 @@ export function AutomationsView({
                       </span>
                       {automation.action.kind === "prompt" && (
                         <span className="automation-meta-text">
-                          {automation.action.model ?? `默认模型（${defaultModel ?? "未配置"}）`}
+                          {automation.action.model ?? t("默认模型（{value}）", { value: defaultModel ?? t("未配置") })}
                         </span>
                       )}
                       {automation.action.kind === "prompt" && automation.action.sessionMode === "reuse" && (
-                        <span className="cap-badge">复用同一会话</span>
+                        <span className="cap-badge">{t("复用同一会话")}</span>
                       )}
                       {automation.expiresAt !== undefined && (
-                        <span className="automation-meta-text">有效期至 {formatDateTime(automation.expiresAt)}</span>
+                        <span className="automation-meta-text">{t("有效期至")}{" "}{formatDateTime(automation.expiresAt)}</span>
                       )}
                       {automation.precheck && (
                         <span className="automation-meta-text" title={automation.precheck.command}>
-                          预检：{automation.precheck.command.slice(0, 30)}
+                          {t("预检：")}{automation.precheck.command.slice(0, 30)}
                           {automation.precheck.command.length > 30 ? "…" : ""}
                         </span>
                       )}
@@ -568,10 +556,10 @@ export function AutomationsView({
                             {runStatusMeta(activeRun.status).label}
                           </span>
                           <span className="automation-run-meta">
-                            {activeRun.trigger === "scheduled" ? "定时触发" : "手动触发"}
+                            {activeRun.trigger === "scheduled" ? t("定时触发") : t("手动触发")}
                           </span>
                           {activeRun.startedAt !== undefined && isActiveRunStatus(activeRun.status) && (
-                            <span className="automation-run-meta">已运行 {formatDuration(now - activeRun.startedAt)}</span>
+                            <span className="automation-run-meta">{t("已运行")}{" "}{formatDuration(now - activeRun.startedAt)}</span>
                           )}
                           <button
                             type="button"
@@ -579,14 +567,13 @@ export function AutomationsView({
                             disabled={busyKey === `cancel:${activeRun.id}`}
                             onClick={() => handleCancelRun(activeRun)}
                           >
-                            <Square size={12} /> 停止
-                          </button>
+                            <Square size={12} /> {t("停止")}</button>
                         </div>
                         {activeRun.status === "waiting" && (
                           <div className="automation-waiting-note">
                             {pending && pending.runId === activeRun.id
-                              ? "等待你确认弹出的请求；等待确认期间计入运行超时（30 分钟）。"
-                              : "等待确认中；等待确认期间计入运行超时（30 分钟）。"}
+                              ? t("等待你确认弹出的请求；等待确认期间计入运行超时（30 分钟）。")
+                              : t("等待确认中；等待确认期间计入运行超时（30 分钟）。")}
                           </div>
                         )}
                       </div>
@@ -599,12 +586,11 @@ export function AutomationsView({
                         onClick={() => toggleSet(setExpandedTasks, automation.id)}
                       >
                         {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                        运行记录（{automationRuns.length}）
-                      </button>
+                        {t("运行记录（")}{automationRuns.length}{t("）")}</button>
                     </div>
                     {expanded && (
                       <div className="automation-runs">
-                        {automationRuns.length === 0 && <div className="automation-runs-empty">暂无运行记录</div>}
+                        {automationRuns.length === 0 && <div className="automation-runs-empty">{t("暂无运行记录")}</div>}
                         {automationRuns.slice(0, 20).map((run) => (
                           <RunRow
                             key={run.id}
@@ -626,7 +612,7 @@ export function AutomationsView({
           ) : (
             <div className="cap-list automation-list">
               {filteredRuns.length === 0 && (
-                <div className="cap-state">{runs.length === 0 ? "暂无运行记录" : "没有匹配的运行记录"}</div>
+                <div className="cap-state">{runs.length === 0 ? t("暂无运行记录") : t("没有匹配的运行记录")}</div>
               )}
               {filteredRuns.map((run) => {
                 const automation = automationById.get(run.automationId);
@@ -634,7 +620,7 @@ export function AutomationsView({
                   <RunRow
                     key={run.id}
                     run={run}
-                    automationName={automation?.name ?? "（已删除）"}
+                    automationName={automation?.name ?? t("（已删除）")}
                     now={now}
                     expanded={expandedRuns.has(run.id)}
                     busy={busyKey === `run:${run.automationId}`}

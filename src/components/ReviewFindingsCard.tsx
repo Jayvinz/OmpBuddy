@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react
 import type { Toast } from "../types";
 import type { ReviewFinding, ReviewPriority, ReviewVerdict } from "../lib/reviewCommit";
 import { Markdown } from "./Markdown";
+import { t } from "../lib/i18n";
 
 interface ReviewFindingsCardProps {
   verdict: ReviewVerdict;
@@ -31,24 +32,24 @@ export function ReviewFindingsCard({ verdict, onOpenInternalUrl, onToast }: Revi
   );
   const correct = verdict.overallCorrectness === "correct";
   return (
-    <section className="review-card" aria-label="Review 结果">
+    <section className="review-card" aria-label={t("Review 结果")}>
       <button type="button" className="review-head" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {correct ? <ShieldCheck size={14} /> : <AlertTriangle size={14} />}
-        <span className="review-title">Review 结果</span>
+        <span className="review-title">{t("Review 结果")}</span>
         <span className={`review-verdict ${correct ? "is-correct" : "is-incorrect"}`}>
-          {correct ? "通过" : "需修改"}
+          {correct ? t("通过") : t("需修改")}
         </span>
-        <span className="review-confidence" title="verdict 置信度">
-          置信度 {formatConfidence(verdict.confidence)}
+        <span className="review-confidence" title={t("verdict 置信度")}>
+          {t("置信度")}{formatConfidence(verdict.confidence)}
         </span>
-        <span className="review-count">{findings.length} 项发现</span>
+        <span className="review-count">{t("{count} 项发现", { count: findings.length })}</span>
         <span className="review-arrow">{open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</span>
       </button>
       {open && (
         <div className="review-body">
           {verdict.explanation && <div className="review-explanation">{verdict.explanation}</div>}
           {findings.length === 0 ? (
-            <div className="review-empty">{correct ? "未发现问题" : "没有结构化 finding"}</div>
+            <div className="review-empty">{correct ? t("未发现问题") : t("没有结构化 finding")}</div>
           ) : (
             <div className="review-findings">
               {findings.map((finding) => {
@@ -60,7 +61,7 @@ export function ReviewFindingsCard({ verdict, onOpenInternalUrl, onToast }: Revi
                     <div className="review-finding-head">
                       <span className={`review-priority is-${finding.priority.toLowerCase()}`}>{finding.priority}</span>
                       <span className="review-finding-title">{finding.title}</span>
-                      <span className="review-finding-conf" title="finding 置信度">
+                      <span className="review-finding-conf" title={t("finding 置信度")}>
                         {formatConfidence(finding.confidence)}
                       </span>
                     </div>
@@ -76,7 +77,7 @@ export function ReviewFindingsCard({ verdict, onOpenInternalUrl, onToast }: Revi
                         className="review-expand-btn"
                         onClick={() => setExpanded((prev) => ({ ...prev, [key]: !isExpanded }))}
                       >
-                        {isExpanded ? "收起" : "展开全文"}
+                        {isExpanded ? t("收起") : t("展开全文")}
                       </button>
                     )}
                   </article>

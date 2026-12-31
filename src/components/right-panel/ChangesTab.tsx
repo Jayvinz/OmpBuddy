@@ -21,6 +21,7 @@ import { parseUnifiedDiff } from "../../lib/diff";
 import { parseCommitSuggestionOutput, type CommitSuggestion } from "../../lib/reviewCommit";
 import type { GitChangeFile, GitChangesInfo, GitFileDiff, Toast } from "../../types";
 import { DiffView } from "./DiffView";
+import { t } from "../../lib/i18n";
 
 interface ChangesTabProps {
   workspace: string;
@@ -52,19 +53,19 @@ function statusLetter(file: GitChangeFile): string {
 function statusLabel(file: GitChangeFile): string {
   switch (file.status) {
     case "added":
-      return "新增";
+      return t("新增");
     case "deleted":
-      return "删除";
+      return t("删除");
     case "renamed":
-      return "重命名";
+      return t("重命名");
     case "copied":
-      return "复制";
+      return t("复制");
     case "untracked":
-      return "未跟踪";
+      return t("未跟踪");
     case "conflicted":
-      return "冲突";
+      return t("冲突");
     default:
-      return "修改";
+      return t("修改");
   }
 }
 
@@ -224,9 +225,9 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
     try {
       const next = await action();
       applyChanges(next);
-      onToast("success", label, "文件变更");
+      onToast("success", label, t("文件变更"));
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "操作失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("操作失败"));
       void refresh();
     } finally {
       setBusy(false);
@@ -235,26 +236,26 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
 
   const stageSelected = () => {
     if (!selectedPath) return;
-    void runAction("已暂存", () => unwrap(api.gitStage(workspace, [selectedPath])));
+    void runAction(t("已暂存"), () => unwrap(api.gitStage(workspace, [selectedPath])));
   };
   const unstageSelected = () => {
     if (!selectedPath) return;
-    void runAction("已取消暂存", () => unwrap(api.gitUnstage(workspace, [selectedPath])));
+    void runAction(t("已取消暂存"), () => unwrap(api.gitUnstage(workspace, [selectedPath])));
   };
   const discardSelected = () => {
     if (!selectedPath) return;
-    if (!window.confirm(`放弃 ${selectedPath} 的未暂存改动？该操作不可撤销。`)) return;
-    void runAction("已放弃更改", () => unwrap(api.gitDiscard(workspace, selectedPath)));
+    if (!window.confirm(t("放弃 {selectedPath} 的未暂存改动？该操作不可撤销。", { selectedPath: selectedPath }))) return;
+    void runAction(t("已放弃更改"), () => unwrap(api.gitDiscard(workspace, selectedPath)));
   };
   const restoreSelected = () => {
     if (!selectedPath) return;
-    if (!window.confirm(`将 ${selectedPath} 恢复到 HEAD？已暂存与未暂存的改动都会丢失。`)) return;
-    void runAction("已恢复文件", () => unwrap(api.gitRestore(workspace, selectedPath)));
+    if (!window.confirm(t("将 {selectedPath} 恢复到 HEAD？已暂存与未暂存的改动都会丢失。", { selectedPath: selectedPath }))) return;
+    void runAction(t("已恢复文件"), () => unwrap(api.gitRestore(workspace, selectedPath)));
   };
   const deleteSelected = () => {
     if (!selectedPath) return;
-    if (!window.confirm(`删除未跟踪文件 ${selectedPath}？文件会移到系统回收站。`)) return;
-    void runAction("已删除文件", () => unwrap(api.gitDelete(workspace, selectedPath)));
+    if (!window.confirm(t("删除未跟踪文件 {selectedPath}？文件会移到系统回收站。", { selectedPath: selectedPath }))) return;
+    void runAction(t("已删除文件"), () => unwrap(api.gitDelete(workspace, selectedPath)));
   };
 
   const copyPath = async (path: string) => {
@@ -263,14 +264,14 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
       setCopiedPath(path);
       window.setTimeout(() => setCopiedPath(""), 1500);
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "复制失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("复制失败"));
     }
   };
 
   const commit = async () => {
     if (!info || info.files.length === 0 || busy) return;
     if (!commitMessage.trim()) {
-      onToast("warning", "请输入提交信息", "提交变更");
+      onToast("warning", t("请输入提交信息"), t("提交变更"));
       return;
     }
     setBusy(true);
@@ -284,9 +285,9 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
       );
       applyChanges(next);
       setCommitMessage("");
-      onToast("success", "已提交变更", "Git");
+      onToast("success", t("已提交变更"), "Git");
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "提交失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("提交失败"));
     } finally {
       setBusy(false);
     }
@@ -300,11 +301,11 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
       const result = await unwrap(api.commitSuggestion(workspace));
       const parsed = parseCommitSuggestionOutput([result.raw, result.stderr].filter(Boolean).join("\n"));
       setSuggestion(parsed);
-      if (parsed.mode === "none") onToast("info", "没有可提交的变更", "提交建议");
+      if (parsed.mode === "none") onToast("info", t("没有可提交的变更"), t("提交建议"));
     } catch (err) {
       setSuggestion(null);
       setSuggestionError(err instanceof Error ? err.message : String(err));
-      onToast("error", err instanceof Error ? err.message : String(err), "生成提交建议失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("生成提交建议失败"));
     } finally {
       setSuggestionLoading(false);
     }
@@ -315,9 +316,9 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
     const text = suggestion.commits.length > 0 ? suggestion.commits.map((commit) => commit.message).join("\n\n") : suggestion.raw;
     try {
       await api.writeClipboard(text);
-      onToast("success", "已复制提交建议", "提交建议");
+      onToast("success", t("已复制提交建议"), t("提交建议"));
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "复制失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("复制失败"));
     }
   };
 
@@ -326,9 +327,9 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
     setPushing(true);
     try {
       await unwrap(api.gitPush(workspace));
-      onToast("success", "已推送", "Git");
+      onToast("success", t("已推送"), "Git");
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "推送失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("推送失败"));
     } finally {
       setPushing(false);
     }
@@ -341,26 +342,25 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
     <div className="rp-changes">
       <div className="rp-toolbar">
         <span className="rp-toolbar-title">
-          <GitBranch size={13} /> {info?.branch || "文件变更"}
+          <GitBranch size={13} /> {info?.branch || t("文件变更")}
         </span>
-        <button type="button" className="rp-icon-btn" title="刷新" onClick={() => void refresh(true)}>
+        <button type="button" className="rp-icon-btn" title={t("刷新")} onClick={() => void refresh(true)}>
           <RefreshCw size={14} />
         </button>
       </div>
       {loading && !info && (
         <div className="rp-empty">
-          <Loader2 size={16} className="spin" /> 正在加载变更…
-        </div>
+          <Loader2 size={16} className="spin" /> {t("正在加载变更…")}</div>
       )}
-      {!loading && error && <div className="rp-empty rp-error">无法加载变更：{error}</div>}
-      {!loading && info && !info.isGit && <div className="rp-empty">当前工作区不是 Git 仓库</div>}
+      {!loading && error && <div className="rp-empty rp-error">{t("无法加载变更：")}{error}</div>}
+      {!loading && info && !info.isGit && <div className="rp-empty">{t("当前工作区不是 Git 仓库")}</div>}
       {!loading && info?.isGit && (
         <>
           {info.files.length === 0 ? (
-            <div className="rp-empty">暂无文件变更</div>
+            <div className="rp-empty">{t("暂无文件变更")}</div>
           ) : (
             <div className="rp-changes-body">
-              <div className="rp-change-list" role="listbox" aria-label="变更文件">
+              <div className="rp-change-list" role="listbox" aria-label={t("变更文件")}>
                 {info.files.map((file) => (
                   <button
                     type="button"
@@ -397,7 +397,7 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                       <button
                         type="button"
                         className="rp-icon-btn"
-                        title={copiedPath === selectedFile.path ? "已复制" : "复制文件路径"}
+                        title={copiedPath === selectedFile.path ? t("已复制") : t("复制文件路径")}
                         onClick={() => void copyPath(selectedFile.path)}
                       >
                         <Copy size={14} />
@@ -406,7 +406,7 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                         <button
                           type="button"
                           className="rp-icon-btn"
-                          title="在标签页打开文件"
+                          title={t("在标签页打开文件")}
                           onClick={() => onOpenFile(selectedFile.path)}
                         >
                           <FolderOpen size={14} />
@@ -414,28 +414,23 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                       )}
                       {!selectedFile.staged && (
                         <button type="button" className="rp-small-btn" disabled={busy} onClick={stageSelected}>
-                          <FilePlus size={13} /> 暂存
-                        </button>
+                          <FilePlus size={13} /> {t("暂存")}</button>
                       )}
                       {selectedFile.staged && (
                         <button type="button" className="rp-small-btn" disabled={busy} onClick={unstageSelected}>
-                          <Undo2 size={13} /> 取消暂存
-                        </button>
+                          <Undo2 size={13} /> {t("取消暂存")}</button>
                       )}
                       {selectedFile.unstaged && !selectedFile.untracked && (
                         <button type="button" className="rp-small-btn is-danger" disabled={busy} onClick={discardSelected}>
-                          <FileX size={13} /> 放弃更改
-                        </button>
+                          <FileX size={13} /> {t("放弃更改")}</button>
                       )}
                       {(selectedFile.staged || selectedFile.status === "conflicted") && !selectedFile.untracked && (
                         <button type="button" className="rp-small-btn is-danger" disabled={busy} onClick={restoreSelected}>
-                          恢复到 HEAD
-                        </button>
+                          {t("恢复到 HEAD")}</button>
                       )}
                       {selectedFile.untracked && (
                         <button type="button" className="rp-small-btn is-danger" disabled={busy} onClick={deleteSelected}>
-                          删除
-                        </button>
+                          {t("删除")}</button>
                       )}
                     </div>
                   </div>
@@ -449,22 +444,20 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                           className={diffSide === "unstaged" ? "is-active" : ""}
                           onClick={() => switchDiffSide("unstaged")}
                         >
-                          工作区
-                        </button>
+                          {t("工作区")}</button>
                         <button
                           type="button"
                           className={diffSide === "staged" ? "is-active" : ""}
                           onClick={() => switchDiffSide("staged")}
                         >
-                          暂存区
-                        </button>
+                          {t("暂存区")}</button>
                       </div>
                     )}
                     <div className="rp-seg">
                       <button
                         type="button"
                         className={mode === "unified" ? "is-active" : ""}
-                        title="统一视图"
+                        title={t("统一视图")}
                         onClick={() => setMode("unified")}
                       >
                         <Rows2 size={13} />
@@ -472,7 +465,7 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                       <button
                         type="button"
                         className={mode === "split" ? "is-active" : ""}
-                        title="并排视图"
+                        title={t("并排视图")}
                         onClick={() => setMode("split")}
                       >
                         <Columns2 size={13} />
@@ -481,7 +474,7 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                     <button
                       type="button"
                       className={`rp-icon-btn${wordWrap ? " is-active" : ""}`}
-                      title="自动换行"
+                      title={t("自动换行")}
                       onClick={() => setWordWrap((value) => !value)}
                     >
                       <WrapText size={14} />
@@ -491,10 +484,9 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                 <div className="rp-diff-body">
                   {diffLoading && (
                     <div className="rp-empty">
-                      <Loader2 size={16} className="spin" /> 正在加载差异…
-                    </div>
+                      <Loader2 size={16} className="spin" /> {t("正在加载差异…")}</div>
                   )}
-                  {!diffLoading && diffError && <div className="rp-empty rp-error">无法加载差异：{diffError}</div>}
+                  {!diffLoading && diffError && <div className="rp-empty rp-error">{t("无法加载差异：")}{diffError}</div>}
                   {!diffLoading && !diffError && diff?.kind === "diff" && (
                     <DiffView files={parsedDiff} mode={mode} wordWrap={wordWrap} />
                   )}
@@ -503,14 +495,14 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                       <div className="rp-no-details-icon">
                         <FileX size={30} />
                       </div>
-                      <div className="rp-no-details-title">暂无详情</div>
+                      <div className="rp-no-details-title">{t("暂无详情")}</div>
                       <div className="rp-no-details-name">{selectedFile.path}</div>
                       <div className="rp-no-details-reason">
                         {diff.kind === "binary"
-                          ? "二进制文件不支持差异预览"
+                          ? t("二进制文件不支持差异预览")
                           : diff.kind === "too-large"
-                            ? "文件或差异过大，未生成预览"
-                            : "没有可显示的差异内容"}
+                            ? t("文件或差异过大，未生成预览")
+                            : t("没有可显示的差异内容")}
                       </div>
                       <button
                         type="button"
@@ -519,10 +511,9 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                       >
                         {copiedPath === selectedFile.path ? (
                           <>
-                            <Check size={13} /> 已复制
-                          </>
+                            <Check size={13} /> {t("已复制")}</>
                         ) : (
-                          "复制文件路径"
+                          t("复制文件路径")
                         )}
                       </button>
                     </div>
@@ -537,15 +528,15 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                 type="button"
                 className="rp-small-btn"
                 disabled={suggestionLoading || info.files.length === 0}
-                title="使用 omp commit --dry-run 生成只读提交建议"
+                title={t("使用 omp commit --dry-run 生成只读提交建议")}
                 onClick={() => void generateSuggestion()}
               >
                 {suggestionLoading ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
-                {suggestionLoading ? "正在生成建议…" : "生成提交建议"}
+                {suggestionLoading ? t("正在生成建议…") : t("生成提交建议")}
               </button>
-              {suggestion && <span className="rp-suggestion-note">只读建议，不会自动提交</span>}
+              {suggestion && <span className="rp-suggestion-note">{t("只读建议，不会自动提交")}</span>}
               {suggestion && (
-                <button type="button" className="rp-icon-btn" title="复制提交建议" onClick={() => void copySuggestion()}>
+                <button type="button" className="rp-icon-btn" title={t("复制提交建议")} onClick={() => void copySuggestion()}>
                   <Copy size={13} />
                 </button>
               )}
@@ -553,7 +544,7 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                 <button
                   type="button"
                   className="rp-icon-btn"
-                  title="关闭建议"
+                  title={t("关闭建议")}
                   onClick={() => {
                     setSuggestion(null);
                     setSuggestionError("");
@@ -587,9 +578,9 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
                 ) : suggestion.mode === "single" ? (
                   <pre className="rp-suggestion-message">{suggestion.commits[0]?.message}</pre>
                 ) : suggestion.mode === "none" ? (
-                  <div className="rp-suggestion-empty">没有可提交的变更。</div>
+                  <div className="rp-suggestion-empty">{t("没有可提交的变更。")}</div>
                 ) : (
-                  <pre className="rp-suggestion-raw">{suggestion.raw || "（无输出）"}</pre>
+                  <pre className="rp-suggestion-raw">{suggestion.raw || t("（无输出）")}</pre>
                 )}
                 {suggestion.warnings.length > 0 && (
                   <div className="rp-suggestion-warnings">
@@ -605,7 +596,7 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
             <input
               type="text"
               className="rp-commit-input"
-              placeholder="提交信息"
+              placeholder={t("提交信息")}
               value={commitMessage}
               onChange={(event) => setCommitMessage(event.target.value)}
               onKeyDown={(event) => {
@@ -619,12 +610,11 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
               onClick={() => void commit()}
             >
               {busy ? <Loader2 size={13} className="spin" /> : null}
-              提交变更{info.files.length > 0 ? ` (${info.files.length})` : ""}
+              {t("提交变更")}{info.files.length > 0 ? ` (${info.files.length})` : ""}
             </button>
             <button type="button" className="rp-small-btn" disabled={pushing} onClick={() => void push()}>
               {pushing ? <Loader2 size={13} className="spin" /> : <Upload size={13} />}
-              推送
-            </button>
+              {t("推送")}</button>
           </div>
         </>
       )}

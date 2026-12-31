@@ -9,6 +9,7 @@ import type {
   TodoPhase,
   UiMessage,
 } from "../types";
+import { t } from "./i18n";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -84,7 +85,7 @@ export function deriveTitle(prompt: string): string {
     .replace(/\s+/g, " ")
     .trim();
   const base = stripped || prompt.trim();
-  if (!base) return "新任务";
+  if (!base) return t("新任务");
   return base.length > 24 ? `${base.slice(0, 24)}…` : base;
 }
 
@@ -103,13 +104,13 @@ export function formatClock(ms: number, compact = false): string {
 export function formatRelative(ts: number): string {
   const diff = Date.now() - ts;
   const min = Math.floor(diff / 60000);
-  if (min < 1) return "刚刚";
-  if (min < 60) return `${min}分钟前`;
+  if (min < 1) return t("刚刚");
+  if (min < 60) return t("{min}分钟前", { min: min });
   const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours}小时前`;
+  if (hours < 24) return t("{hours}小时前", { hours: hours });
   const days = Math.floor(hours / 24);
-  if (days === 1) return "昨天";
-  if (days < 30) return `${days}天前`;
+  if (days === 1) return t("昨天");
+  if (days < 30) return t("{days}天前", { days: days });
   const d = new Date(ts);
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
@@ -123,44 +124,44 @@ export function describeToolCall(name: string, args: unknown): { label: string; 
   const shortPath = path ? path.replace(/\\/g, "/").split("/").pop() ?? path : "";
   switch (name) {
     case "read":
-      return { label: "读取", detail: shortPath || path || "文件" };
+      return { label: t("读取"), detail: shortPath || path || t("文件") };
     case "write":
-      if (path.startsWith("conflict://")) return { label: "解决冲突", detail: path };
-      return { label: "写入", detail: shortPath || path || "文件" };
+      if (path.startsWith("conflict://")) return { label: t("解决冲突"), detail: path };
+      return { label: t("写入"), detail: shortPath || path || t("文件") };
     case "edit":
     case "apply_patch":
-      return { label: "编辑", detail: shortPath || path || "文件" };
+      return { label: t("编辑"), detail: shortPath || path || t("文件") };
     case "ast_edit":
-      return { label: "AST 改写", detail: shortPath || path || "文件" };
+      return { label: t("AST 改写"), detail: shortPath || path || t("文件") };
     case "resolve":
-      return { label: "接受改动", detail: truncate(typeof a.reason === "string" ? a.reason : "", 60) };
+      return { label: t("接受改动"), detail: truncate(typeof a.reason === "string" ? a.reason : "", 60) };
     case "reject":
-      return { label: "拒绝改动", detail: truncate(typeof a.reason === "string" ? a.reason : "", 60) };
+      return { label: t("拒绝改动"), detail: truncate(typeof a.reason === "string" ? a.reason : "", 60) };
     case "bash":
-      return { label: "运行", detail: truncate(command || "命令", 60) };
+      return { label: t("运行"), detail: truncate(command || t("命令"), 60) };
     case "grep":
-      return { label: "搜索", detail: [pattern, shortPath].filter(Boolean).join(" · ") || "内容" };
+      return { label: t("搜索"), detail: [pattern, shortPath].filter(Boolean).join(" · ") || t("内容") };
     case "glob":
     case "find":
-      return { label: "查找文件", detail: pattern || "文件" };
+      return { label: t("查找文件"), detail: pattern || t("文件") };
     case "ls":
-      return { label: "查看目录", detail: shortPath || path || "." };
+      return { label: t("查看目录"), detail: shortPath || path || "." };
     case "todo":
-      return { label: "更新任务清单", detail: "" };
+      return { label: t("更新任务清单"), detail: "" };
     case "web_search":
-      return { label: "联网搜索", detail: truncate(pattern, 50) };
+      return { label: t("联网搜索"), detail: truncate(pattern, 50) };
     case "web_fetch":
-      return { label: "抓取网页", detail: truncate(url, 50) };
+      return { label: t("抓取网页"), detail: truncate(url, 50) };
     case "task":
-      return { label: "子任务", detail: truncate(typeof a.description === "string" ? a.description : typeof a.prompt === "string" ? a.prompt : "", 50) };
+      return { label: t("子任务"), detail: truncate(typeof a.description === "string" ? a.description : typeof a.prompt === "string" ? a.prompt : "", 50) };
     case "yield":
-      return { label: "提交结果", detail: "" };
+      return { label: t("提交结果"), detail: "" };
     case "ask":
-      return { label: "询问用户", detail: "" };
+      return { label: t("询问用户"), detail: "" };
     case "lsp":
-      return { label: "代码分析", detail: typeof a.action === "string" ? a.action : "" };
+      return { label: t("代码分析"), detail: typeof a.action === "string" ? a.action : "" };
     case "debug":
-      return { label: "调试", detail: "" };
+      return { label: t("调试"), detail: "" };
     default:
       return { label: name, detail: "" };
   }

@@ -10,6 +10,7 @@ import {
   type WebContents,
 } from "electron";
 import { captureDisplays, captureNativeWindow, ScreenshotCaptureError } from "./capture";
+import { t, getMainLanguage } from "../i18n";
 import { hasPngSignature, parseCandidateId, pngBufferFromPayload } from "./protocol";
 import {
   computePixelSize,
@@ -109,7 +110,7 @@ function formatScreenshotName(date = new Date()): string {
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
   const seconds = String(date.getSeconds()).padStart(2, "0");
-  return `截图-${date.getFullYear()}${month}${day}-${hours}${minutes}${seconds}.png`;
+  return t("截图-{value}{month}{day}-{hours}{minutes}{seconds}.png", { value: date.getFullYear(), month: month, day: day, hours: hours, minutes: minutes, seconds: seconds });
 }
 
 export class ScreenshotService {
@@ -424,12 +425,13 @@ export class ScreenshotService {
   }
 
   private overlayPageUrl(displayId: number): string {
+    const lang = encodeURIComponent(getMainLanguage());
     if (this.options.devUrl) {
       const base = this.options.devUrl.replace(/\/+$/, "");
-      return `${base}/screenshot-editor.html?display=${displayId}`;
+      return `${base}/screenshot-editor.html?display=${displayId}&lang=${lang}`;
     }
     const file = path.join(this.options.bundleRoot, "renderer", "screenshot-editor.html");
-    return `${pathToFileURL(file).toString()}?display=${displayId}`;
+    return `${pathToFileURL(file).toString()}?display=${displayId}&lang=${lang}`;
   }
 
   private maybeEnterSelecting(session: ActiveSession): void {

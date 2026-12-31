@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { api, unwrap } from "../../bridge";
 import type { FsEntry, Toast } from "../../types";
+import { t } from "../../lib/i18n";
 
 interface WorkspaceFilesTabProps {
   workspace: string;
@@ -120,7 +121,7 @@ export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, o
         if (seq !== undefined && seq !== requestSeq.current) return;
         const message = err instanceof Error ? err.message : String(err);
         if (relPath === "") setRootError(message);
-        else onToast("error", message, "加载目录失败");
+        else onToast("error", message, t("加载目录失败"));
       } finally {
         setLoading((prev) => {
           if (!prev.has(relPath)) return prev;
@@ -197,10 +198,10 @@ export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, o
   const renderLevel = (parent: string, depth: number) => {
     const entries = children[parent] ?? [];
     if (loading.has(parent) && entries.length === 0) {
-      return <div className="rp-tree-note" style={{ paddingLeft: 12 + depth * 14 }}>加载中…</div>;
+      return <div className="rp-tree-note" style={{ paddingLeft: 12 + depth * 14 }}>{t("加载中…")}</div>;
     }
     if (entries.length === 0) {
-      return <div className="rp-tree-note" style={{ paddingLeft: 12 + depth * 14 }}>空目录</div>;
+      return <div className="rp-tree-note" style={{ paddingLeft: 12 + depth * 14 }}>{t("空目录")}</div>;
     }
     return (
       <>
@@ -238,18 +239,17 @@ export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, o
         })}
         {truncated[parent] && (
           <div className="rp-tree-note" style={{ paddingLeft: 12 + depth * 14 }}>
-            目录条目过多，已截断显示
-          </div>
+            {t("目录条目过多，已截断显示")}</div>
         )}
       </>
     );
   };
 
   const rootNote = useMemo(() => {
-    if (!workspace) return "请选择工作区";
-    if (rootError) return `无法加载工作区：${rootError}`;
-    if (rootLoading && rootEntries.length === 0) return "正在加载文件树…";
-    if (!rootLoading && rootEntries.length === 0) return "当前工作区没有文件";
+    if (!workspace) return t("请选择工作区");
+    if (rootError) return t("无法加载工作区：{rootError}", { rootError: rootError });
+    if (rootLoading && rootEntries.length === 0) return t("正在加载文件树…");
+    if (!rootLoading && rootEntries.length === 0) return t("当前工作区没有文件");
     return "";
   }, [workspace, rootError, rootLoading, rootEntries.length]);
 
@@ -257,13 +257,12 @@ export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, o
     <div className="rp-files">
       <div className="rp-toolbar">
         <span className="rp-toolbar-title" title={workspace}>
-          工作空间
-        </span>
-        <button type="button" className="rp-icon-btn" title="刷新" onClick={() => void refresh(true)}>
+          {t("工作空间")}</span>
+        <button type="button" className="rp-icon-btn" title={t("刷新")} onClick={() => void refresh(true)}>
           <RefreshCw size={14} />
         </button>
       </div>
-      <div className="rp-tree" role="tree" aria-label="工作空间文件">
+      <div className="rp-tree" role="tree" aria-label={t("工作空间文件")}>
         {rootNote ? <div className="rp-tree-note">{rootNote}</div> : renderLevel("", 0)}
       </div>
     </div>

@@ -10,6 +10,7 @@ import {
   openBtwRecordFromHistory,
   parseBtwRecord,
 } from "../../lib/rightPanel";
+import { t } from "../../lib/i18n";
 
 interface TempChatTabProps {
   workspace: string;
@@ -179,7 +180,7 @@ export function TempChatTab({ workspace, sessionId, recordId, kernelReady, onUpd
     } catch (err) {
       pendingQuestionRef.current = null;
       setInput(question);
-      onToastRef.current("error", err instanceof Error ? err.message : String(err), "临时对话");
+      onToastRef.current("error", err instanceof Error ? err.message : String(err), t("临时对话"));
     } finally {
       setSubmitting(false);
     }
@@ -191,30 +192,28 @@ export function TempChatTab({ workspace, sessionId, recordId, kernelReady, onUpd
       if (recordIdRef.current) command.recordId = recordIdRef.current;
       await unwrap(api.kernelCommand(workspace, command));
     } catch (err) {
-      onToastRef.current("error", err instanceof Error ? err.message : String(err), "停止临时对话失败");
+      onToastRef.current("error", err instanceof Error ? err.message : String(err), t("停止临时对话失败"));
     }
   };
 
   return (
     <div className="rp-btw">
-      <div className="rp-btw-hint">继承当前会话上下文 · 只读 · 不写入主对话</div>
+      <div className="rp-btw-hint">{t("继承当前会话上下文 · 只读 · 不写入主对话")}</div>
       <div className="rp-btw-body" ref={bodyRef}>
-        {!sessionId && <div className="rp-empty">进入会话后才能使用临时对话</div>}
-        {sessionId && !kernelReady && <div className="rp-empty">等待执行内核就绪…</div>}
+        {!sessionId && <div className="rp-empty">{t("进入会话后才能使用临时对话")}</div>}
+        {sessionId && !kernelReady && <div className="rp-empty">{t("等待执行内核就绪…")}</div>}
         {sessionId && kernelReady && loadingHistory && (
           <div className="rp-empty">
-            <Loader2 size={15} className="spin" /> 正在恢复临时对话…
-          </div>
+            <Loader2 size={15} className="spin" /> {t("正在恢复临时对话…")}</div>
         )}
         {sessionId && kernelReady && !loadingHistory && historyError && (
-          <div className="rp-empty rp-error">无法加载临时对话：{historyError}</div>
+          <div className="rp-empty rp-error">{t("无法加载临时对话：")}{historyError}</div>
         )}
         {sessionId && kernelReady && !loadingHistory && !historyError && turns.length === 0 && (
           <div className="rp-btw-empty">
-            <div className="rp-btw-empty-title">临时对话</div>
+            <div className="rp-btw-empty-title">{t("临时对话")}</div>
             <div className="rp-btw-empty-desc">
-              就当前任务快速提问，不会写入主对话。关闭标签页后不再显示。
-            </div>
+              {t("就当前任务快速提问，不会写入主对话。关闭标签页后不再显示。")}</div>
           </div>
         )}
         {turns.map((turn, index) => (
@@ -225,21 +224,20 @@ export function TempChatTab({ workspace, sessionId, recordId, kernelReady, onUpd
                 <Markdown text={turn.answer} />
               ) : turn.status === "running" ? (
                 <div className="rp-btw-thinking">
-                  <Loader2 size={14} className="spin" /> 正在思考…
-                </div>
+                  <Loader2 size={14} className="spin" /> {t("正在思考…")}</div>
               ) : null}
-              {turn.status === "error" && <div className="rp-btw-status is-error">{turn.error || "回答失败"}</div>}
-              {turn.status === "cancelled" && <div className="rp-btw-status">已停止</div>}
+              {turn.status === "error" && <div className="rp-btw-status is-error">{turn.error || t("回答失败")}</div>}
+              {turn.status === "cancelled" && <div className="rp-btw-status">{t("已停止")}</div>}
             </div>
           </div>
         ))}
-        {kernelLost && <div className="rp-btw-status is-error">执行内核已退出，请重新进入会话后再试</div>}
+        {kernelLost && <div className="rp-btw-status is-error">{t("执行内核已退出，请重新进入会话后再试")}</div>}
       </div>
       <div className="rp-btw-composer">
         <textarea
           value={input}
           rows={2}
-          placeholder={running ? "正在回答…" : "问点什么（Enter 发送，Shift+Enter 换行）"}
+          placeholder={running ? t("正在回答…") : t("问点什么（Enter 发送，Shift+Enter 换行）")}
           disabled={!canSend}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
@@ -250,14 +248,14 @@ export function TempChatTab({ workspace, sessionId, recordId, kernelReady, onUpd
           }}
         />
         {running ? (
-          <button type="button" className="rp-btw-send is-stop" title="停止" onClick={() => void cancel()}>
+          <button type="button" className="rp-btw-send is-stop" title={t("停止")} onClick={() => void cancel()}>
             <Square size={14} />
           </button>
         ) : (
           <button
             type="button"
             className="rp-btw-send"
-            title="发送"
+            title={t("发送")}
             disabled={!canSend || !input.trim()}
             onClick={() => void send()}
           >

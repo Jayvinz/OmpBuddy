@@ -1,4 +1,5 @@
 import { FileDiff, Folder, Globe, MessageSquareDashed, SquareTerminal } from "lucide-react";
+import { t } from "../../lib/i18n";
 
 export type NewTabAction = "browser" | "files" | "changes" | "terminal" | "tempChat";
 
@@ -17,16 +18,16 @@ export function NewTabPage({ workspace, hasGit, hasSession, onOpen }: NewTabPage
     disabled: boolean;
     hint?: string;
   }> = [
-    { key: "browser", label: "打开浏览器", icon: Globe, disabled: false },
-    { key: "files", label: "查看文件夹", icon: Folder, disabled: !workspace, hint: "请选择工作区" },
-    { key: "changes", label: "查看变更", icon: FileDiff, disabled: !hasGit, hint: "当前工作区不是 Git 仓库" },
-    { key: "terminal", label: "打开终端", icon: SquareTerminal, disabled: !workspace, hint: "请选择工作区" },
+    { key: "browser", label: t("打开浏览器"), icon: Globe, disabled: false },
+    { key: "files", label: t("查看文件夹"), icon: Folder, disabled: !workspace, hint: t("请选择工作区") },
+    { key: "changes", label: t("查看变更"), icon: FileDiff, disabled: !hasGit, hint: t("当前工作区不是 Git 仓库") },
+    { key: "terminal", label: t("打开终端"), icon: SquareTerminal, disabled: !workspace, hint: t("请选择工作区") },
     {
       key: "tempChat",
-      label: "新建临时对话（只读）",
+      label: t("新建临时对话（只读）"),
       icon: MessageSquareDashed,
       disabled: !hasSession,
-      hint: "进入会话后可用",
+      hint: t("进入会话后可用"),
     },
   ];
   return (

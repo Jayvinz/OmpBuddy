@@ -7,6 +7,8 @@ import type {
   WorktreeCleanupEntry,
   WorktreeCleanupPreview,
 } from "../types";
+import { getLanguage, t } from "../lib/i18n";
+import { formatDateTime } from "../lib/locale";
 
 interface WorktreeCleanupDialogProps {
   workspace: string;
@@ -19,18 +21,18 @@ interface WorktreeCleanupDialogProps {
 const DAY_PRESETS = [3, 7, 14, 30, 60];
 
 const SKIP_REASONS: Record<NonNullable<WorktreeCleanupEntry["skipReason"]>, string> = {
-  "in-use": "正在使用中",
-  locked: "Worktree 已锁定",
-  missing: "目录不存在",
-  uncommitted: "存在未提交变更",
-  unpushed: "存在未推送提交",
-  recent: "目录修改时间未达到所选天数",
-  unknown: "状态无法确认",
+  "in-use": t("正在使用中"),
+  locked: t("Worktree 已锁定"),
+  missing: t("目录不存在"),
+  uncommitted: t("存在未提交变更"),
+  unpushed: t("存在未推送提交"),
+  recent: t("目录修改时间未达到所选天数"),
+  unknown: t("状态无法确认"),
 };
 
 function formatTime(value: number | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
-  return new Date(value).toLocaleString("zh-CN", {
+  return formatDateTime(value, getLanguage(), {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -110,16 +112,16 @@ export function WorktreeCleanupDialog({
       if (failedCount === 0 && skippedCount === 0 && branchFailures === 0) {
         onToast(
           "success",
-          `清理完成，成功清理 ${successCount} 个 Worktree${result.deletedSessionIds.length ? `，移除 ${result.deletedSessionIds.length} 个任务记录` : ""}`,
-          "清理 Worktree",
+          t("清理完成，成功清理 {successCount} 个 Worktree{value}", { successCount: successCount, value: result.deletedSessionIds.length ? t("，移除 {length} 个任务记录", { length: result.deletedSessionIds.length }) : "" }),
+          t("清理 Worktree"),
         );
       } else if (failedCount > 0 && successCount === 0) {
-        onToast("error", `清理失败，${failedCount} 个 Worktree 均未清理`, "清理 Worktree");
+        onToast("error", t("清理失败，{failedCount} 个 Worktree 均未清理", { failedCount: failedCount }), t("清理 Worktree"));
       } else {
         onToast(
           "warning",
-          `清理结束：成功 ${successCount} 个${failedCount ? `，失败 ${failedCount} 个` : ""}${skippedCount ? `，跳过 ${skippedCount} 个` : ""}${branchFailures ? `，${branchFailures} 个分支清理失败` : ""}`,
-          "清理 Worktree",
+          t("清理结束：成功 {successCount} 个{value}{value2}{value3}", { successCount: successCount, value: failedCount ? t("，失败 {failedCount} 个", { failedCount: failedCount }) : "", value2: skippedCount ? t("，跳过 {skippedCount} 个", { skippedCount: skippedCount }) : "", value3: branchFailures ? t("，{branchFailures} 个分支清理失败", { branchFailures: branchFailures }) : "" }),
+          t("清理 Worktree"),
         );
       }
       onCompleted();
@@ -141,7 +143,7 @@ export function WorktreeCleanupDialog({
       <div className="worktree-cleanup-card" role="dialog" aria-modal="true">
         <div className="branch-switch-head">
           <div className="branch-switch-title">
-            {step === "choose" ? `清理 Worktree（${worktreeCount}）` : "清理详情"}
+            {step === "choose" ? t("清理 Worktree（{worktreeCount}）", { worktreeCount: worktreeCount }) : t("清理详情")}
           </div>
           <button type="button" className="icon-plain" disabled={busy} onClick={onClose}>
             <X size={17} />
@@ -151,8 +153,7 @@ export function WorktreeCleanupDialog({
         {step === "choose" ? (
           <>
             <div className="cleanup-intro">
-              清理闲置的 Worktree，释放空间。当前工作区、存在未提交或未推送变更、Git 状态未知的 Worktree 将自动保留。
-            </div>
+              {t("清理闲置的 Worktree，释放空间。当前工作区、存在未提交或未推送变更、Git 状态未知的 Worktree 将自动保留。")}</div>
             <div className="cleanup-modes">
               <label className={`cleanup-mode${mode === "days" ? " is-selected" : ""}`}>
                 <input
@@ -164,8 +165,7 @@ export function WorktreeCleanupDialog({
                 />
                 <div className="cleanup-mode-body">
                   <div className="cleanup-mode-title">
-                    清理至少
-                    <select
+                    {t("清理至少")}<select
                       className="cleanup-day-select"
                       value={days}
                       disabled={busy || mode !== "days"}
@@ -173,13 +173,11 @@ export function WorktreeCleanupDialog({
                     >
                       {DAY_PRESETS.map((value) => (
                         <option key={value} value={value}>
-                          {value} 天
-                        </option>
+                          {t("{count} 天", { count: value })}</option>
                       ))}
                     </select>
-                    未更新的 Worktree
-                  </div>
-                  <div className="cleanup-mode-desc">按 Worktree 目录修改时间计算，早于所选天数的才会进入清理范围。</div>
+                    {t("未更新的 Worktree")}</div>
+                  <div className="cleanup-mode-desc">{t("按 Worktree 目录修改时间计算，早于所选天数的才会进入清理范围。")}</div>
                 </div>
               </label>
               <label className={`cleanup-mode${mode === "all" ? " is-selected" : ""}`}>
@@ -191,8 +189,8 @@ export function WorktreeCleanupDialog({
                   onChange={() => setMode("all")}
                 />
                 <div className="cleanup-mode-body">
-                  <div className="cleanup-mode-title">清理所有 Worktree</div>
-                  <div className="cleanup-mode-desc">清理当前仓库下所有可清理的 Worktree，不受使用天数限制。</div>
+                  <div className="cleanup-mode-title">{t("清理所有 Worktree")}</div>
+                  <div className="cleanup-mode-desc">{t("清理当前仓库下所有可清理的 Worktree，不受使用天数限制。")}</div>
                 </div>
               </label>
             </div>
@@ -203,19 +201,16 @@ export function WorktreeCleanupDialog({
             )}
             <div className="branch-switch-actions">
               <button type="button" className="ghost-btn" disabled={busy} onClick={onClose}>
-                取消
-              </button>
+                {t("取消")}</button>
               <button type="button" className="primary-btn primary-dark" disabled={busy} onClick={() => void loadPreview()}>
-                {busy ? "检查中…" : "查看清理详情"}
+                {busy ? t("检查中…") : t("查看清理详情")}
               </button>
             </div>
           </>
         ) : (
           <>
             <div className="cleanup-intro">
-              本次可清理 {removableEntries.length} 个 Worktree，另有 {skippedEntries.length} 个将默认跳过。可取消勾选需要保留的
-              Worktree，主工作目录不会被删除。
-            </div>
+              {t("本次可清理")}{removableEntries.length} {" "}{t("个 Worktree，另有")}{" "}{skippedEntries.length} {t("个将默认跳过。可取消勾选需要保留的 Worktree，主工作目录不会被删除。")}</div>
             {removableEntries.length > 0 && (
               <label className="cleanup-select-all">
                 <input
@@ -230,7 +225,7 @@ export function WorktreeCleanupDialog({
                     )
                   }
                 />
-                <span>全选</span>
+                <span>{t("全选")}</span>
               </label>
             )}
             <div className="cleanup-rows">
@@ -247,7 +242,7 @@ export function WorktreeCleanupDialog({
                   />
                   <div className="cleanup-row-body">
                     <div className="cleanup-row-title">
-                      <span>{entry.branch || "分离 HEAD"}</span>
+                      <span>{entry.branch || t("分离 HEAD")}</span>
                       <span className="cleanup-row-time">{formatTime(entry.modifiedAt)}</span>
                     </div>
                     <div className="cleanup-row-path" title={entry.path}>
@@ -255,14 +250,14 @@ export function WorktreeCleanupDialog({
                     </div>
                     {!entry.removable && (
                       <div className="cleanup-row-skip">
-                        跳过：{entry.skipReason ? SKIP_REASONS[entry.skipReason] : SKIP_REASONS.unknown}
+                        {t("跳过：")}{entry.skipReason ? SKIP_REASONS[entry.skipReason] : SKIP_REASONS.unknown}
                       </div>
                     )}
                   </div>
                 </div>
               ))}
               {preview && preview.entries.length === 0 && (
-                <div className="cleanup-empty">当前仓库没有 Worktree 任务</div>
+                <div className="cleanup-empty">{t("当前仓库没有 Worktree 任务")}</div>
               )}
             </div>
             {error && (
@@ -272,15 +267,14 @@ export function WorktreeCleanupDialog({
             )}
             <div className="branch-switch-actions">
               <button type="button" className="ghost-btn" disabled={busy} onClick={() => setStep("choose")}>
-                返回修改
-              </button>
+                {t("返回修改")}</button>
               <button
                 type="button"
                 className="danger-btn"
                 disabled={busy || selectedPaths.length === 0}
                 onClick={() => void runCleanup()}
               >
-                {busy ? "清理中…" : `确认清理 ${selectedPaths.length} 个`}
+                {busy ? t("清理中…") : t("确认清理 {length} 个", { length: selectedPaths.length })}
               </button>
             </div>
           </>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { t } from "../lib/i18n";
 
 interface SessionMenuProps {
   open: boolean;
@@ -32,7 +33,7 @@ export function SessionMenu({ open, onClose, children }: SessionMenuProps) {
   if (!open) return null;
 
   return (
-    <div className="session-menu" role="menu" aria-label="会话菜单" ref={ref}>
+    <div className="session-menu" role="menu" aria-label={t("会话菜单")} ref={ref}>
       {children}
     </div>
   );

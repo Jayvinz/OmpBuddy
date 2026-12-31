@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, Wrench } from "lucide-react";
 import type { KernelModel, ModelPickerResult, PickerRow } from "../types";
 import { ModelVendorIcon } from "./ModelVendorIcon";
+import { t } from "../lib/i18n";
 
 interface ModelPickerProps {
   currentModel?: KernelModel;
@@ -123,16 +124,15 @@ export function ModelPicker({
       <div className="mp-list">
         {loading && (
           <div className="mp-state">
-            <Loader2 size={15} className="spin" /> 正在加载模型…
-          </div>
+            <Loader2 size={15} className="spin" /> {t("正在加载模型…")}</div>
         )}
         {!loading && error && <div className="mp-state mp-error">{error}</div>}
         {!loading && !error && rows.length === 0 && (
-          <div className="mp-state">还没有配置自定义模型</div>
+          <div className="mp-state">{t("还没有配置自定义模型")}</div>
         )}
         {!loading && !error && builtinRows.map((row) => renderRow(row))}
         {!loading && !error && customRows.length > 0 && (
-          <div className="mp-section">自定义模型</div>
+          <div className="mp-section">{t("自定义模型")}</div>
         )}
         {!loading && !error && customRows.map((row) => renderRow(row))}
       </div>
@@ -146,7 +146,7 @@ export function ModelPicker({
           }}
         >
           <Wrench size={14} />
-          <span>管理模型…</span>
+          <span>{t("管理模型…")}</span>
         </button>
       </div>
     </div>

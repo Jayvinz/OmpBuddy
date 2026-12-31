@@ -1,4 +1,5 @@
 import type { Settings } from "../types";
+import { t } from "./i18n";
 
 const GROUP_NAME_MAX = 255;
 const INVALID_GROUP_CHARS = /[\\/:*?"<>|]/;
@@ -69,11 +70,11 @@ export function groupLabels(
 /** Returns a user-facing error, or null when the group name is valid. */
 export function validateGroupName(name: string, existingNames: string[]): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return "分组名称不能为空";
-  if (INVALID_GROUP_CHARS.test(trimmed)) return '名称不能包含 \\ / : * ? " < > |';
-  if ([...trimmed].length > GROUP_NAME_MAX) return "名称不能超过 255 个字符";
-  if (trimmed === "." || trimmed === ".." || RESERVED_GROUP_NAMES.test(trimmed)) return "该名称为系统保留名，请换一个";
+  if (!trimmed) return t("分组名称不能为空");
+  if (INVALID_GROUP_CHARS.test(trimmed)) return t("名称不能包含 \\ / : * ? \" < > |");
+  if ([...trimmed].length > GROUP_NAME_MAX) return t("名称不能超过 255 个字符");
+  if (trimmed === "." || trimmed === ".." || RESERVED_GROUP_NAMES.test(trimmed)) return t("该名称为系统保留名，请换一个");
   const lower = trimmed.toLowerCase();
-  if (existingNames.some((existing) => existing.trim().toLowerCase() === lower)) return "同级分组不能重名";
+  if (existingNames.some((existing) => existing.trim().toLowerCase() === lower)) return t("同级分组不能重名");
   return null;
 }

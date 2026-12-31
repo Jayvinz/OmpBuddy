@@ -8,6 +8,7 @@ import type {
   SessionStatus,
   Toast,
 } from "../types";
+import { t } from "../lib/i18n";
 
 interface TitleBarProps {
   sidebarVisible: boolean;
@@ -59,19 +60,19 @@ const MENU_MNEMONICS: Array<{ id: MenuId; letter: string }> = [
 ];
 
 const STATUS_OPTIONS: Array<{ value: SessionStatus | null; label: string }> = [
-  { value: null, label: "全部状态" },
-  { value: "working", label: "进行中" },
-  { value: "completed", label: "已完成" },
-  { value: "failed", label: "失败" },
-  { value: "pending", label: "待处理" },
-  { value: "planning", label: "规划中" },
+  { value: null, label: t("全部状态") },
+  { value: "working", label: t("进行中") },
+  { value: "completed", label: t("已完成") },
+  { value: "failed", label: t("失败") },
+  { value: "pending", label: t("待处理") },
+  { value: "planning", label: t("规划中") },
 ];
 
 const DATE_OPTIONS: Array<{ value: SessionFilterDate | null; label: string }> = [
-  { value: null, label: "全部时间" },
-  { value: "Today", label: "今天" },
-  { value: "Last 7 days", label: "最近 7 天" },
-  { value: "Last 30 days", label: "最近 30 天" },
+  { value: null, label: t("全部时间") },
+  { value: "Today", label: t("今天") },
+  { value: "Last 7 days", label: t("最近 7 天") },
+  { value: "Last 30 days", label: t("最近 30 天") },
 ];
 
 function formatMenuLabel(label: string): ReactNode {
@@ -192,25 +193,25 @@ export function TitleBar({
   const menus: MenuDefinition[] = [
     {
       id: "edit",
-      label: "编辑(&&E)",
+      label: t("编辑(&&E)"),
       items: [
-        { id: "undo", label: "撤销(&&U)", accelerator: "Ctrl+Z", editCommand: "undo" },
-        { id: "redo", label: "重做(&&R)", accelerator: "Ctrl+Y", editCommand: "redo" },
+        { id: "undo", label: t("撤销(&&U)"), accelerator: "Ctrl+Z", editCommand: "undo" },
+        { id: "redo", label: t("重做(&&R)"), accelerator: "Ctrl+Y", editCommand: "redo" },
         { id: "edit-separator-1", label: "", divider: true },
-        { id: "cut", label: "剪切(&&T)", accelerator: "Ctrl+X", editCommand: "cut" },
-        { id: "copy", label: "复制(&&C)", accelerator: "Ctrl+C", editCommand: "copy" },
-        { id: "paste", label: "粘贴(&&P)", accelerator: "Ctrl+V", editCommand: "paste" },
+        { id: "cut", label: t("剪切(&&T)"), accelerator: "Ctrl+X", editCommand: "cut" },
+        { id: "copy", label: t("复制(&&C)"), accelerator: "Ctrl+C", editCommand: "copy" },
+        { id: "paste", label: t("粘贴(&&P)"), accelerator: "Ctrl+V", editCommand: "paste" },
         { id: "edit-separator-2", label: "", divider: true },
-        { id: "selectAll", label: "全选(&&A)", accelerator: "Ctrl+A", editCommand: "selectAll" },
+        { id: "selectAll", label: t("全选(&&A)"), accelerator: "Ctrl+A", editCommand: "selectAll" },
       ],
     },
     {
       id: "window",
-      label: "窗口(&&W)",
+      label: t("窗口(&&W)"),
       items: [
         {
           id: "closeWindow",
-          label: "关闭窗口(&&C)",
+          label: t("关闭窗口(&&C)"),
           accelerator: "Ctrl+W",
           action: () => void api.windowControl("close"),
         },
@@ -218,35 +219,35 @@ export function TitleBar({
     },
     {
       id: "help",
-      label: "帮助(&&H)",
+      label: t("帮助(&&H)"),
       items: [
-        { id: "documentation", label: "使用文档", action: () => void api.openExternal("https://omp.sh/docs") },
-        { id: "selfCheck", label: "诊断工具", action: onOpenDiagnostics },
-        { id: "resourceMonitor", label: "资源占用", action: onOpenResourceMonitor },
+        { id: "documentation", label: t("使用文档"), action: () => void api.openExternal("https://omp.sh/docs") },
+        { id: "selfCheck", label: t("诊断工具"), action: onOpenDiagnostics },
+        { id: "resourceMonitor", label: t("资源占用"), action: onOpenResourceMonitor },
         {
           id: "openLogsFolder",
-          label: "打开日志目录(&&L)",
+          label: t("打开日志目录(&&L)"),
           action: () => {
             if (!logsDir) {
-              onToast("error", "日志目录尚未就绪", "打开日志目录失败");
+              onToast("error", t("日志目录尚未就绪"), t("打开日志目录失败"));
               return;
             }
             void api.openPath(logsDir).then((result) => {
-              if (!result.ok) onToast("error", result.error, "打开日志目录失败");
+              if (!result.ok) onToast("error", result.error, t("打开日志目录失败"));
             });
           },
         },
-        { id: "helpFeedback", label: "意见反馈", action: onOpenFeedback },
-        { id: "openSettings", label: "设置", action: onOpenSettings },
+        { id: "helpFeedback", label: t("意见反馈"), action: onOpenFeedback },
+        { id: "openSettings", label: t("设置"), action: onOpenSettings },
       ],
     },
     {
       id: "about",
-      label: "关于(&&A)",
+      label: t("关于(&&A)"),
       items: [
-        { id: "about", label: "关于 PiBuddy", action: onOpenAbout },
+        { id: "about", label: t("关于 PiBuddy"), action: onOpenAbout },
         { id: "app-separator", label: "", divider: true },
-        { id: "quit", label: "退出 PiBuddy", accelerator: "Alt+F4", action: () => void api.windowControl("quit") },
+        { id: "quit", label: t("退出 PiBuddy"), accelerator: "Alt+F4", action: () => void api.windowControl("quit") },
       ],
     },
   ];
@@ -421,7 +422,7 @@ export function TitleBar({
       setFocusedIndex(-1);
       restoreCapturedFocus();
       void api.editCommand(command).then((result) => {
-        if (!result.ok) onToast("error", result.error, "编辑操作失败");
+        if (!result.ok) onToast("error", result.error, t("编辑操作失败"));
       });
       return;
     }
@@ -522,8 +523,8 @@ export function TitleBar({
             type="button"
             ref={menuButtonRef}
             className={`titlebar-icon-btn ${menuOpen ? "is-active" : ""}`}
-            title="菜单"
-            aria-label="菜单"
+            title={t("菜单")}
+            aria-label={t("菜单")}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
             onMouseDown={(event) => {
@@ -616,8 +617,8 @@ export function TitleBar({
             <button
               type="button"
               className="titlebar-icon-btn"
-              title="收起侧边栏"
-              aria-label="收起侧边栏"
+              title={t("收起侧边栏")}
+              aria-label={t("收起侧边栏")}
               onClick={onToggleSidebar}
             >
               <PanelLeft size={16} />
@@ -625,8 +626,8 @@ export function TitleBar({
             <button
               type="button"
               className="titlebar-icon-btn"
-              title="搜索 (Ctrl+K)"
-              aria-label="搜索"
+              title={t("搜索 (Ctrl+K)")}
+              aria-label={t("搜索")}
               onClick={onOpenSearch}
             >
               <Search size={16} />
@@ -635,8 +636,8 @@ export function TitleBar({
               <button
                 type="button"
                 className={`titlebar-icon-btn ${filterOpen ? "is-active" : ""}`}
-                title="筛选"
-                aria-label="筛选"
+                title={t("筛选")}
+                aria-label={t("筛选")}
                 aria-expanded={filterOpen}
                 onClick={() => {
                   setMenuOpen(false);
@@ -654,7 +655,7 @@ export function TitleBar({
                 <div
                   className="titlebar-filter-popover"
                   role="dialog"
-                  aria-label="筛选"
+                  aria-label={t("筛选")}
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       event.stopPropagation();
@@ -663,7 +664,7 @@ export function TitleBar({
                   }}
                 >
                   <div className="titlebar-filter-section">
-                    <div className="titlebar-filter-title">筛选状态</div>
+                    <div className="titlebar-filter-title">{t("筛选状态")}</div>
                     {STATUS_OPTIONS.map((option) => {
                       const selected = filter.status === option.value;
                       return (
@@ -681,7 +682,7 @@ export function TitleBar({
                   </div>
                   <div className="titlebar-filter-divider" />
                   <div className="titlebar-filter-section">
-                    <div className="titlebar-filter-title">筛选时间</div>
+                    <div className="titlebar-filter-title">{t("筛选时间")}</div>
                     {DATE_OPTIONS.map((option) => {
                       const selected = filter.date === option.value;
                       return (
@@ -704,8 +705,7 @@ export function TitleBar({
                     disabled={!hasFilter}
                     onClick={() => onFilterChange({ status: null, date: null })}
                   >
-                    重置筛选条件
-                  </button>
+                    {t("重置筛选条件")}</button>
                 </div>
               )}
             </div>
@@ -715,8 +715,8 @@ export function TitleBar({
             <button
               type="button"
               className="titlebar-icon-btn"
-              title="展开侧边栏"
-              aria-label="展开侧边栏"
+              title={t("展开侧边栏")}
+              aria-label={t("展开侧边栏")}
               onClick={onToggleSidebar}
             >
               <PanelLeftOpen size={16} />
@@ -724,8 +724,8 @@ export function TitleBar({
             <button
               type="button"
               className="titlebar-icon-btn"
-              title="新建任务"
-              aria-label="新建任务"
+              title={t("新建任务")}
+              aria-label={t("新建任务")}
               onClick={onNewTask}
             >
               <SquarePen size={16} />

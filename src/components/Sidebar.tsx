@@ -35,6 +35,7 @@ import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, To
 import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
 import { placeMenu, placeSubmenu } from "../lib/menu";
+import { t } from "../lib/i18n";
 
 export type ViewMode = "chat" | "skills" | "automations";
 
@@ -350,11 +351,11 @@ export function Sidebar({
     selectedSessions.every((s) => pinnedItems.some((item) => item.kind === "session" && item.id === s.id));
 
   const navItems: Array<{ id: ViewMode | "new"; label: string; icon: ReactNode; badge?: string; action: () => void }> = [
-    { id: "new", label: "新建任务", icon: <SquarePen size={16} />, action: () => onNewTask(activeWorkspace) },
-    { id: "skills", label: "能力中心", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
+    { id: "new", label: t("新建任务"), icon: <SquarePen size={16} />, action: () => onNewTask(activeWorkspace) },
+    { id: "skills", label: t("能力中心"), icon: <Sparkles size={16} />, action: () => onSetView("skills") },
     {
       id: "automations",
-      label: "自动化",
+      label: t("自动化"),
       icon: <Clock size={16} />,
       badge: automationWaitingCount > 0 ? String(automationWaitingCount) : undefined,
       action: () => onSetView("automations"),
@@ -680,7 +681,7 @@ export function Sidebar({
     const isRunning = running && active;
     const isRenaming = renaming?.file === session.file && renaming.scope === scope;
     const menuOpen = menu?.kind === "session" && menu.scope === scope && menu.session.file === session.file;
-    const title = session.title || "新会话";
+    const title = session.title || t("新会话");
     const pinnedIndex = options?.pinnedIndex;
     const batchSelectedFlag = !!batchSelected[session.id];
     return (
@@ -724,7 +725,7 @@ export function Sidebar({
         }}
         title={
           batchMode && isRunning
-            ? "运行中的任务无法勾选"
+            ? t("运行中的任务无法勾选")
             : session.worktree
               ? `${title} · ${session.worktree.branch}`
               : title
@@ -775,26 +776,26 @@ export function Sidebar({
             {session.worktree && (
               <span
                 className="session-worktree-mark"
-                aria-label="Worktree 任务"
-                title={`Worktree 分支：${session.worktree.branch}`}
+                aria-label={t("Worktree 任务")}
+                title={t("Worktree 分支：{branch}", { branch: session.worktree.branch })}
               >
                 <GitFork size={13} />
               </span>
             )}
             {!batchMode &&
               (isRunning ? (
-                <Loader2 size={14} className="session-running spin" aria-label="正在执行" />
+                <Loader2 size={14} className="session-running spin" aria-label={t("正在执行")} />
               ) : (
                 <span className="session-time">{formatRelative(session.updatedAt)}</span>
               ))}
-            {batchMode && isRunning && <Loader2 size={14} className="session-running spin" aria-label="正在执行" />}
+            {batchMode && isRunning && <Loader2 size={14} className="session-running spin" aria-label={t("正在执行")} />}
             {!batchMode && (
               <button
                 type="button"
                 className="session-more-btn"
                 data-sidebar-menu-trigger="true"
-                title="更多"
-                aria-label="更多"
+                title={t("更多")}
+                aria-label={t("更多")}
                 onClick={(event) => openSessionMenuFromButton(event, session, scope)}
               >
                 <MoreHorizontal size={15} />
@@ -850,7 +851,7 @@ export function Sidebar({
               return;
             }
             event.preventDefault();
-            onToast("info", "当前按更新时间排序，切换到手动排序后可拖动分组调整顺序", "分组排序");
+            onToast("info", t("当前按更新时间排序，切换到手动排序后可拖动分组调整顺序"), t("分组排序"));
           }}
           onDragEnd={clearDragState}
           onClick={() => {
@@ -873,8 +874,8 @@ export function Sidebar({
             <button
               type="button"
               className="group-action-btn"
-              title="新建任务"
-              aria-label="新建任务"
+              title={t("新建任务")}
+              aria-label={t("新建任务")}
               onClick={() => {
                 setCollapsed((prev) => (prev[key] ? { ...prev, [key]: false } : prev));
                 onNewTask(ws);
@@ -886,8 +887,8 @@ export function Sidebar({
               type="button"
               className="group-action-btn"
               data-sidebar-menu-trigger="true"
-              title="更多"
-              aria-label="更多"
+              title={t("更多")}
+              aria-label={t("更多")}
               onClick={(event) => openGroupMenuFromButton(event, ws, label)}
             >
               <MoreHorizontal size={16} />
@@ -897,7 +898,7 @@ export function Sidebar({
         {!isCollapsed && (
           <div className="group-sessions">
             {visibleSessions.map((session) => renderSessionRow(session, true, `${scopePrefix}:${key}`))}
-            {list.length === 0 && <div className="group-empty">暂无任务</div>}
+            {list.length === 0 && <div className="group-empty">{t("暂无任务")}</div>}
             {hasMore && (
               <button
                 type="button"
@@ -907,7 +908,7 @@ export function Sidebar({
                   setExpandedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
                 }}
               >
-                {isExpanded ? "收起" : `查看更多 (${list.length - GROUP_PREVIEW_COUNT})`}
+                {isExpanded ? t("收起") : t("查看更多 ({value})", { value: list.length - GROUP_PREVIEW_COUNT })}
               </button>
             )}
           </div>
@@ -950,7 +951,7 @@ export function Sidebar({
                 onClick={() => setPinnedCollapsed((prev) => !prev)}
               >
                 {pinnedCollapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                <span>置顶</span>
+                <span>{t("置顶")}</span>
                 <span className="section-count">{pinnedEntries.length}</span>
               </button>
             </div>
@@ -991,12 +992,12 @@ export function Sidebar({
             moveSessionSingle(session, null);
           }}
         >
-          <div className="section-label">最近</div>
+          <div className="section-label">{t("最近")}</div>
           <div className="session-list">
             {recent.map((session) => renderSessionRow(session, false, "recent"))}
             {recent.length === 0 && (
               <div className="empty-hint">
-                {hasActiveFilter ? "没有符合条件的会话" : "没有未分组会话"}
+                {hasActiveFilter ? t("没有符合条件的会话") : t("没有未分组会话")}
               </div>
             )}
           </div>
@@ -1004,23 +1005,23 @@ export function Sidebar({
 
         <section className="sidebar-section">
           <div className="section-label section-label-row">
-            <span>分组</span>
+            <span>{t("分组")}</span>
             <span className="section-actions">
               <button
                 type="button"
                 className="icon-plain"
                 data-sidebar-menu-trigger="true"
-                title={`分组排序：${groupSortMode === "manual" ? "手动排序" : "更新时间排序"}`}
-                aria-label="分组排序"
+                title={t("分组排序：{value}", { value: groupSortMode === "manual" ? t("手动排序") : t("更新时间排序") })}
+                aria-label={t("分组排序")}
                 onClick={openGroupSortMenu}
               >
                 <ChevronDown size={14} />
               </button>
-              <button type="button" className="icon-plain" title="新建分组" onClick={onOpenCreateGroup}>
+              <button type="button" className="icon-plain" title={t("新建分组")} onClick={onOpenCreateGroup}>
                 <FolderPlus size={14} />
               </button>
               {groupWorkspaces.length > 0 && (
-                <button type="button" className="icon-plain" title="关联本地文件夹" onClick={onAddWorkspace}>
+                <button type="button" className="icon-plain" title={t("关联本地文件夹")} onClick={onAddWorkspace}>
                   <FolderOpen size={14} />
                 </button>
               )}
@@ -1028,7 +1029,7 @@ export function Sidebar({
           </div>
           {unpinnedVisibleWorkspaces.map((ws) => renderGroupBlock(ws, false))}
           {unpinnedVisibleWorkspaces.length === 0 && (
-            <div className="empty-hint">{hasActiveFilter ? "没有匹配的分组" : "暂无分组"}</div>
+            <div className="empty-hint">{hasActiveFilter ? t("没有匹配的分组") : t("暂无分组")}</div>
           )}
         </section>
       </div>
@@ -1036,13 +1037,12 @@ export function Sidebar({
       {batchMode && (
         <div className="batch-bar">
           <div className="batch-bar-head">
-            <span className="batch-count">已选择 {selectedSessions.length} 项</span>
+            <span className="batch-count">{t("已选择 {count} 项", { count: selectedSessions.length })}</span>
             <button type="button" className="batch-link" onClick={toggleSelectAll}>
-              {allSelectableSelected ? "取消全选" : "全选"}
+              {allSelectableSelected ? t("取消全选") : t("全选")}
             </button>
             <button type="button" className="batch-link" onClick={exitBatchMode}>
-              退出
-            </button>
+              {t("退出")}</button>
           </div>
           <div className="batch-bar-actions">
             <button
@@ -1052,7 +1052,7 @@ export function Sidebar({
               onClick={batchTogglePin}
             >
               {allSelectedPinned ? <PinOff size={14} /> : <Pin size={14} />}
-              <span>{allSelectedPinned ? "取消置顶" : "置顶"}</span>
+              <span>{allSelectedPinned ? t("取消置顶") : t("置顶")}</span>
             </button>
             <button
               type="button"
@@ -1062,7 +1062,7 @@ export function Sidebar({
               onClick={openBatchMoveMenu}
             >
               <FolderInput size={14} />
-              <span>移动到分组</span>
+              <span>{t("移动到分组")}</span>
             </button>
             <button
               type="button"
@@ -1073,7 +1073,7 @@ export function Sidebar({
               }}
             >
               <Trash2 size={14} />
-              <span>删除</span>
+              <span>{t("删除")}</span>
             </button>
           </div>
         </div>
@@ -1095,7 +1095,7 @@ export function Sidebar({
                 }}
               >
                 <FolderOpen size={15} />
-                <span>打开文件夹</span>
+                <span>{t("打开文件夹")}</span>
               </button>
               <button
                 type="button"
@@ -1108,7 +1108,7 @@ export function Sidebar({
                 }}
               >
                 <Pencil size={15} />
-                <span>重命名分组</span>
+                <span>{t("重命名分组")}</span>
               </button>
               <button
                 type="button"
@@ -1121,7 +1121,7 @@ export function Sidebar({
                 }}
               >
                 {isPinnedGroup(menu.workspace) ? <PinOff size={15} /> : <Pin size={15} />}
-                <span>{isPinnedGroup(menu.workspace) ? "取消置顶" : "置顶分组"}</span>
+                <span>{isPinnedGroup(menu.workspace) ? t("取消置顶") : t("置顶分组")}</span>
               </button>
               <div className="sidebar-menu-divider" />
               <button
@@ -1129,7 +1129,7 @@ export function Sidebar({
                 className="sidebar-menu-item is-danger"
                 role="menuitem"
                 disabled={workspaces.length <= 1}
-                title={workspaces.length <= 1 ? "至少保留一个分组" : undefined}
+                title={workspaces.length <= 1 ? t("至少保留一个分组") : undefined}
                 onClick={() => {
                   const workspace = menu.workspace;
                   const label = menu.label;
@@ -1139,7 +1139,7 @@ export function Sidebar({
                 }}
               >
                 <Trash2 size={15} />
-                <span>移除分组</span>
+                <span>{t("移除分组")}</span>
               </button>
             </>
           )}
@@ -1156,11 +1156,11 @@ export function Sidebar({
                   setMenu(null);
                   cancelRenameRef.current = false;
                   setRenaming({ file: session.file, scope });
-                  setRenameValue(session.title || "新会话");
+                  setRenameValue(session.title || t("新会话"));
                 }}
               >
                 <Pencil size={15} />
-                <span>重命名</span>
+                <span>{t("重命名")}</span>
               </button>
               <button
                 type="button"
@@ -1173,7 +1173,7 @@ export function Sidebar({
                 }}
               >
                 {isPinnedSession(menu.session) ? <PinOff size={15} /> : <Pin size={15} />}
-                <span>{isPinnedSession(menu.session) ? "取消置顶" : "置顶"}</span>
+                <span>{isPinnedSession(menu.session) ? t("取消置顶") : t("置顶")}</span>
               </button>
               {groupWorkspaces.length > 0 && (
                 <button
@@ -1191,7 +1191,7 @@ export function Sidebar({
                   onClick={() => setMenuPane("move")}
                 >
                   <FolderInput size={15} />
-                  <span className="sidebar-menu-label">移动到分组</span>
+                  <span className="sidebar-menu-label">{t("移动到分组")}</span>
                   <ChevronRight size={14} />
                 </button>
               )}
@@ -1206,7 +1206,7 @@ export function Sidebar({
                 }}
               >
                 <FolderOpen size={15} />
-                <span>打开文件夹</span>
+                <span>{t("打开文件夹")}</span>
               </button>
               <button
                 type="button"
@@ -1219,7 +1219,7 @@ export function Sidebar({
                 }}
               >
                 <ListChecks size={15} />
-                <span>批量操作</span>
+                <span>{t("批量操作")}</span>
               </button>
               <div className="sidebar-menu-divider" />
               <button
@@ -1237,7 +1237,7 @@ export function Sidebar({
                 }}
               >
                 <Trash2 size={15} />
-                <span>永久删除</span>
+                <span>{t("永久删除")}</span>
               </button>
             </>
           )}
@@ -1245,7 +1245,7 @@ export function Sidebar({
 
           {menu.kind === "group-sort" && (
             <>
-              <div className="sidebar-menu-label">分组排序</div>
+              <div className="sidebar-menu-label">{t("分组排序")}</div>
               <button
                 type="button"
                 className="sidebar-menu-item"
@@ -1253,7 +1253,7 @@ export function Sidebar({
                 onClick={() => setGroupSort("updatedAt")}
               >
                 <span className="sidebar-menu-check">{groupSortMode === "updatedAt" && <Check size={14} />}</span>
-                <span>更新时间排序</span>
+                <span>{t("更新时间排序")}</span>
               </button>
               <button
                 type="button"
@@ -1262,16 +1262,16 @@ export function Sidebar({
                 onClick={() => setGroupSort("manual")}
               >
                 <span className="sidebar-menu-check">{groupSortMode === "manual" && <Check size={14} />}</span>
-                <span>手动排序</span>
+                <span>{t("手动排序")}</span>
               </button>
               <div className="sidebar-menu-divider" />
-              <div className="sidebar-menu-hint">手动排序下可拖动分组调整顺序</div>
+              <div className="sidebar-menu-hint">{t("手动排序下可拖动分组调整顺序")}</div>
             </>
           )}
 
           {menu.kind === "batch-move" && (
             <>
-              <div className="sidebar-menu-label">移动到分组</div>
+              <div className="sidebar-menu-label">{t("移动到分组")}</div>
               {groupWorkspaces.map((ws) => (
                 <button
                   key={ws}
@@ -1300,7 +1300,7 @@ export function Sidebar({
                 }}
               >
                 <FolderInput size={15} />
-                <span>移出分组</span>
+                <span>{t("移出分组")}</span>
               </button>
             </>
           )}
@@ -1347,7 +1347,7 @@ export function Sidebar({
                   }}
                 >
                   <FolderInput size={15} />
-                  <span>移出分组</span>
+                  <span>{t("移出分组")}</span>
                 </button>
               </>
             )}
@@ -1366,36 +1366,35 @@ export function Sidebar({
           <div className="confirm-card" role="alertdialog" aria-modal="true">
             <div className="confirm-card-title">
               {confirm.kind === "group"
-                ? "移除分组"
+                ? t("移除分组")
                 : confirm.kind === "batch"
-                  ? `永久删除选中的 ${confirm.sessions.length} 项任务？`
+                  ? t("永久删除选中的 {length} 项任务？", { length: confirm.sessions.length })
                   : confirm.running
-                    ? "停止并删除？"
-                    : "永久删除该任务？"}
+                    ? t("停止并删除？")
+                    : t("永久删除该任务？")}
             </div>
             <div className="confirm-card-text">
               {confirm.kind === "group"
                 ? confirm.count > 0
-                  ? `该分组下有 ${confirm.count} 个任务。移除分组后这些任务将保留，可在「最近」中继续查看。`
-                  : "确认后将从列表中移除该分组，请确认是否移除？"
+                  ? t("该分组下有 {count} 个任务。移除分组后这些任务将保留，可在「最近」中继续查看。", { count: confirm.count })
+                  : t("确认后将从列表中移除该分组，请确认是否移除？")
                 : confirm.kind === "batch"
-                  ? "删除后，这些任务将从本地移除，且无法恢复。"
+                  ? t("删除后，这些任务将从本地移除，且无法恢复。")
                   : confirm.running
-                    ? "该任务正在执行中，删除将立即终止运行，且无法恢复。"
-                    : "删除后，该任务将从本地移除，且无法恢复。"}
+                    ? t("该任务正在执行中，删除将立即终止运行，且无法恢复。")
+                    : t("删除后，该任务将从本地移除，且无法恢复。")}
             </div>
             <div className="confirm-card-actions">
               <button type="button" className="ghost-btn" disabled={confirmBusy} onClick={() => setConfirm(null)}>
-                取消
-              </button>
+                {t("取消")}</button>
               <button type="button" className="danger-btn" autoFocus disabled={confirmBusy} onClick={() => void runConfirm()}>
                 {confirmBusy
-                  ? "处理中…"
+                  ? t("处理中…")
                   : confirm.kind === "group"
-                    ? "确认移除"
+                    ? t("确认移除")
                     : confirm.kind === "session" && confirm.running
-                      ? "停止并删除"
-                      : "删除"}
+                      ? t("停止并删除")
+                      : t("删除")}
               </button>
             </div>
           </div>

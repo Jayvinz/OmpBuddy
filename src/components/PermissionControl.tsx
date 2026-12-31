@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ChevronDown, Folder, Globe, ShieldAlert, ShieldCheck, Terminal, X } from "lucide-react";
 import type { ApprovalMode, Toast } from "../types";
+import { t } from "../lib/i18n";
 
 interface PermissionControlProps {
   approvalMode: ApprovalMode;
@@ -9,39 +10,39 @@ interface PermissionControlProps {
 }
 
 const COPY_FULL =
-  "当前权限为允许完全访问，请注意数据安全，建议执行可信任的任务。";
+  t("当前权限为允许完全访问，请注意数据安全，建议执行可信任的任务。");
 const NON_FULL_COPY: Record<Exclude<ApprovalMode, "yolo">, string> = {
-  write: "当前为默认权限：读取与文件写入自动允许，命令执行等更高风险操作会先请求确认。",
-  "always-ask": "写入与执行前询问：读取自动允许，文件写入与命令执行会先请求确认。",
-  "always-ask-cached": "记住授权的确认：读取自动允许，写入与命令执行会先询问，并记住已批准的目录、文件与会话授权。",
+  write: t("当前为默认权限：读取与文件写入自动允许，命令执行等更高风险操作会先请求确认。"),
+  "always-ask": t("写入与执行前询问：读取自动允许，文件写入与命令执行会先请求确认。"),
+  "always-ask-cached": t("记住授权的确认：读取自动允许，写入与命令执行会先询问，并记住已批准的目录、文件与会话授权。"),
 };
 const NON_FULL_LABEL: Record<Exclude<ApprovalMode, "yolo">, string> = {
-  write: "默认权限",
-  "always-ask": "写入与执行前询问",
-  "always-ask-cached": "记住授权的确认",
+  write: t("默认权限"),
+  "always-ask": t("写入与执行前询问"),
+  "always-ask-cached": t("记住授权的确认"),
 };
 
 const CAPABILITIES = [
   {
     icon: <Folder size={15} />,
-    title: "文件操作",
-    desc: "读取、创建、修改、上传或删除此计算机上任意位置的文件",
+    title: t("文件操作"),
+    desc: t("读取、创建、修改、上传或删除此计算机上任意位置的文件"),
   },
   {
     icon: <Terminal size={15} />,
-    title: "终端命令",
-    desc: "运行命令、安装软件和更改系统设置",
+    title: t("终端命令"),
+    desc: t("运行命令、安装软件和更改系统设置"),
   },
   {
     icon: <Globe size={15} />,
-    title: "访问互联网",
-    desc: "访问网站、发送数据并使用已启用的连接器",
+    title: t("访问互联网"),
+    desc: t("访问网站、发送数据并使用已启用的连接器"),
   },
 ];
 
 export function PermissionControl({ approvalMode, onChange, onToast }: PermissionControlProps) {
   const full = approvalMode === "yolo";
-  const modeLabel = full ? "允许完全访问" : NON_FULL_LABEL[approvalMode];
+  const modeLabel = full ? t("允许完全访问") : NON_FULL_LABEL[approvalMode];
   const modeCopy = full ? COPY_FULL : NON_FULL_COPY[approvalMode];
   const prevModeRef = useRef<Exclude<ApprovalMode, "yolo">>("write");
   const [open, setOpen] = useState(false);
@@ -133,7 +134,7 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
             <div className="confirm-full-head">
               <div className="confirm-full-title">
                 <AlertCircle size={17} />
-                <span>确认允许完全访问？</span>
+                <span>{t("确认允许完全访问？")}</span>
               </div>
               <button
                 type="button"
@@ -147,8 +148,7 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
               </button>
             </div>
             <div className="confirm-full-lead">
-              开启完全访问后，所有任务将减少确认步骤并直接操作您的电脑，请谨慎操作。包括以下内容：
-            </div>
+              {t("开启完全访问后，所有任务将减少确认步骤并直接操作您的电脑，请谨慎操作。包括以下内容：")}</div>
             <div className="confirm-full-caps">
               {CAPABILITIES.map((cap) => (
                 <div className="confirm-full-cap" key={cap.title}>
@@ -168,7 +168,7 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
               <span className={`perm-checkbox ${agreed ? "is-on" : ""}`}>
                 {agreed && <Check size={12} />}
               </span>
-              <span>我已了解风险，并对自己的数据安全负责</span>
+              <span>{t("我已了解风险，并对自己的数据安全负责")}</span>
             </button>
             <div className="confirm-full-actions">
               <button
@@ -179,8 +179,7 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
                   setAgreed(false);
                 }}
               >
-                取消
-              </button>
+                {t("取消")}</button>
               <button
                 type="button"
                 className="danger-btn"
@@ -191,8 +190,7 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
                   void apply("yolo");
                 }}
               >
-                允许完全访问
-              </button>
+                {t("允许完全访问")}</button>
             </div>
           </div>
         </div>

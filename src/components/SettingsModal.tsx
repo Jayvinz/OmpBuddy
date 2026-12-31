@@ -37,6 +37,8 @@ import { MemoryCenter } from "./MemoryCenter";
 import { ModelsSettingsPanel } from "./ModelsSettingsPanel";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
+import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
+import { getLanguage, setLanguage, t } from "../lib/i18n";
 
 const BASE_SECTIONS = ["general", "models", "permissions", "data", "about"] as const;
 
@@ -69,43 +71,43 @@ interface SettingsModalProps {
 
 const APPROVAL_COPY: Record<ApprovalMode, { label: string; description: string }> = {
   yolo: {
-    label: "允许完全访问",
-    description: "所有工具自动运行，无需逐次确认。适合可信任务与无人值守场景。",
+    label: t("允许完全访问"),
+    description: t("所有工具自动运行，无需逐次确认。适合可信任务与无人值守场景。"),
   },
   write: {
-    label: "默认权限",
-    description: "读取与文件写入自动允许；命令执行、浏览器与子代理等操作会先询问。",
+    label: t("默认权限"),
+    description: t("读取与文件写入自动允许；命令执行、浏览器与子代理等操作会先询问。"),
   },
   "always-ask": {
-    label: "写入与执行前询问",
-    description: "文件写入与命令执行前都会询问；读取保持自动允许。",
+    label: t("写入与执行前询问"),
+    description: t("文件写入与命令执行前都会询问；读取保持自动允许。"),
   },
   "always-ask-cached": {
-    label: "记住授权的确认",
-    description: "文件写入与命令执行会先询问，并记住已批准的目录、文件与会话授权；读取自动允许。",
+    label: t("记住授权的确认"),
+    description: t("文件写入与命令执行会先询问，并记住已批准的目录、文件与会话授权；读取自动允许。"),
   },
 };
 
 const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
-  { id: "general", label: "通用", icon: <Settings2 size={15} /> },
-  { id: "models", label: "模型与密钥", icon: <Cpu size={15} /> },
-  { id: "permissions", label: "工具与权限", icon: <ShieldCheck size={15} /> },
-  { id: "data", label: "数据与目录", icon: <FolderOpen size={15} /> },
-  { id: "about", label: "关于", icon: <Info size={15} /> },
+  { id: "general", label: t("通用"), icon: <Settings2 size={15} /> },
+  { id: "models", label: t("模型与密钥"), icon: <Cpu size={15} /> },
+  { id: "permissions", label: t("工具与权限"), icon: <ShieldCheck size={15} /> },
+  { id: "data", label: t("数据与目录"), icon: <FolderOpen size={15} /> },
+  { id: "about", label: t("关于"), icon: <Info size={15} /> },
 ];
 
 const OMP_SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
-  { id: "omp:appearance", label: "外观", icon: <Palette size={15} /> },
-  { id: "omp:model", label: "模型", icon: <Cpu size={15} /> },
-  { id: "omp:interaction", label: "交互", icon: <MessageSquare size={15} /> },
-  { id: "omp:context", label: "上下文", icon: <Layers size={15} /> },
-  { id: "omp:memory", label: "记忆", icon: <Brain size={15} /> },
-  { id: "omp:files", label: "文件", icon: <FileText size={15} /> },
-  { id: "omp:shell", label: "终端", icon: <Terminal size={15} /> },
-  { id: "omp:tools", label: "工具", icon: <Wrench size={15} /> },
-  { id: "omp:tasks", label: "任务", icon: <ListChecks size={15} /> },
-  { id: "omp:providers", label: "服务商", icon: <Server size={15} /> },
-  { id: "omp:advanced", label: "高级键", icon: <Braces size={15} /> },
+  { id: "omp:appearance", label: t("外观"), icon: <Palette size={15} /> },
+  { id: "omp:model", label: t("模型"), icon: <Cpu size={15} /> },
+  { id: "omp:interaction", label: t("交互"), icon: <MessageSquare size={15} /> },
+  { id: "omp:context", label: t("上下文"), icon: <Layers size={15} /> },
+  { id: "omp:memory", label: t("记忆"), icon: <Brain size={15} /> },
+  { id: "omp:files", label: t("文件"), icon: <FileText size={15} /> },
+  { id: "omp:shell", label: t("终端"), icon: <Terminal size={15} /> },
+  { id: "omp:tools", label: t("工具"), icon: <Wrench size={15} /> },
+  { id: "omp:tasks", label: t("任务"), icon: <ListChecks size={15} /> },
+  { id: "omp:providers", label: t("服务商"), icon: <Server size={15} /> },
+  { id: "omp:advanced", label: t("高级键"), icon: <Braces size={15} /> },
 ];
 
 
@@ -194,7 +196,7 @@ export function SettingsModal({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (dirty && !window.confirm("有未保存的设置，确定放弃修改吗？")) return;
+      if (dirty && !window.confirm(t("有未保存的设置，确定放弃修改吗？"))) return;
       onClose();
     };
     window.addEventListener("keydown", onKey);
@@ -203,7 +205,7 @@ export function SettingsModal({
 
   if (!open || !draft) return null;
   const requestClose = () => {
-    if (dirty && !window.confirm("有未保存的设置，确定放弃修改吗？")) return;
+    if (dirty && !window.confirm(t("有未保存的设置，确定放弃修改吗？"))) return;
     onClose();
   };
 
@@ -243,7 +245,7 @@ export function SettingsModal({
 
   const save = async () => {
     if (modelErrors.length > 0) {
-      onToast("error", `请先修正模型配置错误：${modelErrors[0]}`);
+      onToast("error", t("请先修正模型配置错误：{value}", { value: modelErrors[0] }));
       return;
     }
     setSaving(true);
@@ -291,7 +293,7 @@ export function SettingsModal({
         await onSaveDefaultModel(nextDefault);
       }
       if (clearedInvalidDefault) {
-        onToast("warning", `默认模型 ${beforeDefault} 已随服务商/模型调整失效，已自动清空`);
+        onToast("warning", t("默认模型 {beforeDefault} 已随服务商/模型调整失效，已自动清空", { beforeDefault: beforeDefault ?? "" }));
       }
       if (pendingChanges.length > 0) {
         const snapshot = await onSaveOmp(pendingChanges);
@@ -306,7 +308,13 @@ export function SettingsModal({
         }
       }
       setModelCatalogTick((tick) => tick + 1);
-      onToast("success", "设置已保存");
+      const targetLanguage = resolveLanguage(next.language, navigator.language);
+      if (targetLanguage !== getLanguage()) {
+        setLanguage(targetLanguage);
+        window.location.reload();
+        return;
+      }
+      onToast("success", t("设置已保存"));
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err));
     } finally {
@@ -319,8 +327,7 @@ export function SettingsModal({
       <div className="settings-modal">
         <aside className="settings-nav">
           <div className="settings-nav-title">
-            <Logo size={22} /> 设置
-          </div>
+            <Logo size={22} /> {t("设置")}</div>
           {SECTION_LIST.map((item) => (
             <button
               type="button"
@@ -332,7 +339,7 @@ export function SettingsModal({
               <span>{item.label}</span>
             </button>
           ))}
-          <div className="settings-nav-divider">omp 设置</div>
+          <div className="settings-nav-divider">{t("omp 设置")}</div>
           {OMP_SECTION_LIST.map((item) => (
             <button
               type="button"
@@ -386,8 +393,25 @@ export function SettingsModal({
                 <div className="settings-group">
                   <div className="settings-row">
                     <div className="settings-row-label">
-                      <div className="settings-label">默认工作区</div>
-                      <div className="settings-desc">新建任务与会话分组默认使用的工作区目录。</div>
+                      <div className="settings-label">{t("界面语言")}</div>
+                      <div className="settings-desc">{t("切换后立即生效，无需重启应用。")}</div>
+                    </div>
+                    <select
+                      className="settings-select"
+                      value={draft.language ?? resolveLanguage(undefined, navigator.language)}
+                      onChange={(e) => patchDraft({ language: e.target.value as AppLanguage })}
+                    >
+                      {APP_LANGUAGES.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {LANGUAGE_NAMES[lang]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="settings-row">
+                    <div className="settings-row-label">
+                      <div className="settings-label">{t("默认工作区")}</div>
+                      <div className="settings-desc">{t("新建任务与会话分组默认使用的工作区目录。")}</div>
                     </div>
                     <div className="settings-row-actions">
                       <select
@@ -414,14 +438,13 @@ export function SettingsModal({
                         ))}
                       </select>
                       <button type="button" className="ghost-btn" onClick={() => void pickDefaultWorkspace()}>
-                        <FolderOpen size={14} /> 选择文件夹…
-                      </button>
+                        <FolderOpen size={14} /> {t("选择文件夹…")}</button>
                     </div>
                   </div>
                   <div className="settings-row">
                     <div className="settings-row-label">
-                      <div className="settings-label">默认思考强度</div>
-                      <div className="settings-desc">新会话启动时传给 omp 的思考等级。</div>
+                      <div className="settings-label">{t("默认思考强度")}</div>
+                      <div className="settings-desc">{t("新会话启动时传给 omp 的思考等级。")}</div>
                     </div>
                     <select
                       className="settings-select"
@@ -466,7 +489,7 @@ export function SettingsModal({
 
             {section === "permissions" && (
               <div className="settings-group">
-                <div className="settings-group-title">工具审批模式</div>
+                <div className="settings-group-title">{t("工具审批模式")}</div>
                 {(Object.keys(APPROVAL_COPY) as ApprovalMode[]).map((mode) => (
                   <button
                     type="button"
@@ -481,16 +504,16 @@ export function SettingsModal({
                     </span>
                   </button>
                 ))}
-                <div className="settings-desc">对应 omp 的 <code>--approval-mode</code>，修改后内核会自动重启。</div>
+                <div className="settings-desc">{t("对应 omp 的")}{" "}<code>--approval-mode</code>{t("，修改后内核会自动重启。")}</div>
               </div>
             )}
 
             {section === "data" && (
               <div className="settings-group">
-                <div className="settings-group-title">PiBuddy 数据目录</div>
+                <div className="settings-group-title">{t("PiBuddy 数据目录")}</div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">运行变体 / Profile</div>
+                    <div className="settings-label">{t("运行变体 / Profile")}</div>
                     <div className="settings-desc mono break">
                       {appInfo ? `${appInfo.variant} · ${appInfo.profileName}` : "—"}
                     </div>
@@ -498,66 +521,59 @@ export function SettingsModal({
                 </div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">配置文件（settings.json）</div>
+                    <div className="settings-label">{t("配置文件（settings.json）")}</div>
                     <div className="settings-desc mono break">{appInfo?.configFile}</div>
                   </div>
                   <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.userDataDir)}>
-                    <FolderOpen size={14} /> 打开
-                  </button>
+                    <FolderOpen size={14} /> {t("打开")}</button>
                 </div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">omp 配置根目录（PI_CONFIG_ROOT）</div>
+                    <div className="settings-label">{t("omp 配置根目录（PI_CONFIG_ROOT）")}</div>
                     <div className="settings-desc mono break">{appInfo?.ompRoot}</div>
                   </div>
                   <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.ompRoot)}>
-                    <FolderOpen size={14} /> 打开
-                  </button>
+                    <FolderOpen size={14} /> {t("打开")}</button>
                 </div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">Agent 目录（PI_CODING_AGENT_DIR）</div>
+                    <div className="settings-label">{t("Agent 目录（PI_CODING_AGENT_DIR）")}</div>
                     <div className="settings-desc mono break">{appInfo?.agentDir}</div>
                   </div>
                   <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.agentDir)}>
-                    <FolderOpen size={14} /> 打开
-                  </button>
+                    <FolderOpen size={14} /> {t("打开")}</button>
                 </div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">PiBuddy 用户数据</div>
+                    <div className="settings-label">{t("PiBuddy 用户数据")}</div>
                     <div className="settings-desc mono break">{appInfo?.userDataDir}</div>
                   </div>
                   <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.userDataDir)}>
-                    <FolderOpen size={14} /> 打开
-                  </button>
+                    <FolderOpen size={14} /> {t("打开")}</button>
                 </div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">Worktree 存储目录</div>
+                    <div className="settings-label">{t("Worktree 存储目录")}</div>
                     <div className="settings-desc mono break">{appInfo?.worktreesDir}</div>
                   </div>
                   <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.worktreesDir)}>
-                    <FolderOpen size={14} /> 打开
-                  </button>
+                    <FolderOpen size={14} /> {t("打开")}</button>
                 </div>
                 <div className="path-row">
                   <div>
-                    <div className="settings-label">默认工作区根目录</div>
+                    <div className="settings-label">{t("默认工作区根目录")}</div>
                     <div className="settings-desc mono break">{appInfo?.workspaceRoot}</div>
                   </div>
                   <button type="button" className="ghost-btn" onClick={() => appInfo && onOpenPath(appInfo.workspaceRoot)}>
-                    <FolderOpen size={14} /> 打开
-                  </button>
+                    <FolderOpen size={14} /> {t("打开")}</button>
                 </div>
                 {appInfo?.settingsRecoveryWarning && (
                   <div className="settings-note">{appInfo.settingsRecoveryWarning}</div>
                 )}
                 <div className="settings-note">
-                  debug 与 prod 使用独立的 profile 目录；PiBuddy 的 omp 内核使用独立的 <code>PI_CONFIG_ROOT</code> 与{" "}
-                  <code>PI_CODING_AGENT_DIR</code>，不会读取或修改本机 <code>~/.omp</code> 中的 omp 安装状态。应用自身环境变量统一使用{" "}
-                  <code>PB_*</code> 前缀。
-                </div>
+                  {t("debug 与 prod 使用独立的 profile 目录；PiBuddy 的 omp 内核使用独立的")}<code>PI_CONFIG_ROOT</code> {" "}{t("与")}{" "}
+                  <code>PI_CODING_AGENT_DIR</code>{t("，不会读取或修改本机")}{" "}<code>~/.omp</code> {" "}{t("中的 omp 安装状态。应用自身环境变量统一使用")}{" "}
+                  <code>PB_*</code> {t("前缀。")}</div>
               </div>
             )}
 
@@ -565,22 +581,22 @@ export function SettingsModal({
               <div className="settings-group about-group">
                 <Logo size={56} />
                 <div className="about-title">PiBuddy</div>
-                <div className="about-sub">WorkBuddy 风格的 omp 桌面版</div>
+                <div className="about-sub">{t("WorkBuddy 风格的 omp 桌面版")}</div>
                 <div className="about-table">
                   <div>
-                    <span>PiBuddy 版本</span>
+                    <span>{t("PiBuddy 版本")}</span>
                     <strong>{appInfo?.version ?? "0.1.0"}</strong>
                   </div>
                   <div>
-                    <span>omp 内核</span>
-                    <strong>v{appInfo?.ompVersion ?? "unknown"}（源码内嵌）</strong>
+                    <span>{t("omp 内核")}</span>
+                    <strong>v{appInfo?.ompVersion ?? "unknown"}{t("（源码内嵌）")}</strong>
                   </div>
                   <div>
                     <span>Electron</span>
                     <strong>{appInfo?.electronVersion ?? "—"}</strong>
                   </div>
                   <div>
-                    <span>运行平台</span>
+                    <span>{t("运行平台")}</span>
                     <strong>{appInfo?.platform ?? "—"}</strong>
                   </div>
                 </div>
@@ -589,8 +605,7 @@ export function SettingsModal({
                     <ExternalLink size={14} /> oh-my-pi
                   </button>
                   <button type="button" className="ghost-btn" onClick={() => void api.openExternal("https://omp.sh/docs")}>
-                    <ExternalLink size={14} /> omp 文档
-                  </button>
+                    <ExternalLink size={14} /> {t("omp 文档")}</button>
                 </div>
               </div>
             )}
@@ -600,12 +615,11 @@ export function SettingsModal({
 
           {section !== "about" && (
             <div className="settings-foot">
-              {ompPendingCount > 0 && <span className="settings-foot-note">omp 设置：{ompPendingCount} 项待保存</span>}
+              {ompPendingCount > 0 && <span className="settings-foot-note">{t("omp 设置：{count} 项待保存", { count: ompPendingCount })}</span>}
               <button type="button" className="ghost-btn" onClick={requestClose}>
-                取消
-              </button>
+                {t("取消")}</button>
               <button type="button" className="primary-btn" disabled={saving} onClick={() => void save()}>
-                {saving ? "保存中…" : "保存"}
+                {saving ? t("保存中…") : t("保存")}
               </button>
             </div>
           )}

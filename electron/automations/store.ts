@@ -9,6 +9,7 @@ import {
   type AutomationRun,
   type AutomationSnapshot,
 } from "./schedule";
+import { t } from "../i18n";
 
 export interface AutomationsFile {
   version: 1;
@@ -93,9 +94,9 @@ export class AutomationStore {
       const backup = `${this.file}.corrupt-${Date.now()}`;
       try {
         fs.renameSync(this.file, backup);
-        this.recoveryWarning = `automations.json 无法读取，已保留原文件为 ${path.basename(backup)}，当前从空配置开始`;
+        this.recoveryWarning = t("automations.json 无法读取，已保留原文件为 {value}，当前从空配置开始", { value: path.basename(backup) });
       } catch {
-        this.recoveryWarning = "automations.json 无法读取，当前从空配置开始";
+        this.recoveryWarning = t("automations.json 无法读取，当前从空配置开始");
       }
       return;
     }

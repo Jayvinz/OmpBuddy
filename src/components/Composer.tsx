@@ -22,6 +22,7 @@ import { PlusMenu } from "./PlusMenu";
 import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { ContextQueueControls } from "./ContextQueueControls";
 import type { QueueKind, QueueSnapshot } from "../lib/contextQueue";
+import { t } from "../lib/i18n";
 
 interface ComposerProps {
   value: string;
@@ -61,7 +62,7 @@ function readFileAsBase64(file: File): Promise<string> {
       const comma = result.indexOf(",");
       resolve(comma >= 0 ? result.slice(comma + 1) : result);
     };
-    reader.onerror = () => reject(reader.error ?? new Error("读取图片失败"));
+    reader.onerror = () => reject(reader.error ?? new Error(t("读取图片失败")));
     reader.readAsDataURL(file);
   });
 }
@@ -147,7 +148,7 @@ export function Composer({
       const fileBlock = files.length
         ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
         : "";
-      const baseText = text || (files.length > 0 ? "请阅读附带的文件并说明内容。" : "");
+      const baseText = text || (files.length > 0 ? t("请阅读附带的文件并说明内容。") : "");
       const sent = await onSend(`${baseText}${fileBlock}`.trim(), outgoing);
       if (sent !== false) setAttachments([]);
     } finally {
@@ -213,14 +214,14 @@ export function Composer({
     for (const file of files.slice(0, 4)) {
       try {
         const data = await readFileAsBase64(file);
-        addAttachment({ kind: "image", name: file.name || "粘贴的图片", mimeType: file.type || "image/png", data });
+        addAttachment({ kind: "image", name: file.name || t("粘贴的图片"), mimeType: file.type || "image/png", data });
       } catch {
-        onToast("error", "无法读取粘贴的图片");
+        onToast("error", t("无法读取粘贴的图片"));
       }
     }
   };
 
-  const modelLabel = model?.id || "选择模型";
+  const modelLabel = model?.id || t("选择模型");
   const customModel = !!model && customProviderIds.some((id) => id.toLowerCase() === model.provider.toLowerCase());
   const busy = kernelStatus === "starting";
 
@@ -244,8 +245,7 @@ export function Composer({
         {slashOpen && (
           <div className="slash-menu">
             <div className="slash-head">
-              <Command size={13} /> 技能与指令
-            </div>
+              <Command size={13} /> {t("技能与指令")}</div>
             {slashMatches.map((cmd, index) => (
               <button
                 type="button"
@@ -303,7 +303,7 @@ export function Composer({
           className="composer-input"
           value={value}
           rows={1}
-          placeholder="今天帮你做些什么？/ 调用技能与指令"
+          placeholder={t("今天帮你做些什么？/ 调用技能与指令")}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={(e) => void handlePaste(e)}
@@ -341,7 +341,7 @@ export function Composer({
               type="button"
               className={`model-chip ${modelPickerOpen ? "is-open" : ""}`}
               onClick={() => setModelPickerOpen((v) => !v)}
-              title="切换模型"
+              title={t("切换模型")}
             >
               <ModelVendorIcon
                 provider={model?.provider}
@@ -357,21 +357,20 @@ export function Composer({
               <button
                 type="button"
                 className="queue-send-btn"
-                title="排队发送（当前回合结束后发送）"
+                title={t("排队发送（当前回合结束后发送）")}
                 onClick={() => void submitQueue()}
               >
-                排队
-              </button>
+                {t("排队")}</button>
             )}
             {running ? (
-              <button type="button" className="send-btn is-stop" title="停止生成" onClick={onStop}>
+              <button type="button" className="send-btn is-stop" title={t("停止生成")} onClick={onStop}>
                 <Square size={12} fill="currentColor" />
               </button>
             ) : (
               <button
                 type="button"
                 className={`send-btn ${canSend ? "is-ready" : ""}`}
-                title="发送"
+                title={t("发送")}
                 disabled={!canSend}
                 onClick={() => void submit()}
               >

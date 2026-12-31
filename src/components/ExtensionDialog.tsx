@@ -3,6 +3,7 @@ import { AlertCircle, Check, ChevronRight, Circle, ShieldCheck, X } from "lucide
 import { api, unwrap } from "../bridge";
 import type { ExtensionUiRequest, Toast } from "../types";
 import { isRecord } from "../lib/messages";
+import { t } from "../lib/i18n";
 
 interface ExtensionDialogProps {
   workspace: string;
@@ -80,7 +81,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
   const cancel = () => void send({ cancelled: true });
 
   const method = request.method;
-  const title = request.title || (method === "confirm" ? "请确认" : method === "input" ? "输入" : method === "editor" ? "编辑" : "需要你的确认");
+  const title = request.title || (method === "confirm" ? t("请确认") : method === "input" ? t("输入") : method === "editor" ? t("编辑") : t("需要你的确认"));
 
   if (method === "select") {
     const options = Array.isArray(request.options) ? request.options : [];
@@ -143,8 +144,8 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
             {checkbox && (
               <div className="dialog-hint">
                 {markableCount < options.length
-                  ? `已选择 ${checked.size} 项，点击底部操作项完成选择。`
-                  : "点击选项继续。"}
+                  ? t("已选择 {size} 项，点击底部操作项完成选择。", { size: checked.size })
+                  : t("点击选项继续。")}
               </div>
             )}
           </div>
@@ -166,11 +167,9 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           <div className="dialog-message">{request.message}</div>
           <div className="dialog-actions">
             <button type="button" className="ghost-btn" onClick={() => void send({ confirmed: false })}>
-              取消
-            </button>
+              {t("取消")}</button>
             <button type="button" className="primary-btn" onClick={() => void send({ confirmed: true })}>
-              确认
-            </button>
+              {t("确认")}</button>
           </div>
         </div>
       </div>
@@ -210,11 +209,9 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           )}
           <div className="dialog-actions">
             <button type="button" className="ghost-btn" onClick={cancel}>
-              取消
-            </button>
+              {t("取消")}</button>
             <button type="button" className="primary-btn" onClick={() => void send({ value: text })}>
-              确定
-            </button>
+              {t("确定")}</button>
           </div>
         </div>
       </div>
@@ -249,7 +246,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
       <div className="dialog-overlay">
         <div className="dialog-card">
           <div className="dialog-head">
-            <div className="dialog-title">需要你回答几个问题</div>
+            <div className="dialog-title">{t("需要你回答几个问题")}</div>
             <button type="button" className="icon-plain" onClick={cancel}>
               <X size={16} />
             </button>
@@ -273,7 +270,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
                       <span className="dialog-option-body">
                         <span className="dialog-option-label">
                           {opt.label}
-                          {q.recommended === i && <span className="ask-recommended">推荐</span>}
+                          {q.recommended === i && <span className="ask-recommended">{t("推荐")}</span>}
                         </span>
                         {opt.description && <span className="dialog-option-desc">{opt.description}</span>}
                       </span>
@@ -283,7 +280,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
                 <input
                   className="dialog-input"
                   value={askCustom[q.id] ?? ""}
-                  placeholder="或输入自定义回答"
+                  placeholder={t("或输入自定义回答")}
                   onChange={(e) => setAskCustom((prev) => ({ ...prev, [q.id]: e.target.value }))}
                 />
               </div>
@@ -291,11 +288,9 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           </div>
           <div className="dialog-actions">
             <button type="button" className="ghost-btn" onClick={cancel}>
-              取消
-            </button>
+              {t("取消")}</button>
             <button type="button" className="primary-btn" onClick={submitAsk}>
-              提交
-            </button>
+              {t("提交")}</button>
           </div>
         </div>
       </div>
@@ -308,20 +303,16 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
       <div className="dialog-card dialog-small">
         <div className="dialog-head">
           <div className="dialog-title">
-            <AlertCircle size={16} /> 不支持的交互请求
-          </div>
+            <AlertCircle size={16} /> {t("不支持的交互请求")}</div>
           <button type="button" className="icon-plain" onClick={cancel}>
             <X size={16} />
           </button>
         </div>
         <div className="dialog-message">
-          omp 请求了 PiBuddy 尚无法渲染的 <code>{method}</code> 交互
-          {typeof request.raw.html === "string" ? "（HTML 表单）" : ""}。已取消该请求。
-        </div>
+          {t("omp 请求了 PiBuddy 尚无法渲染的")}<code>{method}</code> {t("交互")}{typeof request.raw.html === "string" ? t("（HTML 表单）") : ""}{t("。已取消该请求。")}</div>
         <div className="dialog-actions">
           <button type="button" className="primary-btn" onClick={cancel}>
-            取消请求
-          </button>
+            {t("取消请求")}</button>
         </div>
       </div>
     </div>

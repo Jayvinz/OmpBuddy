@@ -249,7 +249,7 @@
 .rp-tab-context button {
   display: block;
   width: 100%;
-  text-align: left;
+  text-align: start;
   border: 0;
   background: transparent;
   padding: 7px 10px;
@@ -356,7 +356,7 @@
   background: transparent;
   color: var(--wb-text-primary);
   font-size: 13.5px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -400,7 +400,7 @@
   background: transparent;
   color: var(--wb-text-primary);
   font-size: 13px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   padding-right: 10px;
 }
@@ -657,7 +657,7 @@
   background: transparent;
   color: var(--wb-text-primary);
   font-size: 12.5px;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 
@@ -896,7 +896,7 @@
   width: 42px;
   flex: none;
   padding-right: 6px;
-  text-align: right;
+  text-align: end;
   color: #9ca3af;
   user-select: none;
 }
@@ -1133,7 +1133,7 @@
   border-radius: 5px;
   font-size: 12.5px;
   color: var(--wb-text-primary);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 

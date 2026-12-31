@@ -7,6 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
+import { t } from "../i18n";
 
 declare const Bun: {
   Glob: new (pattern: string) => { match(input: string): boolean };
@@ -202,7 +203,7 @@ async function handleList(omp: Awaited<ReturnType<typeof loadOmp>>, request: Hel
       else warnings.push("mcp.json must be a JSON object");
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        warnings.push(`mcp.json 无法解析：${errorMessage(err)}`);
+        warnings.push(t("mcp.json 无法解析：{value}", { value: errorMessage(err) }));
       }
     }
     const userServers =
@@ -239,12 +240,12 @@ async function handleList(omp: Awaited<ReturnType<typeof loadOmp>>, request: Hel
     const connectors: any[] = [];
     for (const [name, config] of Object.entries(userServers)) {
       if (!config || typeof config !== "object" || Array.isArray(config)) {
-        warnings.push(`mcp.json 中的 ${name} 不是有效对象`);
+        warnings.push(t("mcp.json 中的 {name} 不是有效对象", { name: name }));
         continue;
       }
       const active = Object.hasOwn(activeConfigs, name);
       const effectiveEnabled = active && omp.isMcpServerEnabled(name, config as any, overrides);
-      const item = connectorFromConfig(name, config, userMcpPath, "用户配置", true);
+      const item = connectorFromConfig(name, config, userMcpPath, t("用户配置"), true);
       item.enabled = effectiveEnabled;
       connectors.push(item);
     }
@@ -252,7 +253,7 @@ async function handleList(omp: Awaited<ReturnType<typeof loadOmp>>, request: Hel
       if (Object.hasOwn(userServers, name)) continue;
       const source = activeSources[name] ?? {};
       const sourcePath = typeof source.path === "string" ? source.path : "";
-      const item = connectorFromConfig(name, config, sourcePath, source.providerName ?? source.provider ?? "其他来源", false);
+      const item = connectorFromConfig(name, config, sourcePath, source.providerName ?? source.provider ?? t("其他来源"), false);
       item.enabled = true;
       connectors.push(item);
     }
@@ -282,26 +283,26 @@ async function handleValidate(omp: Awaited<ReturnType<typeof loadOmp>>, request:
     const parsed = await omp.loadSkillsFromDir({ dir, source: "custom:user", includeSelf: true });
     const warnings = (parsed.warnings ?? []).map((w: any) => w.message ?? String(w));
     if (parsed.skills.length !== 1) {
-      throw new Error(warnings[0] || "所选目录必须包含一个 SKILL.md");
+      throw new Error(warnings[0] || t("所选目录必须包含一个 SKILL.md"));
     }
     const skill = parsed.skills[0];
     if (warnings.length > 0) throw new Error(warnings.join("; "));
-    if (!skill.name || typeof skill.name !== "string") throw new Error("SKILL.md 缺少必填字段 name");
-    if (/[\\/:*?"<>|\0]/.test(skill.name)) throw new Error("SKILL.md 的 name 包含非法路径字符");
-    if (!skill.description || !String(skill.description).trim()) throw new Error("SKILL.md 缺少必填字段 description");
+    if (!skill.name || typeof skill.name !== "string") throw new Error(t("SKILL.md 缺少必填字段 name"));
+    if (/[\\/:*?"<>|\0]/.test(skill.name)) throw new Error(t("SKILL.md 的 name 包含非法路径字符"));
+    if (!skill.description || !String(skill.description).trim()) throw new Error(t("SKILL.md 缺少必填字段 description"));
     if (!fs.existsSync(path.join(dir, "SKILL.md"))) throw new Error("SKILL.md not found");
     return { ok: true, skill: { name: skill.name, description: skill.description } };
   }
   if (request.action === "validate-agent") {
     const filePath = path.resolve(request.filePath ?? "agent.md");
     const content = request.content ?? (request.filePath ? await fs.promises.readFile(request.filePath, "utf-8") : "");
-    if (!content.trim()) throw new Error("agent 内容为空");
+    if (!content.trim()) throw new Error(t("agent 内容为空"));
     const agent = omp.parseAgent(filePath, content, "user", "fatal");
     if (!/^[A-Za-z0-9_-]+$/.test(agent.name)) {
-      throw new Error("agent name 只能包含字母、数字、下划线和连字符");
+      throw new Error(t("agent name 只能包含字母、数字、下划线和连字符"));
     }
-    if (!agent.description || !String(agent.description).trim()) throw new Error("agent 缺少必填字段 description");
-    if (!agent.systemPrompt || !String(agent.systemPrompt).trim()) throw new Error("agent 正文不能为空");
+    if (!agent.description || !String(agent.description).trim()) throw new Error(t("agent 缺少必填字段 description"));
+    if (!agent.systemPrompt || !String(agent.systemPrompt).trim()) throw new Error(t("agent 正文不能为空"));
     return { ok: true, agent: { name: agent.name, description: agent.description } };
   }
   if (request.action === "validate-connector") {
@@ -338,7 +339,7 @@ async function handleMcpTest(omp: Awaited<ReturnType<typeof loadOmp>>, request: 
         /* reported below */
       }
     }
-    if (!config) throw new Error(`未找到连接器「${request.name}」的配置`);
+    if (!config) throw new Error(t("未找到连接器「{name}」的配置", { name: request.name }));
     const signal = AbortSignal.timeout(45_000);
     connection = await omp.connectToServer(request.name, config, {
       cwd: request.cwd,

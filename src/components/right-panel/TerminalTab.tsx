@@ -6,6 +6,7 @@ import { Loader2, RotateCw } from "lucide-react";
 import { api, unwrap } from "../../bridge";
 import { readTerminalTheme, terminalFontFamily } from "../../lib/terminalTheme";
 import type { Toast } from "../../types";
+import { t } from "../../lib/i18n";
 
 interface TerminalTabProps {
   workspace: string;
@@ -155,7 +156,7 @@ export function TerminalTab({ workspace, termId, title, active, onTermChange, on
       const result = await unwrap(api.terminalCreate(workspaceRef.current, term?.cols ?? 80, term?.rows ?? 24));
       onTermChange(result.id, result.title || title);
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "重启终端失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("重启终端失败"));
     } finally {
       setRestarting(false);
     }
@@ -167,11 +168,10 @@ export function TerminalTab({ workspace, termId, title, active, onTermChange, on
         <div ref={containerRef} className="rp-terminal-xterm" />
         {exited !== null && (
           <div className="rp-terminal-exit">
-            <span>终端已结束（退出码 {exited}）</span>
+            <span>{t("终端已结束（退出码")}{" "}{exited}{t("）")}</span>
             <button type="button" className="rp-small-btn" disabled={restarting} onClick={() => void restart()}>
               {restarting ? <Loader2 size={13} className="spin" /> : <RotateCw size={13} />}
-              重启
-            </button>
+              {t("重启")}</button>
           </div>
         )}
       </div>

@@ -5,6 +5,20 @@ const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
 
+function loadI18nStub() {
+  return {
+    t: (key, params) => {
+      if (!params) return key;
+      return key.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (match, name) =>
+        params[name] === undefined ? match : String(params[name]),
+      );
+    },
+    getLanguage: () => "zh-CN",
+    setLanguage: () => {},
+  };
+}
+
+
 const {
   createTaskDir,
   discardTaskDir,
@@ -18,7 +32,10 @@ function loadRendererModule(rel) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const module = { exports: {} };
-  new Function("exports", "module", outputText)(module.exports, module);
+  new Function("exports", "module", "require", outputText)(module.exports, module, (id) => {
+    if (id === "./i18n" || id === "../lib/i18n") return loadI18nStub();
+    throw new Error(`${rel} should not require runtime module ${id}`);
+  });
   return module.exports;
 }
 

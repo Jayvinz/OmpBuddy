@@ -10,6 +10,7 @@ import {
   loopLimitText,
   loopStateMeta,
 } from "../lib/goalLoop";
+import { t } from "../lib/i18n";
 
 interface GoalLoopBarProps {
   goal: GoalModeState | null;
@@ -38,7 +39,7 @@ export function GoalLoopBar({
 
   const runGoalOp = async (op: "pause" | "resume" | "drop") => {
     if (busyOp || !ready) return;
-    if (op === "drop" && !window.confirm("确定放弃当前目标吗？")) return;
+    if (op === "drop" && !window.confirm(t("确定放弃当前目标吗？"))) return;
     setBusyOp(op);
     try {
       await onGoalOp(op);
@@ -73,14 +74,14 @@ export function GoalLoopBar({
           <div className="goal-card-head">
             <span className="goal-loop-tag">
               <Target size={13} />
-              <span>目标</span>
+              <span>{t("目标")}</span>
             </span>
             <span className={`goal-status is-${goalMeta.tone}`}>{goalMeta.label}</span>
             <span className="goal-card-spacer" />
             <button
               type="button"
               className="goal-loop-icon-btn"
-              title={goalCollapsed ? "展开目标" : "收起目标"}
+              title={goalCollapsed ? t("展开目标") : t("收起目标")}
               aria-expanded={!goalCollapsed}
               onClick={() => setGoalCollapsed((value) => !value)}
             >
@@ -94,13 +95,13 @@ export function GoalLoopBar({
               </div>
               <div className="goal-meta">
                 <span>tokens {formatGoalTokens(goal)}</span>
-                <span>用时 {formatGoalDuration(goal.timeUsedSeconds)}</span>
+                <span>{t("用时")}{" "}{formatGoalDuration(goal.timeUsedSeconds)}</span>
               </div>
               {percent !== null && (
                 <div
                   className="goal-progress"
                   role="progressbar"
-                  aria-label="目标 Token 预算使用进度"
+                  aria-label={t("目标 Token 预算使用进度")}
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round(percent)}
@@ -110,11 +111,10 @@ export function GoalLoopBar({
               )}
               {goal.status === "budget-limited" && (
                 <div className="goal-hint">
-                  预算已用尽，可在输入框用 <code>/goal budget &lt;N|off&gt;</code> 调整预算。
-                </div>
+                  {t("预算已用尽，可在输入框用")}<code>/goal budget &lt;N|off&gt;</code> {t("调整预算。")}</div>
               )}
               {loop && goal.status === "active" && (
-                <div className="goal-hint">循环开启期间目标续跑会等待；结束循环后可继续目标。</div>
+                <div className="goal-hint">{t("循环开启期间目标续跑会等待；结束循环后可继续目标。")}</div>
               )}
               <div className="goal-actions">
                 {goal.status === "active" && (
@@ -125,8 +125,7 @@ export function GoalLoopBar({
                     onClick={() => void runGoalOp("pause")}
                   >
                     <Pause size={12} />
-                    暂停
-                  </button>
+                    {t("暂停")}</button>
                 )}
                 {goal.status === "paused" && (
                   <button
@@ -136,8 +135,7 @@ export function GoalLoopBar({
                     onClick={() => void runGoalOp("resume")}
                   >
                     <Play size={12} />
-                    继续
-                  </button>
+                    {t("继续")}</button>
                 )}
                 {(goal.status === "active" || goal.status === "paused" || goal.status === "budget-limited") && (
                   <button
@@ -147,8 +145,7 @@ export function GoalLoopBar({
                     onClick={() => void runGoalOp("drop")}
                   >
                     <Trash2 size={12} />
-                    放弃
-                  </button>
+                    {t("放弃")}</button>
                 )}
               </div>
             </>
@@ -161,7 +158,7 @@ export function GoalLoopBar({
           <div className="loop-card-head">
             <span className="goal-loop-tag">
               <Repeat size={13} />
-              <span>循环</span>
+              <span>{t("循环")}</span>
             </span>
             <span className={`goal-status is-${loopMeta.tone}`}>{loopMeta.label}</span>
             {running && <Loader2 size={12} className="spin" />}
@@ -169,7 +166,7 @@ export function GoalLoopBar({
           {(limitText || conditionText) && (
             <div className="loop-details">
               {limitText && <span>{limitText}</span>}
-              {conditionText && <span>条件：{conditionText}</span>}
+              {conditionText && <span>{t("条件：")}{conditionText}</span>}
             </div>
           )}
           <div className="loop-actions">
@@ -177,15 +174,14 @@ export function GoalLoopBar({
               <button
                 type="button"
                 className="goal-action-btn"
-                title={goal ? "中止当前轮次（会同时暂停目标），循环进入已暂停状态" : "中止当前轮次，循环进入已暂停状态"}
+                title={goal ? t("中止当前轮次（会同时暂停目标），循环进入已暂停状态") : t("中止当前轮次，循环进入已暂停状态")}
                 disabled={!ready || busyOp !== null}
                 onClick={() => void runLoopAction("pause")}
               >
                 <Pause size={12} />
-                暂停本轮
-              </button>
+                {t("暂停本轮")}</button>
             )}
-            {loop.state === "paused" && <span className="goal-hint">发送任意消息可继续循环。</span>}
+            {loop.state === "paused" && <span className="goal-hint">{t("发送任意消息可继续循环。")}</span>}
             <button
               type="button"
               className="goal-action-btn is-danger"
@@ -193,8 +189,7 @@ export function GoalLoopBar({
               onClick={() => void runLoopAction("stop")}
             >
               <Square size={11} />
-              结束
-            </button>
+              {t("结束")}</button>
           </div>
         </div>
       )}

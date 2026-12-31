@@ -1,4 +1,5 @@
 import { clipboard, session, webContents } from "electron";
+import { t } from "./i18n";
 
 export const BROWSER_PARTITION = "persist:pibuddy-browser";
 
@@ -44,7 +45,7 @@ export function setupBrowserSession(sendNotice: (notice: BrowserNotice) => void)
   browserSession.setPermissionCheckHandler(() => false);
   browserSession.on("will-download", (event) => {
     event.preventDefault();
-    sendNotice({ kind: "download-blocked", message: "首版暂不支持在应用内下载文件，请在系统浏览器中打开链接" });
+    sendNotice({ kind: "download-blocked", message: t("首版暂不支持在应用内下载文件，请在系统浏览器中打开链接") });
   });
 }
 
@@ -77,9 +78,9 @@ export function attachBrowserGuest(guest: Electron.WebContents, send: (channel: 
 
 function requireBrowserGuest(webContentsId: number): Electron.WebContents {
   const guest = webContents.fromId(webContentsId);
-  if (!guest || guest.isDestroyed()) throw new Error("浏览器页面已关闭");
-  if (guest.getType() !== "webview") throw new Error("目标不是浏览器页面");
-  if (guest.session !== session.fromPartition(BROWSER_PARTITION)) throw new Error("目标不属于浏览器会话");
+  if (!guest || guest.isDestroyed()) throw new Error(t("浏览器页面已关闭"));
+  if (guest.getType() !== "webview") throw new Error(t("目标不是浏览器页面"));
+  if (guest.session !== session.fromPartition(BROWSER_PARTITION)) throw new Error(t("目标不属于浏览器会话"));
   return guest;
 }
 
@@ -95,7 +96,7 @@ export function findInBrowser(
   options: { forward?: boolean; findNext?: boolean; matchCase?: boolean } = {},
 ): number {
   const query = String(text ?? "");
-  if (!query) throw new Error("搜索内容为空");
+  if (!query) throw new Error(t("搜索内容为空"));
   const guest = requireBrowserGuest(webContentsId);
   return guest.findInPage(query, {
     forward: options.forward !== false,
@@ -120,6 +121,6 @@ export function setBrowserZoom(webContentsId: number, factor: number): void {
 export async function captureBrowser(webContentsId: number): Promise<void> {
   const guest = requireBrowserGuest(webContentsId);
   const image = await guest.capturePage();
-  if (image.isEmpty()) throw new Error("页面尚未渲染，无法截图");
+  if (image.isEmpty()) throw new Error(t("页面尚未渲染，无法截图"));
   clipboard.writeImage(image);
 }

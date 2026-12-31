@@ -1,4 +1,5 @@
 import type { SearchCategory, SearchGroup, SearchResponse, SearchResult, SearchVisit } from "../types";
+import { t } from "./i18n";
 
 export type SearchTab = "all" | SearchCategory;
 
@@ -8,11 +9,11 @@ export interface SearchTabItem {
 }
 
 export const SEARCH_TABS: SearchTabItem[] = [
-  { id: "all", label: "全部" },
-  { id: "task", label: "会话" },
-  { id: "group", label: "分组" },
-  { id: "file", label: "文件" },
-  { id: "capability", label: "能力" },
+  { id: "all", label: t("全部") },
+  { id: "task", label: t("会话") },
+  { id: "group", label: t("分组") },
+  { id: "file", label: t("文件") },
+  { id: "capability", label: t("能力") },
 ];
 
 const CATEGORY_ORDER: SearchCategory[] = ["task", "group", "file", "capability"];
@@ -87,12 +88,12 @@ export function formatSearchRelativeTime(timestamp: number | undefined, now = Da
   const diff = now - timestamp;
   if (diff < 0) return "";
   const minutes = Math.floor(diff / 60_000);
-  if (minutes < 1) return "刚刚";
+  if (minutes < 1) return t("刚刚");
   const hours = Math.floor(diff / 3_600_000);
-  if (hours < 1) return `${minutes}分钟前`;
-  if (hours < 24) return `${hours}小时前`;
+  if (hours < 1) return t("{minutes}分钟前", { minutes: minutes });
+  if (hours < 24) return t("{hours}小时前", { hours: hours });
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}天前`;
+  if (days < 30) return t("{days}天前", { days: days });
   const date = new Date(timestamp);
   return `${date.getMonth() + 1}/${date.getDate()}`;
 }

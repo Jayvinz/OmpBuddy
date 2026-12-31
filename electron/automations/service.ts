@@ -17,6 +17,7 @@ import {
   type AutomationRun,
   type AutomationSnapshot,
 } from "./schedule";
+import { t } from "../i18n";
 
 export interface AutomationNotification {
   kind: "completed" | "failed" | "waiting";
@@ -106,7 +107,7 @@ export class AutomationService {
     for (const run of this.store.runs) {
       if (!isTerminalRunStatus(run.status)) {
         run.status = "failed";
-        run.error = "应用退出，运行中断";
+        run.error = t("应用退出，运行中断");
         run.finishedAt = now;
         changed = true;
       }
@@ -132,7 +133,7 @@ export class AutomationService {
     for (const run of this.store.runs) {
       if (!isTerminalRunStatus(run.status)) {
         run.status = "failed";
-        run.error = "应用退出，运行中断";
+        run.error = t("应用退出，运行中断");
         run.finishedAt = now;
         changed = true;
       }
@@ -175,7 +176,7 @@ export class AutomationService {
     try {
       this.store.save();
     } catch (err) {
-      throw new Error(`保存 automations.json 失败：${errorMessage(err)}`);
+      throw new Error(t("保存 automations.json 失败：{value}", { value: errorMessage(err) }));
     }
     this.emit();
   }
@@ -200,7 +201,7 @@ export class AutomationService {
     const draft = rawDraft as Partial<AutomationDraft> | null;
     const id = draft && typeof draft.id === "string" ? draft.id.trim() : "";
     const existing = id ? this.store.findAutomation(id) : undefined;
-    if (id && !existing) throw new Error("自动化不存在或已删除");
+    if (id && !existing) throw new Error(t("自动化不存在或已删除"));
     const now = Date.now();
     const normalized = normalizeAutomationDraft(rawDraft, {
       now,
@@ -252,10 +253,10 @@ export class AutomationService {
   }
 
   setStatus(id: string, status: unknown): Automation {
-    if (status !== "active" && status !== "paused") throw new Error("状态无效");
+    if (status !== "active" && status !== "paused") throw new Error(t("状态无效"));
     const automation = this.store.findAutomation(id);
-    if (!automation) throw new Error("自动化不存在或已删除");
-    if (automation.status === "done") throw new Error("单次任务已完成，无法更改状态");
+    if (!automation) throw new Error(t("自动化不存在或已删除"));
+    if (automation.status === "done") throw new Error(t("单次任务已完成，无法更改状态"));
     const now = Date.now();
     const before = { status: automation.status, nextRunAt: automation.nextRunAt, updatedAt: automation.updatedAt };
     automation.updatedAt = now;
@@ -285,7 +286,7 @@ export class AutomationService {
 
   async delete(id: string): Promise<void> {
     const automation = this.store.findAutomation(id);
-    if (!automation) throw new Error("自动化不存在或已删除");
+    if (!automation) throw new Error(t("自动化不存在或已删除"));
     const activeRun = this.store.runs.find(
       (run) => run.automationId === id && !isTerminalRunStatus(run.status),
     );
@@ -321,17 +322,17 @@ export class AutomationService {
 
   runNow(id: string): AutomationRun {
     const automation = this.store.findAutomation(id);
-    if (!automation) throw new Error("自动化不存在或已删除");
-    if (automation.status === "done") throw new Error("单次任务已完成，无法再次运行");
+    if (!automation) throw new Error(t("自动化不存在或已删除"));
+    if (automation.status === "done") throw new Error(t("单次任务已完成，无法再次运行"));
     const now = Date.now();
     if (automation.expiresAt !== undefined && automation.expiresAt <= now) {
       automation.status = "done";
       automation.nextRunAt = null;
       automation.updatedAt = now;
       this.persist();
-      throw new Error("自动化已过期，无法立即运行");
+      throw new Error(t("自动化已过期，无法立即运行"));
     }
-    if (this.hasActiveRun(id)) throw new Error("该自动化正在运行中，请等待当前运行结束");
+    if (this.hasActiveRun(id)) throw new Error(t("该自动化正在运行中，请等待当前运行结束"));
     const run: AutomationRun = {
       id: randomUUID(),
       automationId: id,
@@ -355,7 +356,7 @@ export class AutomationService {
 
   async cancelRun(runId: string): Promise<AutomationRun> {
     const run = this.store.findRun(runId);
-    if (!run) throw new Error("运行记录不存在");
+    if (!run) throw new Error(t("运行记录不存在"));
     if (isTerminalRunStatus(run.status)) return run;
     if (this.active?.runId === runId) {
       this.active.controller.abort();
@@ -372,7 +373,7 @@ export class AutomationService {
         ? { lastRunAt: automation.lastRunAt, lastOutcome: automation.lastOutcome, updatedAt: automation.updatedAt }
         : null;
       current.status = "aborted";
-      current.error = "运行已取消";
+      current.error = t("运行已取消");
       current.finishedAt = Date.now();
       if (automation) this.recordTerminal(automation, current);
       try {
@@ -389,15 +390,15 @@ export class AutomationService {
 
   uiResponse(runId: string, rawResponse: unknown): void {
     if (!rawResponse || typeof rawResponse !== "object" || Array.isArray(rawResponse)) {
-      throw new Error("响应无效");
+      throw new Error(t("响应无效"));
     }
     const pending = this.pendingUi.get(runId);
-    if (!pending) throw new Error("审批请求已失效或已处理");
+    if (!pending) throw new Error(t("审批请求已失效或已处理"));
     if (!this.active || this.active.runId !== runId || !this.active.respond) {
-      throw new Error("运行已结束，无法响应");
+      throw new Error(t("运行已结束，无法响应"));
     }
     const requestId = typeof pending.frame.id === "string" ? pending.frame.id : "";
-    if (!requestId) throw new Error("审批请求无效");
+    if (!requestId) throw new Error(t("审批请求无效"));
     const payload = {
       ...(rawResponse as Record<string, unknown>),
       type: "extension_ui_response",
@@ -487,13 +488,13 @@ export class AutomationService {
         if (missed) {
           run.status = "skipped";
           run.finishedAt = now;
-          run.error = "错过执行时间（超出宽限）";
+          run.error = t("错过执行时间（超出宽限）");
           this.recordTerminal(automation, run);
           this.store.runs.push(run);
         } else if (this.hasActiveRun(automation.id)) {
           run.status = "skipped";
           run.finishedAt = now;
-          run.error = "上一次运行尚未结束";
+          run.error = t("上一次运行尚未结束");
           this.recordTerminal(automation, run);
           this.store.runs.push(run);
         } else {
@@ -518,7 +519,7 @@ export class AutomationService {
       const automation = this.store.findAutomation(run.automationId);
       if (!automation) {
         run.status = "failed";
-        run.error = "自动化已删除";
+        run.error = t("自动化已删除");
         run.finishedAt = Date.now();
         this.persist();
         continue;
@@ -595,14 +596,14 @@ export class AutomationService {
       if (outcome.status === "completed") {
         this.notify?.({
           kind: "completed",
-          title: `自动化运行完成：${automation.name}`,
-          body: outcome.output ? outcome.output.slice(0, 120) : "运行已完成",
+          title: t("自动化运行完成：{name}", { name: automation.name }),
+          body: outcome.output ? outcome.output.slice(0, 120) : t("运行已完成"),
         });
       } else if (outcome.status === "failed") {
         this.notify?.({
           kind: "failed",
-          title: `自动化运行失败：${automation.name}`,
-          body: outcome.error ?? "运行失败",
+          title: t("自动化运行失败：{name}", { name: automation.name }),
+          body: outcome.error ?? t("运行失败"),
         });
       }
     } catch (err) {
@@ -617,7 +618,7 @@ export class AutomationService {
         current.updatedAt = finishedAt;
         this.persist();
       }
-      this.notify?.({ kind: "failed", title: `自动化运行失败：${automation.name}`, body: error });
+      this.notify?.({ kind: "failed", title: t("自动化运行失败：{name}", { name: automation.name }), body: error });
     } finally {
       this.pendingUi.delete(run.id);
       if (this.active?.runId === run.id) {
@@ -643,8 +644,8 @@ export class AutomationService {
     });
     this.notify?.({
       kind: "waiting",
-      title: `自动化等待确认：${automation.name}`,
-      body: typeof frame.title === "string" && frame.title ? frame.title : "运行已暂停，等待你的确认",
+      title: t("自动化等待确认：{name}", { name: automation.name }),
+      body: typeof frame.title === "string" && frame.title ? frame.title : t("运行已暂停，等待你的确认"),
     });
   }
 

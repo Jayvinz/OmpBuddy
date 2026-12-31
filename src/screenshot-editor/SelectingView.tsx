@@ -15,6 +15,7 @@ import {
   windowOuterBounds,
 } from "./geometry";
 import type { OverlayInputMessage, OverlaySnapshot, Point, Rect } from "./types";
+import { t } from "../lib/i18n";
 
 const MAGNIFIER_SIZE = 135;
 const MAGNIFIER_LABEL_HEIGHT = 22;
@@ -201,7 +202,7 @@ export function SelectingView({
 
   const maskHole = dragRegion ? toLocalStyleRect(dragRegion, displayBounds) : undefined;
   const hoverWindow = hover?.kind === "window" ? hover : null;
-  const hoverLabel = hoverWindow ? hoverWindow.window.title || hoverWindow.window.appName || "窗口" : "";
+  const hoverLabel = hoverWindow ? hoverWindow.window.title || hoverWindow.window.appName || t("窗口") : "";
   let magLeft = 0;
   let magTop = 0;
   if (pointer) {
@@ -313,8 +314,8 @@ export function SelectingView({
           )}
         </div>
       )}
-      <div className="ss-hint">拖拽选择区域，点击选择窗口 · Esc 取消</div>
-      {imageError && <div className="ss-error">无法显示屏幕截图</div>}
+      <div className="ss-hint">{t("拖拽选择区域，点击选择窗口 · Esc 取消")}</div>
+      {imageError && <div className="ss-error">{t("无法显示屏幕截图")}</div>}
     </div>
   );
 }

@@ -38,6 +38,7 @@ import {
 } from "./git";
 import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
+import { t, resolveLanguage, setMainLanguage } from "./i18n";
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { AutomationService } from "./automations";
@@ -520,10 +521,10 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
   const memRatio = totalMem > 0 ? usedMem / totalMem : 0;
   add({
     id: "memory",
-    category: "系统资源",
-    label: "内存使用",
+    category: t("系统资源"),
+    label: t("内存使用"),
     status: memRatio >= 0.98 ? "fail" : memRatio >= 0.9 ? "warn" : "pass",
-    summary: `已用 ${formatBytes(usedMem)} / ${formatBytes(totalMem)}（${Math.round(memRatio * 100)}%）`,
+    summary: t("已用 {value} / {value2}（{value3}%）", { value: formatBytes(usedMem), value2: formatBytes(totalMem), value3: Math.round(memRatio * 100) }),
   });
 
   try {
@@ -532,19 +533,19 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
     const free = Number(stats.bavail) * Number(stats.bsize);
     add({
       id: "disk",
-      category: "系统资源",
-      label: "磁盘剩余空间",
+      category: t("系统资源"),
+      label: t("磁盘剩余空间"),
       status: free < 1024 ** 3 ? "fail" : free < 5 * 1024 ** 3 ? "warn" : "pass",
-      summary: `可用 ${formatBytes(free)} / ${formatBytes(total)}`,
+      summary: t("可用 {value} / {value2}", { value: formatBytes(free), value2: formatBytes(total) }),
       detail: store.userDataDir,
     });
   } catch (err) {
     add({
       id: "disk",
-      category: "系统资源",
-      label: "磁盘剩余空间",
+      category: t("系统资源"),
+      label: t("磁盘剩余空间"),
       status: "warn",
-      summary: `无法读取磁盘空间：${err instanceof Error ? err.message : String(err)}`,
+      summary: t("无法读取磁盘空间：{value}", { value: err instanceof Error ? err.message : String(err) }),
     });
   }
 
@@ -552,8 +553,8 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
     const used = await directorySize(store.userDataDir);
     add({
       id: "data-dir",
-      category: "系统资源",
-      label: "数据目录占用",
+      category: t("系统资源"),
+      label: t("数据目录占用"),
       status: used > 5 * 1024 ** 3 ? "warn" : "pass",
       summary: formatBytes(used),
       detail: store.userDataDir,
@@ -561,10 +562,10 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
   } catch (err) {
     add({
       id: "data-dir",
-      category: "系统资源",
-      label: "数据目录占用",
+      category: t("系统资源"),
+      label: t("数据目录占用"),
       status: "warn",
-      summary: `无法统计：${err instanceof Error ? err.message : String(err)}`,
+      summary: t("无法统计：{value}", { value: err instanceof Error ? err.message : String(err) }),
     });
   }
 
@@ -573,20 +574,20 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
   const cliOk = fs.existsSync(paths.cli);
   add({
     id: "install",
-    category: "环境信息",
-    label: "安装完整性",
+    category: t("环境信息"),
+    label: t("安装完整性"),
     status: bunOk && cliOk ? "pass" : "fail",
-    summary: bunOk && cliOk ? "内嵌运行时与 omp 内核文件完整" : "缺少内核运行文件",
+    summary: bunOk && cliOk ? t("内嵌运行时与 omp 内核文件完整") : t("缺少内核运行文件"),
     detail: `bun: ${paths.bun}\nomp: ${paths.cli}`,
   });
 
   add({
     id: "version",
-    category: "环境信息",
-    label: "版本信息",
+    category: t("环境信息"),
+    label: t("版本信息"),
     status: "pass",
     summary: `PiBuddy ${app.getVersion()} (${APP_PATHS.variant}) · omp ${ompVersion()} · Electron ${process.versions.electron}`,
-    detail: `${process.platform} ${process.arch}${app.isPackaged ? "" : " · 未打包"}\nprofile: ${APP_PATHS.profileName}\n配置: ${APP_PATHS.configFile}`,
+    detail: t("{platform} {arch}{value}\nprofile: {profileName}\n配置: {configFile}", { platform: process.platform, arch: process.arch, value: app.isPackaged ? "" : t(" · 未打包"), profileName: APP_PATHS.profileName, configFile: APP_PATHS.configFile }),
   });
 
   let writable = true;
@@ -598,21 +599,21 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
   }
   add({
     id: "data-writable",
-    category: "环境信息",
-    label: "数据目录读写",
+    category: t("环境信息"),
+    label: t("数据目录读写"),
     status: writable ? "pass" : "fail",
-    summary: writable ? "数据目录可读写" : "数据目录无法写入",
+    summary: writable ? t("数据目录可读写") : t("数据目录无法写入"),
     detail: store.userDataDir,
   });
 
   const aliveKernels = [...kernels.values()].filter((kernel) => kernel.isAlive).length;
   add({
     id: "kernel",
-    category: "环境信息",
-    label: "执行内核",
+    category: t("环境信息"),
+    label: t("执行内核"),
     status: aliveKernels > 0 ? "pass" : "warn",
-    summary: aliveKernels > 0 ? `${aliveKernels} 个内核运行中` : "尚未启动执行内核",
-    detail: `独立配置目录：${store.ompRoot}`,
+    summary: aliveKernels > 0 ? t("{aliveKernels} 个内核运行中", { aliveKernels: aliveKernels }) : t("尚未启动执行内核"),
+    detail: t("独立配置目录：{ompRoot}", { ompRoot: store.ompRoot }),
   });
 
   try {
@@ -621,21 +622,21 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
     const hasLegacy = legacyWorktrees !== APP_PATHS.worktreesDir && fs.existsSync(legacyWorktrees);
     add({
       id: "worktrees",
-      category: "系统资源",
-      label: "Worktree 目录",
+      category: t("系统资源"),
+      label: t("Worktree 目录"),
       status: hasLegacy ? "warn" : "pass",
       summary: `${formatBytes(worktreeBytes)} · ${APP_PATHS.worktreesDir}`,
       detail: hasLegacy
-        ? `检测到旧位置 ${legacyWorktrees}；旧 Worktree 仍可通过会话打开，但不会出现在批量清理列表。`
-        : `默认工作区：${APP_PATHS.defaultWorkspace}`,
+        ? t("检测到旧位置 {legacyWorktrees}；旧 Worktree 仍可通过会话打开，但不会出现在批量清理列表。", { legacyWorktrees: legacyWorktrees })
+        : t("默认工作区：{defaultWorkspace}", { defaultWorkspace: APP_PATHS.defaultWorkspace }),
     });
   } catch (err) {
     add({
       id: "worktrees",
-      category: "系统资源",
-      label: "Worktree 目录",
+      category: t("系统资源"),
+      label: t("Worktree 目录"),
       status: "warn",
-      summary: `无法统计：${err instanceof Error ? err.message : String(err)}`,
+      summary: t("无法统计：{value}", { value: err instanceof Error ? err.message : String(err) }),
       detail: APP_PATHS.worktreesDir,
     });
   }
@@ -649,11 +650,11 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
   }
   add({
     id: "model",
-    category: "环境信息",
-    label: "模型配置",
+    category: t("环境信息"),
+    label: t("模型配置"),
     status: nativeDefault ? "pass" : "warn",
-    summary: nativeDefault ? `默认模型：${nativeDefault}` : "尚未配置默认模型",
-    detail: `自定义服务 ${settings.providers.length} 个 · 环境变量 ${Object.keys(settings.env).length} 个 · 默认角色 modelRoles.default`,
+    summary: nativeDefault ? t("默认模型：{nativeDefault}", { nativeDefault: nativeDefault }) : t("尚未配置默认模型"),
+    detail: t("自定义服务 {length} 个 · 环境变量 {value} 个 · 默认角色 modelRoles.default", { length: settings.providers.length, value: Object.keys(settings.env).length }),
   });
 
   const logsDir = APP_PATHS.logsDir;
@@ -665,10 +666,10 @@ async function collectDiagnostics(): Promise<DiagnosticsReport> {
   }
   add({
     id: "logs",
-    category: "日志",
-    label: "日志目录",
+    category: t("日志"),
+    label: t("日志目录"),
     status: "pass",
-    summary: `${logCount} 个日志文件`,
+    summary: t("{logCount} 个日志文件", { logCount: logCount }),
     detail: logsDir,
   });
 
@@ -707,7 +708,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   const resolved = path.resolve(workspace);
   const key = kernelKey(resolved);
   if (activeCli && !activeCli.isExited && kernelKey(activeCli.workspace) === key) {
-    throw new Error("CLI 会话正在此工作区运行，请先停止 CLI 会话或切回对话模式");
+    throw new Error(t("CLI 会话正在此工作区运行，请先停止 CLI 会话或切回对话模式"));
   }
   const existing = kernels.get(key);
   if (existing?.isAlive) return existing;
@@ -770,7 +771,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
         if (restored) {
           await disposeKernel();
           await ensureKernel(workspace).catch(() => undefined);
-          throw new Error(`模型配置无效，已回滚到上一个可用配置：${failure}`);
+          throw new Error(t("模型配置无效，已回滚到上一个可用配置：{failure}", { failure: failure }));
         }
       }
     }
@@ -835,7 +836,7 @@ function registerIpc(): void {
       const before = store.get();
       const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
       const errors = validateSettingsInput({ ...before, ...rawPatch });
-      if (errors.length > 0) return fail(`设置校验失败：\n${errors.join("\n")}`);
+      if (errors.length > 0) return fail(t("设置校验失败：\n{value}", { value: errors.join("\n") }));
       const candidate = normalizeSettings({ ...before, ...rawPatch });
       const providersChanged = JSON.stringify(before.providers) !== JSON.stringify(candidate.providers);
       const envChanged = JSON.stringify(before.env) !== JSON.stringify(candidate.env);
@@ -845,10 +846,10 @@ function registerIpc(): void {
           providers: candidate.providers,
         });
         if (!validation.ok) {
-          return fail(`模型配置校验失败：${validation.message || validation.warnings.join("; ") || "无法运行 omp 校验"}`);
+          return fail(t("模型配置校验失败：{value}", { value: validation.message || validation.warnings.join("; ") || t("无法运行 omp 校验") }));
         }
         if (validation.configInvalid) {
-          return fail(`模型配置无效：\n${validation.warnings.join("\n")}`);
+          return fail(t("模型配置无效：\n{value}", { value: validation.warnings.join("\n") }));
         }
       }
       if (providersChanged || envChanged) {
@@ -860,6 +861,7 @@ function registerIpc(): void {
         store.backupModelsConfig();
       }
       const next = store.save(rawPatch);
+      setMainLanguage(resolveLanguage(next.language, app.getLocale()));
       if (before.approvalMode !== next.approvalMode) {
         try {
           // Keep omp's own tools.approvalMode in sync; the --approval-mode flag still governs the kernel.
@@ -901,10 +903,10 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:omp-models:run", async (_event, raw: OmpModelsRunRequest) => {
     try {
       if (!raw || typeof raw !== "object" || !["list", "refresh", "validate", "test"].includes(String(raw.mode))) {
-        return fail("无效的模型命令");
+        return fail(t("无效的模型命令"));
       }
       if (raw.kind !== undefined && raw.kind !== "chat" && raw.kind !== "all") {
-        return fail("无效的模型种类");
+        return fail(t("无效的模型种类"));
       }
       const request: OmpModelsRunRequest = { ...raw };
       if ((request.mode === "validate" || request.mode === "test") && Array.isArray(request.providers)) {
@@ -932,7 +934,7 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:omp-settings:validate", async (_event, workspace: string, changes: OmpSettingChange[]) => {
     try {
-      if (!Array.isArray(changes) || changes.length === 0) return fail("没有需要校验的 omp 设置");
+      if (!Array.isArray(changes) || changes.length === 0) return fail(t("没有需要校验的 omp 设置"));
       await validateOmpSettings(ompSettingsOptions(workspace), changes);
       return ok(null);
     } catch (err) {
@@ -942,7 +944,7 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:omp-settings:apply", async (_event, workspace: string, changes: OmpSettingChange[]) => {
     try {
-      if (!Array.isArray(changes) || changes.length === 0) return fail("没有需要保存的 omp 设置");
+      if (!Array.isArray(changes) || changes.length === 0) return fail(t("没有需要保存的 omp 设置"));
       const opts = ompSettingsOptions(workspace);
       const before = store.get();
       const snapshot = await applyOmpSettings(opts, changes);
@@ -1062,7 +1064,7 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:sessions:set-worktree", async (_event, raw: SessionWorktreeMeta) => {
     try {
-      if (!raw || typeof raw !== "object") return fail("无效的 Worktree 会话信息");
+      if (!raw || typeof raw !== "object") return fail(t("无效的 Worktree 会话信息"));
       const meta: SessionWorktreeMeta = {
         sessionId: String(raw.sessionId ?? "").trim(),
         groupCwd: path.resolve(String(raw.groupCwd ?? "")),
@@ -1074,7 +1076,7 @@ function registerIpc(): void {
         createdAt: Date.now(),
       };
       if (!meta.sessionId || !meta.branch || !raw.groupCwd || !raw.path || !raw.repoCwd) {
-        return fail("无效的 Worktree 会话信息");
+        return fail(t("无效的 Worktree 会话信息"));
       }
       await setSessionWorktree(store.userDataDir, meta);
       return ok(null);
@@ -1095,7 +1097,7 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:sessions:set-mode", async (_event, sessionId: string, mode: unknown) => {
     try {
-      if (!isSessionMode(mode)) return fail("无效的会话模式");
+      if (!isSessionMode(mode)) return fail(t("无效的会话模式"));
       await setSessionMode(store.userDataDir, String(sessionId ?? "").trim(), mode);
       return ok(null);
     } catch (err) {
@@ -1139,7 +1141,7 @@ function registerIpc(): void {
       action?: GitDirtyAction,
     ) => {
       try {
-        if (branchType !== "local" && branchType !== "remote") return fail("不支持的分支类型");
+        if (branchType !== "local" && branchType !== "remote") return fail(t("不支持的分支类型"));
         return ok(await checkoutGitBranch(workspace, branchName, branchType, action ?? { policy: "abort" }, worktreeRootDir()));
       } catch (err) {
         return fail(err);
@@ -1218,7 +1220,7 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:workspaces:pick", async () => {
     try {
       const options: Electron.OpenDialogOptions = {
-        title: "选择默认工作区文件夹",
+        title: t("选择默认工作区文件夹"),
         properties: ["openDirectory", "createDirectory"],
       };
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
@@ -1232,7 +1234,7 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:workspaces:add", async () => {
     try {
       const options: Electron.OpenDialogOptions = {
-        title: "选择本地文件夹",
+        title: t("选择本地文件夹"),
         properties: ["openDirectory", "createDirectory"],
       };
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
@@ -1263,15 +1265,15 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:workspaces:create", (_event, rawName: string) => {
     try {
       const name = String(rawName ?? "").trim();
-      if (!name) return fail("分组名称不能为空");
-      if (/[\\/:*?"<>|]/.test(name)) return fail('名称不能包含 \\ / : * ? " < > |');
-      if ([...name].length > 255) return fail("名称不能超过 255 个字符");
+      if (!name) return fail(t("分组名称不能为空"));
+      if (/[\\/:*?"<>|]/.test(name)) return fail(t("名称不能包含 \\ / : * ? \" < > |"));
+      if ([...name].length > 255) return fail(t("名称不能超过 255 个字符"));
       if (name === "." || name === ".." || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(name)) {
-        return fail("该名称为系统保留名，请换一个");
+        return fail(t("该名称为系统保留名，请换一个"));
       }
       const base = path.resolve(APP_PATHS.workspaceRoot);
       const folder = path.resolve(base, name);
-      if (folder !== base && !folder.startsWith(`${base}${path.sep}`)) return fail("无效的分组路径");
+      if (folder !== base && !folder.startsWith(`${base}${path.sep}`)) return fail(t("无效的分组路径"));
       fs.mkdirSync(folder, { recursive: true });
       const settings = store.get();
       const existing = settings.workspaces.find((ws) => sameWorkspacePath(ws, folder));
@@ -1289,7 +1291,7 @@ function registerIpc(): void {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const root = store.get().defaultWorkspace;
-      if (!root || !path.isAbsolute(root)) return fail("默认工作区未配置");
+      if (!root || !path.isAbsolute(root)) return fail(t("默认工作区未配置"));
       return ok(await createTaskDir(root));
     } catch (err) {
       return fail(err);
@@ -1300,8 +1302,8 @@ function registerIpc(): void {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const root = store.get().defaultWorkspace;
-      if (!root || !path.isAbsolute(root)) return fail("默认工作区未配置");
-      if (typeof target !== "string" || !target.trim()) return fail("无效的任务文件夹路径");
+      if (!root || !path.isAbsolute(root)) return fail(t("默认工作区未配置"));
+      if (typeof target !== "string" || !target.trim()) return fail(t("无效的任务文件夹路径"));
       await discardTaskDir(root, target);
       return ok(null);
     } catch (err) {
@@ -1320,7 +1322,7 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:capabilities:detail", async (_event, workspace: string, kind: string, name: string) => {
     try {
       const parsedKind = capabilityKindOf(kind);
-      if (!parsedKind || typeof name !== "string" || !name.trim()) return fail("无效的能力参数");
+      if (!parsedKind || typeof name !== "string" || !name.trim()) return fail(t("无效的能力参数"));
       return ok(await readCapabilityDetail(capabilityDeps(workspace), parsedKind, name));
     } catch (err) {
       return fail(err);
@@ -1332,11 +1334,11 @@ function registerIpc(): void {
       const options: Electron.OpenDialogOptions =
         mode === "zip"
           ? {
-              title: "选择 ZIP 压缩包",
+              title: t("选择 ZIP 压缩包"),
               properties: ["openFile"],
-              filters: [{ name: "ZIP 压缩包", extensions: ["zip"] }],
+              filters: [{ name: t("ZIP 压缩包"), extensions: ["zip"] }],
             }
-          : { title: "选择文件夹", properties: ["openDirectory"] };
+          : { title: t("选择文件夹"), properties: ["openDirectory"] };
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
       if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true });
       return ok({ canceled: false, path: result.filePaths[0] });
@@ -1347,10 +1349,10 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:capabilities:install", async (_event, raw: unknown) => {
     try {
-      if (!isRecordValue(raw)) return fail("无效的安装参数");
+      if (!isRecordValue(raw)) return fail(t("无效的安装参数"));
       const kind = capabilityKindOf(raw.kind);
       const sourcePath = typeof raw.sourcePath === "string" ? raw.sourcePath.trim() : "";
-      if (!kind || !sourcePath) return fail("无效的安装参数");
+      if (!kind || !sourcePath) return fail(t("无效的安装参数"));
       const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
       const input: InstallCapabilityInput = { kind, sourcePath, overwrite: raw.overwrite === true };
       return ok(await installCapability(capabilityDeps(workspace), input));
@@ -1361,9 +1363,9 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:capabilities:save", async (_event, raw: unknown) => {
     try {
-      if (!isRecordValue(raw)) return fail("无效的保存参数");
+      if (!isRecordValue(raw)) return fail(t("无效的保存参数"));
       const kind = capabilityKindOf(raw.kind);
-      if (!kind) return fail("无效的能力类型");
+      if (!kind) return fail(t("无效的能力类型"));
       const input: SaveCapabilityInput = {
         kind,
         ...(typeof raw.name === "string" ? { name: raw.name } : {}),
@@ -1381,10 +1383,10 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:capabilities:toggle", async (_event, raw: unknown) => {
     try {
-      if (!isRecordValue(raw)) return fail("无效的切换参数");
+      if (!isRecordValue(raw)) return fail(t("无效的切换参数"));
       const kind = capabilityKindOf(raw.kind);
       const name = typeof raw.name === "string" ? raw.name.trim() : "";
-      if (!kind || !name) return fail("无效的切换参数");
+      if (!kind || !name) return fail(t("无效的切换参数"));
       const input: ToggleCapabilityInput = {
         kind,
         name,
@@ -1400,10 +1402,10 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:capabilities:remove", async (_event, raw: unknown) => {
     try {
-      if (!isRecordValue(raw)) return fail("无效的删除参数");
+      if (!isRecordValue(raw)) return fail(t("无效的删除参数"));
       const kind = capabilityKindOf(raw.kind);
       const name = typeof raw.name === "string" ? raw.name.trim() : "";
-      if (!kind || !name) return fail("无效的删除参数");
+      if (!kind || !name) return fail(t("无效的删除参数"));
       const input: RemoveCapabilityInput = { kind, name };
       const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
       return ok(await removeCapability(capabilityDeps(workspace), input));
@@ -1414,7 +1416,7 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:capabilities:test", async (_event, workspace: string, name: string) => {
     try {
-      if (typeof name !== "string" || !name.trim()) return fail("无效的连接器名称");
+      if (typeof name !== "string" || !name.trim()) return fail(t("无效的连接器名称"));
       return ok(await testConnector(capabilityDeps(workspace), name.trim()));
     } catch (err) {
       return fail(err);
@@ -1480,7 +1482,7 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:screenshot:capture", async (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
-      if (!screenshotService) return fail("截图服务未初始化");
+      if (!screenshotService) return fail(t("截图服务未初始化"));
       return ok(await screenshotService.capture());
     } catch (err) {
       return fail(err);
@@ -1499,7 +1501,7 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:files:pick", async () => {
     try {
       const options: Electron.OpenDialogOptions = {
-        title: "添加文件",
+        title: t("添加文件"),
         properties: ["openFile", "multiSelections"],
       };
       const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
@@ -1750,21 +1752,21 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:cli:start", async (event, raw: unknown) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
-      if (!isRecordValue(raw)) return fail("无效的 CLI 会话参数");
+      if (!isRecordValue(raw)) return fail(t("无效的 CLI 会话参数"));
       const workspace = path.resolve(String(raw.workspace ?? ""));
       const sessionId = String(raw.sessionId ?? "").trim();
-      if (!sessionId) return fail("缺少会话 ID");
+      if (!sessionId) return fail(t("缺少会话 ID"));
       let stat: fs.Stats;
       try {
         stat = fs.statSync(workspace);
       } catch {
-        return fail("工作区目录不存在");
+        return fail(t("工作区目录不存在"));
       }
-      if (!stat.isDirectory()) return fail("工作区目录不存在");
-      if (activeCli && !activeCli.isExited) return fail("已有 CLI 会话正在运行，请先停止当前 CLI 会话");
+      if (!stat.isDirectory()) return fail(t("工作区目录不存在"));
+      if (activeCli && !activeCli.isExited) return fail(t("已有 CLI 会话正在运行，请先停止当前 CLI 会话"));
       const key = kernelKey(workspace);
       if (kernels.get(key)?.isAlive || kernelStarts.has(key)) {
-        return fail("请先停止当前对话内核再启动 CLI 会话");
+        return fail(t("请先停止当前对话内核再启动 CLI 会话"));
       }
       let sessionFile: string | undefined;
       if (typeof raw.sessionFile === "string" && raw.sessionFile.trim()) {
@@ -1772,7 +1774,7 @@ function registerIpc(): void {
         if (!fs.existsSync(sessionFile)) sessionFile = undefined;
       }
       if (!sessionFile && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(sessionId)) {
-        return fail("无效的会话 ID");
+        return fail(t("无效的会话 ID"));
       }
       store.ensureDirs();
       store.writeOmpConfig();
@@ -1930,12 +1932,12 @@ function registerIpc(): void {
       try {
         stat = fs.statSync(resolved);
       } catch {
-        return fail("路径不存在");
+        return fail(t("路径不存在"));
       }
       if (!stat.isDirectory()) {
         const ext = path.extname(resolved).toLowerCase();
         if (!SAFE_OPEN_EXTENSIONS[ext]) {
-          return fail("出于安全考虑，只能打开目录或常见文档/图片文件");
+          return fail(t("出于安全考虑，只能打开目录或常见文档/图片文件"));
         }
       }
       const error = await shell.openPath(resolved);
@@ -2025,7 +2027,7 @@ function registerIpc(): void {
 
 function registerAutomationIpc(): void {
   const service = (): AutomationService => {
-    if (!automationService) throw new Error("自动化服务尚未就绪");
+    if (!automationService) throw new Error(t("自动化服务尚未就绪"));
     return automationService;
   };
   ipcMain.handle("pibuddy:automations:list", () => {
@@ -2161,6 +2163,9 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
+    const startupLanguage = resolveLanguage(store.get().language, app.getLocale());
+    setMainLanguage(startupLanguage);
+    if (!store.get().language) store.save({ language: startupLanguage });
     try {
       store.writeOmpConfig();
     } catch (err) {

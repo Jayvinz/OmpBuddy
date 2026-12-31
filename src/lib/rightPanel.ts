@@ -1,5 +1,6 @@
 import type { BtwRecord, BtwStatus, BtwTurn, ImagePreviewInput } from "../types";
 import { isRecord } from "./messages";
+import { t } from "./i18n";
 
 export type RightTab =
   | { id: string; kind: "newTab" }
@@ -63,7 +64,7 @@ function parseTab(raw: unknown): RightTab | null {
         kind: "tempChat",
         recordId: typeof raw.recordId === "string" ? raw.recordId : null,
         sessionId: typeof raw.sessionId === "string" ? raw.sessionId : "",
-        title: typeof raw.title === "string" ? raw.title : "临时对话",
+        title: typeof raw.title === "string" ? raw.title : t("临时对话"),
       };
     case "terminal":
       // Terminal processes are not restored across reloads.
@@ -107,21 +108,21 @@ export function savePanelState(workspace: string, tabs: RightTab[], activeTabId:
 export function tabLabel(tab: RightTab): string {
   switch (tab.kind) {
     case "newTab":
-      return "新标签页";
+      return t("新标签页");
     case "files":
-      return "工作空间";
+      return t("工作空间");
     case "changes":
-      return "文件变更";
+      return t("文件变更");
     case "file":
       return tab.path.split("/").pop() || tab.path;
     case "image":
-      return tab.name || "图片";
+      return tab.name || t("图片");
     case "browser":
-      return tab.title || "新标签页";
+      return tab.title || t("新标签页");
     case "terminal":
-      return tab.title || "终端";
+      return tab.title || t("终端");
     case "tempChat":
-      return tab.title || "临时对话";
+      return tab.title || t("临时对话");
   }
 }
 

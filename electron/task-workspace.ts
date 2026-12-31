@@ -1,5 +1,6 @@
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { t } from "./i18n";
 
 const TASK_DIR_PATTERN = /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}$/;
 const MAX_UNIQUE_ATTEMPTS = 100;
@@ -28,11 +29,11 @@ export function isTaskDirName(name: string): boolean {
 
 /** Create a fresh task folder under the default workspace root; collisions advance by one second. */
 export async function createTaskDir(root: string, now = new Date()): Promise<GeneratedTaskDir> {
-  if (!root.trim() || !path.isAbsolute(root)) throw new Error("默认工作区路径必须是绝对路径");
+  if (!root.trim() || !path.isAbsolute(root)) throw new Error(t("默认工作区路径必须是绝对路径"));
   const resolvedRoot = path.resolve(root);
   await fsp.mkdir(resolvedRoot, { recursive: true });
   const stat = await fsp.stat(resolvedRoot);
-  if (!stat.isDirectory()) throw new Error("默认工作区不是目录");
+  if (!stat.isDirectory()) throw new Error(t("默认工作区不是目录"));
   for (let attempt = 0; attempt < MAX_UNIQUE_ATTEMPTS; attempt += 1) {
     const candidate = path.join(
       resolvedRoot,
@@ -46,13 +47,13 @@ export async function createTaskDir(root: string, now = new Date()): Promise<Gen
       throw err;
     }
   }
-  throw new Error("无法在默认工作区创建唯一任务文件夹");
+  throw new Error(t("无法在默认工作区创建唯一任务文件夹"));
 }
 
 /** Rollback helper: only removes an empty timestamp folder directly under the default root. */
 export async function discardTaskDir(root: string, target: string): Promise<void> {
-  if (!root.trim() || !path.isAbsolute(root)) throw new Error("默认工作区路径必须是绝对路径");
-  if (!target.trim() || !path.isAbsolute(target)) throw new Error("无效的任务文件夹路径");
+  if (!root.trim() || !path.isAbsolute(root)) throw new Error(t("默认工作区路径必须是绝对路径"));
+  if (!target.trim() || !path.isAbsolute(target)) throw new Error(t("无效的任务文件夹路径"));
   const resolvedRoot = path.resolve(root);
   const resolvedTarget = path.resolve(target);
   const parent = path.dirname(resolvedTarget);
@@ -61,9 +62,9 @@ export async function discardTaskDir(root: string, target: string): Promise<void
       ? parent.toLowerCase() === resolvedRoot.toLowerCase()
       : parent === resolvedRoot;
   if (!sameParent) {
-    throw new Error("无效的任务文件夹路径");
+    throw new Error(t("无效的任务文件夹路径"));
   }
-  if (!isTaskDirName(path.basename(resolvedTarget))) throw new Error("无效的任务文件夹路径");
+  if (!isTaskDirName(path.basename(resolvedTarget))) throw new Error(t("无效的任务文件夹路径"));
   try {
     await fsp.rmdir(resolvedTarget);
   } catch (err) {

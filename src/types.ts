@@ -1,3 +1,7 @@
+import type { AppLanguage } from "./lib/locale";
+
+export type { AppLanguage };
+
 export interface AppInfo {
   name: string;
   version: string;
@@ -577,6 +581,7 @@ export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached"
 
 export interface Settings {
   version: 1;
+  language?: AppLanguage;
   workspaces: string[];
   workspaceNames?: Record<string, string>;
   pinnedItems?: PinnedItem[];

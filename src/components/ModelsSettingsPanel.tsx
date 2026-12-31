@@ -16,6 +16,7 @@ import type {
   RoleMatrixData,
   Toast,
 } from "../types";
+import { t } from "../lib/i18n";
 
 const EMPTY_MODELS: OmpModelRow[] = [];
 const API_TYPES = [
@@ -82,7 +83,7 @@ function parseObjectText(text: string): { value?: Record<string, unknown>; error
   if (!text.trim()) return {};
   try {
     const parsed = JSON.parse(text) as unknown;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { error: "需要 JSON 对象" };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { error: t("需要 JSON 对象") };
     return { value: parsed as Record<string, unknown> };
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -90,14 +91,14 @@ function parseObjectText(text: string): { value?: Record<string, unknown>; error
 }
 
 function describeTestResult(result: OmpModelsRunResult, hasDiscovery: boolean): string {
-  if (!result.ok) return "连接测试失败";
-  if (result.configInvalid) return "配置被 omp 判定无效";
-  if (result.probe?.status === "skipped") return "配置校验通过（命令型凭据未执行）";
+  if (!result.ok) return t("连接测试失败");
+  if (result.configInvalid) return t("配置被 omp 判定无效");
+  if (result.probe?.status === "skipped") return t("配置校验通过（命令型凭据未执行）");
   if (result.probe?.status === "unsupported") {
-    return `接口可达，但未提供 /models（HTTP ${result.probe.httpStatus ?? 404}）`;
+    return t("接口可达，但未提供 /models（HTTP {value}）", { value: result.probe.httpStatus ?? 404 });
   }
-  if (result.probe?.status === "ok") return `连接测试通过（HTTP ${result.probe.httpStatus ?? 200}）`;
-  return hasDiscovery ? "校验与发现通过" : "配置校验通过";
+  if (result.probe?.status === "ok") return t("连接测试通过（HTTP {value}）", { value: result.probe.httpStatus ?? 200 });
+  return hasDiscovery ? t("校验与发现通过") : t("配置校验通过");
 }
 
 function objectText(value: unknown): string {
@@ -134,7 +135,7 @@ function JsonObjectField({ label, value, placeholder, rows = 2, onChange, onErro
           setText(next);
           const parsed = parseObjectText(next);
           if (parsed.error) {
-            onError(`${label}：${parsed.error}`);
+            onError(t("{label}：{error}", { label: label, error: parsed.error }));
             return;
           }
           onError(null);
@@ -208,7 +209,7 @@ export function ModelsSettingsPanel({
     try {
       const result = await unwrap(api.runOmpModels({ mode: refresh ? "refresh" : "list", workspace, kind: "all" }));
       setCatalog(result);
-      setCatalogError(result.ok ? "" : (result.message ?? "omp models 执行失败"));
+      setCatalogError(result.ok ? "" : (result.message ?? t("omp models 执行失败")));
     } catch (err) {
       setCatalogError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -257,17 +258,17 @@ export function ModelsSettingsPanel({
     const list: string[] = [];
     const seenIds = new Map<string, number>();
     providers.forEach((provider, index) => {
-      const label = provider.name || provider.id || `服务商 #${index + 1}`;
+      const label = provider.name || provider.id || t("服务商 #{value}", { value: index + 1 });
       const id = provider.id.trim();
-      if (!id) list.push(`${label}：缺少服务 ID（provider）`);
-      else if (!PROVIDER_ID_PATTERN.test(id)) list.push(`${label}：服务 ID 只能包含字母、数字、点、下划线和连字符`);
+      if (!id) list.push(t("{label}：缺少服务 ID（provider）", { label: label }));
+      else if (!PROVIDER_ID_PATTERN.test(id)) list.push(t("{label}：服务 ID 只能包含字母、数字、点、下划线和连字符", { label: label }));
       else {
         const lower = id.toLowerCase();
-        if (seenIds.has(lower)) list.push(`${label}：服务 ID 与 #${(seenIds.get(lower) ?? 0) + 1} 重复`);
+        if (seenIds.has(lower)) list.push(t("{label}：服务 ID 与 #{value} 重复", { label: label, value: (seenIds.get(lower) ?? 0) + 1 }));
         else seenIds.set(lower, index);
       }
       if (provider.models.length > 0 && !provider.baseUrl?.trim()) {
-        list.push(`${label}：定义了模型时必须填写 Base URL`);
+        list.push(t("{label}：定义了模型时必须填写 Base URL", { label: label }));
       }
       const hasSettings =
         !!provider.baseUrl?.trim() ||
@@ -280,24 +281,24 @@ export function ModelsSettingsPanel({
         Object.keys(provider.modelOverrides ?? {}).length > 0 ||
         Object.keys(provider.extra ?? {}).length > 0;
       if (!hasSettings) {
-        list.push(`${label}：至少填写 Base URL、API Key、auth: none、discovery 或模型列表之一`);
+        list.push(t("{label}：至少填写 Base URL、API Key、auth: none、discovery 或模型列表之一", { label: label }));
       }
       const needsKey =
         provider.models.length > 0 && provider.auth !== "none" && provider.auth !== "oauth" && !provider.apiKey?.trim();
-      if (needsKey) list.push(`${label}：定义了模型时需要 API Key（或选择无需认证 / OAuth）`);
+      if (needsKey) list.push(t("{label}：定义了模型时需要 API Key（或选择无需认证 / OAuth）", { label: label }));
       const mode = credentialModes[index] ?? credentialModeOf(provider);
       if (mode === "env" && provider.apiKey && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(provider.apiKey)) {
-        list.push(`${label}：环境变量名不合法`);
+        list.push(t("{label}：环境变量名不合法", { label: label }));
       }
       if (mode === "command" && provider.apiKey && !provider.apiKey.trim().startsWith("!")) {
-        list.push(`${label}：命令型凭据需以 ! 开头`);
+        list.push(t("{label}：命令型凭据需以 ! 开头", { label: label }));
       }
       const seenModels = new Set<string>();
       provider.models.forEach((model, modelIndex) => {
         const modelId = model.id.trim();
-        if (!modelId) list.push(`${label}：第 ${modelIndex + 1} 个模型缺少 ID`);
-        else if (/\s/.test(modelId)) list.push(`${label}：模型 ID "${modelId}" 不能包含空白字符`);
-        else if (seenModels.has(modelId)) list.push(`${label}：模型 ID "${modelId}" 重复`);
+        if (!modelId) list.push(t("{label}：第 {value} 个模型缺少 ID", { label: label, value: modelIndex + 1 }));
+        else if (/\s/.test(modelId)) list.push(t("{label}：模型 ID \"{modelId}\" 不能包含空白字符", { label: label, modelId: modelId }));
+        else if (seenModels.has(modelId)) list.push(t("{label}：模型 ID \"{modelId}\" 重复", { label: label, modelId: modelId }));
         seenModels.add(modelId);
       });
     });
@@ -307,17 +308,17 @@ export function ModelsSettingsPanel({
       const value = entry.value.trim();
       if (!key && !value) return;
       if (!key) {
-        list.push(`环境变量 #${index + 1}：缺少名称`);
+        list.push(t("环境变量 #{value}：缺少名称", { value: index + 1 }));
       } else if (!ENV_KEY_PATTERN.test(key)) {
-        list.push(`环境变量 ${key}：名称不合法（仅字母、数字、下划线，不能以数字开头）`);
+        list.push(t("环境变量 {key}：名称不合法（仅字母、数字、下划线，不能以数字开头）", { key: key }));
       } else if (RESERVED_ENV_NAMES[key.toUpperCase()] || key.toUpperCase().startsWith("PB_")) {
-        list.push(`环境变量 ${key}：名称被 PiBuddy / omp 保留，不能使用`);
+        list.push(t("环境变量 {key}：名称被 PiBuddy / omp 保留，不能使用", { key: key }));
       } else {
         const lower = key.toLowerCase();
-        if (seenEnv.has(lower)) list.push(`环境变量 ${key}：名称重复`);
+        if (seenEnv.has(lower)) list.push(t("环境变量 {key}：名称重复", { key: key }));
         else seenEnv.set(lower, index);
       }
-      if (key && !value) list.push(`环境变量 ${key}：Value 不能为空`);
+      if (key && !value) list.push(t("环境变量 {key}：Value 不能为空", { key: key }));
     });
     for (const message of Object.values(jsonErrors)) list.push(message);
     return list;
@@ -353,7 +354,7 @@ export function ModelsSettingsPanel({
 
   const setDisabled = (id: string, disabled: boolean) => {
     if (disabled && defaultModel.startsWith(`${id}/`)) {
-      onToast("warning", `默认模型 ${defaultModel} 属于 ${id}，请先更换默认模型并保存后再停用`, "无法停用");
+      onToast("warning", t("默认模型 {defaultModel} 属于 {id}，请先更换默认模型并保存后再停用", { defaultModel: defaultModel, id: id }), t("无法停用"));
       return;
     }
     const next = disabled
@@ -383,12 +384,12 @@ export function ModelsSettingsPanel({
       onToast(
         valid ? "success" : "error",
         valid
-          ? `${describeTestResult(result, !!selected.discovery)} · ${(result.durationMs / 1000).toFixed(1)}s · 发现 ${result.models.length} 个模型`
-          : (result.message ?? "测试失败"),
-        selected.name || selected.id || "模型服务",
+          ? t("{value} · {value2}s · 发现 {length} 个模型", { value: describeTestResult(result, !!selected.discovery), value2: (result.durationMs / 1000).toFixed(1), length: result.models.length })
+          : (result.message ?? t("测试失败")),
+        selected.name || selected.id || t("模型服务"),
       );
     } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err), "测试失败");
+      onToast("error", err instanceof Error ? err.message : String(err), t("测试失败"));
     } finally {
       setTesting(false);
     }
@@ -399,11 +400,11 @@ export function ModelsSettingsPanel({
     const existing = new Set(selected.models.map((model) => model.id));
     const additions = rows.filter((row) => !existing.has(row.id)).map(modelFromRow);
     if (additions.length === 0) {
-      onToast("info", "没有可添加的新模型");
+      onToast("info", t("没有可添加的新模型"));
       return;
     }
     updateProvider(selectedIndex, { models: [...selected.models, ...additions] });
-    onToast("success", `已添加 ${additions.length} 个模型`);
+    onToast("success", t("已添加 {length} 个模型", { length: additions.length }));
   };
 
   const solidifyDiscovered = (rows: OmpModelRow[]) => {
@@ -412,7 +413,7 @@ export function ModelsSettingsPanel({
       models: rows.map(modelFromRow),
       discovery: undefined,
     });
-    onToast("success", `已固化 ${rows.length} 个发现模型到手动列表`);
+    onToast("success", t("已固化 {length} 个发现模型到手动列表", { length: rows.length }));
   };
 
   const discoveredRows: OmpModelRow[] = useMemo(() => {
@@ -440,7 +441,7 @@ export function ModelsSettingsPanel({
         if (!map.has(selector)) map.set(selector, selector);
       }
     }
-    if (defaultModel && !map.has(defaultModel)) map.set(defaultModel, `${defaultModel}（未在当前目录中）`);
+    if (defaultModel && !map.has(defaultModel)) map.set(defaultModel, t("{defaultModel}（未在当前目录中）", { defaultModel: defaultModel }));
     return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
   }, [chatModels, providers, defaultModel]);
 
@@ -461,14 +462,14 @@ export function ModelsSettingsPanel({
     <div className="mdl">
       <section className="mdl-card mdl-hero">
         <div className="mdl-hero-main">
-          <div className="mdl-eyebrow">默认模型 · omp modelRoles.default</div>
+          <div className="mdl-eyebrow">{t("默认模型 · omp modelRoles.default")}</div>
           <div className="mdl-hero-row">
             <select
               className="mdl-select mdl-select-lg"
               value={defaultModel}
               onChange={(event) => onDefaultModelChange(event.target.value)}
             >
-              <option value="">（未设置，由 omp 自动选择）</option>
+              <option value="">{t("（未设置，由 omp 自动选择）")}</option>
               {defaultOptions.map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
@@ -476,12 +477,10 @@ export function ModelsSettingsPanel({
               ))}
             </select>
             <button type="button" className="mdl-link-btn" onClick={() => onSelectSection("omp:model")}>
-              omp 模型设置与预设…
-            </button>
+              {t("omp 模型设置与预设…")}</button>
           </div>
           <p className="mdl-hint">
-            写入 <code>config.yml</code> 的 <code>modelRoles.default</code>，与 omp 原生默认模型角色一致；保存后新建任务直接生效。
-          </p>
+            {t("写入")}<code>config.yml</code> {" "}{t("的")}{" "}<code>modelRoles.default</code>{t("，与 omp 原生默认模型角色一致；保存后新建任务直接生效。")}</p>
         </div>
         <div className="mdl-hero-side">
           <div className="mdl-catalog-line">
@@ -490,31 +489,30 @@ export function ModelsSettingsPanel({
             />
             <span className="mdl-catalog-text">
               {catalogLoading
-                ? "正在读取模型目录…"
+                ? t("正在读取模型目录…")
                 : catalogError
-                  ? "模型目录不可用"
+                  ? t("模型目录不可用")
                     : catalog
-                      ? `${chatModels.length} 个对话模型 · ${warningCount} 条告警`
-                    : "未加载"}
+                      ? t("{length} 个对话模型 · {warningCount} 条告警", { length: chatModels.length, warningCount: warningCount })
+                    : t("未加载")}
             </span>
             <button type="button" className="mdl-btn mdl-btn-ghost" disabled={catalogLoading} onClick={() => void loadCatalog(true)}>
-              <RefreshCw size={13} className={catalogLoading ? "mdl-spin" : ""} /> 刷新
-            </button>
+              <RefreshCw size={13} className={catalogLoading ? "mdl-spin" : ""} /> {t("刷新")}</button>
           </div>
           {catalogError && <div className="mdl-alert is-error">{catalogError}</div>}
           {catalog && warningCount > 0 && (
             <details className="mdl-alert is-warn" open>
-              <summary>查看 {warningCount} 条 omp 告警</summary>
+              <summary>{t("查看")}{" "}{warningCount} {" "}{t("条 omp 告警")}</summary>
               <pre>
                 {[
                   ...catalog.warnings,
-                  ...catalog.discoveryFailures.map((item) => `${item.provider} 模型发现失败（${item.status}）：${item.error}`),
+                  ...catalog.discoveryFailures.map((item) => t("{provider} 模型发现失败（{status}）：{error}", { provider: item.provider, status: item.status, error: item.error })),
                 ].join("\n")}
               </pre>
             </details>
           )}
           {catalog && warningCount === 0 && catalog.ok && !catalogError && (
-            <div className="mdl-catalog-ok">原生 omp models 加载正常，无告警</div>
+            <div className="mdl-catalog-ok">{t("原生 omp models 加载正常，无告警")}</div>
           )}
         </div>
       </section>
@@ -539,10 +537,9 @@ export function ModelsSettingsPanel({
       <section className="mdl-card">
         <div className="mdl-card-head">
           <div>
-            <div className="mdl-card-title">自定义服务商</div>
+            <div className="mdl-card-title">{t("自定义服务商")}</div>
             <p className="mdl-hint">
-              写入 <code>models.yml</code>；与内置服务商同名即覆盖其配置，未填写的原生字段可在高级设置透传。
-            </p>
+              {t("写入")}<code>models.yml</code>{t("；与内置服务商同名即覆盖其配置，未填写的原生字段可在高级设置透传。")}</p>
           </div>
           <button
             type="button"
@@ -553,21 +550,19 @@ export function ModelsSettingsPanel({
               setSelectedIndex(next.length - 1);
             }}
           >
-            <Plus size={14} /> 添加服务商
-          </button>
+            <Plus size={14} /> {t("添加服务商")}</button>
         </div>
 
         <div className="mdl-provider-layout">
           <aside className="mdl-provider-list">
             {providers.length === 0 && (
               <div className="mdl-empty">
-                还没有自定义服务商。内置服务商只需填写环境变量 Key；这里用于任意 OpenAI / Anthropic 兼容网关或覆盖内置服务商。
-              </div>
+                {t("还没有自定义服务商。内置服务商只需填写环境变量 Key；这里用于任意 OpenAI / Anthropic 兼容网关或覆盖内置服务商。")}</div>
             )}
             {providers.map((provider, index) => {
               const disabled = disabledProviders.includes(provider.id.trim());
               const isDefault = !!defaultModel && defaultModel.startsWith(`${provider.id.trim()}/`);
-              const label = (provider.name || provider.id || "新").trim().charAt(0).toUpperCase() || "新";
+              const label = (provider.name || provider.id || t("新")).trim().charAt(0).toUpperCase() || t("新");
               return (
                 <button
                   type="button"
@@ -577,13 +572,13 @@ export function ModelsSettingsPanel({
                 >
                   <span className="mdl-avatar">{label}</span>
                   <span className="mdl-provider-text">
-                    <strong>{provider.name || provider.id || "新的模型服务"}</strong>
-                    <small className="mono">{provider.id || "未命名"}</small>
+                    <strong>{provider.name || provider.id || t("新的模型服务")}</strong>
+                    <small className="mono">{provider.id || t("未命名")}</small>
                   </span>
                   <span className="mdl-provider-flags">
-                    {isDefault && <span className="mdl-badge is-accent">默认</span>}
-                    {provider.discovery && <span className="mdl-badge">发现</span>}
-                    {disabled && <span className="mdl-badge is-muted">停用</span>}
+                    {isDefault && <span className="mdl-badge is-accent">{t("默认")}</span>}
+                    {provider.discovery && <span className="mdl-badge">{t("发现")}</span>}
+                    {disabled && <span className="mdl-badge is-muted">{t("停用")}</span>}
                   </span>
                 </button>
               );
@@ -591,16 +586,16 @@ export function ModelsSettingsPanel({
 
             {builtinProviders.length > 0 && (
               <>
-                <div className="mdl-list-label">内置服务商 · omp</div>
+                <div className="mdl-list-label">{t("内置服务商 · omp")}</div>
                 {builtinProviders.map(([id, count]) => {
                   const disabled = disabledProviders.includes(id);
                   return (
                     <div key={id} className="mdl-builtin-row">
                       <span className="mdl-provider-text">
                         <strong>{id}</strong>
-                        <small>{count} 个模型</small>
+                        <small>{t("{count} 个模型", { count })}</small>
                       </span>
-                      <label className="mdl-switch" title={disabled ? "启用" : "停用"}>
+                      <label className="mdl-switch" title={disabled ? t("启用") : t("停用")}>
                         <input
                           type="checkbox"
                           checked={!disabled}
@@ -612,8 +607,7 @@ export function ModelsSettingsPanel({
                   );
                 })}
                 <p className="mdl-hint mdl-hint-sm">
-                  内置服务商模型来自 omp catalog；OAuth 登录可在终端运行 <code>omp login</code>。
-                </p>
+                  {t("内置服务商模型来自 omp catalog；OAuth 登录可在终端运行")}<code>omp login</code>{t("。")}</p>
               </>
             )}
           </aside>
@@ -621,24 +615,24 @@ export function ModelsSettingsPanel({
           <div className="mdl-provider-detail">
             {!selected && (
               <div className="mdl-placeholder">
-                <span className="mdl-placeholder-icon">＋</span>
-                <strong>选择或添加一个服务商</strong>
-                <p className="mdl-hint">自定义网关、代理覆盖或本地模型都可在这里配置。</p>
+                <span className="mdl-placeholder-icon">{t("＋")}</span>
+                <strong>{t("选择或添加一个服务商")}</strong>
+                <p className="mdl-hint">{t("自定义网关、代理覆盖或本地模型都可在这里配置。")}</p>
               </div>
             )}
             {selected && (
               <>
                 <div className="mdl-detail-head">
                   <div className="mdl-detail-title">
-                    <span className="mdl-avatar lg">{(selected.name || selected.id || "新").trim().charAt(0).toUpperCase() || "新"}</span>
+                    <span className="mdl-avatar lg">{(selected.name || selected.id || t("新")).trim().charAt(0).toUpperCase() || t("新")}</span>
                     <div className="mdl-detail-text">
-                      <strong>{selected.name || selected.id || "新的模型服务"}</strong>
-                      <small className="mono">{selected.id || "未命名"}</small>
+                      <strong>{selected.name || selected.id || t("新的模型服务")}</strong>
+                      <small className="mono">{selected.id || t("未命名")}</small>
                     </div>
                   </div>
                   <div className="mdl-detail-actions">
-                    <label className="mdl-switch-row" title={selected.id.trim() ? "写入 config.yml.disabledProviders" : "请先填写服务 ID"}>
-                      <span>{disabledProviders.includes(selected.id.trim()) ? "已停用" : "已启用"}</span>
+                    <label className="mdl-switch-row" title={selected.id.trim() ? t("写入 config.yml.disabledProviders") : t("请先填写服务 ID")}>
+                      <span>{disabledProviders.includes(selected.id.trim()) ? t("已停用") : t("已启用")}</span>
                       <span className="mdl-switch">
                         <input
                           type="checkbox"
@@ -650,12 +644,12 @@ export function ModelsSettingsPanel({
                       </span>
                     </label>
                     <button type="button" className="mdl-btn mdl-btn-outline" disabled={testing} onClick={() => void runTest()}>
-                      <FlaskConical size={14} className={testing ? "mdl-spin" : ""} /> {testing ? "测试中…" : "测试连接"}
+                      <FlaskConical size={14} className={testing ? "mdl-spin" : ""} /> {testing ? t("测试中…") : t("测试连接")}
                     </button>
                     <button
                       type="button"
                       className="mdl-icon-btn is-danger"
-                      title="删除服务商"
+                      title={t("删除服务商")}
                       onClick={() => {
                         const next = providers.filter((_, i) => i !== selectedIndex);
                         onChangeProviders(next);
@@ -668,7 +662,7 @@ export function ModelsSettingsPanel({
                 </div>
 
                 <div className="mdl-form-section">
-                  <div className="mdl-section-title">连接配置</div>
+                  <div className="mdl-section-title">{t("连接配置")}</div>
                   <div className="mdl-form-grid">
                     <label className="mdl-field mdl-span-2">
                       <span>Base URL</span>
@@ -680,16 +674,16 @@ export function ModelsSettingsPanel({
                       />
                     </label>
                     <label className="mdl-field">
-                      <span>服务 ID（provider）</span>
+                      <span>{t("服务 ID（provider）")}</span>
                       <input
                         className="mdl-input mono"
                         value={selected.id}
-                        placeholder="my-gateway（与内置同名即覆盖）"
+                        placeholder={t("my-gateway（与内置同名即覆盖）")}
                         onChange={(event) => updateProvider(selectedIndex, { id: event.target.value })}
                       />
                     </label>
                     <label className="mdl-field">
-                      <span>显示名称（仅 PiBuddy 展示）</span>
+                      <span>{t("显示名称（仅 PiBuddy 展示）")}</span>
                       <input
                         className="mdl-input"
                         value={selected.name ?? ""}
@@ -698,7 +692,7 @@ export function ModelsSettingsPanel({
                       />
                     </label>
                     <label className="mdl-field">
-                      <span>API 类型</span>
+                      <span>{t("API 类型")}</span>
                       <select
                         className="mdl-select"
                         value={selected.api ?? "openai-completions"}
@@ -712,17 +706,17 @@ export function ModelsSettingsPanel({
                       </select>
                     </label>
                     <label className="mdl-field">
-                      <span>认证方式</span>
+                      <span>{t("认证方式")}</span>
                       <select
                         className="mdl-select"
                         value={selectedMode}
                         onChange={(event) => setCredentialMode(selectedIndex, event.target.value as CredentialMode)}
                       >
-                        <option value="key">直接填写 API Key</option>
-                        <option value="env">引用环境变量</option>
-                        <option value="command">命令型凭据（!command）</option>
-                        <option value="none">无需认证（auth: none）</option>
-                        <option value="oauth">OAuth（auth: oauth）</option>
+                        <option value="key">{t("直接填写 API Key")}</option>
+                        <option value="env">{t("引用环境变量")}</option>
+                        <option value="command">{t("命令型凭据（!command）")}</option>
+                        <option value="none">{t("无需认证（auth: none）")}</option>
+                        <option value="oauth">{t("OAuth（auth: oauth）")}</option>
                       </select>
                     </label>
                     {selectedMode === "key" && (
@@ -730,7 +724,7 @@ export function ModelsSettingsPanel({
                         <span className="mdl-field-label-row">
                           API Key
                           <button type="button" className="mdl-link-btn" onClick={() => setShowKey((prev) => !prev)}>
-                            {showKey ? "隐藏" : "显示"}
+                            {showKey ? t("隐藏") : t("显示")}
                           </button>
                         </span>
                         <input
@@ -745,7 +739,7 @@ export function ModelsSettingsPanel({
                     )}
                     {selectedMode === "env" && (
                       <label className="mdl-field mdl-span-2">
-                        <span>环境变量名</span>
+                        <span>{t("环境变量名")}</span>
                         <input
                           className="mdl-input mono"
                           value={selected.apiKey ?? ""}
@@ -753,27 +747,26 @@ export function ModelsSettingsPanel({
                           onChange={(event) => updateProvider(selectedIndex, { apiKey: event.target.value })}
                         />
                         <span className="mdl-hint mdl-hint-sm">
-                          <code>models.yml</code> 写入 <code>apiKey: "{selected.apiKey || "ENV_NAME"}"</code>，由 omp 请求时按整串精确匹配进程环境解析（不是明文 Key）。
-                        </span>
+                          <code>models.yml</code> {" "}{t("写入")}{" "}<code>apiKey: "{selected.apiKey || "ENV_NAME"}"</code>{t("，由 omp 请求时按整串精确匹配进程环境解析（不是明文 Key）。")}</span>
                       </label>
                     )}
                     {selectedMode === "command" && (
                       <label className="mdl-field mdl-span-2">
-                        <span>命令型凭据（!command）</span>
+                        <span>{t("命令型凭据（!command）")}</span>
                         <input
                           className="mdl-input mono"
                           value={selected.apiKey ?? ""}
                           placeholder="!op read op://vault/openai/key"
                           onChange={(event) => updateProvider(selectedIndex, { apiKey: event.target.value })}
                         />
-                        <span className="mdl-hint mdl-hint-sm">omp 在真实请求时执行该命令；<code>omp models</code> 元数据列表不会执行。</span>
+                        <span className="mdl-hint mdl-hint-sm">{t("omp 在真实请求时执行该命令；")}<code>omp models</code> {" "}{t("元数据列表不会执行。")}</span>
                       </label>
                     )}
                     {selectedMode === "none" && (
-                      <div className="mdl-note mdl-span-2">本地模型无需认证，不会发送 Authorization 头。</div>
+                      <div className="mdl-note mdl-span-2">{t("本地模型无需认证，不会发送 Authorization 头。")}</div>
                     )}
                     {selectedMode === "oauth" && (
-                      <div className="mdl-note mdl-span-2">透传 <code>auth: oauth</code>；需要先在 omp 中完成 OAuth 登录。</div>
+                      <div className="mdl-note mdl-span-2">{t("透传")}{" "}<code>auth: oauth</code>{t("；需要先在 omp 中完成 OAuth 登录。")}</div>
                     )}
                   </div>
                 </div>
@@ -782,22 +775,20 @@ export function ModelsSettingsPanel({
                   <div className="mdl-section-head">
                     <div>
                       <div className="mdl-section-title">
-                        模型 <span className="mdl-count-pill">{selected.models.length}</span>
+                        {t("模型")}<span className="mdl-count-pill">{selected.models.length}</span>
                       </div>
-                      <p className="mdl-hint">手动声明的模型；也可启用下方「自动发现」由 omp 动态拉取。</p>
+                      <p className="mdl-hint">{t("手动声明的模型；也可启用下方「自动发现」由 omp 动态拉取。")}</p>
                     </div>
                     <button
                       type="button"
                       className="mdl-btn mdl-btn-outline"
                       onClick={() => updateProvider(selectedIndex, { models: [...selected.models, newModel()] })}
                     >
-                      <Plus size={14} /> 添加模型
-                    </button>
+                      <Plus size={14} /> {t("添加模型")}</button>
                   </div>
                   {selected.models.length === 0 ? (
                     <div className="mdl-empty mdl-empty-dashed">
-                      还没有手动模型。可点「测试连接」从发现结果添加，或启用下方自动发现（discovery）。
-                    </div>
+                      {t("还没有手动模型。可点「测试连接」从发现结果添加，或启用下方自动发现（discovery）。")}</div>
                   ) : (
                     <div className="mdl-model-list">
                       {selected.models.map((model, modelIndex) => (
@@ -805,20 +796,20 @@ export function ModelsSettingsPanel({
                           <div className="mdl-model-card-head">
                             <input
                               className="mdl-input mono"
-                              placeholder="模型 ID"
+                              placeholder={t("模型 ID")}
                               value={model.id}
                               onChange={(event) => updateModel(selectedIndex, modelIndex, { id: event.target.value })}
                             />
                             <input
                               className="mdl-input"
-                              placeholder="显示名称（可选）"
+                              placeholder={t("显示名称（可选）")}
                               value={model.name ?? ""}
                               onChange={(event) => updateModel(selectedIndex, modelIndex, { name: event.target.value })}
                             />
                             <button
                               type="button"
                               className="mdl-icon-btn is-danger"
-                              title="删除模型"
+                              title={t("删除模型")}
                               onClick={() =>
                                 updateProvider(selectedIndex, {
                                   models: selected.models.filter((_, i) => i !== modelIndex),
@@ -830,7 +821,7 @@ export function ModelsSettingsPanel({
                           </div>
                           <div className="mdl-model-card-meta">
                             <label className="mdl-num-field">
-                              <span>上下文窗口</span>
+                              <span>{t("上下文窗口")}</span>
                               <input
                                 className="mdl-input"
                                 type="number"
@@ -841,7 +832,7 @@ export function ModelsSettingsPanel({
                               />
                             </label>
                             <label className="mdl-num-field">
-                              <span>最大输出</span>
+                              <span>{t("最大输出")}</span>
                               <input
                                 className="mdl-input"
                                 type="number"
@@ -860,8 +851,7 @@ export function ModelsSettingsPanel({
                                     updateModel(selectedIndex, modelIndex, { reasoning: event.target.checked })
                                   }
                                 />
-                                推理
-                              </label>
+                                {t("推理")}</label>
                               {INPUT_MODALITIES.map((modality) => {
                                 const current = model.input ?? ["text", "image"];
                                 const checked = current.includes(modality);
@@ -870,7 +860,7 @@ export function ModelsSettingsPanel({
                                     type="button"
                                     key={modality}
                                     className={`mdl-chip-btn ${checked ? "is-on" : ""}`}
-                                    title={`输入模态：${modality}`}
+                                    title={t("输入模态：{modality}", { modality: modality })}
                                     onClick={() => {
                                       const next = checked
                                         ? current.filter((item) => item !== modality)
@@ -893,8 +883,8 @@ export function ModelsSettingsPanel({
                 <div className="mdl-form-section">
                   <div className="mdl-section-head">
                     <div>
-                      <div className="mdl-section-title">自动发现</div>
-                      <p className="mdl-hint">按 omp discovery 协议在线拉取模型列表，与手动模型可同时生效。</p>
+                      <div className="mdl-section-title">{t("自动发现")}</div>
+                      <p className="mdl-hint">{t("按 omp discovery 协议在线拉取模型列表，与手动模型可同时生效。")}</p>
                     </div>
                     <label className="mdl-switch">
                       <input
@@ -914,7 +904,7 @@ export function ModelsSettingsPanel({
                   {selected.discovery && (
                     <div className="mdl-form-grid">
                       <label className="mdl-field">
-                        <span>发现类型</span>
+                        <span>{t("发现类型")}</span>
                         <select
                           className="mdl-select"
                           value={selected.discovery.type}
@@ -932,7 +922,7 @@ export function ModelsSettingsPanel({
                         </select>
                       </label>
                       <label className="mdl-field">
-                        <span>timeoutMs（可选）</span>
+                        <span>{t("timeoutMs（可选）")}</span>
                         <input
                           className="mdl-input"
                           type="number"
@@ -982,11 +972,10 @@ export function ModelsSettingsPanel({
                     <div className="mdl-discovered">
                       <div className="mdl-section-head">
                         <div className="mdl-section-title">
-                          omp 目录中的模型 <span className="mdl-count-pill">{discoveredRows.length}</span>
+                          {t("omp 目录中的模型")}<span className="mdl-count-pill">{discoveredRows.length}</span>
                         </div>
                         <button type="button" className="mdl-btn mdl-btn-outline" onClick={() => appendModels(discoveredRows)}>
-                          <Plus size={14} /> 添加全部到手动列表
-                        </button>
+                          <Plus size={14} /> {t("添加全部到手动列表")}</button>
                       </div>
                       <div className="mdl-discovered-list">
                         {discoveredRows.slice(0, 50).map((row) => (
@@ -994,19 +983,18 @@ export function ModelsSettingsPanel({
                             type="button"
                             key={row.id}
                             className="mdl-chip"
-                            title={`点击添加 ${row.id}`}
+                            title={t("点击添加 {id}", { id: row.id })}
                             onClick={() => appendModels([row])}
                           >
                             <Plus size={11} /> {row.id}
                           </button>
                         ))}
                         {discoveredRows.length > 50 && (
-                          <span className="mdl-hint mdl-hint-sm">仅显示前 50 个，使用「添加全部」一次导入。</span>
+                          <span className="mdl-hint mdl-hint-sm">{t("仅显示前 50 个，使用「添加全部」一次导入。")}</span>
                         )}
                         {selected.discovery && (
                           <button type="button" className="mdl-link-btn" onClick={() => solidifyDiscovered(discoveredRows)}>
-                            固化到手动列表（{discoveredRows.length}）
-                          </button>
+                            {t("固化到手动列表（")}{discoveredRows.length}{t("）")}</button>
                         )}
                       </div>
                     </div>
@@ -1019,7 +1007,7 @@ export function ModelsSettingsPanel({
                       {describeTestResult(testResult, !!selected.discovery)}
                       {" · "}
                       {(testResult.durationMs / 1000).toFixed(1)}s
-                      {testResult.ok ? ` · 发现 ${testResult.models.length} 个模型` : ""}
+                      {testResult.ok ? t(" · 发现 {length} 个模型", { length: testResult.models.length }) : ""}
                     </div>
                     {!testResult.ok && <div>{testResult.message}</div>}
                     {testResult.ok && testResult.probe?.message && <div>{testResult.probe.message}</div>}
@@ -1028,7 +1016,7 @@ export function ModelsSettingsPanel({
                         {[
                           ...testResult.warnings,
                           ...testResult.discoveryFailures.map(
-                            (item) => `${item.provider} 模型发现失败（${item.status}）：${item.error}`,
+                            (item) => t("{provider} 模型发现失败（{status}）：{error}", { provider: item.provider, status: item.status, error: item.error }),
                           ),
                         ].join("\n")}
                       </pre>
@@ -1037,14 +1025,14 @@ export function ModelsSettingsPanel({
                 )}
 
                 <details className="mdl-advanced">
-                  <summary>高级设置 · 原生 ProviderConfig 字段</summary>
+                  <summary>{t("高级设置 · 原生 ProviderConfig 字段")}</summary>
                   <div className="mdl-form-grid">
                     <label className="mdl-field">
-                      <span>type（serving engine）</span>
+                      <span>{t("type（serving engine）")}</span>
                       <input
                         className="mdl-input mono"
                         value={selected.type ?? ""}
-                        placeholder="如 ollama / lm-studio / openai"
+                        placeholder={t("如 ollama / lm-studio / openai")}
                         onChange={(event) => updateProvider(selectedIndex, { type: event.target.value || undefined })}
                       />
                     </label>
@@ -1092,7 +1080,7 @@ export function ModelsSettingsPanel({
                       }
                     />
                     <JsonObjectField
-                      label="extra（其余原生 ProviderConfig 字段，原样透传）"
+                      label={t("extra（其余原生 ProviderConfig 字段，原样透传）")}
                       value={selected.extra}
                       rows={3}
                       onChange={(value) => updateProvider(selectedIndex, { extra: value })}
@@ -1116,27 +1104,24 @@ export function ModelsSettingsPanel({
       <section className="mdl-card">
         <div className="mdl-card-head">
           <div>
-            <div className="mdl-card-title">环境变量</div>
+            <div className="mdl-card-title">{t("环境变量")}</div>
             <p className="mdl-hint">
-              注入内嵌内核与 <code>omp models</code> 子进程；用于 omp 内置服务商凭据，也可被自定义服务商的「环境变量引用」模式按名称解析。
-            </p>
+              {t("注入内嵌内核与")}<code>omp models</code> {t("子进程；用于 omp 内置服务商凭据，也可被自定义服务商的「环境变量引用」模式按名称解析。")}</p>
           </div>
           <button
             type="button"
             className="mdl-btn mdl-btn-outline"
             onClick={() => onChangeEnvEntries([...envEntries, { key: "", value: "" }])}
           >
-            <Plus size={14} /> 添加变量
-          </button>
+            <Plus size={14} /> {t("添加变量")}</button>
         </div>
         {envEntries.length === 0 ? (
           <div className="mdl-empty mdl-empty-dashed">
-            尚未配置环境变量，例如 <code>DEEPSEEK_API_KEY</code>、<code>OPENAI_API_KEY</code>。
-          </div>
+            {t("尚未配置环境变量，例如")}<code>DEEPSEEK_API_KEY</code>{t("、")}<code>OPENAI_API_KEY</code>{t("。")}</div>
         ) : (
           <div className="mdl-env-list">
             <div className="mdl-env-head">
-              <span>变量名</span>
+              <span>{t("变量名")}</span>
               <span>Value</span>
               <span />
               <span />
@@ -1171,7 +1156,7 @@ export function ModelsSettingsPanel({
                 <button
                   type="button"
                   className="mdl-icon-btn"
-                  title={revealedEnv[index] ? "隐藏值" : "显示值"}
+                  title={revealedEnv[index] ? t("隐藏值") : t("显示值")}
                   onClick={() => setRevealedEnv((prev) => ({ ...prev, [index]: !prev[index] }))}
                 >
                   {revealedEnv[index] ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -1179,7 +1164,7 @@ export function ModelsSettingsPanel({
                 <button
                   type="button"
                   className="mdl-icon-btn is-danger"
-                  title="删除变量"
+                  title={t("删除变量")}
                   onClick={() => {
                     onChangeEnvEntries(envEntries.filter((_, i) => i !== index));
                     setRevealedEnv((prev) => {
@@ -1200,13 +1185,11 @@ export function ModelsSettingsPanel({
           </div>
         )}
         <p className="mdl-hint mdl-hint-foot">
-          变量名仅支持字母、数字、下划线且不能以数字开头；<code>PB_*</code> 与内核保留名不可用，名称重复会被拦截。
-        </p>
+          {t("变量名仅支持字母、数字、下划线且不能以数字开头；")}<code>PB_*</code> {t("与内核保留名不可用，名称重复会被拦截。")}</p>
       </section>
 
       <p className="mdl-footnote">
-        保存后写入 <code>{appInfo?.agentDir}/models.yml</code>，经原生 <code>omp models --json</code> 校验后生效；仅作用于 PiBuddy 内嵌内核与隔离 CLI 子进程。
-      </p>
+        {t("保存后写入")}<code>{appInfo?.agentDir}/models.yml</code>{t("，经原生")}{" "}<code>omp models --json</code> {t("校验后生效；仅作用于 PiBuddy 内嵌内核与隔离 CLI 子进程。")}</p>
     </div>
   );
 }

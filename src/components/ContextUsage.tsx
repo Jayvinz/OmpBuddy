@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { ContextUsage, ContextUsageDetails } from "../types";
 import { distributeCategoryPercentages, formatTokenCount } from "../lib/contextUsage";
 import { ContextUsageController, type ContextUsageTip } from "../lib/contextUsageControl";
+import { t } from "../lib/i18n";
 
 interface ContextUsageControlProps {
   usage: ContextUsage;
@@ -11,18 +12,18 @@ interface ContextUsageControlProps {
 }
 
 const TIP_TEXT: Record<Exclude<ContextUsageTip, "none">, string> = {
-  requesting: "正在会话中，无法展示用量信息",
-  loading: "正在加载用量信息…",
-  unavailable: "暂时无法获取用量明细，请稍后重试",
-  needMessage: "本会话暂无用量明细，发送一条消息后可查看",
+  requesting: t("正在会话中，无法展示用量信息"),
+  loading: t("正在加载用量信息…"),
+  unavailable: t("暂时无法获取用量明细，请稍后重试"),
+  needMessage: t("本会话暂无用量明细，发送一条消息后可查看"),
 };
 
 const ROWS = [
-  { key: "systemPrompt", suffix: "sp", label: "系统提示词" },
-  { key: "tools", suffix: "tool", label: "工具及子智能体" },
-  { key: "conversation", suffix: "conv", label: "对话消息" },
-  { key: "mcp", suffix: "mcp", label: "连接器及MCP" },
-  { key: "skills", suffix: "skill", label: "技能" },
+  { key: "systemPrompt", suffix: "sp", label: t("系统提示词") },
+  { key: "tools", suffix: "tool", label: t("工具及子智能体") },
+  { key: "conversation", suffix: "conv", label: t("对话消息") },
+  { key: "mcp", suffix: "mcp", label: t("连接器及MCP") },
+  { key: "skills", suffix: "skill", label: t("技能") },
 ] as const;
 
 export function ContextUsageControl({ usage, running, onLoadDetails }: ContextUsageControlProps) {
@@ -79,7 +80,7 @@ export function ContextUsageControl({ usage, running, onLoadDetails }: ContextUs
   const displayPercentValue = (displayTokens / displayWindow) * 100;
   const displayClamped = Math.min(100, Math.max(0, displayPercentValue));
   const displayPercentText = displayPercentValue.toFixed(1);
-  const tooltip = `${displayPercentText}% · ${formatTokenCount(displayTokens)} / ${formatTokenCount(displayWindow)} 上下文已使用`;
+  const tooltip = t("{displayPercentText}% · {value} / {value2} 上下文已使用", { displayPercentText: displayPercentText, value: formatTokenCount(displayTokens), value2: formatTokenCount(displayWindow) });
   const size = 16;
   const stroke = 2;
   const radius = (size - stroke) / 2;
@@ -148,17 +149,17 @@ export function ContextUsageControl({ usage, running, onLoadDetails }: ContextUs
       </button>
 
       {view.open && view.detail && (
-        <div className="context-usage-popover" role="dialog" aria-label="上下文用量">
+        <div className="context-usage-popover" role="dialog" aria-label={t("上下文用量")}>
           <div className="context-usage-popover__header">
-            <span className="context-usage-popover__title">上下文用量</span>
-            <button type="button" className="context-usage-popover__close" aria-label="关闭" onClick={close}>
+            <span className="context-usage-popover__title">{t("上下文用量")}</span>
+            <button type="button" className="context-usage-popover__close" aria-label={t("关闭")} onClick={close}>
               <X size={16} />
             </button>
           </div>
           <div className="context-usage-popover__stats">
             <span className="context-usage-popover__percent">{displayPercentText}%</span>
             <span className="context-usage-popover__used-info">
-              <span>已使用</span>
+              <span>{t("已使用")}</span>
               <span>
                 {formatTokenCount(displayTokens)}/ {formatTokenCount(displayWindow)}
               </span>
