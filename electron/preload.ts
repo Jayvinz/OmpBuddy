@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld("pibuddy", {
   searchTrackVisit: (visit: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:search:track-visit", visit),
   searchClearRecent: () => ipcRenderer.invoke("pibuddy:search:clear-recent"),
   renameSession: (file: string, title: string) => ipcRenderer.invoke("pibuddy:sessions:rename", file, title),
+  updateSessionTitleSlot: (file: string, title: string) =>
+    ipcRenderer.invoke("pibuddy:sessions:set-title-slot", file, title),
   deleteSession: (file: string) => ipcRenderer.invoke("pibuddy:sessions:delete", file),
   getSessionSubagents: (file: string) => ipcRenderer.invoke("pibuddy:sessions:subagents", file),
   getSessionSubagentMessages: (file: string) => ipcRenderer.invoke("pibuddy:sessions:subagent-messages", file),
@@ -163,6 +165,14 @@ contextBridge.exposeInMainWorld("pibuddy", {
     ) => callback(payload);
     ipcRenderer.on("pibuddy:cli:session", listener);
     return () => ipcRenderer.removeListener("pibuddy:cli:session", listener);
+  },
+  onCliFile: (callback: (payload: { id: string; workspace: string; sessionId: string; file: string }) => void) => {
+    const listener = (
+      _event: IpcRendererEvent,
+      payload: { id: string; workspace: string; sessionId: string; file: string },
+    ) => callback(payload);
+    ipcRenderer.on("pibuddy:cli:file", listener);
+    return () => ipcRenderer.removeListener("pibuddy:cli:file", listener);
   },
   onBrowserOpenTab: (callback: (payload: { url: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { url: string }) => callback(payload);

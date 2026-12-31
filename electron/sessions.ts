@@ -535,12 +535,17 @@ function serializeTitleSlot(title: string, updatedAt: string): string {
   return line;
 }
 
-/** Rename a session file in place, preserving the omp title slot and header metadata. */
-export async function renameSession(agentDir: string, file: string, rawTitle: string): Promise<string> {
-  const resolved = sessionFilePath(agentDir, file);
+function normalizeSessionTitle(rawTitle: string): string {
   const title = String(rawTitle ?? "").replace(/[\r\n]+/g, " ").trim();
   if (!title) throw new Error(t("会话名称不能为空"));
   if ([...title].length > 200) throw new Error(t("会话名称不能超过 200 个字符"));
+  return title;
+}
+
+/** Rename a session file in place, preserving the omp title slot and header metadata. */
+export async function renameSession(agentDir: string, file: string, rawTitle: string): Promise<string> {
+  const resolved = sessionFilePath(agentDir, file);
+  const title = normalizeSessionTitle(rawTitle);
   const stat = await fsp.stat(resolved);
   const buf = await fsp.readFile(resolved);
 
@@ -589,6 +594,31 @@ export async function renameSession(agentDir: string, file: string, rawTitle: st
     throw err;
   }
   await fsp.utimes(resolved, stat.atime, stat.mtime);
+  return title;
+}
+
+/**
+ * Fill the fixed-width title slot in place when it is empty. Unlike renameSession this never
+ * replaces the file, so it is safe while the interactive CLI TUI keeps the session open.
+ * A title already in the slot (for example omp's auto title) is returned and left untouched.
+ */
+export async function updateSessionTitleSlot(agentDir: string, file: string, rawTitle: string): Promise<string> {
+  const resolved = sessionFilePath(agentDir, file);
+  const title = normalizeSessionTitle(rawTitle);
+  const handle = await fsp.open(resolved, "r+");
+  try {
+    const head = Buffer.alloc(TITLE_SLOT_BYTES);
+    const { bytesRead } = await handle.read(head, 0, TITLE_SLOT_BYTES, 0);
+    const nl = bytesRead === TITLE_SLOT_BYTES ? head.indexOf(0x0a) : -1;
+    const first = nl > 0 ? parseJsonLine(head.subarray(0, nl).toString("utf8")) : null;
+    if (first?.type !== "title") throw new Error(t("无法识别会话文件格式"));
+    const existing = typeof first.title === "string" ? first.title.trim() : "";
+    if (existing) return existing;
+    const slot = Buffer.from(serializeTitleSlot(title, new Date().toISOString()), "utf8");
+    await handle.write(slot, 0, TITLE_SLOT_BYTES, 0);
+  } finally {
+    await handle.close();
+  }
   return title;
 }
 

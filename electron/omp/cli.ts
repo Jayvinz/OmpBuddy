@@ -100,6 +100,10 @@ export class OmpCli extends EventEmitter {
   private filePollDeadline = 0;
   private filePollDelay = FILE_FALLBACK_POLL_MS;
   private fileDiscoveryPromise: Promise<void> | null = null;
+  private sessionWatcher: fs.FSWatcher | null = null;
+  private sessionPollTimer: NodeJS.Timeout | null = null;
+  private sessionChangeTimer: NodeJS.Timeout | null = null;
+  private sessionStat: { mtimeMs: number; size: number } | null = null;
   private killFallbackTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly config: CliConfig) {
@@ -144,6 +148,7 @@ export class OmpCli extends EventEmitter {
       this.finishExit(exitCode, typeof signal === "number" ? signal : undefined);
     });
     if (!this.sessionFile) this.startFilePolling();
+    else this.startSessionWatch();
   }
 
   private onData(data: string): void {
@@ -177,6 +182,78 @@ export class OmpCli extends EventEmitter {
         /* watcher is already closed */
       }
       this.fileWatcher = null;
+    }
+    if (this.sessionChangeTimer) {
+      clearTimeout(this.sessionChangeTimer);
+      this.sessionChangeTimer = null;
+    }
+    if (this.sessionPollTimer) {
+      clearInterval(this.sessionPollTimer);
+      this.sessionPollTimer = null;
+    }
+    if (this.sessionWatcher) {
+      try {
+        this.sessionWatcher.close();
+      } catch {
+        /* watcher is already closed */
+      }
+      this.sessionWatcher = null;
+    }
+  }
+
+  private scheduleSessionFileChanged(): void {
+    if (this.exited || !this.sessionFile || this.sessionChangeTimer) return;
+    this.sessionChangeTimer = setTimeout(() => {
+      this.sessionChangeTimer = null;
+      if (!this.exited && this.sessionFile) this.emit("file", this.sessionFile);
+    }, FILE_EVENT_DEBOUNCE_MS);
+  }
+
+  private startSessionPoll(): void {
+    if (this.sessionPollTimer || this.exited || !this.sessionFile) return;
+    const poll = () => {
+      const file = this.sessionFile;
+      if (this.exited || !file) return;
+      try {
+        const stat = fs.statSync(file);
+        const previous = this.sessionStat;
+        this.sessionStat = { mtimeMs: stat.mtimeMs, size: stat.size };
+        if (previous && (previous.mtimeMs !== stat.mtimeMs || previous.size !== stat.size)) {
+          this.scheduleSessionFileChanged();
+        }
+      } catch {
+        /* file may be mid-rewrite */
+      }
+    };
+    poll();
+    this.sessionPollTimer = setInterval(poll, 1000);
+    this.sessionPollTimer.unref?.();
+  }
+
+  /** Notify the renderer when the live session file changes (messages, title slot). */
+  private startSessionWatch(): void {
+    if (this.exited || !this.sessionFile || this.sessionWatcher || this.sessionPollTimer) return;
+    const dir = path.dirname(this.sessionFile);
+    const name = path.basename(this.sessionFile).toLowerCase();
+    try {
+      const watcher = fs.watch(dir, (_event, filename) => {
+        if (this.exited) return;
+        if (typeof filename === "string" && filename.toLowerCase() !== name) return;
+        this.scheduleSessionFileChanged();
+      });
+      watcher.on("error", () => {
+        if (this.sessionWatcher !== watcher) return;
+        try {
+          watcher.close();
+        } catch {
+          /* ignore */
+        }
+        this.sessionWatcher = null;
+        this.startSessionPoll();
+      });
+      this.sessionWatcher = watcher;
+    } catch {
+      this.startSessionPoll();
     }
   }
 
@@ -238,6 +315,7 @@ export class OmpCli extends EventEmitter {
         this.sessionFile = path.resolve(file);
         this.stopFileWatching();
         this.emit("session", this.sessionFile);
+        this.startSessionWatch();
       } catch {
         /* session file discovery is best-effort */
       }

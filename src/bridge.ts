@@ -104,6 +104,7 @@ export interface PiBuddyApi {
   searchTrackVisit(visit: SearchVisitInput): Promise<IpcResult<null>>;
   searchClearRecent(): Promise<IpcResult<null>>;
   renameSession(file: string, title: string): Promise<IpcResult<string>>;
+  updateSessionTitleSlot(file: string, title: string): Promise<IpcResult<string>>;
   deleteSession(file: string): Promise<IpcResult<SessionDeleteResult>>;
   getSessionSubagents(file: string): Promise<IpcResult<SessionSubagentTranscript[]>>;
   getSessionSubagentMessages(file: string): Promise<IpcResult<unknown[]>>;
@@ -209,6 +210,7 @@ export interface PiBuddyApi {
   onCliData(callback: (payload: CliDataEvent) => void): () => void;
   onCliExit(callback: (payload: CliExitEvent) => void): () => void;
   onCliSessionFile(callback: (payload: CliSessionFileEvent) => void): () => void;
+  onCliFile(callback: (payload: CliSessionFileEvent) => void): () => void;
   onBrowserOpenTab(callback: (payload: BrowserOpenTabEvent) => void): () => void;
   onBrowserFindResult(callback: (payload: BrowserFindResultEvent) => void): () => void;
   onBrowserNotice(callback: (payload: BrowserNoticeEvent) => void): () => void;

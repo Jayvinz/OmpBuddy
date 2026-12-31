@@ -984,6 +984,12 @@ export function ChatView({
             )}
           </SessionMenu>
           <SessionInfoPopover open={sessionInfoOpen} onClose={onCloseSessionInfo}>
+            <div className="inspector-field">
+              <div className="inspector-label">{t("标题")}</div>
+              <div className="inspector-value" title={title}>
+                {title || "—"}
+              </div>
+            </div>
             {(sessionMeta.worktree || showGroupField) && (
               <>
                 <div className="inspector-field">
