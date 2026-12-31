@@ -19,6 +19,7 @@ import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
 import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
+import { MAGIC_KEYWORDS, insertMagicKeyword } from "../lib/magicKeywords";
 
 interface ComposerProps {
   value: string;
@@ -151,6 +152,32 @@ export function Composer({
     requestAnimationFrame(() => textareaRef.current?.focus());
   };
 
+  const insertKeyword = (word: string) => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? value.length;
+    const end = el?.selectionEnd ?? start;
+    const result = insertMagicKeyword(value, start, end, word);
+    if (!el) {
+      onChange(result.value);
+      return;
+    }
+    el.focus();
+    el.setSelectionRange(start, end);
+    let inserted = false;
+    try {
+      inserted = document.execCommand("insertText", false, result.value.slice(start, result.caret));
+    } catch {
+      inserted = false;
+    }
+    if (!inserted) {
+      onChange(result.value);
+    }
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus();
+      textareaRef.current?.setSelectionRange(result.caret, result.caret);
+    });
+  };
+
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (slashOpen) {
@@ -236,6 +263,20 @@ export function Composer({
             ))}
           </div>
         )}
+        <div className="composer-keywords" aria-label="Magic keywords">
+          <span className="composer-keywords-label">关键词</span>
+          {MAGIC_KEYWORDS.map((keyword) => (
+            <button
+              key={keyword.word}
+              type="button"
+              className="magic-keyword-chip"
+              title={keyword.description}
+              onClick={() => insertKeyword(keyword.word)}
+            >
+              {keyword.word}
+            </button>
+          ))}
+        </div>
         {attachments.length > 0 && (
           <div className="composer-images">
             {attachments.map((att) =>

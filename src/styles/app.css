@@ -5971,3 +5971,15 @@ code,
 @media (max-width: 720px) {
   .ar-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Composer magic keywords + internal URL chips */
+.composer-keywords { display: flex; align-items: center; gap: 5px; padding: 2px 2px 6px; overflow-x: auto; scrollbar-width: none; }
+.composer-keywords::-webkit-scrollbar { display: none; }
+.composer-keywords-label { flex: none; font-size: 10.5px; color: #93a096; margin-right: 1px; }
+.magic-keyword-chip { flex: none; height: 22px; padding: 0 8px; border: 1px solid #d7e5dc; border-radius: 11px; background: #f4faf6; color: #2c5a3e; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer; line-height: 20px; }
+.magic-keyword-chip:hover { background: #e7f3eb; border-color: #b9d6c3; color: #1f4a31; }
+.magic-keyword-chip:active { background: #dcece1; }
+.internal-url-chip { display: inline; max-width: 100%; padding: 0 5px; margin: 0 1px; border: 1px solid #cfe0d5; border-radius: 5px; background: #f1f8f3; color: #24613d; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; line-height: 1.5; vertical-align: baseline; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.internal-url-chip:hover { background: #e1f0e6; border-color: #a9cdb7; color: #17452b; }
+.internal-url-chip:active { background: #d3e7da; }
+.tool-pre .internal-url-chip, .msg-user-text .internal-url-chip { white-space: normal; word-break: break-all; }

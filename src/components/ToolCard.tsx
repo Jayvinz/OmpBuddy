@@ -23,6 +23,7 @@ import {
 import type { Toast, ToolCallBlock, ToolRunState } from "../types";
 import { describeToolCall, isRecord, resultText } from "../lib/messages";
 import { parseAstEditResult, parseConflictBlocks, parseConflictSummary, type EditResolution } from "../lib/editReview";
+import { InternalUrlText } from "./InternalUrl";
 
 interface ToolCardProps {
   call: ToolCallBlock;
@@ -33,6 +34,7 @@ interface ToolCardProps {
   canResolveEdit?: boolean;
   onResolveEdit?: (toolCallId: string, action: "apply" | "discard") => Promise<void> | void;
   resolvedConflictIds?: ReadonlySet<number>;
+  onOpenInternalUrl?: (url: string) => boolean;
   onToast?: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
@@ -90,6 +92,7 @@ export function ToolCard({
   canResolveEdit = false,
   onResolveEdit,
   resolvedConflictIds,
+  onOpenInternalUrl,
   onToast,
 }: ToolCardProps) {
   const [open, setOpen] = useState(false);
@@ -258,13 +261,17 @@ export function ToolCard({
           {argsText && (
             <div className="tool-section">
               <div className="tool-section-label">{call.name === "bash" ? "命令" : "参数"}</div>
-              <pre className="tool-pre">{argsText}</pre>
+              <pre className="tool-pre">
+                <InternalUrlText text={argsText} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />
+              </pre>
             </div>
           )}
           {output && (
             <div className="tool-section">
-              <div className="tool-section-label">{result?.isError ? "错误输出" : "输出"}</div>
-              <pre className={`tool-pre ${result?.isError ? "is-error" : ""}`}>{output}</pre>
+               <div className="tool-section-label">{result?.isError ? "错误输出" : "输出"}</div>
+               <pre className={`tool-pre ${result?.isError ? "is-error" : ""}`}>
+                 <InternalUrlText text={output} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />
+               </pre>
             </div>
           )}
         </div>

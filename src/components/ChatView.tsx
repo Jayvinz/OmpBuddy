@@ -54,6 +54,7 @@ import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { ChatSearch } from "./ChatSearch";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
+import { InternalUrlText } from "./InternalUrl";
 import { ModeToggle } from "./ModeToggle";
 import { SessionInfoPopover } from "./SessionInfoPopover";
 import { TodoPanel } from "./TodoPanel";
@@ -92,6 +93,7 @@ interface ChatViewProps {
   sessionMeta: SessionMeta;
   onOpenImage?: (image: ImagePreviewInput) => void;
   onOpenImagePath?: (path: string) => void;
+  onOpenInternalUrl?: (url: string) => boolean;
   onToggleInspector: () => void;
   onToggleMode: (mode: SessionMode) => void;
   modeBusy?: boolean;
@@ -409,6 +411,7 @@ export function AssistantTurnBlocks({
   workspace,
   onOpenImage,
   onOpenImagePath,
+  onOpenInternalUrl,
   editResolutions = {},
   resolvingEditId = null,
   editBusy = false,
@@ -423,6 +426,7 @@ export function AssistantTurnBlocks({
   workspace?: string;
   onOpenImage?: (image: ImagePreviewInput) => void;
   onOpenImagePath?: (path: string) => void;
+  onOpenInternalUrl?: (url: string) => boolean;
   editResolutions?: Record<string, EditResolution>;
   resolvingEditId?: string | null;
   editBusy?: boolean;
@@ -550,6 +554,8 @@ export function AssistantTurnBlocks({
           workspace={workspace}
           onOpenImage={onOpenImage}
           onOpenImagePath={onOpenImagePath}
+          onOpenInternalUrl={onOpenInternalUrl}
+          onToast={onToast}
         />
       );
     }
@@ -566,6 +572,7 @@ export function AssistantTurnBlocks({
           canResolveEdit={!editBusy && !!onResolveEdit}
           onResolveEdit={onResolveEdit}
           resolvedConflictIds={resolvedConflictIds}
+          onOpenInternalUrl={onOpenInternalUrl}
           onToast={onToast}
         />
       );
@@ -667,6 +674,7 @@ export function ChatView({
   sessionMeta,
   onOpenImage,
   onOpenImagePath,
+  onOpenInternalUrl,
   onToggleInspector,
   onToggleMode,
   modeBusy,
@@ -1091,11 +1099,11 @@ export function ChatView({
                   <div className="msg-user-row" key={item.msg.key}>
                     <div className="msg-user-bubble">
                       <ImageThumbs blocks={blocks} onOpenImage={onOpenImage} />
-                      {text && (
-                        <div className="msg-user-text" data-chat-search-scope="user">
-                          {text}
-                        </div>
-                      )}
+                       {text && (
+                         <div className="msg-user-text" data-chat-search-scope="user">
+                           <InternalUrlText text={text} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />
+                         </div>
+                       )}
                     </div>
                   </div>
                 );
@@ -1136,14 +1144,15 @@ export function ChatView({
                     toolStates={toolStates}
                     toolResults={toolResults}
                     workspace={workspace}
-                    onOpenImage={onOpenImage}
-                    onOpenImagePath={onOpenImagePath}
-                    editResolutions={effectiveEditResolutions}
-                    resolvingEditId={resolvingEditId}
-                    editBusy={kernelStatus !== "ready" || running}
-                    onResolveEdit={onResolveEdit}
-                    resolvedConflictIds={resolvedConflictIds}
-                    onToast={onToast}
+                     onOpenImage={onOpenImage}
+                     onOpenImagePath={onOpenImagePath}
+                     onOpenInternalUrl={onOpenInternalUrl}
+                     editResolutions={effectiveEditResolutions}
+                     resolvingEditId={resolvingEditId}
+                     editBusy={kernelStatus !== "ready" || running}
+                     onResolveEdit={onResolveEdit}
+                     resolvedConflictIds={resolvedConflictIds}
+                     onToast={onToast}
                   />
                   {item.msgs.map((msg) => (
                     <div key={msg.key}>

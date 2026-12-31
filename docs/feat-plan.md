@@ -33,7 +33,7 @@
 | P7 | 扩展 / Marketplace 中心 | P1 | merged | `docs/prd-extensions-marketplace.md` | `2708a16` | 能力中心扩展 tab：已安装启停/卸载、市场添加/更新/移除、可用插件搜索/安装；实机验证完成 |
 | P8 | Vibe 模式（常驻 worker 团队） | P2 | merged（只读降级） | `docs/prd-vibe.md` | `ccc5aad` | `/vibe` RPC 不可达；解析 lifecycle + worker transcript 只读展示 tier/状态/输出，控制禁用并提示 |
 | P9 | Autoresearch 指标面板 | P2 | merged | `docs/prd-autoresearch.md` | `cb3a3c2` | 结果库 bun helper + 聊天面板：目标/baseline/best/折线/最近运行，停止/继续/清空（确认） |
-| P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | pending | `docs/prd-composer-polish.md` | — | 纯前端包装，低成本 |
+| P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | implementing | `docs/prd-composer-polish.md` | — | composer 关键词 chip + 内部 URL 芯片；PRD 已审核 |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | pending | `docs/prd-review-commit.md` | — | 结构化卡片 + 提交拆分 |
 | P12 | 上下文 / 队列小控制 | P1 | pending | `docs/prd-context-queue.md` | — | `queue_update`、`compact`、fast/slow/extended 状态 |
 
@@ -212,6 +212,7 @@
 | 2026-12-31 | P9 | Gate 3 | 实现 `autoresearch-helper.ts`（`openAutoresearchStorageIfExists`、最新 session 回退、`autoresearch-control` mode）、`autoresearch.ts`（helper spawn/解析）、IPC/preload/bridge/types、`lib/autoresearch.ts` 指标纯函数、`AutoresearchPanel`（空状态/目标/统计/内联 SVG 折线/最近 5 条/停止继续清空）及 App 状态与命令桥接；新增 3 组单测 | — |
 | 2026-12-31 | P9 | Gate 4 | 隔离 PB_HOME + 预置 DB（4 logged + flagged + pending）实测：面板显示运行中/目标/120→80ms/baseline-best/折线/运行记录；停止→controlMode off+toast；继续→on+mock 回复；清空取消不发命令、确认→closedAt 设置/已关闭；无 DB 空状态+插入 `/autoresearch `；修正 SVG 全宽折线；截图确认 | — |
 | 2026-12-31 | P9 | Gate 5 | 自审通过（closed 时 modeOn 修正、flagged/pending 排除、--keep-tree 确认防误重置）；typecheck/131 tests/build debug+prod 通过；提交 `cb3a3c2` 合入 main | `cb3a3c2` |
+| 2026-12-31 | P10 | Gate 1-2 | PRD 已产出并审核（`docs/prd-composer-polish.md`）；确认 omp magic keywords 5 词（ultrathink/chillax/orchestrate/workflowz/jevify）仅需 GUI 插入；内部 URL 7 scheme 渲染点：用户纯文本、Markdown 文本/行内代码/链接、ToolCard 参数输出；采用纯函数 + chip 组件 + App 面板回调，开始实施 | — |
 
 ## 7. 中断恢复说明
 

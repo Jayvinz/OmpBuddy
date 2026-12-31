@@ -3,7 +3,9 @@ import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
 import { api, unwrap } from "../bridge";
-import type { ImagePreviewInput } from "../types";
+import type { ImagePreviewInput, Toast } from "../types";
+import { isInternalUrl, parseInternalUrls } from "../lib/internalUrls";
+import { InternalUrlChip } from "./InternalUrl";
 
 interface MarkdownProps {
   text: string;
@@ -11,6 +13,8 @@ interface MarkdownProps {
   workspace?: string;
   onOpenImage?: (image: ImagePreviewInput) => void;
   onOpenImagePath?: (path: string) => void;
+  onOpenInternalUrl?: (url: string) => boolean;
+  onToast?: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
 const IMAGE_PATH_RE = /\.(png|jpe?g|gif|webp|bmp|ico|svg)$/i;
@@ -32,7 +36,50 @@ function isImagePath(text: string): boolean {
 
 function markdownUrlTransform(url: string, key: string): string | null {
   if (key === "src" && (isImagePath(url) || /^data:image\//i.test(url))) return url;
+  if (key === "href" && isInternalUrl(url)) return url;
   return defaultUrlTransform(url);
+}
+
+interface MarkdownAstNode {
+  type?: unknown;
+  value?: unknown;
+  url?: unknown;
+  children?: MarkdownAstNode[];
+}
+
+function isMarkdownAstNode(value: unknown): value is MarkdownAstNode {
+  return !!value && typeof value === "object";
+}
+
+function remarkInternalUrls() {
+  return (tree: unknown) => {
+    const visit = (node: MarkdownAstNode) => {
+      if (!Array.isArray(node.children)) return;
+      if (typeof node.type === "string" && ["code", "inlineCode", "link", "image", "html", "definition"].includes(node.type)) {
+        return;
+      }
+      const next: MarkdownAstNode[] = [];
+      for (const child of node.children) {
+        if (child.type === "text" && typeof child.value === "string") {
+          const segments = parseInternalUrls(child.value);
+          if (segments.some((segment) => segment.type === "url")) {
+            for (const segment of segments) {
+              if (segment.type === "url") {
+                next.push({ type: "link", url: segment.url, children: [{ type: "text", value: segment.url }] });
+              } else if (segment.text) {
+                next.push({ type: "text", value: segment.text });
+              }
+            }
+            continue;
+          }
+        }
+        visit(child);
+        next.push(child);
+      }
+      node.children = next;
+    };
+    if (isMarkdownAstNode(tree)) visit(tree);
+  };
 }
 
 function MarkdownImage({
@@ -115,29 +162,39 @@ export const Markdown = memo(function Markdown({
   workspace,
   onOpenImage,
   onOpenImagePath,
+  onOpenInternalUrl,
+  onToast,
 }: MarkdownProps) {
   return (
     <div className="markdown" data-chat-search-scope={searchScope}>
       <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkInternalUrls]}
         rehypePlugins={[rehypeHighlight]}
         urlTransform={markdownUrlTransform}
         components={{
-          a: ({ href, children }) => (
-            <a
-              href={href}
-              onClick={(event) => {
-                event.preventDefault();
-                if (href) void api.openExternal(href);
-              }}
-            >
-              {children}
-            </a>
-          ),
+          a: ({ href, children }) => {
+            if (href && isInternalUrl(href)) {
+              return <InternalUrlChip url={href} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />;
+            }
+            return (
+              <a
+                href={href}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (href) void api.openExternal(href);
+                }}
+              >
+                {children}
+              </a>
+            );
+          },
           code: ({ node: _node, className, children, ...rest }) => {
             const raw = childrenText(children);
             const isBlock = /\blanguage-/.test(className ?? "") || raw.includes("\n");
             const path = raw.trim();
+            if (!isBlock && isInternalUrl(path)) {
+              return <InternalUrlChip url={path} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />;
+            }
             if (!isBlock && onOpenImagePath && isImagePath(path)) {
               return (
                 <button

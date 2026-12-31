@@ -3513,6 +3513,31 @@ export default function App() {
     setSettingsOpen(true);
   }, []);
 
+  const openInternalUrl = useCallback(
+    (url: string): boolean => {
+      const scheme = url.slice(0, Math.max(0, url.indexOf("://"))).toLowerCase();
+      if (scheme === "skill") {
+        setCapabilitiesTab("skills");
+        setView("skills");
+        void refreshCapabilities();
+        return true;
+      }
+      if (scheme === "memory") {
+        openSettings("omp:memory");
+        return true;
+      }
+      if (scheme === "agent") {
+        const id = url.slice("agent://".length).split(/[/?#]/)[0] ?? "";
+        if (id && subagentsRef.current[id]) {
+          selectSubagent(id);
+          return true;
+        }
+      }
+      return false;
+    },
+    [openSettings, refreshCapabilities, selectSubagent],
+  );
+
   const handleSidebarResizeStart = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (event.button !== 0) return;
@@ -3924,9 +3949,10 @@ export default function App() {
                 onShareSession={shareSession}
                 onCopySessionSummary={copySessionSummary}
                 editResolutions={editResolutions}
-                resolvingEditId={resolvingEditId}
-                onResolveEdit={resolveEdit}
-                running={running}
+                 resolvingEditId={resolvingEditId}
+                 onResolveEdit={resolveEdit}
+                 onOpenInternalUrl={openInternalUrl}
+                 running={running}
                 elapsedMs={elapsedMs}
                 turnDuration={turnDuration}
                 loading={loadingSession}
