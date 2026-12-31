@@ -26,6 +26,7 @@ interface PlusMenuProps {
   onInsertText: (text: string) => void;
   onOpenLibrary: () => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
+  onFocusInput?: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   buttonClassName?: string;
 }
@@ -47,11 +48,14 @@ export function PlusMenu({
   onInsertText,
   onOpenLibrary,
   onOpenCapabilities,
+  onFocusInput,
   onToast,
   buttonClassName = "nt-icon-btn",
 }: PlusMenuProps) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<"none" | "files" | "mode" | "experts" | "skills" | "connectors">("none");
+  const [capturing, setCapturing] = useState(false);
+  const capturingRef = useRef(false);
   const [skillQuery, setSkillQuery] = useState("");
   const [expertQuery, setExpertQuery] = useState("");
   const [connectorQuery, setConnectorQuery] = useState("");
@@ -132,15 +136,27 @@ export function PlusMenu({
   }, [close, onAddAttachment, onToast]);
 
   const captureScreen = useCallback(async () => {
+    if (capturingRef.current) return;
+    capturingRef.current = true;
+    setCapturing(true);
     close();
     try {
-      const shot = await unwrap(api.captureScreen());
-      onAddAttachment({ kind: "image", name: shot.name, mimeType: shot.mimeType, data: shot.data });
-      onToast("success", "已截取当前屏幕并添加到输入框");
+      await new Promise<void>((resolve) => setTimeout(resolve, 280));
+      const result = await unwrap(api.captureScreenshot());
+      if (result.status === "captured") {
+        onAddAttachment({ kind: "image", name: result.name, mimeType: result.mimeType, data: result.data });
+        onFocusInput?.();
+        onToast("success", "截图已添加到输入框");
+      } else if (result.status === "failed") {
+        onToast("error", result.message || "截图失败，请重试", "截图失败");
+      }
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err), "截图失败");
+    } finally {
+      capturingRef.current = false;
+      setCapturing(false);
     }
-  }, [close, onAddAttachment, onToast]);
+  }, [close, onAddAttachment, onFocusInput, onToast]);
 
   return (
     <div className="nt-plus-wrap" ref={rootRef}>
@@ -214,9 +230,15 @@ export function PlusMenu({
             )}
           </div>
 
-          <button type="button" className="nt-menu-row" onClick={() => void captureScreen()}>
+          <button
+            type="button"
+            className="nt-menu-row"
+            disabled={capturing}
+            aria-busy={capturing}
+            onClick={() => void captureScreen()}
+          >
             <Scissors size={16} />
-            <span className="nt-menu-row-label">截图提问</span>
+            <span className="nt-menu-row-label">{capturing ? "截图中…" : "截图提问"}</span>
           </button>
 
           <div className="nt-menu-divider" />

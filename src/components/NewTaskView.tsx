@@ -665,6 +665,7 @@ export function NewTaskView({
                               }}
                               onOpenLibrary={onOpenLibrary}
                               onOpenCapabilities={onOpenCapabilities}
+                              onFocusInput={() => requestAnimationFrame(() => textareaRef.current?.focus())}
                               onToast={onToast}
                               buttonClassName="nt-icon-btn"
                             />

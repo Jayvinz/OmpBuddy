@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -61,6 +61,7 @@ import {
   type SessionWorktreeMeta,
 } from "./sessions";
 import { resolveAppPaths, resolveVariant } from "./paths";
+import { ScreenshotService } from "./screenshot/service";
 import { createTaskDir, discardTaskDir } from "./task-workspace";
 import { normalizeSettings, SettingsStore, type ApprovalMode, type PiBuddySettings } from "./store";
 import {
@@ -130,6 +131,7 @@ const kernelPendingSyncKeys = new Set<string>();
 let stopCapabilitiesWatcher: (() => void) | undefined;
 let ptyManager: PtyManager | null = null;
 let activeCli: OmpCli | null = null;
+let screenshotService: ScreenshotService | null = null;
 
 function terminalManager(): PtyManager {
   if (!ptyManager) {
@@ -1360,19 +1362,23 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capture-screen", async () => {
+  ipcMain.handle("pibuddy:screenshot:capture", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
     try {
-      const sources = await desktopCapturer.getSources({
-        types: ["screen"],
-        thumbnailSize: { width: 1920, height: 1080 },
-      });
-      const primary = sources.find((s) => s.name.toLowerCase().includes("screen 1")) ?? sources[0];
-      if (!primary) return fail("没有可用的屏幕");
-      const png = primary.thumbnail.toPNG();
-      return ok({ name: "屏幕截图.png", mimeType: "image/png", data: png.toString("base64") });
+      if (!screenshotService) return fail("截图服务未初始化");
+      return ok(await screenshotService.capture());
     } catch (err) {
       return fail(err);
     }
+  });
+
+  ipcMain.handle("pibuddy:screenshot:overlay-ready", (event, displayId: unknown, protocolVersion: unknown) => {
+    screenshotService?.handleOverlayReady(event.sender, event.senderFrame?.url ?? "", displayId, protocolVersion);
+    return ok(null);
+  });
+
+  ipcMain.on("pibuddy:screenshot:overlay-input", (event, payload: unknown) => {
+    screenshotService?.handleOverlayInput(event.sender, event.senderFrame?.url ?? "", payload);
   });
 
   ipcMain.handle("pibuddy:files:pick", async () => {
@@ -1944,6 +1950,7 @@ function createWindow(): void {
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
     mainWindow = null;
+    screenshotService?.cancel();
   });
 
   if (devUrl) {
@@ -1982,6 +1989,12 @@ if (!gotLock) {
     setupBrowserSession((notice: BrowserNotice) => {
       mainWindow?.webContents.send("pibuddy:browser:notice", notice);
     });
+    screenshotService = new ScreenshotService({
+      bundleRoot: BUNDLE_ROOT,
+      preloadPath: path.join(__dirname, "screenshot-preload.js"),
+      devUrl: resolveDevUrl(),
+      getMainWindow: () => mainWindow,
+    });
     registerIpc();
     createWindow();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
@@ -2006,6 +2019,8 @@ if (!gotLock) {
   });
 
   app.on("before-quit", () => {
+    screenshotService?.dispose();
+    screenshotService = null;
     stopCapabilitiesWatcher?.();
     activeCli?.kill();
     activeCli = null;

@@ -970,6 +970,18 @@ export interface ExtensionUiRequest {
   notifyType?: string;
 }
 
+export type ScreenshotCaptureResult =
+  | {
+      status: "captured";
+      name: string;
+      mimeType: "image/png";
+      data: string;
+      width: number;
+      height: number;
+    }
+  | { status: "cancelled" }
+  | { status: "failed"; reason: string; message: string };
+
 export interface InputAttachment {
   kind: "image" | "text";
   name: string;
