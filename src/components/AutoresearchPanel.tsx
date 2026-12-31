@@ -54,8 +54,9 @@ export function AutoresearchPanel({
   const runs = snapshot?.runs ?? [];
   const controlMode = snapshot?.controlMode ?? null;
   const closed = session?.closedAt !== null && session?.closedAt !== undefined;
-  // Only show the panel while an experiment is active (or armed and waiting for init_experiment).
-  if (!(session !== null && !closed) && controlMode !== "on") return null;
+  // Only show the panel while an experiment is active (or armed and waiting for init_experiment),
+  // or when a read failed so the error and retry stay visible.
+  if (!(session !== null && !closed) && controlMode !== "on" && !error) return null;
   const modeOn = !closed && (controlMode === "on" || (controlMode === null && !!session));
   const statusText = !session
     ? controlMode === "on"

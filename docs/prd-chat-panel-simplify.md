@@ -247,7 +247,7 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
 
 | 项 | 复核结论 | 修订 |
 |---|---|---|
-| `/goal` 解析 | `slashCommandName` 要求文本以 `/` 开头且命令名大小写敏感；`parseGoalSubcommand` 首 token 小写匹配 `set/show/pause/resume/drop/budget`，其余整串为 objective | `isGoalCreateCommand` 按同一规则判定：仅 `/goal <objective>` 与 `/goal set <objective>` 返回 true；`/goal` 空参、`/goal show|pause|resume|drop|budget` 返回 false |
+| `/goal` 解析 | `slashCommandName` 要求文本以 `/` 开头且命令名大小写敏感；`parseGoalSubcommand` 首 token 小写匹配 `set/show/pause/resume/drop/budget`，其余整串为 objective | `isGoalCreateCommand` 按同一规则判定：仅 `/goal <objective>` 与 `/goal set <objective>` 返回 true；`/goal` 空参、`/goal show\|pause\|resume\|drop\|budget` 返回 false |
 | `/goal` 续跑 | `goal.continuationModes` 缺 `rpc` 时不自动续跑（`rpc-goal.ts:764`） | `sendPromptTo` 发送前补齐并等待 1s；失败 toast 中止发送 |
 | 斜杠输出 | builtin 命令输出走 `command_output`，无 capture 时当前被丢弃 | 无 capture 时 `pushToast("info", text, "命令")` |
 | 活动判定 | `AutoresearchSnapshot.session.closedAt` 为空且非 closed，或 `controlMode === "on"`；`loop_updated`/`goal_updated` 传 null 时清空 | 组件内早退 `return null`，App 无需新增条件渲染 |
@@ -267,3 +267,4 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
   - 活动实验存在时 Autoresearch 面板出现（运行中/统计/停止/继续/清空），`/autoresearch clear --keep-tree` 关闭后隐藏；
   - omp 设置条目确认：`extendedContext`（context）、`compaction.enabled`（context）、`magicKeywords.enabled` + 逐词（interaction）均暴露。
 - 复审修复：`.nt-magic-row` 与 `.nt-sub-row` 同优先级导致居中，改为 `.nt-sub-row.nt-magic-row` 后左对齐（截图复核）。
+- 评审修复（ponytail-review）：Autoresearch 读取失败时即使无活动实验也保留错误面板与「重试」（实机 corrupt DB 验证）；`/compact` 的 `manual_compaction_end` 仅在 `aborted` 时 toast，成功/跳过/失败统一由 `command_output` 提示（实机 `/compact` 由 3 条降为 2 条）；修正 §10 表格 `\|` 转义。

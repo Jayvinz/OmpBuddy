@@ -1946,8 +1946,9 @@ export default function App() {
           pushToast("info", "正在压缩上下文…", "上下文压缩");
           break;
         case "manual_compaction_end": {
-          const info = compactionEndMessage(frame);
-          pushToast(info.kind, info.message, "上下文压缩");
+          // `/compact` reports its outcome via command_output; only aborts need this event's toast
+          // because the command handler returns silently when interrupted.
+          if (frame.aborted === true) pushToast("info", compactionEndMessage(frame).message, "上下文压缩");
           void refreshState(ws, switchSeqRef.current).catch(() => undefined);
           break;
         }
