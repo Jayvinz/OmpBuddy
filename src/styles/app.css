@@ -5983,3 +5983,53 @@ code,
 .internal-url-chip:hover { background: #e1f0e6; border-color: #a9cdb7; color: #17452b; }
 .internal-url-chip:active { background: #d3e7da; }
 .tool-pre .internal-url-chip, .msg-user-text .internal-url-chip { white-space: normal; word-break: break-all; }
+
+/* Review findings card */
+.review-card { margin: 0 10px 8px; border: 1px solid #e3ebe5; border-radius: 10px; background: #fbfdfb; overflow: hidden; }
+.review-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 9px; border: 0; background: transparent; color: #2f4d3b; font-size: 12px; text-align: left; cursor: pointer; }
+.review-head:hover { background: #f4faf6; }
+.review-title { font-weight: 600; color: #233b2c; }
+.review-verdict { padding: 0 6px; border-radius: 8px; font-size: 10.5px; line-height: 18px; }
+.review-verdict.is-correct { background: #e7f3eb; color: #24613d; }
+.review-verdict.is-incorrect { background: #fdf1f0; color: #9b332b; }
+.review-confidence { font-size: 11px; color: #6e7c73; font-variant-numeric: tabular-nums; }
+.review-count { font-size: 11px; color: #84948a; }
+.review-arrow { margin-left: auto; display: inline-flex; color: #84948a; }
+.review-body { padding: 0 9px 9px; display: flex; flex-direction: column; gap: 7px; }
+.review-explanation { font-size: 12px; color: #4c5d51; line-height: 1.55; white-space: pre-wrap; }
+.review-empty { font-size: 12px; color: #6e7c73; padding: 4px 0; }
+.review-findings { display: flex; flex-direction: column; gap: 6px; }
+.review-finding { padding: 7px 8px; border: 1px solid #e6eee8; border-radius: 8px; background: #fff; display: flex; flex-direction: column; gap: 4px; }
+.review-finding-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.review-priority { flex: none; padding: 0 5px; border-radius: 5px; font-size: 10px; font-weight: 700; line-height: 17px; }
+.review-priority.is-p0 { background: #fbe4e1; color: #a32b1f; }
+.review-priority.is-p1 { background: #fdf0dc; color: #9a5a10; }
+.review-priority.is-p2 { background: #fbf6d8; color: #7f6a12; }
+.review-priority.is-p3 { background: #eef1ef; color: #66756b; }
+.review-finding-title { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: #1f3326; word-break: break-word; }
+.review-finding-conf { flex: none; font-size: 11px; color: #6e7c73; font-variant-numeric: tabular-nums; }
+.review-finding-loc { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 10.5px; color: #7a8a7f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-finding-body { position: relative; font-size: 12px; color: #3f5145; line-height: 1.55; }
+.review-finding-body.is-collapsed { max-height: 92px; overflow: hidden; }
+.review-finding-body.is-collapsed::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 32px; background: linear-gradient(transparent, #fff); pointer-events: none; }
+.review-finding-body .markdown { font-size: 12px; line-height: 1.55; }
+.review-finding-body .markdown p { margin: 0 0 4px; }
+.review-finding-body .markdown pre { margin: 4px 0; padding: 6px 8px; border-radius: 6px; background: #f4f6f5; overflow-x: auto; font-size: 11px; }
+.review-finding-body .markdown code { font-size: 11px; }
+.review-expand-btn { align-self: flex-start; border: 0; background: transparent; padding: 0; color: #2f6a48; font-size: 11.5px; cursor: pointer; text-decoration: underline; }
+
+/* Commit suggestion panel */
+.rp-commit-suggestion { border-top: 1px solid #e6ece8; padding: 8px 10px 4px; display: flex; flex-direction: column; gap: 6px; background: #fbfdfb; }
+.rp-suggestion-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rp-suggestion-note { font-size: 11px; color: #84948a; }
+.rp-suggestion-error { font-size: 11.5px; color: #9b332b; background: #fdf1f0; border-radius: 7px; padding: 5px 7px; }
+.rp-suggestion-panel { display: flex; flex-direction: column; gap: 6px; }
+.rp-suggestion-commits { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.rp-suggestion-commits li { border: 1px solid #e3ebe5; border-radius: 8px; background: #fff; padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; }
+.rp-suggestion-index { font-size: 10.5px; font-weight: 600; color: #2f6a48; }
+.rp-suggestion-message, .rp-suggestion-raw { margin: 0; padding: 5px 7px; border-radius: 6px; background: #f4f8f5; color: #1f3326; font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; max-height: 180px; overflow: auto; }
+.rp-suggestion-raw { color: #5c6d61; }
+.rp-suggestion-changes { display: flex; flex-wrap: wrap; gap: 4px; }
+.rp-suggestion-file { padding: 0 5px; border-radius: 5px; background: #eef4ef; color: #3d5c49; font-size: 10.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 17px; }
+.rp-suggestion-empty { font-size: 11.5px; color: #6e7c73; }
+.rp-suggestion-warnings { font-size: 11px; color: #8a6418; background: #fdf6e7; border-radius: 6px; padding: 4px 7px; display: flex; flex-direction: column; gap: 2px; }

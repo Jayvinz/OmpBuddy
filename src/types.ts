@@ -832,6 +832,12 @@ export interface AutoresearchSnapshot {
   runs: AutoresearchRun[];
 }
 
+export interface CommitSuggestionResult {
+  raw: string;
+  stderr: string;
+  exitCode: number | null;
+}
+
 export interface SaveCapabilityInput {
   kind: CapabilityKind;
   name?: string;

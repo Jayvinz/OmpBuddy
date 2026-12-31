@@ -34,7 +34,7 @@
 | P8 | Vibe 模式（常驻 worker 团队） | P2 | merged（只读降级） | `docs/prd-vibe.md` | `ccc5aad` | `/vibe` RPC 不可达；解析 lifecycle + worker transcript 只读展示 tier/状态/输出，控制禁用并提示 |
 | P9 | Autoresearch 指标面板 | P2 | merged | `docs/prd-autoresearch.md` | `cb3a3c2` | 结果库 bun helper + 聊天面板：目标/baseline/best/折线/最近运行，停止/继续/清空（确认） |
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | merged | `docs/prd-composer-polish.md` | `75c5713` | composer 5 关键词 chip（光标插入/可撤销）+ 7 类内部 URL 芯片（复制/打开面板） |
-| P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | pending | `docs/prd-review-commit.md` | — | 结构化卡片 + 提交拆分 |
+| P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | implementing | `docs/prd-review-commit.md` | — | Review 卡片 + 只读提交建议；PRD 已审核 |
 | P12 | 上下文 / 队列小控制 | P1 | pending | `docs/prd-context-queue.md` | — | `queue_update`、`compact`、fast/slow/extended 状态 |
 
 > 状态更新规则：进入一轮先改本表状态并写 §6 日志起始时间；每个 gate 完成即更新对应字段（PRD 路径、提交 hash），不等到整轮结束。
@@ -216,6 +216,7 @@
 | 2026-12-31 | P10 | Gate 3 | 实现 `magicKeywords.ts`（插入纯函数 + 5 词表）、`internalUrls.ts`（解析/边界/尾部标点）、`InternalUrl.tsx`（chip + 文本）、Composer 关键词行（execCommand insertText 保留原生 undo）、Markdown remark 插件 + `a`/`code` 芯片、ToolCard 参数/输出芯片、用户消息芯片、App `openInternalUrl`（skill/memory/agent）；新增 2 组单测 | — |
 | 2026-12-31 | P10 | Gate 4 | 隔离 PB_HOME + 构造会话实测：用户/assistant 普通文本/行内代码/工具卡参数输出 7 类 URL 渲染 chip（修正中文标点截断）；点击 pr 复制 toast、skill 打开能力中心、memory 打开设置记忆中心、agent 无子代理仅复制；外部链接保持 `<a href>`；Composer 词中插入/空输入/选区替换正确且 Ctrl+Z 撤销；截图确认 | — |
 | 2026-12-31 | P10 | Gate 5 | 自审通过（无 URL 文本原样、外部链接走 openExternal、CJK 标点边界、选区/undo）；typecheck/133 tests/build debug+prod 通过；提交 `75c5713` 合入 main | `75c5713` |
+| 2026-12-31 | P11 | Gate 1-2 | PRD 已产出并审核（`docs/prd-review-commit.md`）；确认 reviewer 产出在 task details `extractedToolData.yield`（findings/overall_correctness/explanation/confidence），`/annotate` 依赖 TUI overlay 无法在 RPC 伪造；`omp commit --dry-run --no-changelog` 输出单/拆分计划且可能 stage 空暂存区，采用临时 `GIT_INDEX_FILE` 隔离；开始实施 | — |
 
 ## 7. 中断恢复说明
 

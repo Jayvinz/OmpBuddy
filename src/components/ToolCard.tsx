@@ -24,6 +24,8 @@ import type { Toast, ToolCallBlock, ToolRunState } from "../types";
 import { describeToolCall, isRecord, resultText } from "../lib/messages";
 import { parseAstEditResult, parseConflictBlocks, parseConflictSummary, type EditResolution } from "../lib/editReview";
 import { InternalUrlText } from "./InternalUrl";
+import { ReviewFindingsCard } from "./ReviewFindingsCard";
+import { parseReviewVerdict } from "../lib/reviewCommit";
 
 interface ToolCardProps {
   call: ToolCallBlock;
@@ -109,6 +111,7 @@ export function ToolCard({
   const conflictBlocks = call.name === "read" ? parseConflictBlocks(output) : [];
   const conflictSummary =
     call.name === "read" && conflictBlocks.length === 0 ? parseConflictSummary(output) : [];
+  const reviewVerdict = call.name === "task" ? parseReviewVerdict(details, output) : null;
   const isConflictWrite =
     call.name === "write" && typeof argsObj.path === "string" && argsObj.path.startsWith("conflict://");
   const conflictWriteResolved = isConflictWrite && output.trim().startsWith("Resolved ");
@@ -152,8 +155,11 @@ export function ToolCard({
         <span className="tool-arrow">
           <ChevronDown size={12} />
         </span>
-      </button>
-      {astSummary && astState === "pending" && onResolveEdit && (
+       </button>
+       {reviewVerdict && (
+         <ReviewFindingsCard verdict={reviewVerdict} onOpenInternalUrl={onOpenInternalUrl} onToast={onToast} />
+       )}
+       {astSummary && astState === "pending" && onResolveEdit && (
         <div className="edit-review-bar">
           <span className="edit-review-meta">
             {astSummary.totalReplacements} 处替换 · {astSummary.filesTouched} 个文件

@@ -10,12 +10,15 @@ import {
   Loader2,
   RefreshCw,
   Rows2,
+  Sparkles,
   Undo2,
   Upload,
   WrapText,
+  X,
 } from "lucide-react";
 import { api, unwrap } from "../../bridge";
 import { parseUnifiedDiff } from "../../lib/diff";
+import { parseCommitSuggestionOutput, type CommitSuggestion } from "../../lib/reviewCommit";
 import type { GitChangeFile, GitChangesInfo, GitFileDiff, Toast } from "../../types";
 import { DiffView } from "./DiffView";
 
@@ -80,12 +83,20 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
   const [commitMessage, setCommitMessage] = useState("");
   const [pushing, setPushing] = useState(false);
   const [copiedPath, setCopiedPath] = useState("");
+  const [suggestion, setSuggestion] = useState<CommitSuggestion | null>(null);
+  const [suggestionLoading, setSuggestionLoading] = useState(false);
+  const [suggestionError, setSuggestionError] = useState("");
   const infoSeq = useRef(0);
   const diffSeq = useRef(0);
   const selectedRef = useRef("");
   selectedRef.current = selectedPath;
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+
+  useEffect(() => {
+    setSuggestion(null);
+    setSuggestionError("");
+  }, [workspace]);
 
   const selectedFile = useMemo(
     () => info?.files.find((file) => file.path === selectedPath) ?? null,
@@ -278,6 +289,35 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
       onToast("error", err instanceof Error ? err.message : String(err), "提交失败");
     } finally {
       setBusy(false);
+    }
+  };
+
+  const generateSuggestion = async () => {
+    if (suggestionLoading || !info) return;
+    setSuggestionLoading(true);
+    setSuggestionError("");
+    try {
+      const result = await unwrap(api.commitSuggestion(workspace));
+      const parsed = parseCommitSuggestionOutput([result.raw, result.stderr].filter(Boolean).join("\n"));
+      setSuggestion(parsed);
+      if (parsed.mode === "none") onToast("info", "没有可提交的变更", "提交建议");
+    } catch (err) {
+      setSuggestion(null);
+      setSuggestionError(err instanceof Error ? err.message : String(err));
+      onToast("error", err instanceof Error ? err.message : String(err), "生成提交建议失败");
+    } finally {
+      setSuggestionLoading(false);
+    }
+  };
+
+  const copySuggestion = async () => {
+    if (!suggestion) return;
+    const text = suggestion.commits.length > 0 ? suggestion.commits.map((commit) => commit.message).join("\n\n") : suggestion.raw;
+    try {
+      await api.writeClipboard(text);
+      onToast("success", "已复制提交建议", "提交建议");
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err), "复制失败");
     }
   };
 
@@ -491,6 +531,76 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
               </div>
             </div>
           )}
+          <div className="rp-commit-suggestion">
+            <div className="rp-suggestion-bar">
+              <button
+                type="button"
+                className="rp-small-btn"
+                disabled={suggestionLoading || info.files.length === 0}
+                title="使用 omp commit --dry-run 生成只读提交建议"
+                onClick={() => void generateSuggestion()}
+              >
+                {suggestionLoading ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                {suggestionLoading ? "正在生成建议…" : "生成提交建议"}
+              </button>
+              {suggestion && <span className="rp-suggestion-note">只读建议，不会自动提交</span>}
+              {suggestion && (
+                <button type="button" className="rp-icon-btn" title="复制提交建议" onClick={() => void copySuggestion()}>
+                  <Copy size={13} />
+                </button>
+              )}
+              {(suggestion || suggestionError) && (
+                <button
+                  type="button"
+                  className="rp-icon-btn"
+                  title="关闭建议"
+                  onClick={() => {
+                    setSuggestion(null);
+                    setSuggestionError("");
+                  }}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+            {suggestionError && <div className="rp-suggestion-error">{suggestionError}</div>}
+            {suggestion && (
+              <div className="rp-suggestion-panel">
+                {suggestion.mode === "split" ? (
+                  <ol className="rp-suggestion-commits">
+                    {suggestion.commits.map((commit) => (
+                      <li key={commit.index}>
+                        <div className="rp-suggestion-index">Commit {commit.index}</div>
+                        <pre className="rp-suggestion-message">{commit.message}</pre>
+                        {commit.changes.length > 0 && (
+                          <div className="rp-suggestion-changes">
+                            {commit.changes.map((change) => (
+                              <span className="rp-suggestion-file" key={change}>
+                                {change}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                ) : suggestion.mode === "single" ? (
+                  <pre className="rp-suggestion-message">{suggestion.commits[0]?.message}</pre>
+                ) : suggestion.mode === "none" ? (
+                  <div className="rp-suggestion-empty">没有可提交的变更。</div>
+                ) : (
+                  <pre className="rp-suggestion-raw">{suggestion.raw || "（无输出）"}</pre>
+                )}
+                {suggestion.warnings.length > 0 && (
+                  <div className="rp-suggestion-warnings">
+                    {suggestion.warnings.map((warning, index) => (
+                      <div key={index}>{warning}</div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           <div className="rp-commit-bar">
             <input
               type="text"

@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld("pibuddy", {
   testConnector: (workspace: string, name: string) => ipcRenderer.invoke("pibuddy:capabilities:test", workspace, name),
   syncCapabilityKernels: (activeWorkspace: string, mode: "reload" | "restart") =>
     ipcRenderer.invoke("pibuddy:capabilities:sync-kernels", activeWorkspace, mode),
+  commitSuggestion: (workspace?: string) => ipcRenderer.invoke("pibuddy:commit:suggestion", workspace),
   autoresearchSnapshot: (workspace?: string, sessionFile?: string) =>
     ipcRenderer.invoke("pibuddy:autoresearch:snapshot", workspace, sessionFile),
   pluginsSnapshot: (workspace?: string) => ipcRenderer.invoke("pibuddy:plugins:snapshot", workspace),
