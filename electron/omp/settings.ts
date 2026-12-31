@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 import { buildKernelEnv, type KernelPaths } from "./kernel";
+import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 export interface OmpSettingOption {
   value: string;
@@ -77,6 +78,7 @@ function runHelper(
       env: buildKernelEnv(opts),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      ...detachedProcessOption,
     });
     let stdout = "";
     let stderr = "";
@@ -88,7 +90,7 @@ function runHelper(
       fn();
     };
     const timer = setTimeout(() => {
-      child.kill();
+      killProcessTree(child);
       finish(() => reject(new Error("omp settings helper timed out after 60s")));
     }, 60_000);
     child.stdout.setEncoding("utf8");

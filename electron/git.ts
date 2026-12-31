@@ -110,7 +110,8 @@ interface GitExecError extends Error {
 }
 
 function normalizeFsPath(value: string): string {
-  return path.resolve(value).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const normalized = path.resolve(value).replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
 function isPathInside(root: string, target: string): boolean {

@@ -1,6 +1,7 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { buildKernelEnv, type KernelPaths } from "./kernel";
 import { t } from "../i18n";
+import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 export type PluginScope = "user" | "project";
 export type PluginSource = "npm" | "marketplace";
@@ -228,14 +229,6 @@ export function parseDiscoverText(text: string, marketplace?: string): Available
   return result;
 }
 
-function killProcessTree(child: ChildProcess): void {
-  if (child.pid && process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-  } else {
-    child.kill("SIGKILL");
-  }
-}
-
 interface CliRun {
   code: number | null;
   stdout: string;
@@ -253,6 +246,7 @@ function runPluginCli(options: PluginsOptions, args: string[], timeoutMs: number
         env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
+        ...detachedProcessOption,
       });
     } catch (err) {
       resolve({ code: null, stdout: "", stderr: "", timedOut: false, spawnError: errorMessage(err) });

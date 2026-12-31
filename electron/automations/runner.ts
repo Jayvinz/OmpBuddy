@@ -1,7 +1,8 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import type { OmpKernel } from "../omp/kernel";
+import { detachedProcessOption, killProcessTree } from "../process-tree";
 import {
   MAX_OUTPUT_CHARS,
   MAX_PRECHECK_OUTPUT_CHARS,
@@ -99,24 +100,6 @@ function formatShortStamp(ts: number): string {
   return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function killProcessTree(child: ChildProcess): void {
-  const pid = child.pid;
-  if (!pid) return;
-  if (process.platform === "win32") {
-    try {
-      spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-      return;
-    } catch {
-      /* fall through to child.kill */
-    }
-  }
-  try {
-    child.kill("SIGKILL");
-  } catch {
-    /* already gone */
-  }
-}
-
 function runShellCommand(
   command: string,
   cwd: string,
@@ -131,7 +114,14 @@ function runShellCommand(
     }
     let child: ChildProcess;
     try {
-      child = spawn(command, { cwd, shell: true, windowsHide: true, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(command, {
+        cwd,
+        shell: true,
+        windowsHide: true,
+        env: process.env,
+        stdio: ["ignore", "pipe", "pipe"],
+        ...detachedProcessOption,
+      });
     } catch (err) {
       resolve({ exitCode: null, stdout: "", stderr: "", output: "", timedOut: false, aborted: false, error: errorMessage(err) });
       return;

@@ -34,9 +34,15 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+function pathKey(value: string): string {
+  const pathMod = process.platform === "win32" ? path.win32 : path.posix;
+  const resolved = pathMod.resolve(value);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
 function isWithin(root: string, target: string): boolean {
   const pathMod = process.platform === "win32" ? path.win32 : path.posix;
-  const rel = pathMod.relative(pathMod.resolve(root).toLowerCase(), pathMod.resolve(target).toLowerCase());
+  const rel = pathMod.relative(pathKey(root), pathKey(target));
   return rel !== "" && !rel.startsWith("..") && !pathMod.isAbsolute(rel);
 }
 
@@ -152,14 +158,14 @@ async function handleList(omp: Awaited<ReturnType<typeof loadOmp>>, request: Hel
       manualSkills: [],
     });
     const effectiveSkillPaths = new Set(
-      effectiveSkills.skills.map((skill: any) => path.resolve(skill.filePath).toLowerCase()),
+      effectiveSkills.skills.map((skill: any) => pathKey(skill.filePath)),
     );
     const skillsRoot = path.join(agentDir, "skills");
     const manualGlobs = manualSkills.map((pattern) => new Bun.Glob(pattern));
     const skills = allSkills.skills.map((skill: any) => {
       const filePath = path.resolve(skill.filePath);
       const source = skill._source ?? {};
-      const enabled = effectiveSkillPaths.has(filePath.toLowerCase());
+      const enabled = effectiveSkillPaths.has(pathKey(filePath));
       const rawName = skill.name;
       const manuallyInvoked = manualGlobs.some((glob) => glob.match(rawName)) || skill.hide === true;
       return {

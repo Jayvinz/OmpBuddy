@@ -59,6 +59,7 @@ test("resolveCliKeyAction maps copy, paste, select-all, search and zoom shortcut
   const unselected = { hasSelection: false };
 
   assert.deepEqual(resolveCliKeyAction(key({ key: "c", code: "KeyC", ctrlKey: true }), selected), { type: "copy" });
+  assert.deepEqual(resolveCliKeyAction(key({ key: "c", code: "KeyC", metaKey: true }), selected), { type: "copy" });
   assert.equal(resolveCliKeyAction(key({ key: "c", code: "KeyC", ctrlKey: true }), unselected), null);
   assert.deepEqual(
     resolveCliKeyAction(key({ key: "C", code: "KeyC", ctrlKey: true, shiftKey: true }), selected),
@@ -119,6 +120,10 @@ test("resolveCliKeyAction encodes modified enter and ctrl+backspace", () => {
   assert.deepEqual(resolveCliKeyAction(key({ key: "Backspace", code: "Backspace", ctrlKey: true }), state), {
     type: "send",
     data: "\x17",
+  });
+  assert.deepEqual(resolveCliKeyAction(key({ key: "Backspace", code: "Backspace", metaKey: true }), state), {
+    type: "send",
+    data: "\x15",
   });
   assert.equal(resolveCliKeyAction(key({ key: "Backspace", code: "Backspace" }), state), null);
   assert.equal(resolveCliKeyAction(key({ key: "k", code: "KeyK", ctrlKey: true }), state), null);

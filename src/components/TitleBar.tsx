@@ -9,6 +9,7 @@ import type {
   Toast,
 } from "../types";
 import { t } from "../lib/i18n";
+import { IS_MAC, MODIFIER_SYMBOL } from "../lib/platform";
 
 interface TitleBarProps {
   sidebarVisible: boolean;
@@ -197,14 +198,14 @@ export function TitleBar({
       id: "edit",
       label: t("编辑(&&E)"),
       items: [
-        { id: "undo", label: t("撤销(&&U)"), accelerator: "Ctrl+Z", editCommand: "undo" },
-        { id: "redo", label: t("重做(&&R)"), accelerator: "Ctrl+Y", editCommand: "redo" },
+        { id: "undo", label: t("撤销(&&U)"), accelerator: `${MODIFIER_SYMBOL}Z`, editCommand: "undo" },
+        { id: "redo", label: t("重做(&&R)"), accelerator: IS_MAC ? `${MODIFIER_SYMBOL}Shift+Z` : "Ctrl+Y", editCommand: "redo" },
         { id: "edit-separator-1", label: "", divider: true },
-        { id: "cut", label: t("剪切(&&T)"), accelerator: "Ctrl+X", editCommand: "cut" },
-        { id: "copy", label: t("复制(&&C)"), accelerator: "Ctrl+C", editCommand: "copy" },
-        { id: "paste", label: t("粘贴(&&P)"), accelerator: "Ctrl+V", editCommand: "paste" },
+        { id: "cut", label: t("剪切(&&T)"), accelerator: `${MODIFIER_SYMBOL}X`, editCommand: "cut" },
+        { id: "copy", label: t("复制(&&C)"), accelerator: `${MODIFIER_SYMBOL}C`, editCommand: "copy" },
+        { id: "paste", label: t("粘贴(&&P)"), accelerator: `${MODIFIER_SYMBOL}V`, editCommand: "paste" },
         { id: "edit-separator-2", label: "", divider: true },
-        { id: "selectAll", label: t("全选(&&A)"), accelerator: "Ctrl+A", editCommand: "selectAll" },
+        { id: "selectAll", label: t("全选(&&A)"), accelerator: `${MODIFIER_SYMBOL}A`, editCommand: "selectAll" },
       ],
     },
     {
@@ -214,7 +215,7 @@ export function TitleBar({
         {
           id: "closeWindow",
           label: t("关闭窗口(&&C)"),
-          accelerator: "Ctrl+W",
+          accelerator: `${MODIFIER_SYMBOL}W`,
           action: () => void api.windowControl("close"),
         },
       ],
@@ -254,7 +255,12 @@ export function TitleBar({
       items: [
         { id: "about", label: t("关于 PiBuddy"), action: onOpenAbout },
         { id: "app-separator", label: "", divider: true },
-        { id: "quit", label: t("退出 PiBuddy"), accelerator: "Alt+F4", action: () => void api.windowControl("quit") },
+        {
+          id: "quit",
+          label: t("退出 PiBuddy"),
+          accelerator: IS_MAC ? `${MODIFIER_SYMBOL}Q` : "Alt+F4",
+          action: () => void api.windowControl("quit"),
+        },
       ],
     },
   ];
@@ -657,7 +663,7 @@ export function TitleBar({
             <button
               type="button"
               className="titlebar-icon-btn"
-              title={t("搜索 (Ctrl+K)")}
+              title={`${t("搜索")} (${MODIFIER_SYMBOL}K)`}
               aria-label={t("搜索")}
               onClick={onOpenSearch}
             >

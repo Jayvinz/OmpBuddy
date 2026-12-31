@@ -10,6 +10,7 @@ import {
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import type { Toast, UiMessage } from "../types";
 import { t } from "../lib/i18n";
+import { MODIFIER_SYMBOL } from "../lib/platform";
 
 const HIT_HIGHLIGHT = "pibuddy-chat-search-hit";
 const CURRENT_HIGHLIGHT = "pibuddy-chat-search-current";
@@ -478,7 +479,7 @@ export function ChatSearch({
       <button
         type="button"
         className="header-icon-btn"
-        title={t("对话内搜索 (Ctrl+F)")}
+        title={`${t("对话内搜索")} (${MODIFIER_SYMBOL}F)`}
         aria-label={t("对话内搜索")}
         onClick={openSearch}
       >

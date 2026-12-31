@@ -197,7 +197,8 @@ function nonEmptyString(value: unknown): string | undefined {
 }
 
 function normalizePathForCompare(value: string | undefined): string {
-  return (value ?? "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const normalized = (value ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 
 function samePath(a: string | undefined, b: string | undefined): boolean {

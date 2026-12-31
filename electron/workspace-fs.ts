@@ -12,7 +12,8 @@ interface WatchEntry {
 const watchers = new Map<string, WatchEntry>();
 
 function watcherKey(workspace: string): string {
-  return path.resolve(workspace).toLowerCase();
+  const resolved = path.resolve(workspace);
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
 }
 
 export function startWorkspaceWatch(workspace: string, onChange: (workspace: string) => void): boolean {

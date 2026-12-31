@@ -623,10 +623,19 @@ test("detail for a built-in expert without a file returns its description", asyn
 
 test("mcp-test real helper reports structured failure for unreachable server", async (t) => {
   const root = path.resolve(__dirname, "..");
-  const bun = path.join(root, "vendor", "runtime", "bun", "bun.exe");
+  const bunName = process.platform === "win32" ? "bun.exe" : "bun";
+  const bun = [
+    path.join(root, "vendor", "runtime", "bun", "downloads", `${process.platform}-${process.arch}`, bunName),
+    path.join(root, "vendor", "runtime", "bun", bunName),
+  ].find((candidate) => fs.existsSync(candidate));
   const cli = path.join(root, "vendor", "oh-my-pi", "packages", "coding-agent", "src", "cli.ts");
   const helper = path.join(root, "out", "debug", "electron", "omp", "capabilities-helper.js");
-  const vendorReady = fs.existsSync(path.join(root, "vendor", "oh-my-pi", "node_modules")) && fs.existsSync(bun);
+  const addonName = `pi_natives.${process.platform}-${process.arch}.node`;
+  const addonReady = [
+    path.join(root, "vendor", "runtime", "bun", addonName),
+    path.join(root, "vendor", "oh-my-pi", "packages", "natives", "native", addonName),
+  ].some((candidate) => fs.existsSync(candidate));
+  const vendorReady = !!bun && fs.existsSync(path.join(root, "vendor", "oh-my-pi", "node_modules")) && addonReady;
   if (!vendorReady) {
     t.skip("vendor dependencies not installed");
     return;

@@ -1,10 +1,11 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { buildKernelEnv, type KernelPaths } from "./kernel";
 import { renderModelsYml, type CustomProvider } from "../store";
 import { t } from "../i18n";
+import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 export type OmpModelsMode = "list" | "refresh" | "validate" | "test";
 
@@ -373,21 +374,6 @@ function capValidateDiscoveryTimeout(providers: CustomProvider[]): CustomProvide
   );
 }
 
-function killTree(child: ChildProcess): void {
-  if (process.platform === "win32" && child.pid) {
-    try {
-      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, timeout: 5000 });
-    } catch {
-      /* fall through to child.kill */
-    }
-  }
-  try {
-    child.kill();
-  } catch {
-    /* already gone */
-  }
-}
-
 interface CliRunResult {
   code: number | null;
   stdout: string;
@@ -411,6 +397,7 @@ async function runCli(
         env: options.env,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
+        ...detachedProcessOption,
       });
     } catch (err) {
       resolve({
@@ -429,7 +416,7 @@ async function runCli(
       resolve({ ...value, stdout, stderr });
     };
     const timer = setTimeout(() => {
-      killTree(child);
+      killProcessTree(child);
       finish({ code: null, timedOut: true });
     }, options.timeoutMs);
     child.stdout?.setEncoding("utf8");

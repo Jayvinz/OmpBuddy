@@ -1,7 +1,9 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { ensureUnixPath } from "../platform-env";
+import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 export interface KernelPaths {
   bun: string;
@@ -58,6 +60,7 @@ function buildIsolatedOmpEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
   }
   env.PI_CONFIG_ROOT = config.ompRoot;
   env.PI_CODING_AGENT_DIR = config.agentDir;
+  ensureUnixPath(env);
   return env;
 }
 
@@ -192,6 +195,7 @@ export class OmpKernel extends EventEmitter {
         env,
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
+        ...detachedProcessOption,
       });
     } catch (err) {
       this.failReady(new Error(`failed to spawn omp kernel: ${errorMessage(err)}`));
@@ -417,31 +421,7 @@ export class OmpKernel extends EventEmitter {
     } catch {
       /* ignore */
     }
-    if (process.platform === "win32" && child.pid) {
-      let killedTree = false;
-      try {
-        const result = spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-          windowsHide: true,
-          timeout: 5000,
-        });
-        killedTree = result.status === 0;
-      } catch {
-        killedTree = false;
-      }
-      if (!killedTree) {
-        try {
-          child.kill();
-        } catch {
-          /* ignore */
-        }
-      }
-    } else {
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
-    }
+    killProcessTree(child);
     this.child = null;
     this.exited = true;
     this.logStream?.end();

@@ -5,6 +5,7 @@ import * as path from "node:path";
 import { buildKernelEnv } from "./kernel";
 import type { PluginsOptions } from "./plugins";
 import { t } from "../i18n";
+import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 const COMMIT_TIMEOUT_MS = 120_000;
 
@@ -12,14 +13,6 @@ export interface CommitSuggestionRunResult {
   raw: string;
   stderr: string;
   exitCode: number | null;
-}
-
-function killProcessTree(child: ChildProcess): void {
-  if (child.pid && process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-  } else {
-    child.kill("SIGKILL");
-  }
 }
 
 /**
@@ -70,6 +63,7 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
         env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
+        ...detachedProcessOption,
       });
     } catch (err) {
       restore();

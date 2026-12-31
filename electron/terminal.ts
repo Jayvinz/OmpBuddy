@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as pty from "node-pty";
 import { t } from "./i18n";
+import { ensureUnixPath } from "./platform-env";
 
 export interface TerminalCreateResult {
   id: string;
@@ -43,7 +44,14 @@ let cachedShell: ShellChoice | undefined;
 function resolveTerminalShell(): ShellChoice {
   if (cachedShell) return cachedShell;
   if (process.platform !== "win32") {
-    cachedShell = { file: process.env.SHELL || "/bin/bash", args: [] };
+    const candidates = [
+      process.env.SHELL,
+      process.platform === "darwin" ? "/bin/zsh" : undefined,
+      "/bin/bash",
+      "/bin/sh",
+    ];
+    const shell = candidates.find((candidate) => !!candidate && fs.existsSync(candidate));
+    cachedShell = { file: shell || "/bin/sh", args: [] };
     return cachedShell;
   }
   for (const candidate of [
@@ -80,6 +88,7 @@ function buildTerminalEnv(): Record<string, string> {
   }
   env.TERM = "xterm-256color";
   env.COLORTERM = "truecolor";
+  ensureUnixPath(env);
   return env;
 }
 
@@ -185,9 +194,15 @@ export class PtyManager {
     }
     this.sessions.delete(id);
     try {
-      session.pty.kill();
+      // node-pty's forkpty child is a session leader; signal its group so descendants exit too.
+      if (process.platform !== "win32" && session.pty.pid) process.kill(-session.pty.pid, "SIGHUP");
+      else session.pty.kill();
     } catch {
-      /* already exited */
+      try {
+        session.pty.kill();
+      } catch {
+        /* already exited */
+      }
     }
   }
 

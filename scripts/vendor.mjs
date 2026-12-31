@@ -1,19 +1,22 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const bunName = process.platform === "win32" ? "bun.exe" : "bun";
-const bunPath = path.join(root, "vendor", "runtime", "bun", bunName);
+const platformTag = `${process.platform}-${process.arch}`;
+export const bunBinaryName = process.platform === "win32" ? "bun.exe" : "bun";
+const runtimeDir = path.join(root, "vendor", "runtime", "bun");
+const bunPath = path.join(runtimeDir, bunBinaryName);
+// Windows bun.exe is Git LFS-tracked; fall back to an ignored path instead of overwriting a pointer.
+const bunDownloadPath = path.join(runtimeDir, "downloads", platformTag, bunBinaryName);
 const vendorRoot = path.join(root, "vendor", "oh-my-pi");
-const nativeAddon = path.join(
-  vendorRoot,
-  "packages",
-  "natives",
-  "native",
-  `pi_natives.${process.platform}-${process.arch}.node`,
-);
+const nativeDir = path.join(vendorRoot, "packages", "natives", "native");
+const addonName = `pi_natives.${platformTag}.node`;
+const runtimeAddonPath = path.join(runtimeDir, addonName);
+const vendorAddonPath = path.join(nativeDir, addonName);
 
 function isLfsPointer(file) {
   const fd = fs.openSync(file, "r");
@@ -26,60 +29,169 @@ function isLfsPointer(file) {
   }
 }
 
-function assertArtifact(file, label) {
-  if (!fs.existsSync(file)) {
-    throw new Error(`${label}不存在：${file}。请先运行 git lfs install && git lfs pull`);
-  }
-  if (isLfsPointer(file)) {
-    throw new Error(`${label}仍是 Git LFS 指针：${file}。请先运行 git lfs install && git lfs pull`);
-  }
-  if (fs.statSync(file).size < 1024) {
-    throw new Error(`${label}文件异常（${fs.statSync(file).size} 字节）：${file}`);
+function isUsableArtifact(file) {
+  try {
+    if (!fs.statSync(file).isFile() || fs.statSync(file).size < 1024) return false;
+    return !isLfsPointer(file);
+  } catch {
+    return false;
   }
 }
 
+function findValidBun() {
+  return [bunDownloadPath, bunPath].find(isUsableArtifact);
+}
+
+function findValidAddon() {
+  return [runtimeAddonPath, vendorAddonPath].find(isUsableArtifact);
+}
+
+function writeArtifactAtomic(target, bytes, executable = false) {
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const tmp = `${target}.tmp-${process.pid}`;
+  try {
+    fs.writeFileSync(tmp, bytes);
+    if (executable) fs.chmodSync(tmp, 0o755);
+    fs.renameSync(tmp, target);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
+function bunVersion() {
+  try {
+    return fs.readFileSync(path.join(vendorRoot, ".bun-version"), "utf8").trim() || "1.5.0";
+  } catch {
+    return "1.5.0";
+  }
+}
+
+function nativesVersion() {
+  const pkg = JSON.parse(fs.readFileSync(path.join(nativeDir, "..", "package.json"), "utf8"));
+  return pkg.version;
+}
+
+function bunPackageName() {
+  const osName = process.platform === "win32" ? "windows" : process.platform;
+  const arch = process.arch === "arm64" ? "aarch64" : process.arch === "x64" ? "x64" : process.arch;
+  return `@oven/bun-${osName}-${arch}`;
+}
+
+/** Extract the first matching member from a gzipped npm tarball. */
+export function extractTgzFile(tgzBuffer, matcher) {
+  const tar = zlib.gunzipSync(tgzBuffer);
+  let offset = 0;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const rawName = header.subarray(0, 100).toString("utf8").replace(/\0[\s\S]*$/, "");
+    const prefix = header.subarray(345, 500).toString("utf8").replace(/\0[\s\S]*$/, "");
+    const name = prefix ? `${prefix}/${rawName}` : rawName;
+    const size = parseInt(header.subarray(124, 136).toString("utf8").replace(/\0[\s\S]*$/, "").trim(), 8);
+    if (!Number.isFinite(size) || size < 0) throw new Error(`无法解析 tar 头：${name}`);
+    const type = header[156];
+    const dataStart = offset + 512;
+    if (type !== 0x35 && type !== 0x78 && matcher(name)) {
+      return tar.subarray(dataStart, dataStart + size);
+    }
+    offset = dataStart + Math.ceil(size / 512) * 512;
+  }
+  return null;
+}
+
+function packFileFromRegistry(pkg, version, fileBaseName) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-pack-"));
+  try {
+    const npmArgs = ["pack", `${pkg}@${version}`, "--pack-destination", tmp, "--silent"];
+    const npmCli = [
+      path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js"),
+      path.join(path.dirname(process.execPath), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    ].find((file) => fs.existsSync(file));
+    const result = spawnSync(
+      npmCli ? process.execPath : process.platform === "win32" ? "npm.cmd" : "npm",
+      npmCli ? [npmCli, ...npmArgs] : npmArgs,
+      { cwd: root, encoding: "utf8", windowsHide: true, shell: !npmCli && process.platform === "win32" },
+    );
+    if (result.status !== 0) {
+      throw new Error(`npm pack ${pkg}@${version} 失败：${(result.stderr || result.stdout || "").trim()}`);
+    }
+    const tgz = fs.readdirSync(tmp).find((name) => name.endsWith(".tgz"));
+    if (!tgz) throw new Error(`npm pack ${pkg}@${version} 未生成压缩包`);
+    const content = extractTgzFile(
+      fs.readFileSync(path.join(tmp, tgz)),
+      (name) => path.posix.basename(name) === fileBaseName,
+    );
+    if (!content) throw new Error(`${pkg}@${version} 中缺少 ${fileBaseName}`);
+    return content;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** Populate vendor/runtime/bun for the host platform from npm when Git LFS artifacts are absent. */
+export async function ensureVendorRuntime() {
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  if (!findValidBun()) {
+    console.log(`[pibuddy] 下载 ${platformTag} Bun 运行时…`);
+    const target = process.platform === "win32" ? bunDownloadPath : bunPath;
+    writeArtifactAtomic(
+      target,
+      packFileFromRegistry(bunPackageName(), bunVersion(), bunBinaryName),
+      process.platform !== "win32",
+    );
+  }
+  if (!findValidAddon()) {
+    console.log(`[pibuddy] 下载 ${platformTag} omp 原生模块…`);
+    writeArtifactAtomic(
+      runtimeAddonPath,
+      packFileFromRegistry(`@oh-my-pi/pi-natives-${platformTag}`, nativesVersion(), addonName),
+    );
+  }
+  return resolveRuntimeArtifacts();
+}
+
+export function resolveRuntimeArtifacts() {
+  const bun = findValidBun();
+  const addon = findValidAddon();
+  if (!bun) {
+    throw new Error(`Bun 运行时缺失：${bunPath} / ${bunDownloadPath}。请运行 npm run vendor:install`);
+  }
+  if (!addon) {
+    throw new Error(`omp 原生模块缺失（${platformTag}）：${vendorAddonPath}。请运行 npm run vendor:install`);
+  }
+  return { bun, addon };
+}
+
 export function assertVendorReady() {
-  assertArtifact(bunPath, "Bun 运行时");
-  assertArtifact(nativeAddon, "omp 原生模块");
+  const artifacts = resolveRuntimeArtifacts();
   const nodeModules = path.join(vendorRoot, "node_modules");
   if (!fs.existsSync(nodeModules)) {
     throw new Error("内嵌 omp 依赖缺失：vendor/oh-my-pi/node_modules。请运行 npm run vendor:install");
   }
+  return artifacts;
 }
 
-function runCli() {
+async function runCli() {
   const action = process.argv[2];
   if (action === "install") {
-    try {
-      assertArtifact(bunPath, "Bun 运行时");
-      assertArtifact(nativeAddon, "omp 原生模块");
-    } catch (err) {
-      console.error(`[pibuddy] ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
-    }
-    const result = spawnSync(bunPath, ["install", "--frozen-lockfile"], {
+    const { bun } = await ensureVendorRuntime();
+    const result = spawnSync(bun, ["install", "--frozen-lockfile"], {
       cwd: vendorRoot,
       stdio: "inherit",
       windowsHide: true,
     });
     if (result.status !== 0) process.exit(result.status ?? 1);
-    try {
-      assertVendorReady();
-      console.log("[pibuddy] vendor ready");
-    } catch (err) {
-      console.error(`[pibuddy] ${err instanceof Error ? err.message : String(err)}`);
-      process.exit(1);
-    }
+    assertVendorReady();
+    console.log(`[pibuddy] vendor ready (${platformTag})`);
     return;
   }
-  try {
-    assertVendorReady();
-  } catch (err) {
-    console.error(`[pibuddy] ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  }
+  assertVendorReady();
+  console.log(`[pibuddy] vendor ready (${platformTag})`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runCli();
+  runCli().catch((err) => {
+    console.error(`[pibuddy] ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
 }
