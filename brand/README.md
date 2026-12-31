@@ -31,7 +31,7 @@ OmpBuddy 是一个**基于 omp 的开源桌面 Coding Agent**：既能写代码�
 
 - **中文**：基于 omp 的开源桌面 Coding Agent，写代码，也处理日常与办公。
 - **English**: An open-source desktop coding agent built on omp, for code and everyday work.
-- **详细版（中文）**：OmpBuddy 是 omp coding agent 的开源桌面版：在你的 Windows 电脑上，把写代码、文档处理、资料整理与日常办公放进同一个本地工作台。数据与密钥留在本机，代码与品牌资产开放可查。
+- **详细版（中文）**：OmpBuddy 是 omp coding agent 的开源桌面版：在你的 Windows 电脑上，把写代码、文档处理、资料整理与日常办公放进同一个本地工作台。应用数据、密钥与会话保存在本机；模型请求会发送到你配置的服务商。代码与品牌资产开放可查。
 - **详细版（English）**: OmpBuddy is an open-source Windows desktop app that puts the omp coding agent to work on code, documents, and everyday office tasks — local-first, transparent, and yours.
 
 ### Tagline
@@ -84,16 +84,17 @@ OmpBuddy 是一个**基于 omp 的开源桌面 Coding Agent**：既能写代码�
 - 底色渐变：`#0B7F68 → #129A62`，左上到右下
 - π：横杠 `y=360, x=280..744`，左腿 `x=362`，右腿 `x=662`，末端 `y=720`，笔画 112，圆头
 - 双眼：`76 × 120` 胶囊，`rx=38`，位置 `(430,454)` 与 `(518,454)`，与 π 同为 Cream `#F7F2E7`
-- Favicon：满版 1024 圆角底，无外边距；π 笔画 140，双眼 `88 × 150`，保证 16px 可识
+- Favicon：满版 1024 圆角底，无外边距；π 笔画 140，双眼 `88 × 150`；16px 下可辨认 π
 
 ### 最小尺寸与留白
 
 | 资产 | 最小尺寸 | 说明 |
 |---|---|---|
-| App 图标 / `icon.svg` | 16 × 16 px | 主要图标；16px 仍能辨认 π 与双眼 |
-| Favicon / `favicon.svg` | 16 × 16 px | 用满版简化版（traced from `favicon.svg`） |
+| App 图标 / `icon.svg` | 16 × 16 px | 主要图标；16px 可辨认 π，双眼在 64px 以上清晰 |
+| Favicon / `favicon.svg` | 16 × 16 px | 用满版简化版（由 `icon.svg` 简化，见 `favicon.svg`）；16px 以 π 轮廓为主 |
 | 标记 `mark-*.svg` | 16 × 16 px | 不需要文字时使用 |
-| 水平组合 `logo-horizontal*.svg` | 160 px 宽（屏幕） / 40 mm（印刷） | 更小时请改用 `icon.svg` 或 `mark-*.svg` |
+| 水平组合（不带 tagline）：`logo-horizontal.svg`、`logo-horizontal-dark.svg`、`logo-horizontal-terminal*.svg`、`logo-mono.svg` | 160 px 宽（屏幕） / 40 mm（印刷） | 更小时请改用 `icon.svg` 或 `mark-*.svg` |
+| 带 tagline 的水平组合：`logo-horizontal-tagline*.svg`、`logo-horizontal-zh*.svg` | 420 px 宽 | 英文 tagline ≥ 12 px、中文 tagline ≥ 15 px；更小时请改用不带 tagline 的组合 |
 | 垂直组合 `logo-stacked*.svg` | 96 px 宽 | 用于方形/居中版位 |
 
 - 留白：组合标志四周至少保留图标高度的 25%；不要把文字或图形贴到圆角方形边缘。
@@ -160,12 +161,15 @@ SVG 中的文字已转为轮廓（不依赖本机字体）；中文 tagline 轮�
 | **Paper** | `#FBF8F1` | 页面底色、文档底色 |
 | **Buddy Amber** | `#F2B84B` | 次级状态/提醒/插画点缀（少量，不用于正文） |
 | **Slate** | `#5F6F66` | 次级文本、说明文字 |
+| **Sage** | `#A9C4B6` | 深底英文 tagline、深底次级文字 |
+| **Paper Deep** | `#F1EADC` | 社交卡背景渐变终点 |
 
 **对比度（WCAG 计算值）：**
 
 - Ink / Paper：15.7:1；Ink / Cream：14.9:1
 - Cream / Ink：14.9:1；Mint / Ink：9.7:1
 - Buddy Green / Paper：4.7:1；Slate / Paper：5.0:1
+- Sage / Ink：8.9:1；Paper Deep / Ink：13.9:1
 - 图标渐变 `#0B7F68 → #129A62`，Cream 在其上 4.4:1 → 3.2:1（非文本大图形 ≥ 3:1）
 - Buddy Amber 只作状态/插画，不用于正文；浅底上如需琥珀色文字，请用更深的 `#7A5200` 一类并另行验对比度。
 
@@ -186,7 +190,7 @@ SVG 中的文字已转为轮廓（不依赖本机字体）；中文 tagline 轮�
 | 代码 / 终端 / 元信息 | **JetBrains Mono** / Cascadia Code / Consolas | 技术标签、代码、版本号；正文不要用等宽字体 |
 | 图标 | 无字体 | 纯 SVG 几何 |
 
-- 中文金色原则：中文用 Noto Sans SC Bold/Medium，英文用 Manrope；不要把中文粗体硬压进 Manrope。
+- 中文用字原则：中文用 Noto Sans SC Bold/Medium，英文用 Manrope；不要把中文粗体硬压进 Manrope。
 - 字标是图形资产（`wordmark.svg`），不要在界面文字中再用其他字体手写 “OmpBuddy”。
 
 ---
@@ -195,9 +199,9 @@ SVG 中的文字已转为轮廓（不依赖本机字体）；中文 tagline 轮�
 
 1. **π 是根（Pi is home）** —— 以 omp 的 π 符号为核心，圆角化并加一双眼睛。技术血统一眼可见，但不是冷冰冰的插件或工具条。
 2. **一桌两用（Code & office）** —— 写代码与处理文档、表格、资料、邮件、日常办公共用一张桌子。保留终端能力，也保持办公软件的耐心与可读性；不把产品做成“只给工程师”的 IDE。
-3. **开源、本地（Open & local）** —— 数据、密钥、会话留在你的电脑；代码与品牌资产随仓库开放可查；不做黑盒、不搞紫蓝渐变 + 闪光符号那套 AI 装饰。
+3. **开源、本地（Open & local）** —— 应用数据、密钥与会话保存在本机；模型请求会发送到你配置的服务商；代码与品牌资产随仓库开放可查；不做黑盒、不搞紫蓝渐变 + 闪光符号那套 AI 装饰。
 4. **伙伴，不是吉祥物（Buddy, not mascot）** —— 两只眼睛只是“在场感”。可以温暖，但不卖萌、不幼稚；专业，但不摆架子。界面里不出现卡通角色、表情包或“它爱你”的文案。
-5. **16px 也认得（Legible at 16px）** —— 图标与标记先过 16px 小尺寸关；再谈细节。一个图形、两个元素、三个主色，任何触点都清楚。
+5. **16px 也认得（Legible at 16px）** —— 图标与标记先过 16px 小尺寸关：16px 认出 π，双眼在大尺寸补全表情；再谈细节。一个图形、两个元素、三个主色，任何触点都清楚。
 
 ### 界面中的应用原则（给后续 UI）
 
@@ -216,7 +220,7 @@ SVG 中的文字已转为轮廓（不依赖本机字体）；中文 tagline 轮�
 | 推荐 | 避免 |
 |---|---|
 | “写代码，也搞定日常与办公。” | “颠覆一切的最强 AI 生产力平台” |
-| “在你的电脑上运行，数据留在本地。” | “无所不能 / 10x / 革命性 / 超级智能” |
+| “本地优先：应用数据与密钥保存在本机，模型请求发往你选择的服务商。” | “无所不能 / 10x / 革命性 / 超级智能” |
 | “开源可查、可改、可自己构建。” | “全自动，不用你操心” |
 | “让它帮你把这份表格整理一下。” | “可爱的小伙伴正在努力思考哦～” |
 | 具体任务 + 结果 + 边界 | 堆砌感叹号、绑架式营销、伪造紧迫感 |
@@ -224,7 +228,7 @@ SVG 中的文字已转为轮廓（不依赖本机字体）；中文 tagline 轮�
 **常用 copy：**
 
 - 应用 About：`OmpBuddy 0.1.0 — 基于 omp 的开源桌面 Coding Agent，写代码，也搞定日常与办公。`
-- GitHub 顶部：`OmpBuddy 是一个基于 omp 的开源桌面 Coding Agent：写代码、读文档、整理文件、处理日常办公，数据留在本机。`
+- GitHub 顶部：`OmpBuddy 是一个基于 omp 的开源桌面 Coding Agent：写代码、读文档、整理文件、处理日常办公。应用数据与密钥保存在本机，模型请求发往你配置的服务商。`
 - 网站 hero 标题：`写代码，也搞定日常与办公。` / 副标题：`把 omp coding agent 装进你的 Windows 桌面；开源、本地优先。`
 - 社交 bio：`Open-source desktop coding agent built on omp. Code & everyday work, with a buddy.`
 - 新闻稿/公告：用 “OmpBuddy” 开头；首次出现后可以简称 “OmpBuddy”，不要简称 “OB”。
