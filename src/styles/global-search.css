@@ -9,7 +9,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: #fff;
+  background: var(--wb-bg-main);
   border-radius: 14px;
   box-shadow: var(--wb-shadow-xl);
   color: var(--wb-text-primary);
@@ -29,12 +29,12 @@
   padding: 0 10px 0 12px;
   border: 1px solid transparent;
   border-radius: 10px;
-  background: #f7f7f7;
+  background: var(--wb-bg-hover);
 }
 
 .gs-search:focus-within {
   border-color: var(--wb-border-strong);
-  background: #fff;
+  background: var(--wb-bg-main);
 }
 
 .gs-search__icon {
@@ -186,7 +186,7 @@
 
 .gs-item:hover .gs-item__icon,
 .gs-item--selected .gs-item__icon {
-  background: #fff;
+  background: var(--wb-bg-main);
 }
 
 .gs-item__body {
@@ -227,7 +227,7 @@
 
 .gs-item:hover .gs-item__badge,
 .gs-item--selected .gs-item__badge {
-  background: #fff;
+  background: var(--wb-bg-main);
 }
 
 .gs-item__time {
@@ -355,7 +355,7 @@
   padding: 0 4px;
   border: 1px solid var(--wb-border);
   border-radius: 4px;
-  background: #fff;
+  background: var(--wb-bg-main);
   color: var(--wb-text-secondary);
   font-family: inherit;
   font-size: 11px;

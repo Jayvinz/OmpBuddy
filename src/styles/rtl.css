@@ -46,14 +46,14 @@
 
 [dir="rtl"] .settings-nav {
   border-right: none;
-  border-left: 1px solid #e6efe8;
+  border-left: 1px solid var(--wb-border-accent);
 }
 
 [dir="rtl"] .mdl-hero-side {
   padding-left: 0;
   padding-right: 16px;
   border-left: none;
-  border-right: 1px solid #e8eee9;
+  border-right: 1px solid var(--wb-border-accent);
 }
 
 [dir="rtl"] .rp-panel {

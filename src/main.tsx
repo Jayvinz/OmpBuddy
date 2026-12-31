@@ -2,8 +2,11 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { api } from "./bridge";
+import { normalizeTheme, resolveTheme } from "./lib/themes";
 import "./styles/tokens.css";
+import "./styles/themes.css";
 import "./styles/app.css";
+import "./styles/appearance.css";
 import "./styles/global-search.css";
 import "./styles/right-panel.css";
 import "./styles/rtl.css";
@@ -39,6 +42,13 @@ const syncModalState = () => {
 };
 new MutationObserver(syncModalState).observe(document.body, { childList: true, subtree: true });
 syncModalState();
+
+const initialTheme = normalizeTheme(api.initialTheme);
+const initialMode = resolveTheme(initialTheme, window.matchMedia("(prefers-color-scheme: dark)").matches).mode;
+const rootElement = document.documentElement;
+rootElement.dataset.theme = initialTheme;
+rootElement.dataset.mode = initialMode;
+rootElement.style.colorScheme = initialMode;
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

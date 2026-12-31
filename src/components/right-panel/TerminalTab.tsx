@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { Loader2, RotateCw } from "lucide-react";
 import { api, unwrap } from "../../bridge";
-import { readTerminalTheme, terminalFontFamily } from "../../lib/terminalTheme";
+import { observeTerminalTheme, readTerminalTheme, terminalFontFamily } from "../../lib/terminalTheme";
 import type { Toast } from "../../types";
 import { t } from "../../lib/i18n";
 
@@ -92,6 +92,9 @@ export function TerminalTab({ workspace, termId, title, active, onTermChange, on
     const offExit = api.onTerminalExit((payload) => {
       if (payload.id === termIdRef.current) setExited(payload.exitCode);
     });
+    const stopThemeObserver = observeTerminalTheme((snapshot) => {
+      term.options.theme = snapshot.theme;
+    });
     const currentId = termIdRef.current;
     void api
       .terminalBuffer(currentId)
@@ -102,6 +105,7 @@ export function TerminalTab({ workspace, termId, title, active, onTermChange, on
     return () => {
       offData();
       offExit();
+      stopThemeObserver();
       resizeObserver.disconnect();
       dataDisposable.dispose();
       resizeDisposable.dispose();

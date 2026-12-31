@@ -579,9 +579,12 @@ export interface OmpModelsRunResult {
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
 
+export type ThemeId = "light" | "dark" | "system" | "bamboo-mist" | "warm-paper" | "sea-salt" | "deep-sea";
+
 export interface Settings {
   version: 1;
   language?: AppLanguage;
+  theme: ThemeId;
   workspaces: string[];
   workspaceNames?: Record<string, string>;
   pinnedItems?: PinnedItem[];

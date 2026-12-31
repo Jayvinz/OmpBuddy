@@ -29,9 +29,12 @@ import type {
   OmpSettingsSnapshot,
   RoleMatrixData,
   Settings,
+  ThemeId,
   Toast,
 } from "../types";
 import { Logo } from "./Logo";
+import { AppearancePanel } from "./AppearancePanel";
+import { settingsDifferOutsideTheme, type ThemeMode } from "../lib/themes";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { MemoryCenter } from "./MemoryCenter";
 import { ModelsSettingsPanel } from "./ModelsSettingsPanel";
@@ -40,7 +43,7 @@ import { samePath } from "../lib/workspaces";
 import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
 import { getLanguage, setLanguage, t } from "../lib/i18n";
 
-const BASE_SECTIONS = ["general", "models", "permissions", "data", "about"] as const;
+const BASE_SECTIONS = ["appearance", "general", "models", "permissions", "data", "about"] as const;
 
 export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
 
@@ -54,11 +57,14 @@ interface SettingsModalProps {
   section: SettingsSection;
   workspace: string;
   settings: Settings | null;
+  theme: ThemeId;
+  effectiveMode: ThemeMode;
   appInfo: AppInfo | null;
   defaultModel: string | null;
   onSelectSection: (section: SettingsSection) => void;
   onClose: () => void;
   onSave: (next: Settings) => Promise<void>;
+  onSelectTheme: (theme: ThemeId) => Promise<void>;
   onSaveDefaultModel: (selector: string | null) => Promise<void>;
   onSaveOmp: (changes: OmpSettingChange[]) => Promise<OmpSettingsSnapshot>;
   onRunMemoryCommand: (command: string) => Promise<string>;
@@ -89,6 +95,7 @@ const APPROVAL_COPY: Record<ApprovalMode, { label: string; description: string }
 };
 
 const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
+  { id: "appearance", label: t("外观"), icon: <Palette size={15} /> },
   { id: "general", label: t("通用"), icon: <Settings2 size={15} /> },
   { id: "models", label: t("模型与密钥"), icon: <Cpu size={15} /> },
   { id: "permissions", label: t("工具与权限"), icon: <ShieldCheck size={15} /> },
@@ -97,7 +104,7 @@ const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode 
 ];
 
 const OMP_SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
-  { id: "omp:appearance", label: t("外观"), icon: <Palette size={15} /> },
+  { id: "omp:appearance", label: t("omp 外观"), icon: <Palette size={15} /> },
   { id: "omp:model", label: t("模型"), icon: <Cpu size={15} /> },
   { id: "omp:interaction", label: t("交互"), icon: <MessageSquare size={15} /> },
   { id: "omp:context", label: t("上下文"), icon: <Layers size={15} /> },
@@ -116,11 +123,14 @@ export function SettingsModal({
   section,
   workspace,
   settings,
+  theme,
+  effectiveMode,
   appInfo,
   defaultModel,
   onSelectSection,
   onClose,
   onSave,
+  onSelectTheme,
   onSaveDefaultModel,
   onSaveOmp,
   onRunMemoryCommand,
@@ -144,11 +154,27 @@ export function SettingsModal({
   const [disabledProvidersDraft, setDisabledProvidersDraft] = useState<string[] | null>(null);
   const [ompReload, setOmpReload] = useState(0);
   const pickedAddedRef = useRef<string | null>(null);
+  const lastSettingsRef = useRef<Settings | null>(null);
+  const lastDefaultModelRef = useRef<string | null | undefined>(undefined);
   const isOmpSection = section.startsWith("omp:");
 
   useEffect(() => {
+    if (!open || !settings) {
+      lastSettingsRef.current = null;
+      lastDefaultModelRef.current = undefined;
+      pickedAddedRef.current = null;
+      return;
+    }
+    const previous = lastSettingsRef.current;
+    lastSettingsRef.current = settings;
+    const previousDefaultModel = lastDefaultModelRef.current;
+    lastDefaultModelRef.current = defaultModel;
+    if (previous && !settingsDifferOutsideTheme(previous, settings)) {
+      setDraft((prev) => (prev ? { ...prev, theme: settings.theme } : prev));
+      if (previousDefaultModel !== defaultModel) setDefaultModelDraft(defaultModel ?? "");
+      return;
+    }
     pickedAddedRef.current = null;
-    if (!open || !settings) return;
     setDraft({ ...settings, providers: [...settings.providers], env: { ...settings.env } });
     setEnvEntries(envRecordToEntries(settings.env));
     setProviderDrafts(JSON.parse(JSON.stringify(settings.providers)) as CustomProvider[]);
@@ -362,7 +388,9 @@ export function SettingsModal({
           </div>
 
           <div className="settings-body">
-            {isOmpSection ? (
+            {section === "appearance" ? (
+              <AppearancePanel theme={theme} effectiveMode={effectiveMode} onSelectTheme={onSelectTheme} />
+            ) : isOmpSection ? (
               section === "omp:memory" ? (
                 <MemoryCenter
                   snapshot={ompSnapshot}
@@ -613,7 +641,7 @@ export function SettingsModal({
             )}
           </div>
 
-          {section !== "about" && (
+          {section !== "about" && section !== "appearance" && (
             <div className="settings-foot">
               {ompPendingCount > 0 && <span className="settings-foot-note">{t("omp 设置：{count} 项待保存", { count: ompPendingCount })}</span>}
               <button type="button" className="ghost-btn" onClick={requestClose}>

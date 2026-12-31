@@ -15,14 +15,15 @@ export function Logo({ size = 28, className }: LogoProps) {
       aria-label="PiBuddy"
       role="img"
     >
-      <circle cx="16" cy="16" r="16" fill="#1D2A23" />
+      <circle cx="16" cy="16" r="16" fill="var(--wb-logo-bg, #1D2A23)" />
+      <circle cx="16" cy="16" r="15.25" fill="none" stroke="var(--wb-logo-ring, transparent)" strokeWidth="1.5" />
       <path
         d="M9.5 11.8H22.5M12.6 11.8V21.4M19.4 11.8V21.4"
-        stroke="#D9F7E6"
+        stroke="var(--wb-logo-fg, #D9F7E6)"
         strokeWidth="2.1"
         strokeLinecap="round"
       />
-      <circle cx="23.2" cy="9.4" r="2.1" fill="#0CBF5B" />
+      <circle cx="23.2" cy="9.4" r="2.1" fill="var(--wb-logo-spark, #0CBF5B)" />
     </svg>
   );
 }
