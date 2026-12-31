@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, Wrench } from "lucide-react";
 import type { KernelModel, ModelPickerResult, PickerRow } from "../types";
+import { ModelVendorIcon } from "./ModelVendorIcon";
 
 interface ModelPickerProps {
   currentModel?: KernelModel;
@@ -11,14 +12,6 @@ interface ModelPickerProps {
   onOpenSettings: () => void;
   onClose: () => void;
   className?: string;
-}
-
-const AVATAR_COLORS = ["#3F6AD8", "#3D8F5B", "#C26A3D", "#7A5AC8", "#B8506A", "#2F8F9D", "#8A6D3B"];
-
-function avatarColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
 }
 
 export function ModelPicker({
@@ -101,6 +94,7 @@ export function ModelPicker({
     const key = `${row.provider}/${row.id}/${row.role ?? ""}`;
     const current = isCurrent(row);
     const name = row.name || row.id;
+    const custom = customSet.has(row.provider.toLowerCase());
     return (
       <button
         type="button"
@@ -109,8 +103,8 @@ export function ModelPicker({
         title={`${row.provider}/${row.id}`}
         onClick={() => void pick(row)}
       >
-        <span className="mp-row-icon" style={{ background: avatarColor(row.provider) }}>
-          {(name.match(/[A-Za-z0-9]/)?.[0] ?? "M").toUpperCase()}
+        <span className="mp-row-icon">
+          <ModelVendorIcon provider={row.provider} id={row.id} name={row.name} custom={custom} size={16} />
         </span>
         <span className="mp-row-name">{name}</span>
         {row.role && <span className="mp-row-tag">@{row.role}</span>}
