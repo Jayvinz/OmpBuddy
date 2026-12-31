@@ -53,13 +53,13 @@ import type {
 } from "../types";
 import { api, unwrap } from "../bridge";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
+import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { isRecord } from "../lib/messages";
 import { baseName, groupLabel, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
-import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
 import { SessionInfoPopover } from "./SessionInfoPopover";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
@@ -328,6 +328,10 @@ export function NewTaskView({
       window.removeEventListener("keydown", onKey);
     };
   }, [groupOpen, branchOpen]);
+
+  const insertKeyword = (word: string) => {
+    insertMagicKeywordAtCaret(textareaRef.current, input, word, onInputChange);
+  };
 
   const addAttachment = (item: Omit<Attachment, "key">) => {
     const key = `att-${++attachSeq.current}`;
@@ -607,7 +611,6 @@ export function NewTaskView({
                   </div>
                 )}
                 <div className="nt-input-wrap">
-                  <PiMascot />
                   <div className={`nt-input-card ${focused ? "is-focused" : ""}`}>
                     <div className="nt-input-main">
                       {!cliMode && attachments.length > 0 && (
@@ -661,6 +664,7 @@ export function NewTaskView({
                                 onInputChange(text);
                                 requestAnimationFrame(() => textareaRef.current?.focus());
                               }}
+                              onInsertMagicKeyword={insertKeyword}
                               onOpenCapabilities={onOpenCapabilities}
                               onFocusInput={() => requestAnimationFrame(() => textareaRef.current?.focus())}
                               onToast={onToast}
@@ -970,8 +974,6 @@ export function NewTaskView({
         </div>
 
       </div>
-
-      <div className="new-task-disclaimer">内容由 AI 生成，请核实重要信息</div>
 
       {dirtySwitch && (
         <BranchSwitchDialog

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Pause, Play, Repeat, Square, Target, Trash2 } from "lucide-react";
 import type { GoalModeState, LoopState } from "../types";
 import {
@@ -16,12 +16,9 @@ interface GoalLoopBarProps {
   loop: LoopState | null;
   kernelStatus: "idle" | "starting" | "ready" | "error";
   running: boolean;
-  planModeEnabled?: boolean;
-  onCreateGoal: (objective: string, tokenBudget?: number) => Promise<boolean>;
   onGoalOp: (op: "pause" | "resume" | "drop") => Promise<void>;
   onPauseLoop: () => Promise<void> | void;
   onStopLoop: () => Promise<void> | void;
-  onInsertComposer: (text: string) => void;
 }
 
 export function GoalLoopBar({
@@ -29,56 +26,15 @@ export function GoalLoopBar({
   loop,
   kernelStatus,
   running,
-  planModeEnabled = false,
-  onCreateGoal,
   onGoalOp,
   onPauseLoop,
   onStopLoop,
-  onInsertComposer,
 }: GoalLoopBarProps) {
-  const [formOpen, setFormOpen] = useState(false);
-  const [objective, setObjective] = useState("");
-  const [budget, setBudget] = useState("");
-  const [formError, setFormError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
   const [goalCollapsed, setGoalCollapsed] = useState(false);
   const [busyOp, setBusyOp] = useState<string | null>(null);
 
   const goal = goalState?.goal ?? null;
   const ready = kernelStatus === "ready";
-  const unavailableReason = ready ? "" : "会话就绪后可用";
-
-  const submitGoal = async (event: FormEvent) => {
-    event.preventDefault();
-    if (submitting || !ready || planModeEnabled) return;
-    const text = objective.trim();
-    if (!text) {
-      setFormError("请输入目标描述");
-      return;
-    }
-    let tokenBudget: number | undefined;
-    const rawBudget = budget.trim();
-    if (rawBudget) {
-      const parsed = Number(rawBudget);
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        setFormError("Token 预算必须是正整数");
-        return;
-      }
-      tokenBudget = parsed;
-    }
-    setFormError("");
-    setSubmitting(true);
-    try {
-      const created = await onCreateGoal(text, tokenBudget);
-      if (created) {
-        setFormOpen(false);
-        setObjective("");
-        setBudget("");
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const runGoalOp = async (op: "pause" | "resume" | "drop") => {
     if (busyOp || !ready) return;
@@ -102,9 +58,8 @@ export function GoalLoopBar({
     }
   };
 
-  const insertLoop = () => onInsertComposer("/loop ");
+  if (!goal && !loop) return null;
 
-  const hasActivity = !!goal || !!loop;
   const percent = goal ? goalBudgetPercent(goal) : null;
   const goalMeta = goal ? goalStatusMeta(goal.status) : null;
   const loopMeta = loop ? loopStateMeta(loop.state) : null;
@@ -113,93 +68,6 @@ export function GoalLoopBar({
 
   return (
     <div className="goal-loop-bar">
-      {!hasActivity && (
-        <div className="goal-loop-idle">
-          {!formOpen && (
-            <button
-              type="button"
-              className="goal-loop-pill"
-              title={planModeEnabled ? "规划模式下无法创建目标" : unavailableReason || "创建一个自动推进的目标"}
-              disabled={!ready || planModeEnabled}
-              onClick={() => {
-                setFormOpen(true);
-                setFormError("");
-              }}
-            >
-              <Target size={13} />
-              <span>目标</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className="goal-loop-pill"
-            title={unavailableReason || "开启循环任务：输入 /loop <任务> [次数]"}
-            disabled={!ready}
-            onClick={insertLoop}
-          >
-            <Repeat size={13} />
-            <span>循环</span>
-          </button>
-          {planModeEnabled && <span className="goal-loop-hint">规划模式下无法创建目标</span>}
-        </div>
-      )}
-
-      {!hasActivity && formOpen && (
-        <form className="goal-form" onSubmit={(e) => void submitGoal(e)}>
-          <div className="goal-form-row">
-            <input
-              className="goal-form-objective"
-              aria-label="目标描述"
-              placeholder="这个会话要完成什么目标？"
-              value={objective}
-              autoFocus
-              aria-invalid={!!formError}
-              disabled={submitting || planModeEnabled}
-              onChange={(e) => setObjective(e.target.value)}
-            />
-            <input
-              className="goal-form-budget"
-              aria-label="Token 预算"
-              type="number"
-              min={1}
-              step={1}
-              placeholder="Token 预算（可选）"
-              value={budget}
-              aria-invalid={!!formError}
-              disabled={submitting || planModeEnabled}
-              onChange={(e) => setBudget(e.target.value)}
-            />
-          </div>
-          {planModeEnabled && <div className="goal-form-error">规划模式下无法创建目标，请先退出规划模式。</div>}
-          {formError && (
-            <div className="goal-form-error" role="alert">
-              {formError}
-            </div>
-          )}
-          <div className="goal-form-actions">
-            <button
-              type="submit"
-              className="goal-action-btn is-primary"
-              disabled={submitting || !ready || planModeEnabled}
-            >
-              {submitting ? <Loader2 size={12} className="spin" /> : null}
-              创建
-            </button>
-            <button
-              type="button"
-              className="goal-action-btn"
-              disabled={submitting}
-              onClick={() => {
-                setFormOpen(false);
-                setFormError("");
-              }}
-            >
-              取消
-            </button>
-          </div>
-        </form>
-      )}
-
       {goal && goalMeta && (
         <div className="goal-card">
           <div className="goal-card-head">

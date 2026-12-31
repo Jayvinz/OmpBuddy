@@ -35,18 +35,6 @@ export function queueContains(snapshot: QueueSnapshot | undefined, queue: QueueK
   return snapshot ? snapshot[queue].includes(message) : false;
 }
 
-export function fastModeDisabledReason(supported: boolean | undefined, enabled: boolean | undefined): string {
-  if (enabled) return "";
-  if (supported === false) return "当前模型不支持 Fast 模式";
-  return "";
-}
-
-export function slowModeDisabledReason(supported: boolean | undefined, enabled: boolean | undefined): string {
-  if (enabled) return "";
-  if (supported === false) return "当前模型不支持 Slow 模式";
-  return "";
-}
-
 export interface CompactionEndInfo {
   kind: "success" | "info" | "error";
   message: string;

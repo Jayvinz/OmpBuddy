@@ -70,6 +70,28 @@ test("continuationModesWithRpc preserves existing values and skips when rpc is e
   assert.deepEqual(continuationModesWithRpc([], undefined), ["rpc"]);
 });
 
+test("isGoalCreateCommand mirrors omp /goal subcommand parsing", () => {
+  const { isGoalCreateCommand } = loadGoalLoop();
+  assert.equal(isGoalCreateCommand("/goal ship the release"), true);
+  assert.equal(isGoalCreateCommand("/goal set ship the release"), true);
+  assert.equal(isGoalCreateCommand("/goal SET ship it"), true);
+  assert.equal(isGoalCreateCommand("/goal:ship it"), true);
+  assert.equal(isGoalCreateCommand("/goal set"), false);
+  assert.equal(isGoalCreateCommand("/goal"), false);
+  assert.equal(isGoalCreateCommand("/goal   "), false);
+  assert.equal(isGoalCreateCommand("/goal show"), false);
+  assert.equal(isGoalCreateCommand("/goal pause"), false);
+  assert.equal(isGoalCreateCommand("/goal resume"), false);
+  assert.equal(isGoalCreateCommand("/goal drop"), false);
+  assert.equal(isGoalCreateCommand("/goal budget 1000"), false);
+  assert.equal(isGoalCreateCommand("/goal BUDGET 1000"), false);
+  assert.equal(isGoalCreateCommand("/goal show me the money"), false);
+  assert.equal(isGoalCreateCommand(" /goal ship it"), false);
+  assert.equal(isGoalCreateCommand("/goals ship it"), false);
+  assert.equal(isGoalCreateCommand("/Goal ship it"), false);
+  assert.equal(isGoalCreateCommand("please /goal ship it"), false);
+});
+
 test("goal formatting handles budget progress, tokens and duration", () => {
   const { goalStatusMeta, goalBudgetPercent, formatGoalTokens, formatGoalDuration } = loadGoalLoop();
   assert.deepEqual(goalStatusMeta("active"), { label: "进行中", tone: "ok" });

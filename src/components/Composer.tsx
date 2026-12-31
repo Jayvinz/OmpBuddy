@@ -17,9 +17,8 @@ import type {
 import { ContextUsageControl } from "./ContextUsage";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
-import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
-import { MAGIC_KEYWORDS, insertMagicKeyword } from "../lib/magicKeywords";
+import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { ContextQueueControls } from "./ContextQueueControls";
 import type { QueueKind, QueueSnapshot } from "../lib/contextQueue";
 
@@ -46,23 +45,9 @@ interface ComposerProps {
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   queuedMessages?: QueueSnapshot;
-  compacting?: boolean;
-  fastModeEnabled?: boolean;
-  fastModeActive?: boolean;
-  fastModeSupported?: boolean;
-  slowModeEnabled?: boolean;
-  slowModeSupported?: boolean;
-  slowModeScope?: "global" | "session";
-  extendedContextEnabled?: boolean;
-  autoCompactionEnabled?: boolean;
   onQueue?: (text: string) => Promise<boolean> | boolean;
   onRemoveQueued?: (queue: QueueKind, message: string) => void;
   onPromoteQueued?: (message: string) => void;
-  onToggleFast?: (enabled: boolean) => void;
-  onToggleSlow?: (enabled: boolean) => void;
-  onToggleExtendedContext?: (enabled: boolean) => void;
-  onToggleAutoCompaction?: (enabled: boolean) => void;
-  onCompact?: () => void;
 }
 
 type Attachment = DraftAttachment;
@@ -103,23 +88,9 @@ export function Composer({
   onOpenCapabilities,
   onToast,
   queuedMessages,
-  compacting = false,
-  fastModeEnabled,
-  fastModeActive,
-  fastModeSupported,
-  slowModeEnabled,
-  slowModeSupported,
-  slowModeScope,
-  extendedContextEnabled,
-  autoCompactionEnabled,
   onQueue,
   onRemoveQueued,
   onPromoteQueued,
-  onToggleFast,
-  onToggleSlow,
-  onToggleExtendedContext,
-  onToggleAutoCompaction,
-  onCompact,
 }: ComposerProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
@@ -201,29 +172,7 @@ export function Composer({
   };
 
   const insertKeyword = (word: string) => {
-    const el = textareaRef.current;
-    const start = el?.selectionStart ?? value.length;
-    const end = el?.selectionEnd ?? start;
-    const result = insertMagicKeyword(value, start, end, word);
-    if (!el) {
-      onChange(result.value);
-      return;
-    }
-    el.focus();
-    el.setSelectionRange(start, end);
-    let inserted = false;
-    try {
-      inserted = document.execCommand("insertText", false, result.value.slice(start, result.caret));
-    } catch {
-      inserted = false;
-    }
-    if (!inserted) {
-      onChange(result.value);
-    }
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      textareaRef.current?.setSelectionRange(result.caret, result.caret);
-    });
+    insertMagicKeywordAtCaret(textareaRef.current, value, word, onChange);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -275,7 +224,6 @@ export function Composer({
 
   return (
     <div className="composer-wrap">
-      <PiMascot />
       {modelPickerOpen && (
         <ModelPicker
           className="mp-chat"
@@ -311,49 +259,13 @@ export function Composer({
             ))}
           </div>
         )}
-        {onRemoveQueued &&
-          onPromoteQueued &&
-          onToggleFast &&
-          onToggleSlow &&
-          onToggleExtendedContext &&
-          onToggleAutoCompaction &&
-          onCompact && (
-            <ContextQueueControls
-              kernelReady={kernelStatus === "ready"}
-              running={running}
-              compacting={compacting}
-              queuedMessages={queuedMessages}
-              fastModeEnabled={fastModeEnabled}
-              fastModeActive={fastModeActive}
-              fastModeSupported={fastModeSupported}
-              slowModeEnabled={slowModeEnabled}
-              slowModeSupported={slowModeSupported}
-              slowModeScope={slowModeScope}
-              extendedContextEnabled={extendedContextEnabled}
-              autoCompactionEnabled={autoCompactionEnabled}
-              onRemoveQueued={onRemoveQueued}
-              onPromoteQueued={onPromoteQueued}
-              onToggleFast={onToggleFast}
-              onToggleSlow={onToggleSlow}
-              onToggleExtendedContext={onToggleExtendedContext}
-              onToggleAutoCompaction={onToggleAutoCompaction}
-              onCompact={onCompact}
-            />
-          )}
-        <div className="composer-keywords" aria-label="Magic keywords">
-          <span className="composer-keywords-label">关键词</span>
-          {MAGIC_KEYWORDS.map((keyword) => (
-            <button
-              key={keyword.word}
-              type="button"
-              className="magic-keyword-chip"
-              title={keyword.description}
-              onClick={() => insertKeyword(keyword.word)}
-            >
-              {keyword.word}
-            </button>
-          ))}
-        </div>
+        {onRemoveQueued && onPromoteQueued && (
+          <ContextQueueControls
+            queuedMessages={queuedMessages}
+            onRemoveQueued={onRemoveQueued}
+            onPromoteQueued={onPromoteQueued}
+          />
+        )}
         {attachments.length > 0 && (
           <div className="composer-images">
             {attachments.map((att) =>
@@ -406,6 +318,7 @@ export function Composer({
                 onChange(text);
                 requestAnimationFrame(() => textareaRef.current?.focus());
               }}
+              onInsertMagicKeyword={insertKeyword}
               onOpenCapabilities={onOpenCapabilities}
               onFocusInput={() => requestAnimationFrame(() => textareaRef.current?.focus())}
               onToast={onToast}

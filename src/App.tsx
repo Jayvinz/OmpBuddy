@@ -29,7 +29,12 @@ import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./comp
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { buildContextUsageDetails } from "./lib/contextUsage";
-import { continuationModesWithRpc, parseGoalUpdatedFrame, parseLoopUpdatedFrame } from "./lib/goalLoop";
+import {
+  continuationModesWithRpc,
+  isGoalCreateCommand,
+  parseGoalUpdatedFrame,
+  parseLoopUpdatedFrame,
+} from "./lib/goalLoop";
 import { mergeTtsrRules, parseTtsrTriggeredFrame } from "./lib/ttsr";
 import { buildSessionSummary, extractShareUrl } from "./lib/sessionOps";
 import type { EditResolution } from "./lib/editReview";
@@ -345,7 +350,6 @@ export default function App() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [chatSearchSeed, setChatSearchSeed] = useState<{ keyword: string; nonce: number } | null>(null);
   const [rightPanelOpenFileRequest, setRightPanelOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
-  const [compacting, setCompacting] = useState(false);
   const [autoresearchSnapshot, setAutoresearchSnapshot] = useState<AutoresearchSnapshot | null>(null);
   const [autoresearchLoading, setAutoresearchLoading] = useState(false);
   const [autoresearchError, setAutoresearchError] = useState("");
@@ -400,7 +404,6 @@ export default function App() {
   const advisorRefreshTimerRef = useRef<number | null>(null);
   const ttsrSeqRef = useRef(0);
   const commandCaptureRef = useRef<string[] | null>(null);
-  const manualCompactionSeenRef = useRef(false);
   const messagesRef = useRef<UiMessage[]>([]);
   const kernelStatusRef = useRef<KernelStatus>("idle");
   const turnStartRef = useRef<number | null>(null);
@@ -1804,7 +1807,9 @@ export default function App() {
       }
       if (type === "command_output") {
         const text = typeof frame.text === "string" ? frame.text : "";
-        if (text && commandCaptureRef.current) commandCaptureRef.current.push(text);
+        if (!text) return;
+        if (commandCaptureRef.current) commandCaptureRef.current.push(text);
+        else pushToast("info", text, "命令");
         return;
       }
       if (type === "subagent_lifecycle") {
@@ -1932,20 +1937,15 @@ export default function App() {
           break;
         }
         case "auto_compaction_start":
-          setCompacting(true);
           pushToast("info", "上下文接近上限，正在自动压缩…", "上下文压缩");
           break;
         case "auto_compaction_end":
-          setCompacting(false);
           void refreshState(ws, switchSeqRef.current).catch(() => undefined);
           break;
         case "manual_compaction_start":
-          manualCompactionSeenRef.current = true;
-          setCompacting(true);
           pushToast("info", "正在压缩上下文…", "上下文压缩");
           break;
         case "manual_compaction_end": {
-          setCompacting(false);
           const info = compactionEndMessage(frame);
           pushToast(info.kind, info.message, "上下文压缩");
           void refreshState(ws, switchSeqRef.current).catch(() => undefined);
@@ -2269,6 +2269,23 @@ export default function App() {
     };
   }, [applyThinkingDefault, ensureKernel, loadSessionHistory, pushToast]);
 
+  const ensureGoalRpcContinuation = useCallback(async (ws: string): Promise<boolean> => {
+    const snapshot = await unwrap(api.listOmpSettings(ws));
+    const enabledEntry = snapshot.entries.find((entry) => entry.id === "goal.enabled");
+    if (enabledEntry && (enabledEntry.effective === false || enabledEntry.value === false)) {
+      throw new Error("目标模式已在 omp 设置中关闭（goal.enabled=false），请先在 omp 设置 → 任务 中开启 Goal Mode");
+    }
+    const entry = snapshot.entries.find((item) => item.id === "goal.continuationModes");
+    const next = continuationModesWithRpc(entry?.effective, entry?.globalValue);
+    if (next === null) return false;
+    const applied = await unwrap(api.applyOmpSettings(ws, [{ key: "goal.continuationModes", value: next }]));
+    const appliedEntry = applied.snapshot.entries.find((item) => item.id === "goal.continuationModes");
+    if (Array.isArray(appliedEntry?.effective) && !appliedEntry.effective.includes("rpc")) {
+      throw new Error("goal.continuationModes 已写入全局配置，但当前工作区覆盖了该设置，无法启用 RPC 自动续跑");
+    }
+    return true;
+  }, []);
+
   const sendPromptTo = useCallback(
     async (
       ws: string,
@@ -2278,6 +2295,22 @@ export default function App() {
       expectedSeq?: number,
     ): Promise<boolean> => {
       const cur = currentRef.current;
+      if (isGoalCreateCommand(text)) {
+        try {
+          const changed = await ensureGoalRpcContinuation(ws);
+          if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
+          if (changed) {
+            // shortcut: omp reloads config after a 200ms debounce and 500ms stat poll; wait one second so the
+            // newly written goal.continuationModes reaches the live session before /goal runs, upgrade if omp
+            // exposes a config-reload event.
+            await sleep(1000);
+            if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
+          }
+        } catch (err) {
+          pushToast("error", errorText(err), "目标模式配置失败");
+          return false;
+        }
+      }
       if (!cur.title && messagesRef.current.length === 0) {
         const title = deriveTitle(text || (images.length > 0 ? "图片任务" : ""));
         if (title) {
@@ -2345,7 +2378,16 @@ export default function App() {
         return false;
       }
     },
-    [cmd, finishTurn, loadSessionHistory, persistSessionStatus, pushToast, refreshState, scheduleSessionsRefresh],
+    [
+      cmd,
+      ensureGoalRpcContinuation,
+      finishTurn,
+      loadSessionHistory,
+      persistSessionStatus,
+      pushToast,
+      refreshState,
+      scheduleSessionsRefresh,
+    ],
   );
 
   const queuePrompt = useCallback(
@@ -2400,78 +2442,6 @@ export default function App() {
     },
     [cmd, pushToast, refreshState],
   );
-
-  const toggleFastMode = useCallback(
-    async (enabled: boolean) => {
-      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-      if (!ws || kernelStatusRef.current !== "ready") return;
-      try {
-        await cmd(ws, { type: "set_fast_mode", enabled });
-        await refreshState(ws);
-      } catch (err) {
-        pushToast("error", errorText(err), "Fast 模式");
-      }
-    },
-    [cmd, pushToast, refreshState],
-  );
-
-  const toggleSlowMode = useCallback(
-    async (enabled: boolean) => {
-      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-      if (!ws || kernelStatusRef.current !== "ready") return;
-      try {
-        await cmd(ws, { type: "set_slow_mode", enabled });
-        await refreshState(ws);
-      } catch (err) {
-        pushToast("error", errorText(err), "Slow 模式");
-      }
-    },
-    [cmd, pushToast, refreshState],
-  );
-
-  const toggleAutoCompaction = useCallback(
-    async (enabled: boolean) => {
-      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-      if (!ws || kernelStatusRef.current !== "ready") return;
-      try {
-        await cmd(ws, { type: "set_auto_compaction", enabled });
-        await refreshState(ws);
-      } catch (err) {
-        pushToast("error", errorText(err), "自动压缩");
-      }
-    },
-    [cmd, pushToast, refreshState],
-  );
-
-  const toggleExtendedContext = useCallback(
-    async (enabled: boolean) => {
-      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-      if (!ws || kernelStatusRef.current !== "ready") return;
-      try {
-        await cmd(ws, { type: "prompt", message: `/extended-context ${enabled ? "on" : "off"}` });
-        await refreshState(ws);
-      } catch (err) {
-        pushToast("error", errorText(err), "长上下文");
-      }
-    },
-    [cmd, pushToast, refreshState],
-  );
-
-  const compactContext = useCallback(async () => {
-    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-    if (!ws || kernelStatusRef.current !== "ready" || runningRef.current) return;
-    setCompacting(true);
-    manualCompactionSeenRef.current = false;
-    try {
-      await cmd(ws, { type: "compact" });
-    } catch (err) {
-      if (!manualCompactionSeenRef.current) pushToast("error", errorText(err), "上下文压缩");
-    } finally {
-      manualCompactionSeenRef.current = false;
-      setCompacting(false);
-      void refreshState(ws).catch(() => undefined);
-    }
-  }, [cmd, pushToast, refreshState]);
 
   const sendPrompt = useCallback(
     async (text: string, images: ImageContentInput[]) => {
@@ -2923,60 +2893,6 @@ export default function App() {
     }
   }, [cmd, pushToast]);
 
-  const ensureGoalRpcContinuation = useCallback(async (ws: string): Promise<boolean> => {
-    const snapshot = await unwrap(api.listOmpSettings(ws));
-    const enabledEntry = snapshot.entries.find((entry) => entry.id === "goal.enabled");
-    if (enabledEntry && (enabledEntry.effective === false || enabledEntry.value === false)) {
-      throw new Error("目标模式已在 omp 设置中关闭（goal.enabled=false），请先在 omp 设置 → 任务 中开启 Goal Mode");
-    }
-    const entry = snapshot.entries.find((item) => item.id === "goal.continuationModes");
-    const next = continuationModesWithRpc(entry?.effective, entry?.globalValue);
-    if (next === null) return false;
-    const applied = await unwrap(api.applyOmpSettings(ws, [{ key: "goal.continuationModes", value: next }]));
-    const appliedEntry = applied.snapshot.entries.find((item) => item.id === "goal.continuationModes");
-    if (Array.isArray(appliedEntry?.effective) && !appliedEntry.effective.includes("rpc")) {
-      throw new Error("goal.continuationModes 已写入全局配置，但当前工作区覆盖了该设置，无法启用 RPC 自动续跑");
-    }
-    return true;
-  }, []);
-
-  const createGoal = useCallback(
-    async (objective: string, tokenBudget?: number): Promise<boolean> => {
-      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
-      const seq = switchSeqRef.current;
-      if (!ws) return false;
-      try {
-        const ready = await ensureKernel(ws);
-        if (!ready || seq !== switchSeqRef.current) return false;
-        const continuationChanged = await ensureGoalRpcContinuation(ws);
-        if (seq !== switchSeqRef.current) return false;
-        if (continuationChanged) {
-          // shortcut: omp reloads config after a 200ms debounce and 500ms stat poll; wait one second so the
-          // newly written goal.continuationModes reaches the live session before goal create, upgrade if omp
-          // exposes a config-reload event.
-          await sleep(1000);
-        }
-        if (seq !== switchSeqRef.current) return false;
-        if (!samePath(currentRef.current.workspace || activeWorkspaceRef.current, ws)) return false;
-        const response = await cmd(ws, {
-          type: "goal",
-          op: "create",
-          objective,
-          ...(tokenBudget ? { token_budget: tokenBudget } : {}),
-        });
-        if (seq !== switchSeqRef.current) return false;
-        const state = isRecord(response) && isRecord(response.state) ? (response.state as unknown as GoalModeState) : null;
-        if (samePath(currentRef.current.workspace || activeWorkspaceRef.current, ws)) applyGoalState(state);
-        await refreshState(ws, seq).catch(() => undefined);
-        return true;
-      } catch (err) {
-        pushToast("error", errorText(err), "创建目标失败");
-        return false;
-      }
-    },
-    [applyGoalState, cmd, ensureGoalRpcContinuation, ensureKernel, pushToast, refreshState],
-  );
-
   const goalOp = useCallback(
     async (op: "pause" | "resume" | "drop") => {
       const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -3020,17 +2936,6 @@ export default function App() {
       pushToast("error", errorText(err), "结束循环失败");
     }
   }, [cmd, pushToast, refreshState]);
-
-  const insertComposerText = useCallback((text: string) => {
-    setInput((prev) => {
-      const trimmed = prev.trim();
-      if (trimmed.startsWith("/loop")) return prev;
-      return trimmed ? `${text}${prev}` : text;
-    });
-    window.requestAnimationFrame(() => {
-      document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
-    });
-  }, []);
 
   const forkSession = useCallback(async () => {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -4169,7 +4074,6 @@ export default function App() {
                   kernelReady={kernelStatus === "ready" && !loadingSession}
                   onRefresh={() => void refreshAutoresearch()}
                   onCommand={runAutoresearchCommand}
-                  onInsertComposer={insertComposerText}
                   onToast={pushToast}
                 />
                 <GoalLoopBar
@@ -4178,12 +4082,9 @@ export default function App() {
                   loop={kernelState?.loop ?? null}
                   kernelStatus={kernelStatus}
                   running={running}
-                  planModeEnabled={kernelState?.planModeEnabled === true}
-                  onCreateGoal={createGoal}
                   onGoalOp={goalOp}
                   onPauseLoop={pauseLoop}
                   onStopLoop={stopLoop}
-                  onInsertComposer={insertComposerText}
                 />
                 <Composer
                   key={current.file ?? current.id ?? current.workspace}
@@ -4213,23 +4114,9 @@ export default function App() {
                   }}
                   onToast={pushToast}
                   queuedMessages={kernelState?.queuedMessages}
-                  compacting={compacting || kernelState?.isCompacting === true}
-                  fastModeEnabled={kernelState?.fastModeEnabled}
-                  fastModeActive={kernelState?.fastModeActive}
-                  fastModeSupported={kernelState?.fastModeSupported}
-                  slowModeEnabled={kernelState?.slowModeEnabled}
-                  slowModeSupported={kernelState?.slowModeSupported}
-                  slowModeScope={kernelState?.slowModeScope}
-                  extendedContextEnabled={kernelState?.extendedContextEnabled}
-                  autoCompactionEnabled={kernelState?.autoCompactionEnabled}
                   onQueue={queuePrompt}
                   onRemoveQueued={(queue, message) => void removeQueued(queue, message)}
                   onPromoteQueued={(message) => void promoteQueued(message)}
-                  onToggleFast={(enabled) => void toggleFastMode(enabled)}
-                  onToggleSlow={(enabled) => void toggleSlowMode(enabled)}
-                  onToggleExtendedContext={(enabled) => void toggleExtendedContext(enabled)}
-                  onToggleAutoCompaction={(enabled) => void toggleAutoCompaction(enabled)}
-                  onCompact={() => void compactContext()}
                 />
               </ChatView>
             )

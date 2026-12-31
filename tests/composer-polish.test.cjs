@@ -27,6 +27,15 @@ test("insertMagicKeyword pads standalone words and respects selection", () => {
   assert.deepEqual(insertMagicKeyword("line\nnext", 5, 5, "jevify"), { value: "line\njevify next", caret: 12 });
 });
 
+test("insertMagicKeywordAtCaret falls back to onChange without a textarea", () => {
+  const { insertMagicKeywordAtCaret } = loadTs("src/lib/magicKeywords.ts");
+  const calls = [];
+  insertMagicKeywordAtCaret(null, "hello", "ultrathink", (value) => calls.push(value));
+  assert.deepEqual(calls, ["hello ultrathink "]);
+  insertMagicKeywordAtCaret(null, "", "chillax", (value) => calls.push(value));
+  assert.deepEqual(calls, ["hello ultrathink ", "chillax "]);
+});
+
 test("parseInternalUrls splits internal links, keeps punctuation and ignores external URLs", () => {
   const { parseInternalUrls, isInternalUrl } = loadTs("src/lib/internalUrls.ts");
   assert.deepEqual(parseInternalUrls("plain text"), [{ type: "text", text: "plain text" }]);

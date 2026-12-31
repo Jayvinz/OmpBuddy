@@ -1,6 +1,6 @@
 # PiBuddy omp 能力包装 feat-plan 与自闭环实施循环
 
-- 状态：已完成（P1–P12 全部 merged，`main` 同步至 `04c57f5`）
+- 状态：P1–P12 全部 merged（`main` 同步至 `04c57f5`）；P13 精简方案已实施并实机验证（待合并）
 - 创建：2026-12-31
 - 分支：`Jayvinz/feat` → 每轮完成后 fast-forward 合入 `main` 并推送
 - 已完成基线：模型角色矩阵 + Advisor 开关（`1a5bba6`，已合入 `main` 的 `7369638`）
@@ -36,6 +36,7 @@
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | merged | `docs/prd-composer-polish.md` | `75c5713` | composer 5 关键词 chip（光标插入/可撤销）+ 7 类内部 URL 芯片（复制/打开面板） |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | merged | `docs/prd-review-commit.md` | `96497ca` | Review 结构化卡片（P0–P3/置信度/文件/折叠）+ Git 页只读提交建议（dry-run 隔离/拆分展示） |
 | P12 | 上下文 / 队列小控制 | P1 | merged | `docs/prd-context-queue.md` | `e1111c6` | 队列 chip（移除/提升/运行中排队）+ 压缩 + Fast/Slow/长上下文/自动压缩状态切换 |
+| P13 | Chat 面板精简 | P1 | review | `docs/prd-chat-panel-simplify.md` | — | 移除常驻 Autoresearch 空态 / Goal-Loop 入口 / 模式压缩行 / 关键词行 / PiMascot / 免责声明；动作改斜杠命令、偏好复用 omp 设置、仅活动状态显示卡片、魔法词移入 `+` 菜单 |
 
 > 全部 P1–P12 已完成并合入 `main`（最新同步提交 `04c57f5`）。
 
@@ -226,6 +227,11 @@
 | 2026-12-31 | P12 | Gate 3 | 实现 `contextQueue.ts`（队列快照/精确匹配/禁用原因/压缩结束文案）、`ContextQueueControls`（队列 chip 移除/提升、Fast/Slow/长上下文/自动压缩/压缩按钮）、Composer 运行中「排队」按钮、App 队列/压缩/模式回调与 `queue_update`/`manual_compaction_*`/`auto_compaction_end` 事件处理、`KernelState` 字段；新增 3 组单测 | — |
 | 2026-12-31 | P12 | Gate 4 | 隔离 PB_HOME + 慢 mock（20s）实测：`Fast（不支持）`/`Slow（不支持）` 禁用及 title 原因；长上下文/自动压缩切换后 `get_state` 字段变化；手动压缩触发 start/end toast（无重复错误）；运行中排队出现 followUp chip、提升为 steering、移除后队列清空且内核仍 streaming/running；发现 `streamingBehavior` 排队被移除会触发 `prompt_result` 误结束当前回合，改用 `follow_up` RPC 并复测通过；截图确认 | — |
 | 2026-12-31 | P12 | Gate 5 | 自审通过（队列文本原样、禁用原因可见、运行中不误 finishTurn、压缩 toast 去重、状态刷新）；typecheck/139 tests/build debug+prod 通过；提交 `e1111c6` 合入 main | `e1111c6` |
+| 2026-12-31 | P13 | Gate 1 | PRD 已产出（`docs/prd-chat-panel-simplify.md`）：调研 4 组常驻 UI 与斜杠/设置替代入口，发现 `/goal` continuationModes 与 `command_output` 反馈缺口；待审核 | — |
+| 2026-12-31 | P13 | Gate 2 | 用户确认：保留活动状态卡、移除 PiMascot/免责声明、魔法词移入 `+` 菜单；对照 omp 源码复核 `/goal` 解析/续跑与 `command_output` 输出路径，PRD 已修订落盘；开始实施 | — |
+| 2026-12-31 | P13 | Gate 3 | 实现 App/组件/纯函数/样式清理与测试更新；删除 PiMascot；`+` 菜单「魔法词」子菜单；`/goal` 发送前补齐 `goal.continuationModes`；`command_output` 无 capture toast；typecheck/test（140 pass）/build debug+prod 通过 | — |
+| 2026-12-31 | P13 | Gate 4 | 隔离 PB_HOME + mock 模型 + 预置 autoresearch DB 实测：无 Mascot/免责声明/常驻块；魔法词插入+撤销；斜杠命令与 toast；`/goal ship it` 自动写 rpc 续跑并显示/放弃卡片；`/loop 20 ping` 卡片出现/结束消失；活动 Autoresearch 面板出现/清空后隐藏；截图确认 | — |
+| 2026-12-31 | P13 | Gate 5 | 自审通过（无新增依赖、死代码/样式清理完整、`/goal` 解析对齐 omp、`command_output` capture 路径保留）；修复魔法词行对齐 CSS 优先级；typecheck/test 140 pass/build debug+prod 通过 | — |
 
 ## 7. 中断恢复说明
 

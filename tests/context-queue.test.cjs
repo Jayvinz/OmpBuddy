@@ -39,18 +39,6 @@ test("parseQueueSnapshot keeps exact queue text and queueItems labels kinds", ()
   assert.deepEqual(queueItems(undefined), []);
 });
 
-test("mode disabled reasons explain unsupported models but allow turning off", () => {
-  const { fastModeDisabledReason, slowModeDisabledReason } = loadContextQueue();
-  assert.equal(fastModeDisabledReason(false, false), "当前模型不支持 Fast 模式");
-  assert.equal(fastModeDisabledReason(false, true), "");
-  assert.equal(fastModeDisabledReason(true, false), "");
-  assert.equal(fastModeDisabledReason(undefined, false), "");
-  assert.equal(slowModeDisabledReason(false, false), "当前模型不支持 Slow 模式");
-  assert.equal(slowModeDisabledReason(false, true), "");
-  assert.equal(slowModeDisabledReason(true, false), "");
-  assert.equal(slowModeDisabledReason(undefined, false), "");
-});
-
 test("compactionEndMessage maps skipped, aborted, error and success outcomes", () => {
   const { compactionEndMessage } = loadContextQueue();
   assert.deepEqual(compactionEndMessage({ aborted: true }), { kind: "info", message: "上下文压缩已中止" });

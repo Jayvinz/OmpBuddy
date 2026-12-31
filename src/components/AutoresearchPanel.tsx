@@ -16,7 +16,6 @@ interface AutoresearchPanelProps {
   kernelReady: boolean;
   onRefresh: () => void;
   onCommand: (command: string) => Promise<string>;
-  onInsertComposer: (text: string) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
@@ -47,7 +46,6 @@ export function AutoresearchPanel({
   kernelReady,
   onRefresh,
   onCommand,
-  onInsertComposer,
   onToast,
 }: AutoresearchPanelProps) {
   const [open, setOpen] = useState(true);
@@ -56,6 +54,8 @@ export function AutoresearchPanel({
   const runs = snapshot?.runs ?? [];
   const controlMode = snapshot?.controlMode ?? null;
   const closed = session?.closedAt !== null && session?.closedAt !== undefined;
+  // Only show the panel while an experiment is active (or armed and waiting for init_experiment).
+  if (!(session !== null && !closed) && controlMode !== "on") return null;
   const modeOn = !closed && (controlMode === "on" || (controlMode === null && !!session));
   const statusText = !session
     ? controlMode === "on"
@@ -122,24 +122,13 @@ export function AutoresearchPanel({
           </button>
         </div>
       </div>
-      {open && (
+      {open && (error || session) && (
         <div className="ar-body">
           {error && (
             <div className="ar-error">
               <AlertTriangle size={13} /> {error}
               <button type="button" className="ar-link-btn" onClick={onRefresh}>
                 重试
-              </button>
-            </div>
-          )}
-          {loading && !snapshot && !error && <div className="ar-empty">正在读取实验数据…</div>}
-          {!loading && !snapshot && !error && <div className="ar-empty">暂无实验数据。</div>}
-          {snapshot && !session && (
-            <div className="ar-empty">
-              暂无实验：在输入框发送 <code>/autoresearch &lt;目标&gt;</code> 开始（需要干净的 Git 工作区）。
-              {controlMode === "on" && " 当前模式已开启，等待 init_experiment。"}
-              <button type="button" className="ar-link-btn" onClick={() => onInsertComposer("/autoresearch ")}>
-                插入命令
               </button>
             </div>
           )}

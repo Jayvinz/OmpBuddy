@@ -1197,7 +1197,6 @@ export function ChatView({
         {subagentDock}
         <BackgroundTaskPanel jobs={backgroundJobs} onCancel={onCancelBackgroundJob} />
         {children}
-        <div className="chat-disclaimer">内容由 AI 生成，请核实重要信息</div>
       </div>
       </div>
       {subagentPanel}

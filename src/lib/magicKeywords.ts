@@ -27,3 +27,32 @@ export function insertMagicKeyword(value: string, start: number, end: number, wo
   const inserted = `${lead}${word}${trail}`;
   return { value: before + inserted + after, caret: before.length + inserted.length };
 }
+
+/** Insert a keyword into a textarea at its selection, preserving native undo when possible. */
+export function insertMagicKeywordAtCaret(
+  el: HTMLTextAreaElement | null,
+  value: string,
+  word: string,
+  onChange: (value: string) => void,
+): void {
+  const start = el?.selectionStart ?? value.length;
+  const end = el?.selectionEnd ?? start;
+  const result = insertMagicKeyword(value, start, end, word);
+  if (!el) {
+    onChange(result.value);
+    return;
+  }
+  el.focus();
+  el.setSelectionRange(start, end);
+  let inserted = false;
+  try {
+    inserted = document.execCommand("insertText", false, result.value.slice(start, result.caret));
+  } catch {
+    inserted = false;
+  }
+  if (!inserted) onChange(result.value);
+  requestAnimationFrame(() => {
+    el.focus();
+    el.setSelectionRange(result.caret, result.caret);
+  });
+}

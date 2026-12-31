@@ -1024,15 +1024,6 @@ export interface KernelState {
   tokensPerSecond?: number | null;
   messageCount?: number;
   isSettled?: boolean;
-  fastModeEnabled?: boolean;
-  fastModeActive?: boolean;
-  fastModeSupported?: boolean;
-  slowModeEnabled?: boolean;
-  slowModeSupported?: boolean;
-  slowModeScope?: "global" | "session";
-  extendedContextEnabled?: boolean;
-  autoCompactionEnabled?: boolean;
-  isCompacting?: boolean;
   goal?: GoalModeState | null;
   loop?: LoopState | null;
   advisorEnabled?: boolean;

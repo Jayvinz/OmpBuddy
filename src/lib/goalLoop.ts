@@ -113,3 +113,20 @@ export function continuationModesWithRpc(effective: unknown, global: unknown): s
   if (!merged.includes("rpc")) merged.push("rpc");
   return merged;
 }
+
+/**
+ * Whether a prompt is a `/goal` command that creates or replaces the goal.
+ * Mirrors omp's slash parsing: `/goal` must start the text, the first arg token
+ * is matched case-insensitively against the goal subcommands, and `set` still
+ * needs an objective after it.
+ */
+export function isGoalCreateCommand(text: string): boolean {
+  if (!text.startsWith("/goal")) return false;
+  const sep = text.charAt(5);
+  if (sep !== "" && sep !== ":" && !/\s/.test(sep)) return false;
+  const args = text.slice(6).trim();
+  if (!args) return false;
+  const first = args.split(/\s+/, 1)[0]!.toLowerCase();
+  if (first === "set") return args.length > first.length;
+  return !["show", "pause", "resume", "drop", "budget"].includes(first);
+}

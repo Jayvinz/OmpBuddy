@@ -11,9 +11,11 @@ import {
   Settings,
   Sparkles,
   Upload,
+  Wand2,
   X,
 } from "lucide-react";
 import { api, unwrap } from "../bridge";
+import { MAGIC_KEYWORDS } from "../lib/magicKeywords";
 import type { CapabilitySnapshot, InputAttachment, SlashCommand, Toast } from "../types";
 
 interface PlusMenuProps {
@@ -23,6 +25,7 @@ interface PlusMenuProps {
   onToggleAsk: (enabled: boolean) => void;
   onAddAttachment: (item: InputAttachment) => void;
   onInsertText: (text: string) => void;
+  onInsertMagicKeyword: (word: string) => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onFocusInput?: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -44,13 +47,14 @@ export function PlusMenu({
   onToggleAsk,
   onAddAttachment,
   onInsertText,
+  onInsertMagicKeyword,
   onOpenCapabilities,
   onFocusInput,
   onToast,
   buttonClassName = "nt-icon-btn",
 }: PlusMenuProps) {
   const [open, setOpen] = useState(false);
-  const [sub, setSub] = useState<"none" | "files" | "mode" | "experts" | "skills" | "connectors">("none");
+  const [sub, setSub] = useState<"none" | "files" | "mode" | "magic" | "experts" | "skills" | "connectors">("none");
   const [capturing, setCapturing] = useState(false);
   const capturingRef = useRef(false);
   const [skillQuery, setSkillQuery] = useState("");
@@ -261,6 +265,40 @@ export function PlusMenu({
                   >
                     <span className="nt-switch-knob" />
                   </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="nt-menu-rowwrap">
+            <button
+              type="button"
+              className={`nt-menu-row ${sub === "magic" ? "is-active" : ""}`}
+              onClick={() => setSub("magic")}
+              onMouseEnter={() => setSub("magic")}
+            >
+              <Wand2 size={16} />
+              <span className="nt-menu-row-label">魔法词</span>
+              <ChevronRight size={14} className="nt-menu-arrow" />
+            </button>
+            {sub === "magic" && (
+              <div className="nt-submenu nt-submenu-magic">
+                <div className="nt-sub-list">
+                  {MAGIC_KEYWORDS.map((keyword) => (
+                    <button
+                      type="button"
+                      key={keyword.word}
+                      className="nt-sub-row nt-magic-row"
+                      title={keyword.description}
+                      onClick={() => {
+                        onInsertMagicKeyword(keyword.word);
+                        close();
+                      }}
+                    >
+                      <span className="nt-magic-word">{keyword.word}</span>
+                      <span className="nt-sub-desc">{keyword.description}</span>
+                    </button>
+                  ))}
                 </div>
               </div>
             )}
