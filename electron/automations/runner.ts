@@ -645,7 +645,7 @@ async function executePromptRun(
       });
     }
 
-    if (!resultFrame.sessionSettled && !afterWait.settled) {
+    if (!resultFrame.sessionSettled && !afterWait.settled && !afterWait.exitInfo) {
       const gate = deferred<void>();
       wakeSettled = gate.resolve;
       await gate.promise;

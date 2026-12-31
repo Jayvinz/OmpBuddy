@@ -66,7 +66,7 @@ export function AutomationDialog({
   const [timezone, setTimezone] = useState(automation?.timezone ?? systemTz);
   const [missedGrace, setMissedGrace] = useState(String(automation?.missedGraceMinutes ?? 60));
   const [expiresAt, setExpiresAt] = useState(
-    automation?.expiresAt ? toLocalInputValue(automation.expiresAt) : "",
+    automation?.expiresAt && automation.expiresAt > Date.now() ? toLocalInputValue(automation.expiresAt) : "",
   );
   const [precheckCommand, setPrecheckCommand] = useState(automation?.precheck?.command ?? "");
   const [precheckTimeout, setPrecheckTimeout] = useState(String(automation?.precheck?.timeoutSeconds ?? 60));

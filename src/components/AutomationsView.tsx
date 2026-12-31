@@ -470,7 +470,9 @@ export function AutomationsView({
                       ? automation.status === "paused"
                         ? "已暂停"
                         : "未计划"
-                      : `下次运行：${formatAutomationRelative(automation.nextRunAt, now)}（${formatDateTime(automation.nextRunAt)}）`;
+                      : automation.nextRunAt <= now
+                        ? `下次运行：即将运行（${formatDateTime(automation.nextRunAt)}）`
+                        : `下次运行：${formatAutomationRelative(automation.nextRunAt, now)}（${formatDateTime(automation.nextRunAt)}）`;
                 const lastLine = automation.lastRunAt
                   ? `上次运行：${outcomeMeta(automation.lastOutcome ?? "completed").label} · ${formatAutomationRelative(automation.lastRunAt, Math.max(now, Date.now()))}`
                   : "从未运行";

@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -8,7 +9,6 @@ const ts = require("typescript");
 const {
   parseCron,
   nextOccurrenceAfter,
-  formatScheduleLabel,
   normalizeAutomationDraft,
   resolveSaveState,
 } = require("../out/debug/electron/automations/schedule.js");
@@ -155,19 +155,6 @@ test("nextOccurrenceAfter handles once and interval schedules", () => {
   );
 });
 
-test("formatScheduleLabel produces readable Chinese labels", () => {
-  assert.match(formatScheduleLabel({ kind: "once", at: new Date(2026, 4, 1, 9, 0).getTime() }, "UTC", "UTC"), /^单次 2026-05-01 09:00$/);
-  assert.equal(formatScheduleLabel({ kind: "interval", everyMinutes: 30, anchorAt: 0 }, "UTC", "UTC"), "每 30 分钟");
-  assert.equal(formatScheduleLabel({ kind: "interval", everyMinutes: 120, anchorAt: 0 }, "UTC", "UTC"), "每 2 小时");
-  assert.equal(formatScheduleLabel({ kind: "cron", expression: "0 9 * * *" }, "UTC", "UTC"), "每天 09:00");
-  assert.equal(formatScheduleLabel({ kind: "cron", expression: "30 8 * * 1,3,5" }, "UTC", "UTC"), "每周一、三、五 08:30");
-  assert.equal(formatScheduleLabel({ kind: "cron", expression: "0 9 * * 1-5" }, "UTC", "UTC"), "工作日 09:00");
-  assert.equal(formatScheduleLabel({ kind: "cron", expression: "0 9 1 * *" }, "UTC", "UTC"), "每月 1 日 09:00");
-  assert.equal(formatScheduleLabel({ kind: "cron", expression: "15 * * * *" }, "UTC", "UTC"), "每小时第 15 分");
-  assert.equal(formatScheduleLabel({ kind: "cron", expression: "0 9 * * *" }, "Asia/Shanghai", "UTC"), "每天 09:00（Asia/Shanghai）");
-  assert.match(formatScheduleLabel({ kind: "cron", expression: "5 4 3 2 1" }, "UTC", "UTC"), /^自定义 cron：/);
-});
-
 test("normalizeAutomationDraft validates fields and workspace", () => {
   const dir = tempDir("pibbuddy-auto-draft-");
   try {
@@ -250,6 +237,31 @@ test("normalizeAutomationDraft validates fields and workspace", () => {
       { ...opts, existing },
     );
     assert.equal(kept.schedule.at, now - 1000);
+    // Keeping an already-expired expiry while editing is allowed; a different past value is rejected.
+    const expiredExisting = { ...existing, expiresAt: now - 60_000, status: "done" };
+    const keptExpired = normalizeAutomationDraft(
+      {
+        ...base,
+        action: { kind: "shell", command: "echo 1" },
+        schedule: { kind: "once", at: now - 1000 },
+        expiresAt: now - 60_000,
+      },
+      { ...opts, existing: expiredExisting },
+    );
+    assert.equal(keptExpired.expiresAt, now - 60_000);
+    assert.throws(
+      () =>
+        normalizeAutomationDraft(
+          {
+            ...base,
+            action: { kind: "shell", command: "echo 1" },
+            schedule: { kind: "once", at: now - 1000 },
+            expiresAt: now - 30_000,
+          },
+          { ...opts, existing: expiredExisting },
+        ),
+      /有效期结束时间/,
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -289,6 +301,15 @@ test("resolveSaveState computes nextRunAt, pause, done and expiry", () => {
   assert.deepEqual(
     resolveSaveState({ draft: { ...draft, status: "paused" }, existing, now }),
     { status: "paused", nextRunAt: now + 5 * 60_000 },
+  );
+  // Paused recomputes nextRunAt when the schedule changes.
+  assert.deepEqual(
+    resolveSaveState({
+      draft: { ...draft, status: "paused", schedule: { kind: "interval", everyMinutes: 20, anchorAt: now } },
+      existing,
+      now,
+    }),
+    { status: "paused", nextRunAt: now + 20 * 60_000 },
   );
   // Expiry before the next occurrence marks the automation done.
   assert.deepEqual(
@@ -698,6 +719,306 @@ test("AutomationService scheduler claims once runs, skips beyond grace and recon
     assert.equal(skipped.current.lastOutcome, "skipped");
   } finally {
     service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function fakeKernel(script = {}) {
+  const kernel = new EventEmitter();
+  kernel.alive = true;
+  kernel.disposed = false;
+  kernel.killed = false;
+  kernel.responses = [];
+  kernel.commands = [];
+  Object.defineProperty(kernel, "isAlive", { get: () => kernel.alive });
+  kernel.start = async () => {
+    if (script.startError) throw new Error(script.startError);
+  };
+  kernel.send = async (command) => {
+    kernel.commands.push(command);
+    if (command.type === "get_state") return { sessionFile: "C:/tmp/session.jsonl", sessionId: "sid-1" };
+    if (command.type === "get_messages") return { messages: script.messages ?? [] };
+    if (command.type === "prompt") {
+      if (script.onPrompt) setImmediate(() => script.onPrompt(kernel, command));
+      return { agentInvoked: true };
+    }
+    if (command.type === "abort") {
+      if (script.onAbort) setImmediate(() => script.onAbort(kernel, command));
+      return {};
+    }
+    return {};
+  };
+  kernel.respondUi = (response) => {
+    kernel.responses.push(response);
+    if (script.onUiResponse) script.onUiResponse(kernel, response);
+  };
+  kernel.dispose = async () => {
+    kernel.alive = false;
+    kernel.disposed = true;
+  };
+  kernel.kill = () => {
+    kernel.alive = false;
+    kernel.killed = true;
+  };
+  return kernel;
+}
+
+function promptAutomation(overrides = {}) {
+  return shellAutomation({
+    action: { kind: "prompt", prompt: "do it", sessionMode: "new", model: "mock/mock-1" },
+    ...overrides,
+  });
+}
+
+function promptRunContext(automation, kernel, overrides = {}) {
+  const controller = new AbortController();
+  const state = { statusCalls: [], updates: [], pendingFrames: [], respondHistory: [] };
+  const ctx = {
+    automation,
+    run: {
+      id: "run-p1",
+      automationId: automation.id,
+      trigger: "manual",
+      scheduledFor: Date.now(),
+      status: "pending",
+      createdAt: Date.now(),
+    },
+    kernelFactory: () => kernel,
+    getDefaultModel: async () => null,
+    statusStore: { set: (...args) => state.statusCalls.push(args) },
+    update: (patch) => state.updates.push(patch),
+    setPendingUi: (frame) => state.pendingFrames.push(frame),
+    registerRespond: (fn) => state.respondHistory.push(fn),
+    onSessionId() {},
+    signal: controller.signal,
+    timeoutMs: 2000,
+    ...overrides,
+  };
+  return { ctx, controller, state };
+}
+
+test("executeRun prompt flow completes and extracts output and usage", async () => {
+  const kernel = fakeKernel({
+    messages: [
+      { role: "assistant", content: [{ type: "text", text: "prompt done" }], usage: { input: 3, output: 4, totalTokens: 7 } },
+    ],
+    onPrompt(k, command) {
+      k.emit("frame", { type: "prompt_result", id: command.id, agentInvoked: true, status: "completed", sessionSettled: true });
+    },
+  });
+  const automation = promptAutomation();
+  const { ctx, state } = promptRunContext(automation, kernel);
+  const result = await executeRun(ctx);
+  assert.equal(result.status, "completed");
+  assert.equal(result.output, "prompt done");
+  assert.deepEqual(result.usage, { inputTokens: 3, outputTokens: 4, totalTokens: 7 });
+  assert.equal(result.sessionFile, "C:/tmp/session.jsonl");
+  assert.equal(kernel.disposed, true);
+  assert.deepEqual(state.statusCalls.map((call) => call[1]), ["working", "completed"]);
+  assert.equal(state.respondHistory.at(-1), null);
+  const setModel = kernel.commands.find((command) => command.type === "set_model");
+  assert.deepEqual({ provider: setModel.provider, modelId: setModel.modelId }, { provider: "mock", modelId: "mock-1" });
+});
+
+test("executeRun prompt flow waits for session_settled and forwards approvals", async () => {
+  const kernel = fakeKernel({
+    messages: [{ role: "assistant", content: [{ type: "text", text: "approved run" }] }],
+    onPrompt(k, command) {
+      kernel.promptId = command.id;
+      k.emit("frame", { type: "extension_ui_request", id: "req-1", method: "select", options: ["Approve", "Deny"] });
+    },
+    onUiResponse(k, response) {
+      if (response.id === "req-1") {
+        k.emit("frame", { type: "prompt_result", id: kernel.promptId, agentInvoked: true, status: "completed", sessionSettled: false });
+        setImmediate(() => k.emit("frame", { type: "session_settled" }));
+      }
+    },
+  });
+  const automation = promptAutomation();
+  const { ctx, state } = promptRunContext(automation, kernel);
+  const pending = executeRun(ctx);
+  await waitFor(
+    () =>
+      typeof state.respondHistory.at(-1) === "function" &&
+      state.pendingFrames.some((frame) => frame && frame.id === "req-1") &&
+      state.updates.some((patch) => patch.status === "waiting"),
+  );
+  state.respondHistory.at(-1)({ type: "extension_ui_response", id: "req-1", value: "Approve" });
+  const result = await pending;
+  assert.equal(result.status, "completed");
+  assert.equal(result.output, "approved run");
+  assert.equal(kernel.responses[0].value, "Approve");
+  assert.ok(state.updates.some((patch) => patch.status === "waiting"));
+  assert.equal(state.pendingFrames.at(-1), null);
+});
+
+test("executeRun prompt flow fails fast when the kernel exits before session_settled", async () => {
+  const kernel = fakeKernel({
+    messages: [],
+    onPrompt(k, command) {
+      k.emit("frame", { type: "prompt_result", id: command.id, agentInvoked: true, status: "completed", sessionSettled: false });
+      k.alive = false;
+      k.emit("exit", 1, null);
+    },
+  });
+  const automation = promptAutomation();
+  const { ctx } = promptRunContext(automation, kernel, { timeoutMs: 1500 });
+  const started = Date.now();
+  const result = await executeRun(ctx);
+  assert.equal(result.status, "failed");
+  assert.match(result.error ?? "", /内核异常退出/);
+  assert.ok(Date.now() - started < 1200);
+});
+
+test("executeRun prompt flow aborts a waiting request", async () => {
+  const kernel = fakeKernel({
+    messages: [],
+    onPrompt(k, command) {
+      kernel.promptId = command.id;
+      k.emit("frame", { type: "extension_ui_request", id: "req-slow", method: "confirm" });
+    },
+    onAbort(k) {
+      k.emit("frame", { type: "prompt_result", id: kernel.promptId, agentInvoked: true, status: "aborted", sessionSettled: true });
+    },
+  });
+  const automation = promptAutomation();
+  const { ctx, controller, state } = promptRunContext(automation, kernel);
+  const pending = executeRun(ctx);
+  await waitFor(() => state.pendingFrames.some((frame) => frame && frame.id === "req-slow"));
+  controller.abort();
+  const result = await pending;
+  assert.equal(result.status, "aborted");
+  assert.equal(kernel.disposed, true);
+});
+
+test("AutomationService rejects runNow after expiry and marks the automation done", async () => {
+  const dir = tempDir("pibbuddy-auto-expired-");
+  const service = new AutomationService({
+    userDataDir: dir,
+    kernelFactory: () => {
+      throw new Error("unexpected kernel creation");
+    },
+    getDefaultModel: async () => null,
+    statusStore: { set() {} },
+    tickMs: 60_000,
+  });
+  try {
+    const now = Date.now();
+    const automation = service.save({
+      name: "过期",
+      action: { kind: "shell", command: "echo hi" },
+      workspace: dir,
+      schedule: { kind: "once", at: now + 400 },
+      timezone: "UTC",
+      expiresAt: now + 500,
+    });
+    assert.equal(automation.status, "active");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.throws(() => service.runNow(automation.id), /已过期/);
+    const stored = service.snapshot().automations.find((item) => item.id === automation.id);
+    assert.equal(stored.status, "done");
+    assert.equal(stored.nextRunAt, null);
+    assert.equal(service.snapshot().runs.length, 0);
+  } finally {
+    service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("AutomationService surfaces persistence failures and rolls back", () => {
+  const dir = tempDir("pibbuddy-auto-persist-");
+  const service = new AutomationService({
+    userDataDir: dir,
+    kernelFactory: () => {
+      throw new Error("unexpected kernel creation");
+    },
+    getDefaultModel: async () => null,
+    statusStore: { set() {} },
+    tickMs: 60_000,
+  });
+  try {
+    const draft = {
+      name: "写盘失败",
+      action: { kind: "shell", command: "echo 1" },
+      workspace: dir,
+      schedule: { kind: "interval", everyMinutes: 30, anchorAt: Date.now() },
+      timezone: "UTC",
+    };
+    const blocker = path.join(dir, "automations.json.tmp");
+    fs.mkdirSync(blocker);
+    assert.throws(() => service.save(draft), /保存 automations\.json 失败/);
+    assert.equal(service.snapshot().automations.length, 0);
+    fs.rmdirSync(blocker);
+    const saved = service.save(draft);
+    assert.equal(service.snapshot().automations.length, 1);
+    assert.equal(service.snapshot().automations[0].id, saved.id);
+  } finally {
+    service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("AutomationService reconcile syncs automation last outcome from interrupted runs", () => {
+  const dir = tempDir("pibbuddy-auto-reconcile-");
+  try {
+    const now = Date.now();
+    const automation = shellAutomation({
+      id: "a1",
+      workspace: dir,
+      lastRunAt: now - 60_000,
+      lastOutcome: "completed",
+      nextRunAt: now + 24 * 60 * 60_000,
+    });
+    fs.writeFileSync(
+      path.join(dir, "automations.json"),
+      JSON.stringify({
+        version: 1,
+        automations: [automation],
+        runs: [
+          {
+            id: "r-old",
+            automationId: "a1",
+            trigger: "manual",
+            scheduledFor: now - 60_000,
+            status: "completed",
+            createdAt: now - 60_000,
+            finishedAt: now - 60_000,
+          },
+          {
+            id: "r-running",
+            automationId: "a1",
+            trigger: "scheduled",
+            scheduledFor: now - 30_000,
+            status: "running",
+            createdAt: now - 30_000,
+            startedAt: now - 29_000,
+          },
+        ],
+      }),
+      "utf8",
+    );
+    const service = new AutomationService({
+      userDataDir: dir,
+      kernelFactory: () => {
+        throw new Error("unexpected kernel creation");
+      },
+      getDefaultModel: async () => null,
+      statusStore: { set() {} },
+      tickMs: 60_000,
+    });
+    try {
+      service.start();
+      const snap = service.snapshot();
+      const stored = snap.automations.find((item) => item.id === "a1");
+      assert.equal(stored.lastOutcome, "failed");
+      assert.ok(stored.lastRunAt >= now - 30_000);
+      const interrupted = snap.runs.find((run) => run.id === "r-running");
+      assert.equal(interrupted.status, "failed");
+      assert.equal(interrupted.error, "应用退出，运行中断");
+    } finally {
+      service.stop();
+    }
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

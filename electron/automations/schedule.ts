@@ -346,66 +346,6 @@ export function nextOccurrenceAfter(schedule: AutomationSchedule, after: number,
   }
 }
 
-const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
-
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-export function formatLocalDateTime(ts: number): string {
-  const d = new Date(ts);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-}
-
-function formatCronTime(hour: number, minute: number): string {
-  return `${pad2(hour)}:${pad2(minute)}`;
-}
-
-function formatCronFriendly(parsed: ParsedCron): string | null {
-  if (parsed.minutes.length !== 1 || parsed.hours.length !== 1) return null;
-  const minute = parsed.minutes[0];
-  const hour = parsed.hours[0];
-  const time = formatCronTime(hour, minute);
-  if (!parsed.domRestricted && !parsed.dowRestricted) return `每天 ${time}`;
-  if (!parsed.domRestricted && parsed.dowRestricted) {
-    const days = [...parsed.daysOfWeek].sort((a, b) => a - b);
-    if (days.length === 7) return `每天 ${time}`;
-    if (days.length === 5 && days.every((d) => d >= 1 && d <= 5)) return `工作日 ${time}`;
-    if (days.length === 1) return `每周${WEEKDAY_NAMES[days[0]]} ${time}`;
-    return `每周${days.map((d) => WEEKDAY_NAMES[d]).join("、")} ${time}`;
-  }
-  if (parsed.domRestricted && !parsed.dowRestricted) {
-    const doms = [...parsed.daysOfMonth].sort((a, b) => a - b);
-    if (doms.length === 1 && doms[0] === 1) return `每月 1 日 ${time}`;
-    return `每月 ${doms.join("、")} 日 ${time}`;
-  }
-  return null;
-}
-
-export function formatScheduleLabel(schedule: AutomationSchedule, timezone?: string, systemTz?: string): string {
-  if (schedule.kind === "once") {
-    return `单次 ${formatLocalDateTime(schedule.at)}`;
-  }
-  if (schedule.kind === "interval") {
-    if (schedule.everyMinutes % 60 === 0) return `每 ${schedule.everyMinutes / 60} 小时`;
-    return `每 ${schedule.everyMinutes} 分钟`;
-  }
-  let base: string;
-  try {
-    const parsed = parseCron(schedule.expression);
-    if (parsed.minutes.length === 1 && parsed.hours.length === 24 && !parsed.domRestricted && !parsed.dowRestricted) {
-      base = `每小时第 ${parsed.minutes[0]} 分`;
-    } else {
-      base = formatCronFriendly(parsed) ?? `自定义 cron：${parsed.expression}`;
-    }
-  } catch {
-    base = `自定义 cron：${schedule.expression}`;
-  }
-  const local = systemTz || systemTimeZone();
-  if (timezone && timezone !== local) return `${base}（${timezone}）`;
-  return base;
-}
-
 export interface NormalizedAutomationDraft {
   name: string;
   action: AutomationAction;
@@ -530,7 +470,13 @@ export function normalizeAutomationDraft(raw: unknown, options: ValidateDraftOpt
   let expiresAt: number | undefined;
   if (draft.expiresAt !== undefined && draft.expiresAt !== null && draft.expiresAt !== "") {
     const parsedExpires = Number(draft.expiresAt);
-    if (!Number.isFinite(parsedExpires) || parsedExpires <= now) throw new Error("有效期结束时间必须晚于当前时间");
+    const keepExistingPast =
+      Number.isFinite(parsedExpires) &&
+      options.existing?.expiresAt !== undefined &&
+      Math.floor(parsedExpires) === options.existing.expiresAt;
+    if (!Number.isFinite(parsedExpires) || (parsedExpires <= now && !keepExistingPast)) {
+      throw new Error("有效期结束时间必须晚于当前时间");
+    }
     expiresAt = Math.floor(parsedExpires);
   }
 
@@ -576,7 +522,7 @@ export function resolveSaveState(input: {
   const wasDone = existing?.status === "done";
 
   if (draft.status === "paused") {
-    const keepNext = existing?.nextRunAt ?? null;
+    const keepNext = !scheduleChanged && !timezoneChanged ? (existing?.nextRunAt ?? null) : null;
     const nextRunAt = keepNext !== null && keepNext > now ? keepNext : nextOccurrenceAfter(draft.schedule, now, draft.timezone);
     return { status: "paused", nextRunAt };
   }

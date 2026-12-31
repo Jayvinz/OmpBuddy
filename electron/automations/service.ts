@@ -113,6 +113,7 @@ export class AutomationService {
     }
     this.pendingUi.clear();
     if (changed) {
+      this.syncLastOutcomeFromRuns();
       try {
         this.store.save();
       } catch {
@@ -137,10 +138,26 @@ export class AutomationService {
       }
     }
     if (changed) {
+      this.syncLastOutcomeFromRuns();
       try {
         this.store.save();
       } catch {
         /* keep startup alive even if the file is unwritable */
+      }
+    }
+  }
+
+  private syncLastOutcomeFromRuns(): void {
+    for (const automation of this.store.automations) {
+      let latest: AutomationRun | null = null;
+      for (const run of this.store.runs) {
+        if (run.automationId !== automation.id || !isTerminalRunStatus(run.status)) continue;
+        const at = run.finishedAt ?? run.createdAt;
+        if (!latest || at >= (latest.finishedAt ?? latest.createdAt)) latest = run;
+      }
+      if (latest) {
+        automation.lastRunAt = latest.finishedAt ?? latest.createdAt;
+        automation.lastOutcome = outcomeForRunStatus(latest.status);
       }
     }
   }
@@ -150,6 +167,15 @@ export class AutomationService {
       this.store.save();
     } catch (err) {
       console.warn(`[pibuddy] 保存 automations.json 失败：${errorMessage(err)}`);
+    }
+    this.emit();
+  }
+
+  private persistStrict(): void {
+    try {
+      this.store.save();
+    } catch (err) {
+      throw new Error(`保存 automations.json 失败：${errorMessage(err)}`);
     }
     this.emit();
   }
@@ -208,6 +234,7 @@ export class AutomationService {
       ...(existing?.lastOutcome ? { lastOutcome: existing.lastOutcome } : {}),
       ...(keepSessionId ? { sessionId: keepSessionId } : {}),
     };
+    const previous = this.store.automations.slice();
     if (existing) {
       const index = this.store.automations.findIndex((item) => item.id === existing.id);
       if (index >= 0) this.store.automations[index] = automation;
@@ -215,7 +242,12 @@ export class AutomationService {
     } else {
       this.store.automations.push(automation);
     }
-    this.persist();
+    try {
+      this.persistStrict();
+    } catch (err) {
+      this.store.automations = previous;
+      throw err;
+    }
     return automation;
   }
 
@@ -225,6 +257,7 @@ export class AutomationService {
     if (!automation) throw new Error("自动化不存在或已删除");
     if (automation.status === "done") throw new Error("单次任务已完成，无法更改状态");
     const now = Date.now();
+    const before = { status: automation.status, nextRunAt: automation.nextRunAt, updatedAt: automation.updatedAt };
     automation.updatedAt = now;
     if (status === "paused") {
       automation.status = "paused";
@@ -241,7 +274,12 @@ export class AutomationService {
         automation.nextRunAt = next;
       }
     }
-    this.persist();
+    try {
+      this.persistStrict();
+    } catch (err) {
+      Object.assign(automation, before);
+      throw err;
+    }
     return automation;
   }
 
@@ -259,20 +297,41 @@ export class AutomationService {
         this.queue = this.queue.filter((runId) => runId !== activeRun.id);
       }
     }
-    this.store.automations = this.store.automations.filter((item) => item.id !== id);
+    const previousAutomations = this.store.automations;
+    const previousRuns = this.store.runs;
+    const removedPending = new Map<string, AutomationPendingUi>();
     for (const run of this.store.runs) {
-      if (run.automationId === id) this.pendingUi.delete(run.id);
+      if (run.automationId === id) {
+        const pending = this.pendingUi.get(run.id);
+        if (pending) removedPending.set(run.id, pending);
+        this.pendingUi.delete(run.id);
+      }
     }
+    this.store.automations = this.store.automations.filter((item) => item.id !== id);
     this.store.runs = this.store.runs.filter((run) => run.automationId !== id);
-    this.persist();
+    try {
+      this.persistStrict();
+    } catch (err) {
+      this.store.automations = previousAutomations;
+      this.store.runs = previousRuns;
+      for (const [runId, pending] of removedPending) this.pendingUi.set(runId, pending);
+      throw err;
+    }
   }
 
   runNow(id: string): AutomationRun {
     const automation = this.store.findAutomation(id);
     if (!automation) throw new Error("自动化不存在或已删除");
     if (automation.status === "done") throw new Error("单次任务已完成，无法再次运行");
-    if (this.hasActiveRun(id)) throw new Error("该自动化正在运行中，请等待当前运行结束");
     const now = Date.now();
+    if (automation.expiresAt !== undefined && automation.expiresAt <= now) {
+      automation.status = "done";
+      automation.nextRunAt = null;
+      automation.updatedAt = now;
+      this.persist();
+      throw new Error("自动化已过期，无法立即运行");
+    }
+    if (this.hasActiveRun(id)) throw new Error("该自动化正在运行中，请等待当前运行结束");
     const run: AutomationRun = {
       id: randomUUID(),
       automationId: id,
@@ -283,7 +342,13 @@ export class AutomationService {
     };
     this.store.runs.push(run);
     this.queue.push(run.id);
-    this.persist();
+    try {
+      this.persistStrict();
+    } catch (err) {
+      this.store.runs = this.store.runs.filter((item) => item.id !== run.id);
+      this.queue = this.queue.filter((runId) => runId !== run.id);
+      throw err;
+    }
     this.drainQueue();
     return this.store.findRun(run.id) ?? run;
   }
@@ -297,15 +362,27 @@ export class AutomationService {
       if (this.activePromise) await Promise.race([this.activePromise, delay(10_000)]);
       return this.store.findRun(runId) ?? run;
     }
+    const queueIndex = this.queue.indexOf(runId);
     this.queue = this.queue.filter((id) => id !== runId);
     const current = this.store.findRun(runId);
     if (current && !isTerminalRunStatus(current.status)) {
+      const previousRun = { ...current };
+      const automation = this.store.findAutomation(current.automationId);
+      const previousAutomation = automation
+        ? { lastRunAt: automation.lastRunAt, lastOutcome: automation.lastOutcome, updatedAt: automation.updatedAt }
+        : null;
       current.status = "aborted";
       current.error = "运行已取消";
       current.finishedAt = Date.now();
-      const automation = this.store.findAutomation(current.automationId);
       if (automation) this.recordTerminal(automation, current);
-      this.persist();
+      try {
+        this.persistStrict();
+      } catch (err) {
+        Object.assign(current, previousRun);
+        if (automation && previousAutomation) Object.assign(automation, previousAutomation);
+        if (queueIndex >= 0) this.queue.splice(queueIndex, 0, runId);
+        throw err;
+      }
     }
     return this.store.findRun(runId) ?? run;
   }
@@ -327,8 +404,8 @@ export class AutomationService {
       id: requestId,
     };
     const respond = this.active.respond;
-    this.pendingUi.delete(runId);
     respond(payload);
+    this.pendingUi.delete(runId);
     this.applyRunUpdate(runId, { status: "running" });
   }
 

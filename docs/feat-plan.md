@@ -239,6 +239,7 @@
 | 2026-12-31 | P14 | Gate 3 | 实现 `electron/automations/{schedule,store,runner,service,index}.ts`、main/preload/bridge/types 接线（`buildKernel` 共用、7 个 IPC、通知、生命周期）、`src/lib/{automations,uiRequest}.ts`、`AutomationsView`/`AutomationDialog`、Sidebar/App/CSS、`tests/automations.test.cjs`（17 组）；typecheck 通过 | — |
 | 2026-12-31 | P14 | Gate 4 | 隔离 PB_HOME + mock SSE（18081）实测：空态/模板/新建/编辑/删除（确认）/暂停恢复/立即运行（含暂停下运行）；prompt 运行生成会话（标题/输出/token 用量）并「打开会话」继续；shell 成功/退出码 2 失败/预检定时跳过+立即运行绕过；审批（`write` 模式 mock 返回 bash 调用 → 等待确认弹窗 → Approve 执行输出 `approved-ok` / Deny 不崩溃；切走页面仍保留请求，侧边栏徽标 + toast）；复用会话两次运行同 sessionId；时区 `America/New_York` 09:00 → nextRunAt 14:00Z；有效期过期置 done 且编辑清除后恢复 active；非法输入（空名称/坏 cron）错误展示；运行记录页筛选/搜索/再次运行；补跑（10 分钟内）与超宽限 skipped、预检 scheduled skipped、启动收敛中断 run 为 failed；停止 prompt 运行（内核进程退出）、运行中删除 shell 自动化（进程树被杀）；损坏 automations.json 备份 `.corrupt-*` + 警告条 + 空态 | — |
 | 2026-12-31 | P14 | Gate 5 | 自审清理：`index.ts` 仅导出服务、`tick` 处理 paused 过期、对话框开关 aria-label、上次运行相对时间修复；typecheck / 161 tests / build debug+prod 通过；PRD 状态更新；提交 `ed4df62c3e`（分支 `Jayvinz/automate`） | `ed4df62c3e` |
+| 2026-12-31 | P14 | 复审修复 | 修复 ponytail-review 10 项：过期自动化可编辑（对话框丢弃过期值 + 主进程允许保留原过期值）；写盘失败向 IPC 抛错并回滚内存状态；prompt 内核在 `prompt_result` 后退出不再等 30 分钟；reconcile/stop 同步自动化 lastOutcome；暂停改调度重算 nextRunAt；`runNow` 校验过期；删除主进程死代码 `formatScheduleLabel`（-66 行）；新增 prompt runner 假内核测试（完成/审批/settle 退出/中止）与服务测试（过期/写盘失败/收敛）；过期下次运行显示「即将运行」；`uiResponse` 先转发再清 pendingUi；typecheck / 167 tests / build debug+prod 通过 | — |
 
 ## 7. 中断恢复说明
 
