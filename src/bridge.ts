@@ -1,5 +1,9 @@
 import type {
   AppInfo,
+  Automation,
+  AutomationDraft,
+  AutomationRun,
+  AutomationSnapshot,
   CapabilityDetail,
   CapabilityMutationResult,
   CapabilityKind,
@@ -205,6 +209,14 @@ export interface PiBuddyApi {
   onBrowserOpenTab(callback: (payload: BrowserOpenTabEvent) => void): () => void;
   onBrowserFindResult(callback: (payload: BrowserFindResultEvent) => void): () => void;
   onBrowserNotice(callback: (payload: BrowserNoticeEvent) => void): () => void;
+  listAutomations(): Promise<IpcResult<AutomationSnapshot>>;
+  saveAutomation(draft: AutomationDraft): Promise<IpcResult<{ automation: Automation }>>;
+  deleteAutomation(id: string): Promise<IpcResult<{ ok: true }>>;
+  setAutomationStatus(id: string, status: "active" | "paused"): Promise<IpcResult<{ automation: Automation }>>;
+  runAutomationNow(id: string): Promise<IpcResult<{ run: AutomationRun }>>;
+  cancelAutomationRun(runId: string): Promise<IpcResult<{ run: AutomationRun }>>;
+  automationUiResponse(runId: string, response: Record<string, unknown>): Promise<IpcResult<{ ok: true }>>;
+  onAutomationsChanged(callback: () => void): () => void;
 }
 
 declare global {

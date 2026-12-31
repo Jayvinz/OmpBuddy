@@ -36,7 +36,7 @@ export function SessionInfoPopover({ open, onClose, children }: SessionInfoPopov
     <div className="session-info-popover" role="dialog" aria-label="会话信息" ref={ref}>
       <div className="session-info-popover-head">
         <span>会话信息</span>
-        <button type="button" className="icon-plain" onClick={onClose} title="关闭">
+        <button type="button" className="icon-plain" onClick={onClose} title="关闭" aria-label="关闭会话信息">
           <X size={14} />
         </button>
       </div>

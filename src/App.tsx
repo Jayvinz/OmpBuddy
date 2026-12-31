@@ -25,6 +25,7 @@ import { SubagentPanel } from "./components/SubagentPanel";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
 import { CapabilitiesView, type CapabilityTab } from "./components/CapabilitiesView";
+import { AutomationsView } from "./components/AutomationsView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
@@ -40,6 +41,7 @@ import { buildSessionSummary, extractShareUrl } from "./lib/sessionOps";
 import type { EditResolution } from "./lib/editReview";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
+import { parseUiRequest } from "./lib/uiRequest";
 import { resolveRoleAssignments } from "./lib/modelRoles";
 import {
   isSubagentActive,
@@ -66,6 +68,8 @@ import type {
   AppInfo,
   ApprovalMode,
   AutoresearchSnapshot,
+  AutomationDraft,
+  AutomationSnapshot,
   CapabilityKind,
   CapabilityMutationResult,
   CapabilitySnapshot,
@@ -251,36 +255,6 @@ function parseAvailableModels(data: unknown): KernelModel[] {
   return out;
 }
 
-function parseUiRequest(frame: Record<string, unknown>): ExtensionUiRequest | null {
-  if (typeof frame.id !== "string" || typeof frame.method !== "string") return null;
-  const req: ExtensionUiRequest = { id: frame.id, method: frame.method, raw: frame };
-  if (typeof frame.title === "string") req.title = frame.title;
-  if (typeof frame.message === "string") req.message = frame.message;
-  if (Array.isArray(frame.options)) req.options = frame.options.filter((x): x is string => typeof x === "string");
-  if (typeof frame.initialIndex === "number") req.initialIndex = frame.initialIndex;
-  if (typeof frame.selectionMarker === "string") req.selectionMarker = frame.selectionMarker;
-  if (Array.isArray(frame.checkedIndices)) {
-    req.checkedIndices = frame.checkedIndices.filter((x): x is number => typeof x === "number");
-  }
-  if (typeof frame.markableCount === "number") req.markableCount = frame.markableCount;
-  if (typeof frame.approval === "boolean") req.approval = frame.approval;
-  if (typeof frame.toolCallId === "string") req.toolCallId = frame.toolCallId;
-  if (typeof frame.placeholder === "string") req.placeholder = frame.placeholder;
-  if (typeof frame.secret === "boolean") req.secret = frame.secret;
-  if (typeof frame.prefill === "string") req.prefill = frame.prefill;
-  if (typeof frame.notifyType === "string") req.notifyType = frame.notifyType;
-  if (Array.isArray(frame.optionDetails)) {
-    req.optionDetails = frame.optionDetails.map((d) => {
-      if (!isRecord(d)) return {};
-      return {
-        description: typeof d.description === "string" ? d.description : undefined,
-        label: typeof d.label === "string" ? d.label : undefined,
-      };
-    });
-  }
-  return req;
-}
-
 interface CurrentSession {
   workspace: string;
   groupWorkspace: string;
@@ -312,6 +286,10 @@ export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
+  const [automationSnapshot, setAutomationSnapshot] = useState<AutomationSnapshot | null>(null);
+  const [automationsLoading, setAutomationsLoading] = useState(false);
+  const automationRefreshTimerRef = useRef<number | null>(null);
+  const notifiedAutomationPendingRef = useRef<Set<string>>(new Set());
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState("");
   const [view, setView] = useState<ViewMode>("chat");
@@ -360,7 +338,8 @@ export default function App() {
     nonce: number;
   } | null>(null);
   const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
-  const [showInspector, setShowInspector] = useState(false);
+  const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
+  const [sessionInfoOpen, setSessionInfoOpen] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(() => window.localStorage.getItem("pibuddy:rightPanelOpen") === "1");
   const [rightPanelWidth, setRightPanelWidth] = useState(() => {
     const raw = window.localStorage.getItem("pibuddy:rightPanelWidth");
@@ -530,6 +509,51 @@ export default function App() {
       void refreshSessions();
     }, 350);
   }, [refreshSessions]);
+
+  const viewRef = useRef<ViewMode>(view);
+  useEffect(() => {
+    viewRef.current = view;
+  }, [view]);
+
+  const refreshAutomations = useCallback(async (): Promise<AutomationSnapshot | null> => {
+    setAutomationsLoading(true);
+    try {
+      const snapshot = await unwrap(api.listAutomations());
+      setAutomationSnapshot(snapshot);
+      scheduleSessionsRefresh();
+      const seen = notifiedAutomationPendingRef.current;
+      const currentIds = new Set(snapshot.pendingUi.map((item) => item.runId));
+      for (const id of [...seen]) if (!currentIds.has(id)) seen.delete(id);
+      for (const item of snapshot.pendingUi) {
+        if (seen.has(item.runId)) continue;
+        seen.add(item.runId);
+        if (viewRef.current !== "automations") {
+          pushToast("info", "有自动化任务等待确认", "自动化");
+        }
+      }
+      return snapshot;
+    } catch (err) {
+      pushToast("error", err instanceof Error ? err.message : String(err), "自动化");
+      return null;
+    } finally {
+      setAutomationsLoading(false);
+    }
+  }, [pushToast, scheduleSessionsRefresh]);
+
+  useEffect(() => {
+    void refreshAutomations();
+    const unsubscribe = api.onAutomationsChanged(() => {
+      if (automationRefreshTimerRef.current) window.clearTimeout(automationRefreshTimerRef.current);
+      automationRefreshTimerRef.current = window.setTimeout(() => {
+        automationRefreshTimerRef.current = null;
+        void refreshAutomations();
+      }, 200);
+    });
+    return () => {
+      unsubscribe();
+      if (automationRefreshTimerRef.current) window.clearTimeout(automationRefreshTimerRef.current);
+    };
+  }, [refreshAutomations]);
 
   const persistSessionStatus = useCallback(
     (sessionId: string | undefined, status: SessionStatus, reason?: string): Promise<void> => {
@@ -790,7 +814,8 @@ export default function App() {
     (id: string) => {
       if (!subagentsRef.current[id]) return;
       setSelectedSubagentId(id);
-      setShowInspector(false);
+      setSessionMenuOpen(false);
+      setSessionInfoOpen(false);
       void refreshSubagentTranscript(id);
     },
     [refreshSubagentTranscript],
@@ -1152,7 +1177,8 @@ export default function App() {
     setKernelError("");
     setKernelStatus("idle");
     kernelStatusRef.current = "idle";
-    setShowInspector(false);
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(false);
   }, [cancelPendingUi, resetSubagents]);
 
   const stopCli = useCallback(async () => {
@@ -1572,7 +1598,8 @@ export default function App() {
       if (targetMode === "cli") {
         setKernelStatus("idle");
         kernelStatusRef.current = "idle";
-        setShowInspector(false);
+        setSessionMenuOpen(false);
+        setSessionInfoOpen(false);
         const pendingTurn = activeTurnsRef.current.get(targetKey);
         if (pendingTurn) {
           void persistSessionStatus(pendingTurn.sessionId, "failed", "aborted");
@@ -3575,6 +3602,23 @@ export default function App() {
     await reopenCurrent(ws);
   }, [applyThinkingDefault, ensureKernel, reopenCurrent, restartCliSession]);
 
+  const openAutomationSession = useCallback(
+    async (sessionId?: string, sessionFile?: string) => {
+      const list = (await refreshSessions()) ?? [];
+      const found = list.find(
+        (session) =>
+          (sessionId && session.id === sessionId) || (sessionFile && session.file === sessionFile),
+      );
+      if (!found) {
+        pushToast("warning", "会话不存在或已被删除", "自动化");
+        return;
+      }
+      await openSession(found);
+      setView("chat");
+    },
+    [openSession, pushToast, refreshSessions],
+  );
+
   const openSettings = useCallback((section = "general") => {
     setSettingsSection(isSettingsSection(section) ? section : "general");
     setSettingsOpen(true);
@@ -3724,8 +3768,18 @@ export default function App() {
     });
   }, []);
 
-  const toggleInspector = useCallback(() => {
-    setShowInspector((value) => !value);
+  const toggleSessionMenu = useCallback(() => {
+    setSessionMenuOpen((value) => !value);
+    setSessionInfoOpen(false);
+  }, []);
+
+  const openSessionInfo = useCallback(() => {
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(true);
+  }, []);
+
+  const closeSessionInfo = useCallback(() => {
+    setSessionInfoOpen(false);
   }, []);
 
   const updateRightPanelWidth = useCallback((width: number) => {
@@ -3743,7 +3797,8 @@ export default function App() {
     const workspace = currentRef.current.workspace || activeWorkspaceRef.current || "";
     if (!workspace) return;
     panelImageSeqRef.current += 1;
-    setShowInspector(false);
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(false);
     setPanelImageRequest({ id: panelImageSeqRef.current, workspace, image });
     setRightPanelOpen(true);
     window.localStorage.setItem("pibuddy:rightPanelOpen", "1");
@@ -3895,6 +3950,7 @@ export default function App() {
             currentFile={current.file}
             activeWorkspace={activeWorkspace}
             view={view}
+            automationWaitingCount={automationSnapshot?.pendingUi.length ?? 0}
             isNewTask={isNewTaskView}
             running={running || (sessionMode === "cli" && !!cliRuntime && !cliRuntime.exited)}
             filter={sessionFilter}
@@ -3912,8 +3968,6 @@ export default function App() {
             onSelectWorkspace={handleSelectWorkspace}
             onToast={pushToast}
             onSetView={setView}
-            onOpenSettings={openSettings}
-            onOpenAbout={() => openSettings("about")}
           />
         )}
         {sidebarVisible && (
@@ -3949,7 +4003,8 @@ export default function App() {
                 askMode={newTaskAsk}
                 mode={newTaskMode}
                 onModeChange={changeNewTaskMode}
-                showInspector={showInspector}
+                sessionMenuOpen={sessionMenuOpen}
+                sessionInfoOpen={sessionInfoOpen}
                 rightPanelOpen={rightPanelOpen}
                 onToggleRightPanel={toggleRightPanel}
                 capabilities={capabilities}
@@ -3971,7 +4026,9 @@ export default function App() {
                   setView("skills");
                   void refreshCapabilities();
                 }}
-                onToggleInspector={toggleInspector}
+                onToggleSessionMenu={toggleSessionMenu}
+                onOpenSessionInfo={openSessionInfo}
+                onCloseSessionInfo={closeSessionInfo}
                 onToast={pushToast}
                 onRefreshSessions={async () => {
                   await refreshSessions();
@@ -4026,7 +4083,8 @@ export default function App() {
                 kernelStatus={kernelStatus}
                 kernelError={kernelError}
                 modelConfigured={modelConfigured}
-                showInspector={showInspector}
+                sessionMenuOpen={sessionMenuOpen}
+                sessionInfoOpen={sessionInfoOpen}
                 rightPanelOpen={rightPanelOpen}
                 onToggleRightPanel={toggleRightPanel}
                 backgroundJobs={backgroundJobs}
@@ -4041,7 +4099,9 @@ export default function App() {
                 }}
                 onOpenImage={openImageInPanel}
                 onOpenImagePath={openImagePathInPanel}
-                onToggleInspector={toggleInspector}
+                onToggleSessionMenu={toggleSessionMenu}
+                onOpenSessionInfo={openSessionInfo}
+                onCloseSessionInfo={closeSessionInfo}
                 onToggleMode={requestModeChange}
                 modeBusy={modeSwitching || cliStarting || loadingSession}
                 onToast={pushToast}
@@ -4127,7 +4187,7 @@ export default function App() {
                 />
               </ChatView>
             )
-          ) : (
+          ) : view === "skills" ? (
             <CapabilitiesView
               workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
               snapshot={capabilities}
@@ -4144,6 +4204,44 @@ export default function App() {
                   "restart",
                 )
               }
+              onToast={pushToast}
+            />
+          ) : (
+            <AutomationsView
+              snapshot={automationSnapshot}
+              loading={automationsLoading}
+              settings={settings}
+              defaultModel={defaultModel}
+              systemTz={Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}
+              onRefresh={refreshAutomations}
+              onSave={async (draft: AutomationDraft) => {
+                await unwrap(api.saveAutomation(draft));
+                pushToast("success", "自动化已保存", "自动化");
+                await refreshAutomations();
+              }}
+              onDelete={async (id: string) => {
+                await unwrap(api.deleteAutomation(id));
+                pushToast("success", "自动化已删除", "自动化");
+                await refreshAutomations();
+              }}
+              onSetStatus={async (id: string, status: "active" | "paused") => {
+                await unwrap(api.setAutomationStatus(id, status));
+                await refreshAutomations();
+              }}
+              onRunNow={async (id: string) => {
+                await unwrap(api.runAutomationNow(id));
+                await refreshAutomations();
+              }}
+              onCancelRun={async (runId: string) => {
+                await unwrap(api.cancelAutomationRun(runId));
+                await refreshAutomations();
+              }}
+              onUiResponse={async (runId: string, response: Record<string, unknown>) => {
+                await unwrap(api.automationUiResponse(runId, response));
+                await refreshAutomations();
+              }}
+              onOpenSession={openAutomationSession}
+              onOpenSettings={openSettings}
               onToast={pushToast}
             />
           )}

@@ -27,6 +27,7 @@
 | `<profile>/settings.json.corrupt-*` | PiBuddy | 无法解析时保留的损坏主文件，避免被默认配置覆盖 |
 | `<profile>/session-status.json` | PiBuddy | 会话运行状态，见第 5.4 节 |
 | `<profile>/sessions-meta.json` | PiBuddy | 会话分组与 Worktree 元数据，见第 5.5 节 |
+| `<profile>/automations.json` | PiBuddy | 自动化配置与运行记录（`{version:1, automations, runs}`；每自动化保留 100 条 run，输出截断 4000 字符）；损坏时重命名 `.corrupt-<ts>` 并从空配置启动 |
 | `<profile>/logs/kernel.log` | PiBuddy | 内核 stderr 追加日志 |
 | `<profile>/omp/` | omp | `PI_CONFIG_ROOT` |
 | `<profile>/omp/agent/` | omp | `PI_CODING_AGENT_DIR` |

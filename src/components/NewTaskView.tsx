@@ -20,8 +20,10 @@ import {
   FolderPlus,
   GitBranch,
   GitFork,
+  House,
   Info,
   Loader2,
+  Menu,
   MoreHorizontal,
   PanelRightOpen,
   RefreshCw,
@@ -54,7 +56,7 @@ import { api, unwrap } from "../bridge";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { isRecord } from "../lib/messages";
-import { baseName, groupLabel, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
+import { groupLabel, groupWorkspaces, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
@@ -62,6 +64,7 @@ import { ModelVendorIcon } from "./ModelVendorIcon";
 import { PermissionControl } from "./PermissionControl";
 import { PlusMenu } from "./PlusMenu";
 import { SessionInfoPopover } from "./SessionInfoPopover";
+import { SessionMenu } from "./SessionMenu";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 
 interface NewTaskViewProps {
@@ -79,7 +82,8 @@ interface NewTaskViewProps {
   mode: SessionMode;
   onModeChange: (mode: SessionMode) => void;
   modeBusy?: boolean;
-  showInspector: boolean;
+  sessionMenuOpen: boolean;
+  sessionInfoOpen: boolean;
   rightPanelOpen: boolean;
   onToggleRightPanel: () => void;
   capabilities: CapabilitySnapshot | null;
@@ -102,7 +106,9 @@ interface NewTaskViewProps {
   queryModels: () => Promise<ModelPickerResult>;
   onOpenSettings: (section?: string) => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
-  onToggleInspector: () => void;
+  onToggleSessionMenu: () => void;
+  onOpenSessionInfo: () => void;
+  onCloseSessionInfo: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRefreshSessions: () => void | Promise<void>;
 }
@@ -143,7 +149,8 @@ export function NewTaskView({
   mode,
   onModeChange,
   modeBusy,
-  showInspector,
+  sessionMenuOpen,
+  sessionInfoOpen,
   rightPanelOpen,
   onToggleRightPanel,
   capabilities,
@@ -161,7 +168,9 @@ export function NewTaskView({
   queryModels,
   onOpenSettings,
   onOpenCapabilities,
-  onToggleInspector,
+  onToggleSessionMenu,
+  onOpenSessionInfo,
+  onCloseSessionInfo,
   onToast,
   onRefreshSessions,
 }: NewTaskViewProps) {
@@ -202,14 +211,14 @@ export function NewTaskView({
 
   const suggestions = useMemo(() => getSuggestions(selectedCategory, categoryPage), [selectedCategory, categoryPage]);
   const hideSuggestions = focused && input.trim().length > 0;
-  const workspaces = settings?.workspaces ?? [];
   const filteredWorkspaces = useMemo(() => {
     const q = groupQuery.trim().toLowerCase();
-    if (!q) return workspaces;
-    return workspaces.filter(
+    const groups = groupWorkspaces(settings);
+    if (!q) return groups;
+    return groups.filter(
       (w) => groupLabel(settings, w).toLowerCase().includes(q) || w.toLowerCase().includes(q),
     );
-  }, [settings, workspaces, groupQuery]);
+  }, [settings, groupQuery]);
 
   const branchRows = useMemo(() => {
     const available = (gitInfo?.branches ?? []).filter((branch) => {
@@ -515,6 +524,7 @@ export function NewTaskView({
   };
 
   const workspaceIsDefault = isDefaultWorkspace(settings, workspace);
+  const defaultSelected = !workspace || workspaceIsDefault;
   const activeWorkspaceLabel = !workspace
     ? "选择分组"
     : workspaceIsDefault
@@ -530,14 +540,14 @@ export function NewTaskView({
         <ModeToggle mode={mode} disabled={modeBusy || sending} onChange={onModeChange} />
         <button
           type="button"
-          className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
-          title="会话信息"
-          aria-haspopup="dialog"
-          aria-expanded={showInspector}
+          className={`header-icon-btn ${sessionMenuOpen ? "is-active" : ""}`}
+          title="会话菜单"
+          aria-haspopup="menu"
+          aria-expanded={sessionMenuOpen}
           data-session-info-trigger
-          onClick={onToggleInspector}
+          onClick={onToggleSessionMenu}
         >
-          <Info size={17} />
+          <Menu size={17} />
         </button>
         <button
           type="button"
@@ -547,7 +557,20 @@ export function NewTaskView({
         >
           <PanelRightOpen size={17} />
         </button>
-        <SessionInfoPopover open={showInspector} onClose={onToggleInspector}>
+        <SessionMenu open={sessionMenuOpen} onClose={onToggleSessionMenu}>
+          <div className="session-actions">
+            <button
+              type="button"
+              className="session-action-btn"
+              title="查看会话信息"
+              onClick={onOpenSessionInfo}
+            >
+              <Info size={13} />
+              <span>会话信息</span>
+            </button>
+          </div>
+        </SessionMenu>
+        <SessionInfoPopover open={sessionInfoOpen} onClose={onCloseSessionInfo}>
           <div className="inspector-field">
             <div className="inspector-label">工作区</div>
             <div className="inspector-value" title={workspace ?? settings?.defaultWorkspace ?? ""}>
@@ -730,6 +753,16 @@ export function NewTaskView({
                               />
                             </div>
                             <div className="nt-group-list">
+                              <button
+                                type="button"
+                                className={`nt-group-item ${defaultSelected ? "is-selected" : ""}`}
+                                title={settings?.defaultWorkspace ?? ""}
+                                onClick={() => selectGroup(settings?.defaultWorkspace ?? null)}
+                              >
+                                <House size={15} />
+                                <span className="nt-group-name">默认工作区</span>
+                                {defaultSelected && <Check size={14} />}
+                              </button>
                               {filteredWorkspaces.map((ws) => {
                                 const selected =
                                   !!workspace && !workspaceIsDefault && normalizePath(workspace) === normalizePath(ws);
@@ -747,7 +780,9 @@ export function NewTaskView({
                                   </button>
                                 );
                               })}
-                              {filteredWorkspaces.length === 0 && <div className="nt-sub-empty">未找到分组</div>}
+                              {filteredWorkspaces.length === 0 && (
+                                <div className="nt-sub-empty">{groupQuery.trim() ? "未找到分组" : "暂无分组"}</div>
+                              )}
                             </div>
                             <div className="nt-menu-divider" />
                             <button

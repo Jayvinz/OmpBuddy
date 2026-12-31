@@ -8,6 +8,7 @@ import {
   GitFork,
   Info,
   Loader2,
+  Menu,
   PanelRightOpen,
   Share2,
 } from "lucide-react";
@@ -57,6 +58,7 @@ import { Markdown } from "./Markdown";
 import { InternalUrlText } from "./InternalUrl";
 import { ModeToggle } from "./ModeToggle";
 import { SessionInfoPopover } from "./SessionInfoPopover";
+import { SessionMenu } from "./SessionMenu";
 import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 import { TtsrEventCard } from "./TtsrEventCard";
@@ -85,7 +87,8 @@ interface ChatViewProps {
   kernelStatus: "idle" | "starting" | "ready" | "error";
   kernelError: string;
   modelConfigured: boolean;
-  showInspector: boolean;
+  sessionMenuOpen: boolean;
+  sessionInfoOpen: boolean;
   rightPanelOpen: boolean;
   onToggleRightPanel: () => void;
   backgroundJobs: BackgroundJob[];
@@ -94,7 +97,9 @@ interface ChatViewProps {
   onOpenImage?: (image: ImagePreviewInput) => void;
   onOpenImagePath?: (path: string) => void;
   onOpenInternalUrl?: (url: string) => boolean;
-  onToggleInspector: () => void;
+  onToggleSessionMenu: () => void;
+  onOpenSessionInfo: () => void;
+  onCloseSessionInfo: () => void;
   onToggleMode: (mode: SessionMode) => void;
   modeBusy?: boolean;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -666,7 +671,8 @@ export function ChatView({
   kernelStatus,
   kernelError,
   modelConfigured,
-  showInspector,
+  sessionMenuOpen,
+  sessionInfoOpen,
   rightPanelOpen,
   onToggleRightPanel,
   backgroundJobs,
@@ -675,7 +681,9 @@ export function ChatView({
   onOpenImage,
   onOpenImagePath,
   onOpenInternalUrl,
-  onToggleInspector,
+  onToggleSessionMenu,
+  onOpenSessionInfo,
+  onCloseSessionInfo,
   onToggleMode,
   modeBusy,
   onToast,
@@ -842,14 +850,14 @@ export function ChatView({
           />
           <button
             type="button"
-            className={`header-icon-btn ${showInspector ? "is-active" : ""}`}
-            title="会话信息"
-            aria-haspopup="dialog"
-            aria-expanded={showInspector}
+            className={`header-icon-btn ${sessionMenuOpen ? "is-active" : ""}`}
+            title="会话菜单"
+            aria-haspopup="menu"
+            aria-expanded={sessionMenuOpen}
             data-session-info-trigger
-            onClick={onToggleInspector}
+            onClick={onToggleSessionMenu}
           >
-            <Info size={17} />
+            <Menu size={17} />
           </button>
           <button
             type="button"
@@ -859,59 +867,7 @@ export function ChatView({
           >
             <PanelRightOpen size={17} />
           </button>
-          <SessionInfoPopover open={showInspector} onClose={onToggleInspector}>
-            {(sessionMeta.worktree || showGroupField) && (
-              <>
-                <div className="inspector-field">
-                  <div className="inspector-label">分组</div>
-                  <div className="inspector-value" title={sessionMeta.groupWorkspace}>
-                    {sessionMeta.groupWorkspace || "—"}
-                  </div>
-                </div>
-                {sessionMeta.worktree && (
-                  <div className="inspector-field">
-                    <div className="inspector-label">Worktree 分支</div>
-                    <div className="inspector-value mono">{sessionMeta.worktree.branch}</div>
-                  </div>
-                )}
-              </>
-            )}
-            <div className="inspector-field">
-              <div className="inspector-label">
-                {sessionMeta.worktree ? "Worktree 路径" : showGroupField ? "任务文件夹" : "工作区"}
-              </div>
-              <div className="inspector-value" title={sessionMeta.workspace}>
-                {sessionMeta.workspace || "—"}
-              </div>
-            </div>
-            <div className="inspector-field">
-              <div className="inspector-label">模型</div>
-              <div className="inspector-value">
-                {state?.model ? `${state.model.provider}/${state.model.id}` : "未选择"}
-              </div>
-            </div>
-            <div className="inspector-field">
-              <div className="inspector-label">思考强度</div>
-              <div className="inspector-value">{state?.thinkingLevel ?? state?.configuredThinkingLevel ?? "—"}</div>
-            </div>
-            {usage && (
-              <div className="inspector-field">
-                <div className="inspector-label">上下文用量</div>
-                <div className="inspector-value">
-                  {typeof usage.tokens === "number"
-                    ? `${usage.tokens.toLocaleString()} tokens${typeof usage.percent === "number" ? ` · ${Math.round(usage.percent)}%` : ""}`
-                    : JSON.stringify(usage)}
-                </div>
-              </div>
-            )}
-            <div className="inspector-field">
-              <div className="inspector-label">会话 ID</div>
-              <div className="inspector-value mono">{state?.sessionId ?? "—"}</div>
-            </div>
-            <div className="inspector-field">
-              <div className="inspector-label">会话文件</div>
-              <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
-            </div>
+          <SessionMenu open={sessionMenuOpen} onClose={onToggleSessionMenu}>
             <div className="session-actions">
               <button
                 type="button"
@@ -952,6 +908,15 @@ export function ChatView({
               >
                 <Copy size={13} />
                 <span>复制摘要</span>
+              </button>
+              <button
+                type="button"
+                className="session-action-btn"
+                title="查看会话信息"
+                onClick={onOpenSessionInfo}
+              >
+                <Info size={13} />
+                <span>会话信息</span>
               </button>
             </div>
             {sessionExport && (
@@ -1020,6 +985,60 @@ export function ChatView({
                 </div>
               </div>
             )}
+          </SessionMenu>
+          <SessionInfoPopover open={sessionInfoOpen} onClose={onCloseSessionInfo}>
+            {(sessionMeta.worktree || showGroupField) && (
+              <>
+                <div className="inspector-field">
+                  <div className="inspector-label">分组</div>
+                  <div className="inspector-value" title={sessionMeta.groupWorkspace}>
+                    {sessionMeta.groupWorkspace || "—"}
+                  </div>
+                </div>
+                {sessionMeta.worktree && (
+                  <div className="inspector-field">
+                    <div className="inspector-label">Worktree 分支</div>
+                    <div className="inspector-value mono">{sessionMeta.worktree.branch}</div>
+                  </div>
+                )}
+              </>
+            )}
+            <div className="inspector-field">
+              <div className="inspector-label">
+                {sessionMeta.worktree ? "Worktree 路径" : showGroupField ? "任务文件夹" : "工作区"}
+              </div>
+              <div className="inspector-value" title={sessionMeta.workspace}>
+                {sessionMeta.workspace || "—"}
+              </div>
+            </div>
+            <div className="inspector-field">
+              <div className="inspector-label">模型</div>
+              <div className="inspector-value">
+                {state?.model ? `${state.model.provider}/${state.model.id}` : "未选择"}
+              </div>
+            </div>
+            <div className="inspector-field">
+              <div className="inspector-label">思考强度</div>
+              <div className="inspector-value">{state?.thinkingLevel ?? state?.configuredThinkingLevel ?? "—"}</div>
+            </div>
+            {usage && (
+              <div className="inspector-field">
+                <div className="inspector-label">上下文用量</div>
+                <div className="inspector-value">
+                  {typeof usage.tokens === "number"
+                    ? `${usage.tokens.toLocaleString()} tokens${typeof usage.percent === "number" ? ` · ${Math.round(usage.percent)}%` : ""}`
+                    : JSON.stringify(usage)}
+                </div>
+              </div>
+            )}
+            <div className="inspector-field">
+              <div className="inspector-label">会话 ID</div>
+              <div className="inspector-value mono">{state?.sessionId ?? "—"}</div>
+            </div>
+            <div className="inspector-field">
+              <div className="inspector-label">会话文件</div>
+              <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
+            </div>
           </SessionInfoPopover>
         </div>
       </header>

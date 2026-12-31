@@ -16,12 +16,19 @@ export function baseName(p: string): string {
   return p.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || p;
 }
 
-/** The default workspace is implicit: it is never shown as a group or as a selected option. */
+/** The default workspace is implicit: never listed as a group; the new-task picker shows it as a separate 默认工作区 option. */
 export function isDefaultWorkspace(
   settings: Pick<Settings, "defaultWorkspace"> | null | undefined,
   workspace: string | null | undefined,
 ): boolean {
   return samePath(workspace ?? undefined, settings?.defaultWorkspace);
+}
+
+/** Groups shown in the sidebar and pickers: every workspace except the implicit default. */
+export function groupWorkspaces(
+  settings: Pick<Settings, "workspaces" | "defaultWorkspace"> | null | undefined,
+): string[] {
+  return (settings?.workspaces ?? []).filter((ws) => !isDefaultWorkspace(settings, ws));
 }
 
 /** Per-task folders apply only to the implicit default workspace and never when a worktree is requested. */

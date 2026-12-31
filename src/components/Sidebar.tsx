@@ -10,9 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import {
-  ArrowUp,
   Check,
   ChevronDown,
+  Clock,
   ChevronRight,
   Folder,
   FolderInput,
@@ -33,10 +33,10 @@ import {
 import { api } from "../bridge";
 import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
 import { formatRelative } from "../lib/messages";
-import { baseName, groupLabel, isDefaultWorkspace, normalizePath, samePath } from "../lib/workspaces";
+import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
 import { placeMenu, placeSubmenu } from "../lib/menu";
 
-export type ViewMode = "chat" | "skills";
+export type ViewMode = "chat" | "skills" | "automations";
 
 const GROUP_PREVIEW_COUNT = 5;
 const SUBMENU_CLOSE_DELAY = 160;
@@ -48,6 +48,7 @@ interface SidebarProps {
   currentFile?: string;
   activeWorkspace: string;
   view: ViewMode;
+  automationWaitingCount: number;
   isNewTask: boolean;
   running: boolean;
   filter: SessionFilterState;
@@ -64,8 +65,6 @@ interface SidebarProps {
   onSavePreferences: (patch: Partial<Settings>) => Promise<void> | void;
   onSelectWorkspace: (workspace: string) => void;
   onSetView: (view: ViewMode) => void;
-  onOpenSettings: (section?: string) => void;
-  onOpenAbout: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
@@ -89,6 +88,7 @@ export function Sidebar({
   currentFile,
   activeWorkspace,
   view,
+  automationWaitingCount,
   isNewTask,
   running,
   filter,
@@ -105,8 +105,6 @@ export function Sidebar({
   onSavePreferences,
   onSelectWorkspace,
   onSetView,
-  onOpenSettings,
-  onOpenAbout,
   onToast,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -118,7 +116,6 @@ export function Sidebar({
     setExpandedGroups((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   }, [expandWorkspaceToken]);
   const [pinnedCollapsed, setPinnedCollapsed] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [menuPane, setMenuPane] = useState<"main" | "move">("main");
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
@@ -135,7 +132,6 @@ export function Sidebar({
   const [sessionDropTarget, setSessionDropTarget] = useState<string | null>(null);
   const cancelRenameRef = useRef(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
-  const userMenuRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const submenuRef = useRef<HTMLDivElement>(null);
   const moveItemRef = useRef<HTMLButtonElement>(null);
@@ -153,15 +149,6 @@ export function Sidebar({
       setMenuPane("main");
     }, SUBMENU_CLOSE_DELAY);
   };
-
-  useEffect(() => {
-    if (!userMenuOpen) return;
-    const onDown = (event: MouseEvent) => {
-      if (!userMenuRef.current?.contains(event.target as Node)) setUserMenuOpen(false);
-    };
-    window.addEventListener("mousedown", onDown);
-    return () => window.removeEventListener("mousedown", onDown);
-  }, [userMenuOpen]);
 
   useEffect(() => {
     if (!activeWorkspace) return;
@@ -259,10 +246,7 @@ export function Sidebar({
   );
   const workspaces = settings?.workspaces ?? [];
   // The default workspace is implicit: its tasks render as flat (first-level) rows, never as a group.
-  const groupWorkspaces = useMemo(
-    () => workspaces.filter((ws) => !isDefaultWorkspace(settings, ws)),
-    [workspaces, settings],
-  );
+  const groupWorkspaces = useMemo(() => listGroupWorkspaces(settings), [settings]);
   const workspaceKeys = useMemo(() => new Set(groupWorkspaces.map((ws) => normalizePath(ws))), [groupWorkspaces]);
   const ungroupedSessions = useMemo(
     () => titledSessions.filter((s) => !s.groupCwd || !workspaceKeys.has(normalizePath(s.groupCwd))),
@@ -368,10 +352,14 @@ export function Sidebar({
   const navItems: Array<{ id: ViewMode | "new"; label: string; icon: ReactNode; badge?: string; action: () => void }> = [
     { id: "new", label: "新建任务", icon: <SquarePen size={16} />, action: () => onNewTask(activeWorkspace) },
     { id: "skills", label: "能力中心", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
+    {
+      id: "automations",
+      label: "自动化",
+      icon: <Clock size={16} />,
+      badge: automationWaitingCount > 0 ? String(automationWaitingCount) : undefined,
+      action: () => onSetView("automations"),
+    },
   ];
-
-  const username = appInfo?.username || "本地用户";
-  const initial = username.slice(0, 1).toUpperCase();
 
   const clearDragState = () => {
     setDraggedSession(null);
@@ -1090,55 +1078,6 @@ export function Sidebar({
           </div>
         </div>
       )}
-
-      <div className="sidebar-foot">
-        <div className="user-wrap" ref={userMenuRef}>
-          <button type="button" className="user-block" onClick={() => setUserMenuOpen((v) => !v)}>
-            <div className="user-avatar">{initial}</div>
-            <div className="user-name">{username}</div>
-          </button>
-          {userMenuOpen && (
-            <div className="user-menu">
-              <button
-                type="button"
-                className="user-menu-item"
-                onClick={() => {
-                  setUserMenuOpen(false);
-                  onOpenSettings();
-                }}
-              >
-                设置
-              </button>
-              <button
-                type="button"
-                className="user-menu-item"
-                onClick={() => {
-                  setUserMenuOpen(false);
-                  onOpenAbout();
-                }}
-              >
-                关于 PiBuddy
-              </button>
-              <div className="user-menu-divider" />
-              <button
-                type="button"
-                className="user-menu-item"
-                onClick={() => {
-                  setUserMenuOpen(false);
-                  if (appInfo?.userDataDir) void api.openPath(appInfo.userDataDir);
-                }}
-              >
-                打开数据目录
-              </button>
-            </div>
-          )}
-        </div>
-        <div className="foot-actions">
-          <button type="button" className="new-task-fab" title="新建任务" onClick={() => onNewTask(activeWorkspace)}>
-            <ArrowUp size={16} />
-          </button>
-        </div>
-      </div>
 
       {menu && (
         <>

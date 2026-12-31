@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -40,6 +40,7 @@ import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
+import { AutomationService } from "./automations";
 import { OmpCli } from "./omp/cli";
 import {
   applyOmpSettings,
@@ -149,6 +150,7 @@ let stopCapabilitiesWatcher: (() => void) | undefined;
 let ptyManager: PtyManager | null = null;
 let activeCli: OmpCli | null = null;
 let screenshotService: ScreenshotService | null = null;
+let automationService: AutomationService | null = null;
 
 function terminalManager(): PtyManager {
   if (!ptyManager) {
@@ -685,6 +687,22 @@ function ompVersion(): string {
   }
 }
 
+function buildKernel(workspace: string): OmpKernel {
+  const resolved = path.resolve(workspace);
+  store.ensureDirs();
+  store.writeOmpConfig();
+  const settings = store.get();
+  return new OmpKernel({
+    workspace: resolved,
+    ompRoot: store.ompRoot,
+    agentDir: store.agentDir,
+    approvalMode: settings.approvalMode,
+    env: settings.env,
+    paths: kernelPaths(),
+    logDir: APP_PATHS.logsDir,
+  });
+}
+
 async function ensureKernel(workspace: string): Promise<OmpKernel> {
   const resolved = path.resolve(workspace);
   const key = kernelKey(resolved);
@@ -700,18 +718,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
     if (ready?.isAlive) return ready;
   }
 
-  store.ensureDirs();
-  store.writeOmpConfig();
-  const settings = store.get();
-  const kernel = new OmpKernel({
-    workspace: resolved,
-    ompRoot: store.ompRoot,
-    agentDir: store.agentDir,
-    approvalMode: settings.approvalMode,
-    env: settings.env,
-    paths: kernelPaths(),
-    logDir: APP_PATHS.logsDir,
-  });
+  const kernel = buildKernel(resolved);
   kernel.on("frame", (frame: unknown) => {
     if (kernels.get(key) !== kernel) return;
     if (isRecordValue(frame)) {
@@ -2016,6 +2023,64 @@ function registerIpc(): void {
   });
 }
 
+function registerAutomationIpc(): void {
+  const service = (): AutomationService => {
+    if (!automationService) throw new Error("自动化服务尚未就绪");
+    return automationService;
+  };
+  ipcMain.handle("pibuddy:automations:list", () => {
+    try {
+      return ok(service().snapshot());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:automations:save", (_event, draft: unknown) => {
+    try {
+      return ok({ automation: service().save(draft) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:automations:delete", async (_event, id: string) => {
+    try {
+      await service().delete(String(id ?? ""));
+      return ok({ ok: true });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:automations:set-status", (_event, id: string, status: unknown) => {
+    try {
+      return ok({ automation: service().setStatus(String(id ?? ""), status) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:automations:run-now", (_event, id: string) => {
+    try {
+      return ok({ run: service().runNow(String(id ?? "")) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:automations:cancel-run", async (_event, runId: string) => {
+    try {
+      return ok({ run: await service().cancelRun(String(runId ?? "")) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:automations:ui-response", (_event, runId: string, response: unknown) => {
+    try {
+      service().uiResponse(String(runId ?? ""), response);
+      return ok({ ok: true });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1445,
@@ -2112,6 +2177,26 @@ if (!gotLock) {
       fs.mkdirSync(APP_PATHS.defaultWorkspace, { recursive: true });
     }
     statusStore = new SessionStatusStore(store.userDataDir);
+    automationService = new AutomationService({
+      userDataDir: store.userDataDir,
+      kernelFactory: (workspace) => buildKernel(workspace),
+      getDefaultModel: (workspace) => getNativeDefaultModel(workspace),
+      statusStore: { set: (sessionId, status, reason) => statusStore.set(sessionId, status, reason) },
+      onChange: () => mainWindow?.webContents.send("pibuddy:automations:changed"),
+      notify: (notification) => {
+        if (!Notification.isSupported()) return;
+        if (mainWindow && mainWindow.isFocused()) return;
+        const popup = new Notification({ title: notification.title, body: notification.body });
+        popup.on("click", () => {
+          if (!mainWindow) return;
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.focus();
+        });
+        popup.show();
+      },
+    });
+    registerAutomationIpc();
     await recoverCapabilityTransactions(capabilityDeps());
     setupBrowserSession((notice: BrowserNotice) => {
       mainWindow?.webContents.send("pibuddy:browser:notice", notice);
@@ -2124,6 +2209,7 @@ if (!gotLock) {
     });
     registerIpc();
     createWindow();
+    automationService?.start();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
       invalidateCapabilitiesCache();
       mainWindow?.webContents.send("pibuddy:capabilities:changed");
@@ -2137,6 +2223,7 @@ if (!gotLock) {
   app.on("window-all-closed", () => {
     stopCapabilitiesWatcher?.();
     stopCapabilitiesWatcher = undefined;
+    automationService?.stop();
     activeCli?.kill();
     activeCli = null;
     ptyManager?.disposeAll();
@@ -2149,6 +2236,7 @@ if (!gotLock) {
     screenshotService?.dispose();
     screenshotService = null;
     stopCapabilitiesWatcher?.();
+    automationService?.stop();
     activeCli?.kill();
     activeCli = null;
     ptyManager?.disposeAll();
