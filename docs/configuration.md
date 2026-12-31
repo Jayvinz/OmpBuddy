@@ -49,7 +49,7 @@
 
 `<profile>` 名称：prod 为 `OmpBuddy`，debug 为 `OmpBuddy-debug`。
 
-首次启动迁移：若新 profile 目录不存在且旧 `%APPDATA%\PiBuddy`（debug 为 `PiBuddy-debug`）存在，`migrateLegacyUserDataDir` 会把旧 profile 一次性重命名为新目录，保留 `settings.json`、`omp/` 与历史会话；已存在新目录时不覆盖。旧工作区与 Worktree 路径不移动，原有 `defaultWorkspace` / `sessions-meta.json` 中的绝对路径继续有效；若旧 `<profile>/worktrees` 存在也不自动迁移，旧会话仍可通过绝对路径打开，但不会进入新 Worktree 根的批量清理列表，诊断页会给出 `warn`。
+旧位置兼容：若 `<profile>/worktrees` 存在，不自动迁移；旧会话仍可通过绝对路径打开，但不会进入新 Worktree 根的批量清理列表，诊断页会给出 `warn`。
 
 默认工作区：`<workspaceRoot>`（prod：`~/OmpBuddy/workspaces`，debug：`~/OmpBuddy-debug/workspaces`）。仅当 `settings.json` 的 `defaultWorkspace` 等于受管默认工作区时启动时自动创建该目录；用户自选工作区不会自动创建。
 

@@ -41,7 +41,6 @@ npm run package                   # 构建并打包 prod 到 release/OmpBuddy-<p
 
 - 每个 profile 内：`settings.json`、`omp/`（`PI_CONFIG_ROOT`）、`omp/agent/`（`PI_CODING_AGENT_DIR`）、`logs/`。
 - 默认工作区与新建分组根目录：`~/OmpBuddy/workspaces`（prod）/ `~/OmpBuddy-debug/workspaces`（debug）。
-- 升级兼容：首次启动若存在旧 `%APPDATA%/PiBuddy[-debug]` profile 且新目录不存在，会一次性重命名为 `%APPDATA%/OmpBuddy[-debug]`，保留设置、密钥与历史会话；旧工作区与 Worktree 路径保持原样，已有会话仍可打开。
 - 应用自身环境变量统一 `PB_*`（`PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI`、`PB_DEV_URL`），仅未打包构建生效（`PB_DEV_URL` 还需 `PB_DEV=1` 且为本机 dev server）。`PB_*` 与宿主 `PI_*`/`OMP_*` 都不会泄漏进内核进程。
 - 内核始终强制 `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent`、`PI_NO_PTY=1`；`settings.json` 的环境变量不能覆盖这些保留键。
 - `npm run start:prod` 必须先将 `PB_HOME` 设为绝对临时目录，避免未打包 prod 构建写入正式 prod profile。

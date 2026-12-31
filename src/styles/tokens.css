@@ -82,7 +82,7 @@
   --wb-text-accent: #0b7f68;
   --wb-text-danger: #9b332b;
   --wb-text-warning: #7a5200;
-  --wb-text-success: #129a62;
+  --wb-text-success: #096b58;
   --wb-text-info: #1470b4;
   --wb-text-code: #1e463a;
 
@@ -257,21 +257,21 @@
   --wb-brand-hover: #5ae89d;
   --wb-brand-pressed: #2bc87b;
   --wb-brand-strong: #0b7f68;
-  --wb-brand-strong-hover: #129a62;
+  --wb-brand-strong-hover: #096b58;
   --wb-brand-soft: #12352a;
   --wb-brand-soft-strong: #1a4a3a;
 
   --wb-primary: #0b7f68;
-  --wb-primary-hover: #129a62;
+  --wb-primary-hover: #096b58;
   --wb-selected: #2e4a3f;
-  --wb-on-primary: #f7f2e7;
+  --wb-on-primary: #fbf8f1;
 
   --wb-text-strong: #f7f2e7;
   --wb-text-primary: #e4ede7;
   --wb-text-secondary: #a9c4b6;
   --wb-text-tertiary: #7e9588;
   --wb-text-placeholder: #647a6e;
-  --wb-text-on-accent: #f7f2e7;
+  --wb-text-on-accent: #fbf8f1;
   --wb-text-muted: rgba(247, 242, 231, 0.55);
   --wb-text-emphasis: rgba(247, 242, 231, 0.92);
   --wb-text-disabled: rgba(247, 242, 231, 0.32);

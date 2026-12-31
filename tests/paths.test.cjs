@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const { migrateLegacyUserDataDir, resolveAppPaths, resolveVariant } = require("../out/debug/electron/paths.js");
+const { resolveAppPaths, resolveVariant } = require("../out/debug/electron/paths.js");
 
 const baseOptions = {
   packaged: false,
@@ -78,41 +78,8 @@ test("PB_DEFAULT_CWD overrides default workspace in unpackaged builds", () => {
   assert.equal(paths.workspaceRoot, path.join("/fake/home", "OmpBuddy-debug", "workspaces"));
 });
 
-test("legacy PiBuddy profile migrates to OmpBuddy once without overwriting a new profile", () => {
-  const appData = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-paths-"));
-  try {
-    const legacy = path.join(appData, "PiBuddy-debug");
-    fs.mkdirSync(legacy);
-    fs.writeFileSync(path.join(legacy, "settings.json"), JSON.stringify({ defaultWorkspace: "/tmp/old-ws" }));
-    const options = { ...baseOptions, variant: "debug", appData };
-    const paths = resolveAppPaths(options);
-    assert.deepEqual(migrateLegacyUserDataDir(options, paths), []);
-    assert.equal(fs.existsSync(legacy), false);
-    assert.deepEqual(
-      JSON.parse(fs.readFileSync(path.join(appData, "OmpBuddy-debug", "settings.json"), "utf8")),
-      { defaultWorkspace: "/tmp/old-ws" },
-    );
-    assert.deepEqual(migrateLegacyUserDataDir(options, paths), []);
-
-    fs.mkdirSync(legacy);
-    fs.writeFileSync(path.join(legacy, "settings.json"), JSON.stringify({ defaultWorkspace: "/tmp/legacy" }));
-    assert.deepEqual(migrateLegacyUserDataDir(options, paths), []);
-    assert.equal(fs.existsSync(legacy), true);
-    assert.deepEqual(
-      JSON.parse(fs.readFileSync(path.join(appData, "OmpBuddy-debug", "settings.json"), "utf8")),
-      { defaultWorkspace: "/tmp/old-ws" },
-    );
-
-    const override = resolveAppPaths({ ...options, env: { PB_HOME: path.join(appData, "override") } });
-    assert.deepEqual(migrateLegacyUserDataDir({ ...options, env: { PB_HOME: path.join(appData, "override") } }, override), []);
-    assert.equal(fs.existsSync(legacy), true);
-  } finally {
-    fs.rmSync(appData, { recursive: true, force: true });
-  }
-});
-
 test("resolveVariant requires valid variant.json when unpackaged and always prod when packaged", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-variant-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-variant-"));
   try {
     assert.throws(() => resolveVariant({ packaged: false, bundleDir: dir }), /variant\.json/);
     fs.writeFileSync(path.join(dir, "variant.json"), JSON.stringify({ variant: "debug" }));

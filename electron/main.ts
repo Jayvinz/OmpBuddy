@@ -73,7 +73,7 @@ import {
   updateSessionTitleSlot,
   type SessionWorktreeMeta,
 } from "./sessions";
-import { migrateLegacyUserDataDir, resolveAppPaths, resolveVariant } from "./paths";
+import { resolveAppPaths, resolveVariant } from "./paths";
 import {
   isThemeId,
   normalizeTheme,
@@ -121,17 +121,15 @@ const BUNDLE_ROOT = path.resolve(__dirname, "..");
 /** Repo root for unpackaged builds (vendor/ lives there); unused when packaged. */
 const SOURCE_ROOT = path.resolve(BUNDLE_ROOT, "..", "..");
 const VARIANT = resolveVariant({ packaged: app.isPackaged, bundleDir: BUNDLE_ROOT });
-const PATH_OPTIONS = {
+const APP_PATHS = resolveAppPaths({
   variant: VARIANT,
   packaged: app.isPackaged,
   appData: app.getPath("appData"),
   localAppData: process.platform === "win32" ? process.env.LOCALAPPDATA : undefined,
   homeDir: os.homedir(),
   env: process.env,
-};
-const APP_PATHS = resolveAppPaths(PATH_OPTIONS);
-const MIGRATION_WARNINGS = migrateLegacyUserDataDir(PATH_OPTIONS, APP_PATHS);
-for (const warning of [...APP_PATHS.warnings, ...MIGRATION_WARNINGS]) console.warn(`[ompbuddy] ${warning}`);
+});
+for (const warning of APP_PATHS.warnings) console.warn(`[ompbuddy] ${warning}`);
 app.setName(APP_NAME);
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 // Must run before requestSingleInstanceLock() and any session/window creation.
