@@ -1,6 +1,6 @@
 # PiBuddy 上下文 / 队列小控制 接入需求文档（P12）
 
-- 状态：已审核，实施中（见 `docs/feat-plan.md` P12）
+- 状态：已审核，已合并（`e1111c6`，见 `docs/feat-plan.md` P12）
 - 范围：输入区（Composer）增加队列 chip（可移除/提升，运行中可排队发送）、手动压缩按钮与压缩状态、Fast/Slow/长上下文状态提示与切换、自动压缩开关；不支持项显示禁用原因；队列/状态来自 RPC `get_state` 与 `queue_update` 事件。
 - 对齐：vendored omp 19.8.16
 - omp 依据（`vendor/oh-my-pi/docs/rpc.md`）：
