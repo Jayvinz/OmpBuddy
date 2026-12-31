@@ -21,13 +21,19 @@ export default defineConfig(() => {
       },
     ],
     server: { port: 5273, strictPort: true },
-    optimizeDeps: { entries: ["index.html"] },
+    optimizeDeps: { entries: ["index.html", "screenshot-editor.html"] },
     build: {
       outDir: `out/${variant}/renderer`,
       emptyOutDir: true,
       target: "chrome138",
       sourcemap: variant === "debug",
       minify: variant === "debug" ? false : "esbuild",
+      rollupOptions: {
+        input: {
+          main: "index.html",
+          screenshotEditor: "screenshot-editor.html",
+        },
+      },
     },
   };
 });

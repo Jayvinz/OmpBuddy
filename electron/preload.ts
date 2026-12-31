@@ -87,7 +87,7 @@ contextBridge.exposeInMainWorld("pibuddy", {
   generateTaskDir: () => ipcRenderer.invoke("pibuddy:workspaces:generate-task-dir"),
   discardTaskDir: (target: string) => ipcRenderer.invoke("pibuddy:workspaces:discard-task-dir", target),
   pickFiles: () => ipcRenderer.invoke("pibuddy:files:pick"),
-  captureScreen: () => ipcRenderer.invoke("pibuddy:capture-screen"),
+  captureScreenshot: () => ipcRenderer.invoke("pibuddy:screenshot:capture"),
   listCapabilities: (workspace: string) => ipcRenderer.invoke("pibuddy:capabilities:list", workspace),
   readCapabilityDetail: (workspace: string, kind: string, name: string) =>
     ipcRenderer.invoke("pibuddy:capabilities:detail", workspace, kind, name),

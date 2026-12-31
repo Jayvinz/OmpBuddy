@@ -44,6 +44,7 @@ import type {
   SessionSubagentTranscript,
   SessionWorktreeMeta,
   Settings,
+  ScreenshotCaptureResult,
   TerminalCreateResult,
   TerminalDataEvent,
   TerminalExitEvent,
@@ -159,7 +160,7 @@ export interface PiBuddyApi {
   generateTaskDir(): Promise<IpcResult<{ path: string }>>;
   discardTaskDir(target: string): Promise<IpcResult<null>>;
   pickFiles(): Promise<IpcResult<{ items: PickedFileItem[] }>>;
-  captureScreen(): Promise<IpcResult<{ name: string; mimeType: string; data: string }>>;
+  captureScreenshot(): Promise<IpcResult<ScreenshotCaptureResult>>;
   listCapabilities(workspace: string): Promise<IpcResult<CapabilitySnapshot>>;
   readCapabilityDetail(workspace: string, kind: CapabilityKind, name: string): Promise<IpcResult<CapabilityDetail>>;
   pickCapabilitySource(mode: "folder" | "zip"): Promise<IpcResult<{ canceled: boolean; path?: string }>>;

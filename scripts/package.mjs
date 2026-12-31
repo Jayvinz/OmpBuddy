@@ -50,13 +50,22 @@ const resources = path.join(releaseDir, "resources");
 console.log("copying Bun runtime…");
 fs.copyFileSync(path.join(root, "vendor", "runtime", "bun", "bun.exe"), path.join(resources, "bun.exe"));
 
-console.log("copying native terminal module…");
+console.log("copying native modules…");
 const appNodeModules = path.join(resources, "app", "node_modules");
 fs.mkdirSync(appNodeModules, { recursive: true });
-for (const name of ["node-pty", "node-addon-api"]) {
+for (const name of [
+  "node-pty",
+  "node-addon-api",
+  "koffi",
+  "@koromix/koffi-win32-x64",
+  "node-screenshots",
+  "node-screenshots-win32-x64-msvc",
+]) {
   const source = path.join(root, "node_modules", name);
   if (!fs.existsSync(source)) throw new Error(`缺少依赖 ${name}，请先运行 npm install`);
-  fs.cpSync(source, path.join(appNodeModules, name), { recursive: true, force: true });
+  const target = path.join(appNodeModules, name);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.cpSync(source, target, { recursive: true, force: true });
 }
 
 // Bun's workspace node_modules uses symlinks that Windows refuses to copy without privileges;

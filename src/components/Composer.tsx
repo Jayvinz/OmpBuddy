@@ -289,6 +289,7 @@ export function Composer({
                 requestAnimationFrame(() => textareaRef.current?.focus());
               }}
               onOpenCapabilities={onOpenCapabilities}
+              onFocusInput={() => requestAnimationFrame(() => textareaRef.current?.focus())}
               onToast={onToast}
               buttonClassName="composer-icon-btn"
             />
