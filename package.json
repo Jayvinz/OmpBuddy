@@ -9,7 +9,7 @@
     "type": "git",
     "url": "https://github.com/Jayvinz/OmpBuddy.git"
   },
-  "homepage": "https://github.com/Jayvinz/OmpBuddy#readme",
+  "homepage": "https://ompbuddy.atoken.tech",
   "main": "out/debug/electron/main.js",
   "engines": {
     "node": ">=22.12.0"

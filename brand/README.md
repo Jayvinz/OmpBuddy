@@ -278,7 +278,7 @@ SVG 中的文字已转为轮廓（不依赖本机字体）；中文 tagline 轮�
 2. **界面标志**：`src/components/Logo.tsx` 内联 `icon.svg` 的 π+双眼标记；侧栏品牌区、标题栏菜单标题、窗口标题、About、助手名称与 7 种语言 locale 已改为 OmpBuddy；默认浅色/深色 token 与窗口外壳采用 Buddy Green / Ink / Cream / Paper 色板，字体栈加入 Manrope / Noto Sans SC / JetBrains Mono。
 3. **数据目录**：`electron/paths.ts` 使用 `%APPDATA%/OmpBuddy[-debug]`、`%LOCALAPPDATA%/OmpBuddy[-debug]/worktrees`、`~/OmpBuddy[-debug]/workspaces`；首次启动通过 `migrateLegacyUserDataDir()` 将旧 `%APPDATA%/PiBuddy[-debug]` profile 一次性重命名为新目录（不覆盖已有新目录），旧工作区/Worktree 绝对路径保持兼容；`tests/paths.test.cjs` 覆盖迁移与覆盖保护。
 4. **许可证与文档**：根目录 `LICENSE` 采用 MIT；`README.md` 换用 OmpBuddy hero 与文案，`AGENTS.md`、`docs/configuration.md`、CI 产物名同步更新；`public/favicon.svg` / `public/favicon.ico` 复制自 `brand/`。
-5. **GitHub 已完成**：仓库已改名为 `Jayvinz/OmpBuddy`，About 描述与 Topics（`omp`, `coding-agent`, `desktop-app`, `electron`, `open-source`, `windows`, `macos`, `linux`, `productivity`）已设置。**待手动操作**：在仓库 Settings 上传 `brand/png/social-card.png` 作为 Social preview；注册 `ompbuddy.com` 及可选 `.dev` / `.app` 并部署下载站。
+5. **GitHub 已完成**：仓库已改名为 `Jayvinz/OmpBuddy`，About 描述与 Topics（`omp`, `coding-agent`, `desktop-app`, `electron`, `open-source`, `windows`, `macos`, `linux`, `productivity`）已设置。临时官网为 `https://ompbuddy.atoken.tech`（`package.json` 的 `homepage` 与 README 已指向该地址）；**待手动操作**：在仓库 Settings 上传 `brand/png/social-card.png` 作为 Social preview；后续再决定是否注册 `ompbuddy.com` 及可选 `.dev` / `.app`。
 
 **README hero 可直接用：**
 

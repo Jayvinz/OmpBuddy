@@ -9,6 +9,8 @@
 
 <p align="center">基于 omp 的开源桌面 Coding Agent — 写代码，也搞定日常与办公。</p>
 
+<p align="center"><a href="https://ompbuddy.atoken.tech">ompbuddy.atoken.tech</a></p>
+
 OmpBuddy 是 [oh-my-pi](https://github.com/can1357/oh-my-pi)（omp）coding agent 的开源桌面版：把 omp 的源码直接包进 Electron 应用里作为执行内核，不调用本机安装的 `omp`，也不读写 `~/.omp` 状态。支持 Windows / macOS / Linux，本地优先：应用数据、密钥与会话保存在本机，模型请求发往你配置的服务商。
 
 界面面向桌面工作流设计：保留终端能力，也兼顾文档与日常办公操作；品牌资产与使用规范见 [`brand/README.md`](brand/README.md)。
