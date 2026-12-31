@@ -37,7 +37,7 @@
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | merged | `docs/prd-review-commit.md` | `96497ca` | Review 结构化卡片（P0–P3/置信度/文件/折叠）+ Git 页只读提交建议（dry-run 隔离/拆分展示） |
 | P12 | 上下文 / 队列小控制 | P1 | merged | `docs/prd-context-queue.md` | `e1111c6` | 队列 chip（移除/提升/运行中排队）+ 压缩 + Fast/Slow/长上下文/自动压缩状态切换 |
 | P13 | Chat 面板精简 | P1 | review | `docs/prd-chat-panel-simplify.md` | `29c52bdec6` | 移除常驻 Autoresearch 空态 / Goal-Loop 入口 / 模式压缩行 / 关键词行 / PiMascot / 免责声明；动作改斜杠命令、偏好复用 omp 设置、仅活动状态显示卡片、魔法词移入 `+` 菜单 |
-| P14 | 自动化（定时任务） | P1 | review | `docs/prd-automation.md` | — | 主进程自建调度器 + 每次运行独立 `OmpKernel`；once/interval/cron（时区）+ prompt/shell 动作 + 预检/有效期/宽限/审批等待/通知/运行记录 |
+| P14 | 自动化（定时任务） | P1 | review | `docs/prd-automation.md` | `ed4df62c3e` | 主进程自建调度器 + 每次运行独立 `OmpKernel`；once/interval/cron（时区）+ prompt/shell 动作 + 预检/有效期/宽限/审批等待/通知/运行记录 |
 
 > 全部 P1–P12 已完成并合入 `main`（最新同步提交 `04c57f5`）。
 
@@ -238,7 +238,7 @@
 | 2026-12-31 | P14 | Gate 1-2 | PRD 产出并修订为完备版（`docs/prd-automation.md` v2：动作含 shell、预检、有效期、时区、复用会话、token 用量、运行记录页、通知、模板、重复运行）；调研 WorkBuddy/OpenCode/Orca；确认 omp `/schedule` 仅 TUI 不可复用 → 主进程自建调度；开始实施 | — |
 | 2026-12-31 | P14 | Gate 3 | 实现 `electron/automations/{schedule,store,runner,service,index}.ts`、main/preload/bridge/types 接线（`buildKernel` 共用、7 个 IPC、通知、生命周期）、`src/lib/{automations,uiRequest}.ts`、`AutomationsView`/`AutomationDialog`、Sidebar/App/CSS、`tests/automations.test.cjs`（17 组）；typecheck 通过 | — |
 | 2026-12-31 | P14 | Gate 4 | 隔离 PB_HOME + mock SSE（18081）实测：空态/模板/新建/编辑/删除（确认）/暂停恢复/立即运行（含暂停下运行）；prompt 运行生成会话（标题/输出/token 用量）并「打开会话」继续；shell 成功/退出码 2 失败/预检定时跳过+立即运行绕过；审批（`write` 模式 mock 返回 bash 调用 → 等待确认弹窗 → Approve 执行输出 `approved-ok` / Deny 不崩溃；切走页面仍保留请求，侧边栏徽标 + toast）；复用会话两次运行同 sessionId；时区 `America/New_York` 09:00 → nextRunAt 14:00Z；有效期过期置 done 且编辑清除后恢复 active；非法输入（空名称/坏 cron）错误展示；运行记录页筛选/搜索/再次运行；补跑（10 分钟内）与超宽限 skipped、预检 scheduled skipped、启动收敛中断 run 为 failed；停止 prompt 运行（内核进程退出）、运行中删除 shell 自动化（进程树被杀）；损坏 automations.json 备份 `.corrupt-*` + 警告条 + 空态 | — |
-| 2026-12-31 | P14 | Gate 5 | 自审清理：`index.ts` 仅导出服务、`tick` 处理 paused 过期、对话框开关 aria-label、上次运行相对时间修复；typecheck / 161 tests / build debug+prod 通过；PRD 状态更新 | — |
+| 2026-12-31 | P14 | Gate 5 | 自审清理：`index.ts` 仅导出服务、`tick` 处理 paused 过期、对话框开关 aria-label、上次运行相对时间修复；typecheck / 161 tests / build debug+prod 通过；PRD 状态更新；提交 `ed4df62c3e`（分支 `Jayvinz/automate`） | `ed4df62c3e` |
 
 ## 7. 中断恢复说明
 
