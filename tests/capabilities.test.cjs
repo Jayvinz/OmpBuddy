@@ -634,6 +634,7 @@ test("mcp-test real helper reports structured failure for unreachable server", a
   const addonReady = [
     path.join(root, "vendor", "runtime", "bun", addonName),
     path.join(root, "vendor", "oh-my-pi", "packages", "natives", "native", addonName),
+    ...(bun ? [path.join(path.dirname(bun), addonName)] : []),
   ].some((candidate) => fs.existsSync(candidate));
   const vendorReady = !!bun && fs.existsSync(path.join(root, "vendor", "oh-my-pi", "node_modules")) && addonReady;
   if (!vendorReady) {

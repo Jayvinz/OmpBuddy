@@ -43,7 +43,10 @@ function findValidBun() {
 }
 
 function findValidAddon() {
-  return [runtimeAddonPath, vendorAddonPath].find(isUsableArtifact);
+  const bun = findValidBun();
+  const candidates = [runtimeAddonPath, vendorAddonPath];
+  if (bun) candidates.push(path.join(path.dirname(bun), addonName));
+  return candidates.find(isUsableArtifact);
 }
 
 function writeArtifactAtomic(target, bytes, executable = false) {
@@ -146,6 +149,22 @@ export async function ensureVendorRuntime() {
       runtimeAddonPath,
       packFileFromRegistry(`@oh-my-pi/pi-natives-${platformTag}`, nativesVersion(), addonName),
     );
+  }
+  // omp's native loader also searches next to the Bun executable; Windows downloads live in a subdirectory.
+  const bun = findValidBun();
+  const addon = findValidAddon();
+  if (bun && addon && path.resolve(addon) === path.resolve(runtimeAddonPath)) {
+    const besideBun = path.join(path.dirname(bun), addonName);
+    if (path.resolve(besideBun) !== path.resolve(addon)) {
+      const tmp = `${besideBun}.tmp-${process.pid}`;
+      fs.mkdirSync(path.dirname(besideBun), { recursive: true });
+      try {
+        fs.copyFileSync(addon, tmp);
+        fs.renameSync(tmp, besideBun);
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
   }
   return resolveRuntimeArtifacts();
 }
