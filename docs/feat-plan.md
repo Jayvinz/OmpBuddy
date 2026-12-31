@@ -232,7 +232,7 @@
 | 2026-12-31 | P13 | Gate 3 | 实现 App/组件/纯函数/样式清理与测试更新；删除 PiMascot；`+` 菜单「魔法词」子菜单；`/goal` 发送前补齐 `goal.continuationModes`；`command_output` 无 capture toast；typecheck/test（140 pass）/build debug+prod 通过 | — |
 | 2026-12-31 | P13 | Gate 4 | 隔离 PB_HOME + mock 模型 + 预置 autoresearch DB 实测：无 Mascot/免责声明/常驻块；魔法词插入+撤销；斜杠命令与 toast；`/goal ship it` 自动写 rpc 续跑并显示/放弃卡片；`/loop 20 ping` 卡片出现/结束消失；活动 Autoresearch 面板出现/清空后隐藏；截图确认 | — |
 | 2026-12-31 | P13 | Gate 5 | 自审通过（无新增依赖、死代码/样式清理完整、`/goal` 解析对齐 omp、`command_output` capture 路径保留）；修复魔法词行对齐 CSS 优先级；typecheck/test 140 pass/build debug+prod 通过；提交 `29c52bdec6`（分支 `Jayvinz/chat-ui-less`，待合并） | `29c52bdec6` |
-| 2026-12-31 | P13 | 复审修复 | 修复 ponytail-review 3 项：Autoresearch 读取失败保留错误面板+重试（无活动也显示）；`/compact` 仅 aborted 保留事件 toast（消除重复）；PRD 表格管道转义；typecheck/test 140 pass/build debug+prod 通过；隔离 PB_HOME 实机验证错误面板与 `/compact` toast 数 | — |
+| 2026-12-31 | P13 | 复审修复 | 修复 ponytail-review 3 项：Autoresearch 读取失败保留错误面板+重试（无活动也显示）；`/compact` 仅 aborted 保留事件 toast（消除重复）；PRD 表格管道转义；typecheck/test 140 pass/build debug+prod 通过；隔离 PB_HOME 实机验证错误面板与 `/compact` toast 数；提交 `d920c140d4` | `d920c140d4` |
 
 ## 7. 中断恢复说明
 
