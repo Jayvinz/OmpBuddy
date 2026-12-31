@@ -882,6 +882,20 @@ export interface LoopState {
   condition?: LoopCondition;
 }
 
+export interface TtsrRule {
+  name: string;
+  path?: string;
+  description?: string;
+  content?: string;
+}
+
+export interface TtsrEvent {
+  id: string;
+  sessionId?: string;
+  timestamp: number;
+  rules: TtsrRule[];
+}
+
 export interface KernelState {
   model?: KernelModel;
   thinkingLevel?: string;

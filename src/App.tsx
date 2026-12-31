@@ -28,6 +28,7 @@ import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { buildContextUsageDetails } from "./lib/contextUsage";
 import { continuationModesWithRpc, parseGoalUpdatedFrame, parseLoopUpdatedFrame } from "./lib/goalLoop";
+import { mergeTtsrRules, parseTtsrTriggeredFrame } from "./lib/ttsr";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import { resolveRoleAssignments } from "./lib/modelRoles";
@@ -86,6 +87,8 @@ import type {
   SubagentInfo,
   Toast,
   ToolRunState,
+  TtsrEvent,
+  TtsrRule,
   UiMessage,
   WorktreeCreateResult,
 } from "./types";
@@ -303,6 +306,7 @@ export default function App() {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [kernelState, setKernelState] = useState<KernelState | null>(null);
   const [advisorCatchup, setAdvisorCatchup] = useState(false);
+  const [ttsrEvents, setTtsrEvents] = useState<TtsrEvent[]>([]);
   const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJob[]>([]);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [toolStates, setToolStates] = useState<Record<string, ToolRunState>>({});
@@ -378,6 +382,7 @@ export default function App() {
   const prefSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const kernelStateRef = useRef<KernelState | null>(null);
   const advisorRefreshTimerRef = useRef<number | null>(null);
+  const ttsrSeqRef = useRef(0);
   const messagesRef = useRef<UiMessage[]>([]);
   const kernelStatusRef = useRef<KernelStatus>("idle");
   const turnStartRef = useRef<number | null>(null);
@@ -844,6 +849,19 @@ export default function App() {
     const updated = { ...prev, loop: next };
     kernelStateRef.current = updated;
     setKernelState(updated);
+  }, []);
+
+  const appendTtsrEvent = useCallback((rules: TtsrRule[]) => {
+    const sessionId = currentRef.current.id || "";
+    const now = Date.now();
+    setTtsrEvents((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.sessionId === sessionId && now - last.timestamp < 1500) {
+        return [...prev.slice(0, -1), { ...last, timestamp: now, rules: mergeTtsrRules(last.rules, rules) }];
+      }
+      const next = [...prev, { id: `ttsr-${++ttsrSeqRef.current}`, sessionId, timestamp: now, rules }];
+      return next.slice(-20);
+    });
   }, []);
 
   useEffect(() => {
@@ -1695,6 +1713,11 @@ export default function App() {
         if (next !== undefined) applyLoopState(next);
         return;
       }
+      if (type === "ttsr_triggered") {
+        const rules = parseTtsrTriggeredFrame(frame);
+        if (rules) appendTtsrEvent(rules);
+        return;
+      }
       if (type === "subagent_lifecycle") {
         const info = parseSubagentLifecycle(frame.payload);
         if (info) upsertSubagentInfo(info);
@@ -1870,6 +1893,7 @@ export default function App() {
       offExit();
     };
   }, [
+    appendTtsrEvent,
     applyGoalState,
     applyLoopState,
     applyMessageEvent,
@@ -3665,6 +3689,9 @@ export default function App() {
                 toolStates={toolStates}
                 state={kernelState}
                 advisorCatchup={advisorCatchup}
+                ttsrEvents={ttsrEvents.filter(
+                  (event) => event.sessionId === (current.id ?? "") || (!event.sessionId && !current.id),
+                )}
                 running={running}
                 elapsedMs={elapsedMs}
                 turnDuration={turnDuration}

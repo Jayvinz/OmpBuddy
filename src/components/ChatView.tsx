@@ -22,6 +22,7 @@ import type {
   ToolCallBlock,
   ToolResultSummary,
   ToolRunState,
+  TtsrEvent,
   UiMessage,
 } from "../types";
 import { samePath } from "../lib/workspaces";
@@ -44,6 +45,7 @@ import { ModeToggle } from "./ModeToggle";
 import { SessionInfoPopover } from "./SessionInfoPopover";
 import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
+import { TtsrEventCard } from "./TtsrEventCard";
 
 interface ChatViewProps {
   title: string;
@@ -51,6 +53,7 @@ interface ChatViewProps {
   toolStates: Record<string, ToolRunState>;
   state: KernelState | null;
   advisorCatchup?: boolean;
+  ttsrEvents?: TtsrEvent[];
   running: boolean;
   elapsedMs: number;
   turnDuration: number | null;
@@ -586,6 +589,7 @@ export function ChatView({
   toolStates,
   state,
   advisorCatchup = false,
+  ttsrEvents,
   running,
   elapsedMs,
   turnDuration,
@@ -643,6 +647,23 @@ export function ChatView({
   // WorkBuddy renders one assistant block per turn: tool-call-only assistant messages,
   // their tool results and the final answer all share a single avatar header.
   const renderItems = useMemo(() => groupChatMessages(messages, lastAssistantIndex), [messages, lastAssistantIndex]);
+  const timelineItems = useMemo(() => {
+    const events = [...(ttsrEvents ?? [])].sort((a, b) => a.timestamp - b.timestamp);
+    const out: Array<
+      | { kind: "render"; item: (typeof renderItems)[number] }
+      | { kind: "ttsr"; event: TtsrEvent }
+    > = [];
+    let eventIndex = 0;
+    for (const item of renderItems) {
+      const ts = item.kind === "user" ? item.msg.timestamp : item.msgs[0]?.timestamp;
+      while (eventIndex < events.length && ts != null && events[eventIndex].timestamp <= ts) {
+        out.push({ kind: "ttsr", event: events[eventIndex++] });
+      }
+      out.push({ kind: "render", item });
+    }
+    while (eventIndex < events.length) out.push({ kind: "ttsr", event: events[eventIndex++] });
+    return out;
+  }, [renderItems, ttsrEvents]);
 
   const derivedDuration = useMemo(() => {
     if (turnDuration != null) return turnDuration;
@@ -662,7 +683,7 @@ export function ChatView({
     if (stickRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, running, elapsedMs]);
+  }, [messages, running, elapsedMs, ttsrEvents?.length]);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -871,7 +892,17 @@ export function ChatView({
               </div>
             )}
 
-            {renderItems.map((item) => {
+            {timelineItems.map((entry) => {
+              if (entry.kind === "ttsr") {
+                return (
+                  <TtsrEventCard
+                    key={entry.event.id}
+                    event={entry.event}
+                    onOpenSettings={() => onOpenSettings("omp:context")}
+                  />
+                );
+              }
+              const item = entry.item;
               if (item.kind === "user") {
                 const blocks = item.msg.content;
                 const text = blocks

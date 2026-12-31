@@ -25,7 +25,7 @@
 | ID | Plan | 优先级 | 状态 | PRD | 提交 | 备注 |
 |---|---|---|---|---|---|---|
 | P1 | Goal + Loop 自动任务面板 | P0 | merged | `docs/prd-goal-loop.md` | `dcacc53` | RPC `goal` + `/loop` + `goal_updated`/`loop_updated`；实机验证与复审修复完成 |
-| P2 | TTSR 规则拦截事件卡 | P0 | pending | `docs/prd-ttsr.md` | — | `ttsr_triggered` 事件已在 RPC |
+| P2 | TTSR 规则拦截事件卡 | P0 | review | `docs/prd-ttsr.md` | — | `ttsr_triggered` 事件已在 RPC；实施与实机验证完成，待提交 |
 | P3 | 会话分叉 / 导出 / 分享 | P0 | pending | `docs/prd-session-ops.md` | — | RPC `fork` / `export_html`；分享需桥接 |
 | P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | pending | `docs/prd-reviewable-edits.md` | — | 工具卡交互；冲突链接解析 |
 | P5 | Prewalk + 回退链可视化 | P1 | pending | `docs/prd-prewalk-fallback.md` | — | 承接模型角色矩阵，PRD P1 预留 |
@@ -179,7 +179,11 @@
 | 2026-12-31 | P1 | Gate 1-2 | PRD 已产出并审核落盘（`docs/prd-goal-loop.md`）；确认 goal/loop RPC 与事件契约，开始实施 | — |
 | 2026-12-31 | P1 | Gate 3 | 实现 GoalLoopBar + `lib/goalLoop.ts` + App 事件/回调 + 样式 + 5 组单测；typecheck/test/build 通过 | — |
 | 2026-12-31 | P1 | Gate 4 | 隔离 PB_HOME + mock 模型实机验证：目标创建（带预算）、自动补齐 `goal.continuationModes`、暂停/继续/放弃、`goal.enabled=false` 拒绝、规划模式禁用、Loop 状态/暂停/结束、`/loop ` 插入；修复配置 watcher 竞态（写后等待 1s） | — |
-| 2026-12-31 | P1 | Gate 5 | 代码复审发现 3 项 must-fix + 6 项 should-fix，已全部修复并补测；最终 typecheck/test/build 通过；实机复测（显式空 continuationModes、焦点/幂等、折叠、创建/放弃）通过；提交 `dcacc53` 合入 main | `dcacc53` |
+| 2026-12-31 | P1 | Gate 5 | 代码复审发现 3 项 must-fix + 6 项 should-fix，已全部修复并补测；最终 typecheck/test/build 通过；实机复测（显式空 continuationModes、焦点/幂等、折叠、创建/放弃）通过；提交 `dcacc53` 合入 main（merge `5c18dd5`） | `dcacc53` |
+| 2026-12-31 | P2 | Gate 1-2 | PRD 已产出并审核（`docs/prd-ttsr.md`）；确认 `ttsr_triggered` 规则字段与发现路径，开始实施 | — |
+| 2026-12-31 | P2 | Gate 3 | 实现 `lib/ttsr.ts`、`TtsrEventCard`、App 事件合并/会话过滤、ChatView 时间线插入、样式、2 组单测；typecheck/test/build 通过 | — |
+| 2026-12-31 | P2 | Gate 4 | 隔离 PB_HOME + mock + 两条规则实测：事件卡显示规则数/名称/路径、展开内容、规则设置跳转 `omp:context`、会话切换过滤；截图确认视觉 | — |
+| 2026-12-31 | P2 | Gate 5 | 自审通过（事件不持久化、1.5s 合并、20 条上限、解析容错、无新增依赖）；待提交合入 | — |
 
 ## 7. 中断恢复说明
 
