@@ -29,7 +29,7 @@
 | P3 | 会话分叉 / 导出 / 分享 | P0 | merged | `docs/prd-session-ops.md` | `2ae5df5` | 会话信息弹层四分叉/导出/分享/摘要；实机验证与 key 残留修复完成 |
 | P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | merged | `docs/prd-reviewable-edits.md` | `5094e26` | `ast_edit` 待接受/接受拒绝 + 冲突卡；vendored `resolve_pending` RPC；实机验证完成 |
 | P5 | Prewalk + 回退链可视化 | P1 | merged | `docs/prd-prewalk-fallback.md` | `87e259a` | 角色行备用链编辑 + Prewalk 省钱模式卡片；实机验证与未知键保留完成 |
-| P6 | Memory 记忆中心 | P1 | implementing | `docs/prd-memory-center.md` | — | 后端设置 + 记忆查看/整理；PRD 已审核 |
+| P6 | Memory 记忆中心 | P1 | merged | `docs/prd-memory-center.md` | `0d0e75e` | 记忆中心后端选择 + /memory 查看/统计/队列/整理/清空；实机验证完成 |
 | P7 | 扩展 / Marketplace 中心 | P1 | pending | `docs/prd-extensions-marketplace.md` | — | 能力中心新增 tab；CLI 桥接 |
 | P8 | Vibe 模式（常驻 worker 团队） | P2 | pending | `docs/prd-vibe.md` | — | 先核实 `/vibe` RPC 可用性 |
 | P9 | Autoresearch 指标面板 | P2 | pending | `docs/prd-autoresearch.md` | — | 先核实命令/结果库/事件桥 |
@@ -197,6 +197,9 @@
 | 2026-12-31 | P5 | Gate 4 | 隔离 PB_HOME + 双模型 mock 实测：备用链添加/排序/保存、清空删除键且 `mockprov/*` 保留；Prewalk 开关/from/into/auto 写入 config.yml，恢复默认后 prewalk 键清除；截图确认视觉 | — |
 | 2026-12-31 | P5 | Gate 5 | 自审通过（未知/通配键保留、空链删除键、项目覆盖提示、默认 reset）；typecheck/121 tests/build debug+prod 通过；提交 `87e259a` 合入 main | `87e259a` |
 | 2026-12-31 | P6 | Gate 1-2 | PRD 已产出并审核（`docs/prd-memory-center.md`）；确认 `memory.backend` 枚举与 `/memory view/stats/queue/sync/clear` 经 `command_output` 桥接，开始实施 | — |
+| 2026-12-31 | P6 | Gate 3 | 实现 MemoryCenter 组件（后端选择、状态/内容/队列、整理、确认清空）与 App.runMemoryCommand 捕获 command_output；OmpSettingsPanel 支持排除已渲染键 | — |
+| 2026-12-31 | P6 | Gate 4 | 隔离 PB_HOME + local memory 实测：后端 off/local 保存写 config.yml；/memory view 显示 learned/Memory Guidance，stats/queue 返回不支持提示，sync 返回成功；清空取消不删、确认删除 memory root 并提示；截图确认视觉 | — |
+| 2026-12-31 | P6 | Gate 5 | 自审通过（无会话禁用、命令失败反馈、输出滚动、后端待保存提示、高级设置无重复键）；typecheck/121 tests/build debug+prod 通过；提交 `0d0e75e` 合入 main | `0d0e75e` |
 
 ## 7. 中断恢复说明
 

@@ -1,6 +1,6 @@
 # PiBuddy Memory 记忆中心 接入需求文档（P6）
 
-- 状态：已审核，实施中（见 `docs/feat-plan.md` P6）
+- 状态：已审核，已合并（`0d0e75e`，见 `docs/feat-plan.md` P6）
 - 范围：设置「记忆」（`omp:memory`）页升级为记忆中心：后端选择（`memory.backend`）、状态/统计/摘要/队列查看、立即整理、清空（带确认）；保留 `memories.*` 等高级设置项
 - 对齐：vendored omp 19.8.16
 - 关联代码：新增 `src/components/MemoryCenter.tsx`；`src/components/SettingsModal.tsx`、`src/components/OmpSettingsPanel.tsx`、`src/App.tsx`、`src/styles/app.css`
