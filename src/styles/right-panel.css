@@ -90,15 +90,17 @@
   gap: 6px;
   padding: 0 6px 0 10px;
   border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--wb-bg-main) 55%, var(--wb-sidebar-bg));
   color: var(--wb-text-secondary);
   font-size: 12.5px;
   cursor: pointer;
   user-select: none;
   flex: none;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .rp-tab:hover {
-  background: var(--wb-sidebar-hover);
+  background: color-mix(in srgb, var(--wb-bg-main) 72%, var(--wb-sidebar-bg));
   color: var(--wb-text-primary);
 }
 
