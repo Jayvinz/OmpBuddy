@@ -59,7 +59,6 @@ import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
 import { PermissionControl } from "./PermissionControl";
-import { PiMascot } from "./PiMascot";
 import { PlusMenu } from "./PlusMenu";
 import { SessionInfoPopover } from "./SessionInfoPopover";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
@@ -607,7 +606,6 @@ export function NewTaskView({
                   </div>
                 )}
                 <div className="nt-input-wrap">
-                  <PiMascot />
                   <div className={`nt-input-card ${focused ? "is-focused" : ""}`}>
                     <div className="nt-input-main">
                       {!cliMode && attachments.length > 0 && (
@@ -970,8 +968,6 @@ export function NewTaskView({
         </div>
 
       </div>
-
-      <div className="new-task-disclaimer">内容由 AI 生成，请核实重要信息</div>
 
       {dirtySwitch && (
         <BranchSwitchDialog

@@ -4545,7 +4545,6 @@ code,
 .home-prompt-refresh:hover { color: #181818; }
 .home-prompt-refresh-icon { display: inline-flex; transition: transform 0.45s cubic-bezier(0.4, 0, 0.2, 1); }
 .home-prompt-refresh-icon.is-spinning { transform: rotate(180deg); }
-.new-task-disclaimer { flex: none; height: 28px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px; font-size: 12px; color: rgba(0, 0, 0, 0.3); pointer-events: none; }
 
 /* New group dialog */
 .newgroup-card { width: 472px; max-width: calc(100vw - 60px); background: #fff; border-radius: 16px; box-shadow: 0 24px 70px rgba(0, 0, 0, 0.24); padding: 18px 20px 16px; }
