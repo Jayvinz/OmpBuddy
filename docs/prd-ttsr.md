@@ -1,6 +1,6 @@
 # PiBuddy TTSR 规则拦截事件卡 接入需求文档（P2）
 
-- 状态：已审核并实施（见 `docs/feat-plan.md` P2）
+- 状态：已审核并实施合入（提交 `7c1d26b`；见 `docs/feat-plan.md` P2）
 - 范围：消费 RPC `ttsr_triggered` 事件，在聊天流按时间插入琥珀色「规则拦截」事件卡（规则名/路径/注入内容，可折叠）；卡片提供「规则设置」跳转 `omp:context`；不做规则编辑器
 - 对齐：vendored omp 19.8.16
 - 关联代码：`src/App.tsx`、`src/types.ts`、`src/lib/ttsr.ts`（新）、`src/components/TtsrEventCard.tsx`（新）、`src/components/ChatView.tsx`、`src/styles/app.css`、`tests/ttsr.test.cjs`（新）
