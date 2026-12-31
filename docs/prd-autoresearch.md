@@ -1,6 +1,6 @@
 # PiBuddy Autoresearch 指标面板 接入需求文档（P9）
 
-- 状态：已审核，实施中（见 `docs/feat-plan.md` P9）
+- 状态：已审核，已合并（`cb3a3c2`，见 `docs/feat-plan.md` P9）
 - 范围：聊天输入区新增 Autoresearch 实验面板：读取当前项目结果库（SQLite）展示目标/分支/baseline/best/最近运行指标折线与运行记录；提供刷新、停止（`/autoresearch off`）、继续（`/autoresearch`）、清空（`/autoresearch clear --keep-tree`，带确认）；不修改实验工具、不实现运行/记录实验（由模型在会话中调用 `run_experiment`/`log_experiment`），不实现分支隔离/自动提交逻辑
 - 对齐：vendored omp 19.8.16
 - 关联代码：新增 `electron/omp/autoresearch.ts`、`electron/omp/autoresearch-helper.ts`、`src/components/AutoresearchPanel.tsx`；修改 `electron/main.ts`、`electron/preload.ts`、`src/bridge.ts`、`src/types.ts`、`src/App.tsx`、`src/styles/app.css`；新增 `tests/autoresearch.test.cjs`
