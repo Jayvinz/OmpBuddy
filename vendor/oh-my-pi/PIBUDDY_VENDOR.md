@@ -23,5 +23,9 @@
    regenerated `rpc-wire.*` and SDK wire files) so PiBuddy can list and stop the session's
    running background jobs via `session.getAsyncJobSnapshot()` / `session.cancelAsyncJob()`.
    Covered by `test/rpc-jobs.test.ts` and `test/fixtures/jobs-rpc-agent.ts`.
+3. `packages/coding-agent/src/modes/rpc/` + `src/tools/resolve.ts` — added the `resolve_pending`
+   RPC command (`rpc-mode.ts`, `rpc-types.ts`, `wire/commands.ts`, plus regenerated
+   `rpc-wire.*` and SDK wire files) and exported `resolvePendingAction` so PiBuddy's
+   `ast_edit` review card can accept/discard a staged preview without a model turn.
 
 No other upstream files were modified.

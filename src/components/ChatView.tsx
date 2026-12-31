@@ -40,8 +40,15 @@ import {
   imageDataUrl,
   isRecord,
   resultImages,
+  resultText,
   thinkingOfBlocks,
 } from "../lib/messages";
+import {
+  collectEditResolutions,
+  collectResolvedConflictIds,
+  parseAstEditResult,
+  type EditResolution,
+} from "../lib/editReview";
 import { advisorStatusMeta, advisorSummary } from "../lib/modelRoles";
 import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { ChatSearch } from "./ChatSearch";
@@ -67,6 +74,9 @@ interface ChatViewProps {
   onExportSession?: () => Promise<void> | void;
   onShareSession?: () => Promise<void> | void;
   onCopySessionSummary?: () => Promise<void> | void;
+  editResolutions?: Record<string, EditResolution>;
+  resolvingEditId?: string | null;
+  onResolveEdit?: (toolCallId: string, action: "apply" | "discard") => Promise<void> | void;
   running: boolean;
   elapsedMs: number;
   turnDuration: number | null;
@@ -399,6 +409,12 @@ export function AssistantTurnBlocks({
   workspace,
   onOpenImage,
   onOpenImagePath,
+  editResolutions = {},
+  resolvingEditId = null,
+  editBusy = false,
+  onResolveEdit,
+  resolvedConflictIds,
+  onToast,
 }: {
   msgs: UiMessage[];
   running: boolean;
@@ -407,6 +423,12 @@ export function AssistantTurnBlocks({
   workspace?: string;
   onOpenImage?: (image: ImagePreviewInput) => void;
   onOpenImagePath?: (path: string) => void;
+  editResolutions?: Record<string, EditResolution>;
+  resolvingEditId?: string | null;
+  editBusy?: boolean;
+  onResolveEdit?: (toolCallId: string, action: "apply" | "discard") => Promise<void> | void;
+  resolvedConflictIds?: ReadonlySet<number>;
+  onToast?: (kind: Toast["kind"], message: string, title?: string) => void;
 }) {
   const flat = useMemo(() => {
     const result: TurnBlock[] = [];
@@ -460,15 +482,26 @@ export function AssistantTurnBlocks({
         }
         continue;
       }
-      segment.fold = laterText || !turnStreaming;
       const calls = segment.items
         .filter((item) => item.block.type === "toolCall")
         .map((item) => item.block as ToolCallBlock);
+      const hasPendingEdit = calls.some((call) => {
+        if (call.name !== "ast_edit" || editResolutions[call.id]) return false;
+        const result = toolResults.get(call.id);
+        const run = toolStates[call.id];
+        const summary = parseAstEditResult(
+          result?.text || resultText(run?.result),
+          result?.details,
+          result?.isError ?? run?.isError,
+        );
+        return summary?.state === "pending";
+      });
+      segment.fold = !hasPendingEdit && (laterText || !turnStreaming);
       const adjacent = segmentBodyText(result[index + 1]) ?? segmentBodyText(result[index - 1]);
       segment.summary = computeProcessSummary(calls, adjacent);
     }
     return result;
-  }, [flat, turnStreaming]);
+  }, [flat, turnStreaming, toolResults, toolStates, editResolutions]);
 
   const imagesForCall = (call: ToolCallBlock): ImagePreviewInput[] => {
     const summary = toolResults.get(call.id);
@@ -528,6 +561,12 @@ export function AssistantTurnBlocks({
           call={call}
           run={toolStates[call.id]}
           result={toolResults.get(call.id)}
+          editResolution={editResolutions[call.id]}
+          resolvingEdit={resolvingEditId === call.id}
+          canResolveEdit={!editBusy && !!onResolveEdit}
+          onResolveEdit={onResolveEdit}
+          resolvedConflictIds={resolvedConflictIds}
+          onToast={onToast}
         />
       );
     }
@@ -610,6 +649,9 @@ export function ChatView({
   onExportSession,
   onShareSession,
   onCopySessionSummary,
+  editResolutions = {},
+  resolvingEditId = null,
+  onResolveEdit,
   running,
   elapsedMs,
   turnDuration,
@@ -646,6 +688,14 @@ export function ChatView({
   }, []);
 
   const toolResults = useMemo(() => collectToolResults(messages), [messages]);
+  const computedEditResolutions = useMemo(() => collectEditResolutions(messages), [messages]);
+  const resolvedConflictIds = useMemo(() => collectResolvedConflictIds(messages), [messages]);
+  const effectiveEditResolutions = useMemo<Record<string, EditResolution>>(() => {
+    const merged: Record<string, EditResolution> = {};
+    for (const [id, resolution] of computedEditResolutions) merged[id] = resolution;
+    for (const [id, resolution] of Object.entries(editResolutions)) merged[id] = resolution;
+    return merged;
+  }, [computedEditResolutions, editResolutions]);
   const workspace = sessionMeta.workspace;
   const showGroupField =
     !!sessionMeta.groupWorkspace && !samePath(sessionMeta.groupWorkspace, sessionMeta.workspace);
@@ -1088,6 +1138,12 @@ export function ChatView({
                     workspace={workspace}
                     onOpenImage={onOpenImage}
                     onOpenImagePath={onOpenImagePath}
+                    editResolutions={effectiveEditResolutions}
+                    resolvingEditId={resolvingEditId}
+                    editBusy={kernelStatus !== "ready" || running}
+                    onResolveEdit={onResolveEdit}
+                    resolvedConflictIds={resolvedConflictIds}
+                    onToast={onToast}
                   />
                   {item.msgs.map((msg) => (
                     <div key={msg.key}>

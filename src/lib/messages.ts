@@ -125,10 +125,17 @@ export function describeToolCall(name: string, args: unknown): { label: string; 
     case "read":
       return { label: "读取", detail: shortPath || path || "文件" };
     case "write":
+      if (path.startsWith("conflict://")) return { label: "解决冲突", detail: path };
       return { label: "写入", detail: shortPath || path || "文件" };
     case "edit":
     case "apply_patch":
       return { label: "编辑", detail: shortPath || path || "文件" };
+    case "ast_edit":
+      return { label: "AST 改写", detail: shortPath || path || "文件" };
+    case "resolve":
+      return { label: "接受改动", detail: truncate(typeof a.reason === "string" ? a.reason : "", 60) };
+    case "reject":
+      return { label: "拒绝改动", detail: truncate(typeof a.reason === "string" ? a.reason : "", 60) };
     case "bash":
       return { label: "运行", detail: truncate(command || "命令", 60) };
     case "grep":
@@ -262,6 +269,7 @@ export function collectToolResults(messages: UiMessage[]): Map<string, ToolResul
       text: resultText(msg.content),
       isError: !!msg.isError,
       images: resultImages(msg.content),
+      details: msg.details,
     });
   }
   return map;

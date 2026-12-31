@@ -3,11 +3,14 @@ import {
   AlertCircle,
   Bot,
   BookOpen,
+  CheckCircle2,
   ChevronDown,
+  Copy,
   FileCode2,
   FilePen,
   FolderOpen,
   FolderSearch,
+  GitMerge,
   Globe,
   ListTodo,
   Loader2,
@@ -15,15 +18,31 @@ import {
   Search,
   Terminal,
   Wrench,
+  XCircle,
 } from "lucide-react";
-import type { ToolCallBlock, ToolRunState } from "../types";
+import type { Toast, ToolCallBlock, ToolRunState } from "../types";
 import { describeToolCall, isRecord, resultText } from "../lib/messages";
+import { parseAstEditResult, parseConflictBlocks, parseConflictSummary, type EditResolution } from "../lib/editReview";
 
 interface ToolCardProps {
   call: ToolCallBlock;
   run?: ToolRunState;
-  result?: { text: string; isError: boolean };
+  result?: { text: string; isError: boolean; details?: unknown };
+  editResolution?: EditResolution;
+  resolvingEdit?: boolean;
+  canResolveEdit?: boolean;
+  onResolveEdit?: (toolCallId: string, action: "apply" | "discard") => Promise<void> | void;
+  resolvedConflictIds?: ReadonlySet<number>;
+  onToast?: (kind: Toast["kind"], message: string, title?: string) => void;
 }
+
+const AST_EDIT_STATE_LABELS: Record<string, string> = {
+  pending: "待接受",
+  applied: "已应用",
+  discarded: "已拒绝",
+  noop: "无变更",
+  error: "失败",
+};
 
 function toolIcon(name: string) {
   switch (name) {
@@ -33,7 +52,12 @@ function toolIcon(name: string) {
       return <FilePen size={14} />;
     case "edit":
     case "apply_patch":
+    case "ast_edit":
       return <FileCode2 size={14} />;
+    case "resolve":
+      return <CheckCircle2 size={14} />;
+    case "reject":
+      return <XCircle size={14} />;
     case "bash":
       return <Terminal size={14} />;
     case "grep":
@@ -57,13 +81,42 @@ function toolIcon(name: string) {
   }
 }
 
-export function ToolCard({ call, run, result }: ToolCardProps) {
+export function ToolCard({
+  call,
+  run,
+  result,
+  editResolution,
+  resolvingEdit = false,
+  canResolveEdit = false,
+  onResolveEdit,
+  resolvedConflictIds,
+  onToast,
+}: ToolCardProps) {
   const [open, setOpen] = useState(false);
   const args = call.arguments;
   const { label, detail } = describeToolCall(call.name, args);
   const status = run?.status ?? (result?.isError ? "error" : "done");
   const output = result?.text || resultText(run?.result) || resultText(run?.partialResult);
   const argsObj = isRecord(args) ? args : {};
+
+  const liveDetails = isRecord(run?.result) && "details" in run.result ? run.result.details : undefined;
+  const details = result?.details ?? liveDetails;
+  const astSummary = call.name === "ast_edit" ? parseAstEditResult(output, details, result?.isError) : null;
+  const astState = astSummary ? editResolution ?? astSummary.state : null;
+  const conflictBlocks = call.name === "read" ? parseConflictBlocks(output) : [];
+  const conflictSummary =
+    call.name === "read" && conflictBlocks.length === 0 ? parseConflictSummary(output) : [];
+  const isConflictWrite =
+    call.name === "write" && typeof argsObj.path === "string" && argsObj.path.startsWith("conflict://");
+  const conflictWriteResolved = isConflictWrite && output.trim().startsWith("Resolved ");
+
+  const copyConflictUri = (id: number) => {
+    const uri = `conflict://${id}`;
+    void navigator.clipboard
+      .writeText(uri)
+      .then(() => onToast?.("success", `已复制 ${uri}`, "冲突"))
+      .catch((err) => onToast?.("error", err instanceof Error ? err.message : String(err), "复制失败"));
+  };
 
   const command = typeof argsObj.command === "string" ? argsObj.command : "";
   const argsText =
@@ -76,9 +129,13 @@ export function ToolCard({ call, run, result }: ToolCardProps) {
   return (
     <div className={`tool-card tool-${status} ${open ? "is-open" : ""}`}>
       <button type="button" className="tool-head" onClick={() => setOpen((v) => !v)}>
-        <span className="tool-icon">{toolIcon(call.name)}</span>
+        <span className="tool-icon">{isConflictWrite ? <GitMerge size={14} /> : toolIcon(call.name)}</span>
         <span className="tool-label">{label}</span>
         {detail && <span className="tool-detail">{detail}</span>}
+        {astSummary && astState && (
+          <span className={`tool-badge tool-badge-${astState}`}>{AST_EDIT_STATE_LABELS[astState] ?? astState}</span>
+        )}
+        {conflictWriteResolved && <span className="tool-badge tool-badge-applied">已解决</span>}
         {status === "running" && (
           <span className="tool-status">
             <Loader2 size={13} className="spin" />
@@ -93,6 +150,109 @@ export function ToolCard({ call, run, result }: ToolCardProps) {
           <ChevronDown size={12} />
         </span>
       </button>
+      {astSummary && astState === "pending" && onResolveEdit && (
+        <div className="edit-review-bar">
+          <span className="edit-review-meta">
+            {astSummary.totalReplacements} 处替换 · {astSummary.filesTouched} 个文件
+          </span>
+          <button
+            type="button"
+            className="edit-review-btn is-accept"
+            disabled={!canResolveEdit || resolvingEdit}
+            title={canResolveEdit ? "应用这次 AST 改写" : "会话就绪且空闲时可操作"}
+            onClick={() => void onResolveEdit(call.id, "apply")}
+          >
+            {resolvingEdit ? <Loader2 size={12} className="spin" /> : <CheckCircle2 size={12} />}
+            <span>接受</span>
+          </button>
+          <button
+            type="button"
+            className="edit-review-btn is-reject"
+            disabled={!canResolveEdit || resolvingEdit}
+            title={canResolveEdit ? "放弃这次 AST 改写" : "会话就绪且空闲时可操作"}
+            onClick={() => void onResolveEdit(call.id, "discard")}
+          >
+            <XCircle size={12} />
+            <span>拒绝</span>
+          </button>
+        </div>
+      )}
+      {(conflictBlocks.length > 0 || conflictSummary.length > 0) && (
+        <div className="conflict-card">
+          <div className="conflict-card-head">
+            <GitMerge size={13} />
+            <span>冲突解决</span>
+            <span className="conflict-count">
+              {conflictBlocks.length > 0 ? conflictBlocks.length : conflictSummary.length} 处
+            </span>
+          </div>
+          {conflictBlocks.map((block) => {
+            const resolved = resolvedConflictIds?.has(block.id) ?? false;
+            return (
+              <div key={block.id} className={`conflict-block ${resolved ? "is-resolved" : ""}`}>
+                <div className="conflict-block-head">
+                  <span className="conflict-block-title">
+                    #{block.id}
+                    {block.range ? ` · ${block.range}` : ""}
+                  </span>
+                  {resolved ? (
+                    <span className="tool-badge tool-badge-applied">已解决</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="conflict-uri-btn"
+                      title="复制 conflict:// URI"
+                      onClick={() => copyConflictUri(block.id)}
+                    >
+                      <Copy size={11} />
+                      <span>conflict://{block.id}</span>
+                    </button>
+                  )}
+                </div>
+                <div className="conflict-sides">
+                  <div className="conflict-side">
+                    <div className="conflict-side-label">ours</div>
+                    <pre className="conflict-side-pre">{block.ours || "(空)"}</pre>
+                  </div>
+                  {block.base !== undefined && (
+                    <div className="conflict-side">
+                      <div className="conflict-side-label">base</div>
+                      <pre className="conflict-side-pre">{block.base || "(空)"}</pre>
+                    </div>
+                  )}
+                  <div className="conflict-side">
+                    <div className="conflict-side-label">theirs</div>
+                    <pre className="conflict-side-pre">{block.theirs || "(空)"}</pre>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {conflictSummary.map((entry) => {
+            const resolved = resolvedConflictIds?.has(entry.id) ?? false;
+            return (
+              <div key={entry.id} className={`conflict-summary-row ${resolved ? "is-resolved" : ""}`}>
+                <span className="conflict-block-title">
+                  #{entry.id} · {entry.range}
+                </span>
+                {resolved ? (
+                  <span className="tool-badge tool-badge-applied">已解决</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="conflict-uri-btn"
+                    title="复制 conflict:// URI"
+                    onClick={() => copyConflictUri(entry.id)}
+                  >
+                    <Copy size={11} />
+                    <span>conflict://{entry.id}</span>
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {open && (
         <div className="tool-body">
           {argsText && (

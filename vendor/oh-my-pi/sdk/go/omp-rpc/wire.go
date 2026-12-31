@@ -8528,6 +8528,27 @@ func (v *ExportHtmlResult) decodeFrom(raw map[string]json.RawMessage) error {
 	return nil
 }
 
+type ResolvePendingResult struct {
+	Text    string `json:"text"`
+	IsError bool   `json:"isError"`
+}
+
+func (v *ResolvePendingResult) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "ResolvePendingResult", v.decodeFrom)
+}
+
+func (v *ResolvePendingResult) decodeFrom(raw map[string]json.RawMessage) error {
+	var out ResolvePendingResult
+	d := fieldDecoder{raw: raw, owner: "ResolvePendingResult"}
+	d.required("text", &out.Text)
+	d.required("isError", &out.IsError)
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
 type GetBranchMessagesResult struct {
 	Messages []BranchMessage `json:"messages"`
 }
@@ -9352,6 +9373,19 @@ func (c Commands) ExportHTML(ctx context.Context, p ExportHTMLCommand) (string, 
 	var out ExportHtmlResult
 	err := c.call(ctx, "export_html", p, 0, &out)
 	return out.Path, err
+}
+
+// ResolvePendingCommand holds the parameters of "resolve_pending".
+type ResolvePendingCommand struct {
+	Action string  `json:"action"`
+	Reason *string `json:"reason,omitempty"`
+}
+
+// ResolvePending sends "resolve_pending": Apply or discard the session's pending staged action, such as an ast_edit preview.
+func (c Commands) ResolvePending(ctx context.Context, p ResolvePendingCommand) (ResolvePendingResult, error) {
+	var out ResolvePendingResult
+	err := c.call(ctx, "resolve_pending", p, 0, &out)
+	return out, err
 }
 
 // SwitchSessionCommand holds the parameters of "switch_session".

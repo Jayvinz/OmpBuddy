@@ -30,6 +30,7 @@ import { buildContextUsageDetails } from "./lib/contextUsage";
 import { continuationModesWithRpc, parseGoalUpdatedFrame, parseLoopUpdatedFrame } from "./lib/goalLoop";
 import { mergeTtsrRules, parseTtsrTriggeredFrame } from "./lib/ttsr";
 import { buildSessionSummary, extractShareUrl } from "./lib/sessionOps";
+import type { EditResolution } from "./lib/editReview";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import { resolveRoleAssignments } from "./lib/modelRoles";
@@ -313,6 +314,8 @@ export default function App() {
   const [sessionActionBusy, setSessionActionBusy] = useState<SessionActionBusy | null>(null);
   const [sessionExport, setSessionExport] = useState<string | null>(null);
   const [sessionShare, setSessionShare] = useState<SessionShareResult | null>(null);
+  const [editResolutions, setEditResolutions] = useState<Record<string, EditResolution>>({});
+  const [resolvingEditId, setResolvingEditId] = useState<string | null>(null);
   const [backgroundJobs, setBackgroundJobs] = useState<BackgroundJob[]>([]);
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [toolStates, setToolStates] = useState<Record<string, ToolRunState>>({});
@@ -921,6 +924,7 @@ export default function App() {
       setAdvisorCatchup(false);
       setSessionExport(null);
       setSessionShare(null);
+      setEditResolutions({});
       const [stData, msgData, cmdData] = await Promise.all([
         cmd(ws, { type: "get_state" }),
         cmd(ws, { type: "get_messages" }),
@@ -2900,6 +2904,40 @@ export default function App() {
     }
   }, [pushToast]);
 
+  const resolveEdit = useCallback(
+    async (toolCallId: string, action: "apply" | "discard") => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      const seq = switchSeqRef.current;
+      if (!ws || resolvingEditId) return;
+      setResolvingEditId(toolCallId);
+      try {
+        const response = await cmd(ws, {
+          type: "resolve_pending",
+          action,
+          reason: action === "apply" ? "Accepted in PiBuddy" : "Rejected in PiBuddy",
+        });
+        if (seq !== switchSeqRef.current) return;
+        const text = isRecord(response) && typeof response.text === "string" ? response.text : "";
+        const isError = isRecord(response) && response.isError === true;
+        if (isError) {
+          pushToast("error", text || "无法完成该操作", action === "apply" ? "接受改动失败" : "拒绝改动失败");
+          return;
+        }
+        setEditResolutions((prev) => ({
+          ...prev,
+          [toolCallId]: action === "apply" ? "applied" : "discarded",
+        }));
+        pushToast("success", text || (action === "apply" ? "已应用 AST 改写" : "已放弃 AST 改写"), action === "apply" ? "接受改动" : "拒绝改动");
+        if (action === "apply") setFsRevision((value) => value + 1);
+      } catch (err) {
+        pushToast("error", errorText(err), action === "apply" ? "接受改动失败" : "拒绝改动失败");
+      } finally {
+        setResolvingEditId(null);
+      }
+    },
+    [cmd, pushToast, resolvingEditId],
+  );
+
   const cancelBackgroundJob = useCallback(
     async (jobId: string) => {
       const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -3808,6 +3846,9 @@ export default function App() {
                 onExportSession={exportSession}
                 onShareSession={shareSession}
                 onCopySessionSummary={copySessionSummary}
+                editResolutions={editResolutions}
+                resolvingEditId={resolvingEditId}
+                onResolveEdit={resolveEdit}
                 running={running}
                 elapsedMs={elapsedMs}
                 turnDuration={turnDuration}

@@ -27,7 +27,7 @@
 | P1 | Goal + Loop 自动任务面板 | P0 | merged | `docs/prd-goal-loop.md` | `dcacc53` | RPC `goal` + `/loop` + `goal_updated`/`loop_updated`；实机验证与复审修复完成 |
 | P2 | TTSR 规则拦截事件卡 | P0 | merged | `docs/prd-ttsr.md` | `7c1d26b` | `ttsr_triggered` 事件已在 RPC；实机验证与复审完成 |
 | P3 | 会话分叉 / 导出 / 分享 | P0 | merged | `docs/prd-session-ops.md` | `2ae5df5` | 会话信息弹层四分叉/导出/分享/摘要；实机验证与 key 残留修复完成 |
-| P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | pending | `docs/prd-reviewable-edits.md` | — | 工具卡交互；冲突链接解析 |
+| P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | implementing | `docs/prd-reviewable-edits.md` | — | `ast_edit` 审阅条 + 冲突卡；新增 `resolve_pending` RPC；PRD 已审核 |
 | P5 | Prewalk + 回退链可视化 | P1 | pending | `docs/prd-prewalk-fallback.md` | — | 承接模型角色矩阵，PRD P1 预留 |
 | P6 | Memory 记忆中心 | P1 | pending | `docs/prd-memory-center.md` | — | 后端设置 + 记忆查看/整理 |
 | P7 | 扩展 / Marketplace 中心 | P1 | pending | `docs/prd-extensions-marketplace.md` | — | 能力中心新增 tab；CLI 桥接 |
@@ -188,6 +188,7 @@
 | 2026-12-31 | P3 | Gate 3 | 实现 `sessionOps` 纯逻辑 + 单测；App 接入 fork/export/share/copySummary，`command_output` 收集，ChatView 会话信息弹层操作与结果框；修复 `GoalLoopBar` 与 `Composer` 重复兄弟 key | — |
 | 2026-12-31 | P3 | Gate 4 | 隔离 PB_HOME + mock 模型 + mock share server 实测：导出 HTML 文件生成且结果框显示路径、分叉新增会话并切换、分享链接捕获/剪贴板、复制摘要内容、运行中按钮禁用；截图确认按钮置顶与单 GoalLoopBar | — |
 | 2026-12-31 | P3 | Gate 5 | 自审通过（busy 中文提示、结果框切换清空、无新依赖）；typecheck/116 tests/build debug+prod 通过；提交 `2ae5df5` 合入 main | `2ae5df5` |
+| 2026-12-31 | P4 | Gate 1-2 | PRD 已产出并审核（`docs/prd-reviewable-edits.md`）；确认 `ast_edit` pending/resolve 契约与 `conflict://` 格式；需 vendored 最小 `resolve_pending` RPC | — |
 
 ## 7. 中断恢复说明
 

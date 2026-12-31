@@ -338,6 +338,12 @@ export const rpcCommands: readonly RpcCommandSpec[] = [
 		unwrap: "path",
 	},
 	{
+		name: "resolve_pending",
+		doc: "Apply or discard the session's pending staged action, such as an ast_edit preview.",
+		params: { action: "string", "reason?": "string" },
+		result: { text: "string", isError: "boolean" },
+	},
+	{
 		name: "switch_session",
 		doc: "Switch to another session, named by exactly one of `sessionPath` (its file) or `sessionId` (resolved as `--resume <id>` resolves it: this session's directory first, then every project's, following a conversation that went on in another file). Give provider and modelId together to override the saved model; otherwise an unavailable saved model fails the request and keeps the current session.",
 		params: { "sessionPath?": "string", "sessionId?": "string", "provider?": "string", "modelId?": "string" },

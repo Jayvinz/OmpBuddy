@@ -87,6 +87,7 @@ import { cfgSttEnabled } from "../../stt/settings";
 import { isDictationAvailable } from "../../stt/stt-controller";
 import { canTurnThinkingOff } from "../../thinking/levels";
 import { defaultLoadModeForToolName } from "../../tools/essential-tools";
+import { resolvePendingAction } from "../../tools/resolve";
 import type { EventBus } from "../../utils/event-bus";
 import { selectRpcEntries } from "./rpc-compat";
 import { calculateTokensPerSecond } from "../../utils/token-rate";
@@ -3298,6 +3299,34 @@ export async function runRpcMode(session: AgentSession, options: RpcModeOptions 
 			case "export_html": {
 				const path = await session.exportToHtml(command.outputPath);
 				return success(id, "export_html", { path });
+			}
+
+			case "resolve_pending": {
+				const action = command.action;
+				if (action !== "apply" && action !== "discard") {
+					return error(id, "resolve_pending", "`action` must be 'apply' or 'discard'.");
+				}
+				if (session.isBusyForSnapshot) {
+					return error(
+						id,
+						"resolve_pending",
+						"Cannot resolve the pending action while the session is busy.",
+						"session_busy",
+					);
+				}
+				try {
+					const reason =
+						typeof command.reason === "string" && command.reason.trim()
+							? command.reason.trim()
+							: action === "apply"
+								? "Accepted in PiBuddy"
+								: "Rejected in PiBuddy";
+					const result = await resolvePendingAction(session, action, reason);
+					const text = result.content.flatMap(part => (part.type === "text" ? [part.text] : [])).join("\n");
+					return success(id, "resolve_pending", { text, isError: result.isError === true });
+				} catch (err) {
+					return error(id, "resolve_pending", err instanceof Error ? err.message : String(err));
+				}
 			}
 
 			case "get_branch_messages": {

@@ -1990,6 +1990,12 @@ class GetSessionLeaseResult:
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
+class ResolvePendingResult:
+    text: str
+    is_error: bool
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
 class LogoutResult:
     remaining_source: str | None = None
     sign_out_error: str | None = None
@@ -3755,6 +3761,14 @@ def parse_get_session_lease_result(value: object, path: str = "GetSessionLeaseRe
     )
 
 
+def parse_resolve_pending_result(value: object, path: str = "ResolvePendingResult") -> ResolvePendingResult:
+    payload = expect_object(value, path)
+    return ResolvePendingResult(
+        text=required(payload, "text", decode_str, path),
+        is_error=required(payload, "isError", decode_bool, path),
+    )
+
+
 def parse_logout_result(value: object, path: str = "LogoutResult") -> LogoutResult:
     payload = expect_object(value, path)
     return LogoutResult(
@@ -4257,6 +4271,14 @@ class WireClient:
         if output_path is not None:
             params["outputPath"] = str(output_path)
         return Path(required(expect_object(self._command("export_html", params), "export_html"), "path", decode_str, "export_html"))
+
+    def resolve_pending(self, action: str, *, reason: str | None = None) -> ResolvePendingResult:
+        """Apply or discard the session's pending staged action, such as an ast_edit preview."""
+        params: dict[str, object] = {}
+        params["action"] = action
+        if reason is not None:
+            params["reason"] = reason
+        return parse_resolve_pending_result(self._command("resolve_pending", params), "resolve_pending")
 
     def switch_session(self, *, session_path: str | Path | None = None, session_id: str | None = None, provider: str | None = None, model_id: str | None = None) -> CancellationResult:
         """Switch to another session, named by exactly one of `sessionPath` (its file) or `sessionId` (resolved as `--resume <id>` resolves it: this session's directory first, then every project's, following a conversation that went on in another file). Give provider and modelId together to override the saved model; otherwise an unavailable saved model fails the request and keeps the current session."""
@@ -4805,6 +4827,7 @@ __all__ = [
     "ReadyEvent",
     "RedactedThinkingContent",
     "RemoveQueuedMessageResult",
+    "ResolvePendingResult",
     "RestoredQueuedMessage",
     "RetryFallbackAppliedEvent",
     "RetryFallbackSucceededEvent",
@@ -5011,6 +5034,7 @@ __all__ = [
     "parse_ready_event",
     "parse_redacted_thinking_content",
     "parse_remove_queued_message_result",
+    "parse_resolve_pending_result",
     "parse_restored_queued_message",
     "parse_retry_fallback_applied_event",
     "parse_retry_fallback_succeeded_event",

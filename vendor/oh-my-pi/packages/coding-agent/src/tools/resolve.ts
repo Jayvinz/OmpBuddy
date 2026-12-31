@@ -162,9 +162,14 @@ function isAgentToolResult(value: unknown): value is AgentToolResult<unknown> {
 	return isRecord(value) && Array.isArray(value.content);
 }
 
+type ResolvePendingSession = Pick<
+	ToolSession,
+	"peekQueueInvoker" | "peekPendingInvoker" | "clearPendingInvokers" | "peekPlanProposalHandler"
+>;
+
 /** Apply or discard the pending staged action; with nothing pending, discarding succeeds (the end-state holds) and applying fails. */
-async function resolvePendingAction(
-	session: ToolSession,
+export async function resolvePendingAction(
+	session: ResolvePendingSession,
 	action: ResolveAction,
 	rawReason: string,
 ): Promise<AgentToolResult<unknown>> {

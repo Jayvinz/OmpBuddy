@@ -153,6 +153,7 @@ export type RpcCommand =
 	| { id?: string; type: "get_session_stats" }
 	| { id?: string; type: "get_session_lease"; sessionIds: string[] }
 	| { id?: string; type: "export_html"; outputPath?: string }
+	| { id?: string; type: "resolve_pending"; action: string; reason?: string }
 	| {
 			id?: string;
 			type: "switch_session";
@@ -683,6 +684,13 @@ export type RpcResponse =
 	| { id?: string; type: "response"; command: "get_session_stats"; success: true; data: SessionStats }
 	| { id?: string; type: "response"; command: "get_session_lease"; success: true; data: SessionLeaseReport }
 	| { id?: string; type: "response"; command: "export_html"; success: true; data: { path: string } }
+	| {
+			id?: string;
+			type: "response";
+			command: "resolve_pending";
+			success: true;
+			data: { text: string; isError: boolean };
+	  }
 	| { id?: string; type: "response"; command: "switch_session"; success: true; data: { cancelled: boolean } }
 	| { id?: string; type: "response"; command: "branch"; success: true; data: { text: string; cancelled: boolean } }
 	| { id?: string; type: "response"; command: "fork"; success: true; data: { cancelled: boolean } }

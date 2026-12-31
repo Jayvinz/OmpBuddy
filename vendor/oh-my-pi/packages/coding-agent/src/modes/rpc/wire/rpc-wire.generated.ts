@@ -2095,6 +2095,16 @@ export interface ExportHtmlResult {
 	path: string;
 }
 
+export interface ResolvePendingParams {
+	action: string;
+	reason?: string;
+}
+
+export interface ResolvePendingResult {
+	text: string;
+	isError: boolean;
+}
+
 export interface SwitchSessionParams {
 	sessionPath?: string;
 	sessionId?: string;
@@ -2279,6 +2289,7 @@ export interface RpcWireCommands {
 	get_session_stats: { params: undefined; result: SessionStats };
 	get_session_lease: { params: GetSessionLeaseParams; result: GetSessionLeaseResult };
 	export_html: { params: ExportHtmlParams; result: ExportHtmlResult };
+	resolve_pending: { params: ResolvePendingParams; result: ResolvePendingResult };
 	switch_session: { params: SwitchSessionParams; result: CancellationResult };
 	branch: { params: BranchParams; result: BranchResult };
 	fork: { params: ForkParams; result: CancellationResult };

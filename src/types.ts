@@ -1029,6 +1029,7 @@ export interface ToolResultSummary {
   text: string;
   isError: boolean;
   images: ImageBlock[];
+  details?: unknown;
 }
 
 export interface ImagePreviewInput {

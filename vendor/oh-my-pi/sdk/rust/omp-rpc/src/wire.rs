@@ -6158,6 +6158,20 @@ pub struct ExportHtmlResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvePendingParams {
+	pub action: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvePendingResult {
+	pub text: String,
+	#[serde(rename = "isError")]
+	pub is_error: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SwitchSessionParams {
 	#[serde(rename = "sessionPath", default, skip_serializing_if = "Option::is_none")]
 	pub session_path: Option<String>,
@@ -7849,6 +7863,24 @@ impl Command for ExportHtmlCommand {
 
 	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
 		serde_json::from_value::<ExportHtmlResult>(data.unwrap_or_else(|| Value::Object(Map::new()))).map(|result| result.path)
+	}
+}
+
+/// Apply or discard the session's pending staged action, such as an ast_edit preview.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResolvePendingCommand {
+	pub action: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub reason: Option<String>,
+}
+
+impl Command for ResolvePendingCommand {
+	const NAME: &'static str = "resolve_pending";
+	const TIMEOUT_MS: Option<u64> = None;
+	type Output = ResolvePendingResult;
+
+	fn decode(data: Option<Value>) -> Result<Self::Output, serde_json::Error> {
+		serde_json::from_value::<ResolvePendingResult>(data.unwrap_or_else(|| Value::Object(Map::new())))
 	}
 }
 
