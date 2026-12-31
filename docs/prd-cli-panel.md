@@ -404,6 +404,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 
 ## 13. 实施与实测记录（Gate 3–5）
 
+- 提交：`9511854d9f`（分支 `Jayvinz/cli-panel-opt`）。
 - 单测：`npm run typecheck` 通过；`npm test` 158 项（158 pass / 0 fail，含新增 `tests/cli-terminal.test.cjs` 15 项与 `tests/core.test.cjs` OmpCli `seq`/`clearBuffer`/2 MiB 用例）；`npm run build:debug`、`npm run build:prod` 通过。
 - 实机（隔离 `PB_HOME` + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI，Electron 37）：
   - Shift+Enter 换行不提交、普通 Enter 提交并收到 mock 回复；`\x1b[13;5u` 实测会被 omp 提交；改为 `\x1b[13;2u` 后在最终 debug 构建复测 Ctrl+Enter：不提交、换行插入（CE1/CE2 分两行）。

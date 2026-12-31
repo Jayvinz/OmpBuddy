@@ -37,7 +37,7 @@
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | merged | `docs/prd-review-commit.md` | `96497ca` | Review 结构化卡片（P0–P3/置信度/文件/折叠）+ Git 页只读提交建议（dry-run 隔离/拆分展示） |
 | P12 | 上下文 / 队列小控制 | P1 | merged | `docs/prd-context-queue.md` | `e1111c6` | 队列 chip（移除/提升/运行中排队）+ 压缩 + Fast/Slow/长上下文/自动压缩状态切换 |
 | P13 | Chat 面板精简 | P1 | review | `docs/prd-chat-panel-simplify.md` | `29c52bdec6` | 移除常驻 Autoresearch 空态 / Goal-Loop 入口 / 模式压缩行 / 关键词行 / PiMascot / 免责声明；动作改斜杠命令、偏好复用 omp 设置、仅活动状态显示卡片、魔法词移入 `+` 菜单 |
-| P14 | CLI 会话面板优化（复刻 Orca 终端面板） | P1 | review | `docs/prd-cli-panel.md` | — | 终端基线/Unicode11、中文 IME、Shift/Ctrl+Enter 换行、Ctrl+Backspace、粘贴分块、搜索、链接、右键菜单、OSC 10/11/12 + DECRQM 2031 + XTVERSION 能力应答、深/浅色主题跟随（`--wb-terminal-*` token + COLORFGBG 兜底）、seq 回放屏障与 2 MiB 缓冲；typecheck/test(158 pass)/build 通过；隔离 PB_HOME + mock 模型 + 真实 omp TUI 实机验证通过；不含多窗格/远程/守护进程/xterm fork |
+| P14 | CLI 会话面板优化（复刻 Orca 终端面板） | P1 | review | `docs/prd-cli-panel.md` | `9511854d9f` | 终端基线/Unicode11、中文 IME、Shift/Ctrl+Enter 换行、Ctrl+Backspace、粘贴分块、搜索、链接、右键菜单、OSC 10/11/12 + DECRQM 2031 + XTVERSION 能力应答、深/浅色主题跟随（`--wb-terminal-*` token + COLORFGBG 兜底）、seq 回放屏障与 2 MiB 缓冲；typecheck/test(158 pass)/build 通过；隔离 PB_HOME + mock 模型 + 真实 omp TUI 实机验证通过；不含多窗格/远程/守护进程/xterm fork |
 
 > 全部 P1–P12 已完成并合入 `main`（最新同步提交 `04c57f5`）。
 
@@ -239,7 +239,7 @@
 | 2026-12-31 | P14 | Gate 2 | 审核修订落盘（§12）：补深/浅色主题契约（`--wb-terminal-*` token、背景亮度判明暗、浅/深 ANSI 色板、MutationObserver+matchMedia、minimumContrastRatio 4.5/3、2031/OSC 联动）；明确 IME 仅延迟自定义发送；退出重启保留旧浮层；`TerminalTab` 适配新返回类型；确认依赖/字号/缩放/2MiB/CSI-u；开始实施 | — |
 | 2026-12-31 | P14 | Gate 3 | 实施：新增 `src/lib/cliTerminal.ts`、`CliTerminalSearch`、`CliTerminalContextMenu`；重写 `terminalTheme.ts`（浅/深主题快照+观察器）与 `CliSessionView.tsx`（xterm 基线/Unicode11/WebLinks/OSC8、回放屏障、写/输入队列、键盘策略、IME、能力应答、右键菜单/搜索/缩放）；`OmpCli` seq/2MiB/clearBuffer + IPC/类型/桥接；tokens/app.css；`tests/cli-terminal.test.cjs`(15) + core.test 更新；typecheck/test(158 pass)/build debug+prod 通过 | — |
 | 2026-12-31 | P14 | Gate 4 | 隔离 PB_HOME + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI 实机验证：Shift+Enter/Ctrl+Enter 换行不提交、普通 Enter 提交、搜索/非法正则、缩放 8–32+fit、右键菜单 8 项与剪贴板/清屏/重置、粘贴分块与 >16MiB 拦截、IME 延迟+200ms 兜底、WebLinks+OSC8 tooltip、退出浮层+重启不重放、对话↔CLI 切换；发现 omp 仅绑定 shift+enter/ctrl+j 为换行（`\x1b[13;5u` 会提交）→ Ctrl+Enter 改映射 `\x1b[13;2u`；发现 Windows ConPTY 截获 DA1/DECRQM/OSC 查询 → 新增 `CliStartRequest.theme` → `COLORFGBG` 注入，浅/深启动 omp 主题与 PiBuddy 一致；probe CLI 验证 DECRQM 2031/XTVERSION/16t/OSC 应答；最终构建复测通过 | — |
-| 2026-12-31 | P14 | Gate 5 | 自审与文档更新：PRD 补 §5.8.1 ConPTY 限制与 COLORFGBG 兜底、§13 实测记录；feat-plan 状态改 review；最终 typecheck/test(158)/build debug+prod 通过；提交当前分支 | 待填 |
+| 2026-12-31 | P14 | Gate 5 | 自审与文档更新：PRD 补 §5.8.1 ConPTY 限制与 COLORFGBG 兜底、§13 实测记录；feat-plan 状态改 review；最终 typecheck/test(158)/build debug+prod 通过；提交当前分支 | `9511854d9f` |
 
 ## 7. 中断恢复说明
 
