@@ -27,8 +27,9 @@ import type {
   SkillAsset,
   Toast,
 } from "../types";
+import { ExtensionsPanel } from "./ExtensionsPanel";
 
-export type CapabilityTab = "skills" | "experts" | "connectors";
+export type CapabilityTab = "skills" | "experts" | "connectors" | "extensions";
 
 interface CapabilitiesViewProps {
   workspace: string;
@@ -174,6 +175,8 @@ export function CapabilitiesView({
   const [testing, setTesting] = useState("");
   const [pendingTest, setPendingTest] = useState<ConnectorAsset | null>(null);
   const [confirmedTests, setConfirmedTests] = useState<Record<string, boolean>>({});
+  const [extensionsRefresh, setExtensionsRefresh] = useState(0);
+  const [extensionsCount, setExtensionsCount] = useState<number | null>(null);
 
   useEffect(() => {
     setTab(focusTab);
@@ -741,13 +744,21 @@ export function CapabilitiesView({
       <header className="page-header cap-header">
         <div>
           <div className="page-title">能力中心</div>
-          <div className="cap-subtitle">管理 omp 的技能、专家（子代理）与 MCP 连接器</div>
+          <div className="cap-subtitle">管理 omp 的技能、专家（子代理）、MCP 连接器与扩展插件</div>
         </div>
         <div className="cap-header-actions">
           <button type="button" className="ghost-btn" onClick={onSyncKernel}>
             <RefreshCw size={14} /> 重启内核生效
           </button>
-          <button type="button" className="ghost-btn" onClick={() => void onRefresh()} disabled={loading}>
+          <button
+            type="button"
+            className="ghost-btn"
+            onClick={() => {
+              void onRefresh();
+              if (tab === "extensions") setExtensionsRefresh((n) => n + 1);
+            }}
+            disabled={loading && tab !== "extensions"}
+          >
             <RefreshCw size={14} /> 刷新
           </button>
         </div>
@@ -756,7 +767,7 @@ export function CapabilitiesView({
         <div className="panel-card cap-panel">
           <div className="cap-toolbar">
             <div className="cap-tabs" role="tablist">
-              {(["skills", "experts", "connectors"] as CapabilityTab[]).map((item) => (
+              {(["skills", "experts", "connectors", "extensions"] as CapabilityTab[]).map((item) => (
                 <button
                   type="button"
                   key={item}
@@ -765,13 +776,19 @@ export function CapabilitiesView({
                   className={`cap-tab ${tab === item ? "is-active" : ""}`}
                   onClick={() => selectTab(item)}
                 >
-                  {item === "skills" ? "技能" : item === "experts" ? "专家" : "连接器"}
-                  <span className="cap-tab-count">
-                    {item === "skills" ? skills.length : item === "experts" ? experts.length : connectors.length}
-                  </span>
+                  {item === "skills" ? "技能" : item === "experts" ? "专家" : item === "connectors" ? "连接器" : "扩展"}
+                  {item !== "extensions" ? (
+                    <span className="cap-tab-count">
+                      {item === "skills" ? skills.length : item === "experts" ? experts.length : connectors.length}
+                    </span>
+                  ) : (
+                    extensionsCount !== null && <span className="cap-tab-count">{extensionsCount}</span>
+                  )}
                 </button>
               ))}
             </div>
+            {tab !== "extensions" && (
+              <>
             <div className="search-box cap-search">
               <Search size={14} />
               <input
@@ -821,8 +838,19 @@ export function CapabilitiesView({
                 </>
               )}
             </div>
+              </>
+            )}
           </div>
 
+          {tab === "extensions" ? (
+            <ExtensionsPanel
+              workspace={workspace}
+              refreshNonce={extensionsRefresh}
+              onToast={onToast}
+              onCountChange={setExtensionsCount}
+            />
+          ) : (
+            <>
           {snapshot && (
             <div className="cap-dirbar">
               <button type="button" className="cap-dir-link" onClick={() => void api.openPath(snapshot.dirs.skillsDir)}>
@@ -870,6 +898,8 @@ export function CapabilitiesView({
               {tab === "experts" && filteredExperts.map(renderExpertRow)}
               {tab === "connectors" && filteredConnectors.map(renderConnectorRow)}
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

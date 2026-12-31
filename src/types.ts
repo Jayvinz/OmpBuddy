@@ -729,6 +729,54 @@ export interface InstallCapabilityInput {
   overwrite?: boolean;
 }
 
+export type PluginScope = "user" | "project";
+
+export interface PluginInfo {
+  id: string;
+  name: string;
+  version: string;
+  source: "npm" | "marketplace";
+  enabled: boolean;
+  scope?: PluginScope;
+  description?: string;
+  shadowedBy?: "project";
+}
+
+export interface MarketplaceInfo {
+  name: string;
+  source: string;
+}
+
+export interface AvailablePluginInfo {
+  id: string;
+  name: string;
+  version?: string;
+  description?: string;
+  marketplace?: string;
+}
+
+export interface PluginCenterSnapshot {
+  installed: PluginInfo[];
+  marketplaces: MarketplaceInfo[];
+  available: AvailablePluginInfo[];
+  discoverError?: string;
+}
+
+export type PluginCenterActionRequest =
+  | { kind: "addMarketplace"; source: string }
+  | { kind: "removeMarketplace"; name: string }
+  | { kind: "updateMarketplaces"; name?: string }
+  | { kind: "install"; pluginId: string; scope?: PluginScope; force?: boolean }
+  | { kind: "uninstall"; pluginId: string; scope?: PluginScope }
+  | { kind: "enable"; pluginId: string; scope?: PluginScope }
+  | { kind: "disable"; pluginId: string; scope?: PluginScope }
+  | { kind: "upgrade"; pluginId?: string; scope?: PluginScope };
+
+export interface PluginActionResult {
+  message: string;
+  snapshot: PluginCenterSnapshot;
+}
+
 export interface SaveCapabilityInput {
   kind: CapabilityKind;
   name?: string;

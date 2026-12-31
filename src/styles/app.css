@@ -5873,3 +5873,34 @@ code,
 .memory-output { margin: 0; padding: 10px; max-height: 280px; overflow: auto; font-size: 12px; line-height: 1.55; color: #263d2d; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .memory-output-empty { margin: 0; }
 .memory-advanced { display: flex; flex-direction: column; gap: 6px; }
+
+/* Extensions / marketplace center */
+.ext-body { display: flex; flex-direction: column; gap: 12px; padding: 0 16px 16px; overflow: auto; min-height: 0; }
+.ext-body .cap-banner { margin: 0; align-items: flex-start; line-height: 1.5; }
+.ext-hint code { padding: 1px 4px; border-radius: 4px; background: #eef4ef; color: #2c5a3e; font-size: 11.5px; }
+.ext-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ext-search { flex: 1; min-width: 200px; max-width: 340px; }
+.ext-count { font-size: 12px; color: #8a8a8a; }
+.ext-loading { font-size: 12px; color: #8a8a8a; margin-left: auto; }
+.ext-section { display: flex; flex-direction: column; gap: 8px; }
+.ext-section-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.ext-section-title { font-size: 13px; font-weight: 600; color: #2b2b2b; display: inline-flex; align-items: center; gap: 6px; }
+.ext-section-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ext-scope-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: #6b6b6b; }
+.ext-scope-select { height: 28px; padding: 0 24px 0 8px; font-size: 12px; }
+.ext-market-add { display: flex; align-items: center; gap: 8px; }
+.ext-market-add .settings-input { flex: 1; min-width: 0; }
+.ext-market-add .primary-btn { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ext-market-list { display: flex; flex-direction: column; gap: 6px; }
+.ext-market-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid #ededec; border-radius: 9px; background: #fafbfa; }
+.ext-market-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ext-market-name { font-size: 12.5px; font-weight: 600; color: #2b2b2b; }
+.ext-market-source { font-size: 11.5px; color: #8a8a8a; word-break: break-all; }
+.ext-empty-line { padding: 10px 12px; border: 1px dashed #e2e2e0; border-radius: 9px; font-size: 12.5px; color: #8a8a8a; background: #fafafa; }
+.ext-empty { padding: 20px 12px; }
+.ext-small-btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; font-size: 12px; }
+.ext-commands { border: 1px solid #e7e7e5; border-radius: 10px; padding: 10px 12px; background: #fafbfa; display: flex; flex-direction: column; gap: 8px; }
+.ext-commands-title { font-size: 12px; font-weight: 600; color: #4c5d51; }
+.ext-command-list { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 5px 12px; align-items: baseline; font-size: 12px; }
+.ext-command-list code { font-size: 11.5px; color: #2c4a37; white-space: nowrap; }
+.ext-command-list span { color: #7a7a7a; }

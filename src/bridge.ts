@@ -32,6 +32,9 @@ import type {
   OmpSettingChange,
   OmpSettingsSnapshot,
   PickedFileItem,
+  PluginActionResult,
+  PluginCenterActionRequest,
+  PluginCenterSnapshot,
   ResourceSnapshot,
   SearchRequest,
   SearchResponse,
@@ -170,6 +173,8 @@ export interface PiBuddyApi {
   removeCapability(input: RemoveCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
   testConnector(workspace: string, name: string): Promise<IpcResult<ConnectorTestResult>>;
   syncCapabilityKernels(activeWorkspace: string, mode: "reload" | "restart"): Promise<IpcResult<null>>;
+  pluginsSnapshot(workspace?: string): Promise<IpcResult<PluginCenterSnapshot>>;
+  pluginAction(workspace: string | undefined, action: PluginCenterActionRequest): Promise<IpcResult<PluginActionResult>>;
   ensureKernel(workspace: string): Promise<IpcResult<{ workspace: string }>>;
   kernelCommand(workspace: string, command: Record<string, unknown>): Promise<IpcResult<unknown>>;
   uiResponse(workspace: string, response: Record<string, unknown>): Promise<IpcResult<null>>;
