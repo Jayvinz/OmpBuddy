@@ -241,17 +241,13 @@ export function Sidebar({
       return true;
     });
   }, [sessions, filter]);
-  const titledSessions = useMemo(
-    () => statusDateFilteredSessions.filter((s) => s.title.trim()),
-    [statusDateFilteredSessions],
-  );
   const workspaces = settings?.workspaces ?? [];
   // The default workspace is implicit: its tasks render as flat (first-level) rows, never as a group.
   const groupWorkspaces = useMemo(() => listGroupWorkspaces(settings), [settings]);
   const workspaceKeys = useMemo(() => new Set(groupWorkspaces.map((ws) => normalizePath(ws))), [groupWorkspaces]);
   const ungroupedSessions = useMemo(
-    () => titledSessions.filter((s) => !s.groupCwd || !workspaceKeys.has(normalizePath(s.groupCwd))),
-    [titledSessions, workspaceKeys],
+    () => statusDateFilteredSessions.filter((s) => !s.groupCwd || !workspaceKeys.has(normalizePath(s.groupCwd))),
+    [statusDateFilteredSessions, workspaceKeys],
   );
   const recent = useMemo(() => ungroupedSessions.slice(0, 5), [ungroupedSessions]);
   const pinnedItems = settings?.pinnedItems ?? [];
@@ -260,14 +256,14 @@ export function Sidebar({
   const sessionsByWorkspace = useMemo(() => {
     const map = new Map<string, SessionInfo[]>();
     for (const ws of groupWorkspaces) map.set(normalizePath(ws), []);
-    for (const s of titledSessions) {
+    for (const s of statusDateFilteredSessions) {
       const groupKey = s.groupCwd ? normalizePath(s.groupCwd) : "";
       if (!groupKey || !map.has(groupKey)) continue;
       map.get(groupKey)!.push(s);
     }
     for (const list of map.values()) list.sort((a, b) => b.updatedAt - a.updatedAt);
     return map;
-  }, [groupWorkspaces, titledSessions]);
+  }, [groupWorkspaces, statusDateFilteredSessions]);
 
   const orderedWorkspaces = useMemo(() => {
     const wsIndex = new Map(groupWorkspaces.map((ws, index) => [normalizePath(ws), index]));
@@ -279,7 +275,7 @@ export function Sidebar({
     });
     const groupLatest = new Map<string, number>();
     if (groupSortMode === "updatedAt") {
-      for (const session of titledSessions) {
+      for (const session of statusDateFilteredSessions) {
         if (!session.groupCwd) continue;
         const key = normalizePath(session.groupCwd);
         groupLatest.set(key, Math.max(groupLatest.get(key) ?? 0, session.updatedAt));
@@ -299,7 +295,7 @@ export function Sidebar({
       return (wsIndex.get(ak) ?? 0) - (wsIndex.get(bk) ?? 0);
     });
     return next;
-  }, [groupWorkspaces, groupSortMode, titledSessions, settings?.groupOrder]);
+  }, [groupWorkspaces, groupSortMode, statusDateFilteredSessions, settings?.groupOrder]);
 
   const pinnedGroupKeys = useMemo(
     () => new Set(pinnedItems.filter((item) => item.kind === "group").map((item) => normalizePath(item.id))),
@@ -313,7 +309,7 @@ export function Sidebar({
     (ws) => !pinnedGroupKeys.has(normalizePath(ws)),
   );
 
-  const sessionById = useMemo(() => new Map(titledSessions.map((s) => [s.id, s])), [titledSessions]);
+  const sessionById = useMemo(() => new Map(statusDateFilteredSessions.map((s) => [s.id, s])), [statusDateFilteredSessions]);
   const pinnedEntries = useMemo(() => {
     const result: Array<
       | { kind: "group"; token: string; workspace: string; index: number }
@@ -337,12 +333,12 @@ export function Sidebar({
 
   const isSessionRunning = (session: SessionInfo) => running && samePath(session.file, currentFile);
   const selectableSessions = useMemo(
-    () => titledSessions.filter((s) => !(running && samePath(s.file, currentFile))),
-    [titledSessions, running, currentFile],
+    () => statusDateFilteredSessions.filter((s) => !(running && samePath(s.file, currentFile))),
+    [statusDateFilteredSessions, running, currentFile],
   );
   const selectedSessions = useMemo(
-    () => titledSessions.filter((s) => batchSelected[s.id]),
-    [titledSessions, batchSelected],
+    () => statusDateFilteredSessions.filter((s) => batchSelected[s.id]),
+    [statusDateFilteredSessions, batchSelected],
   );
   const allSelectableSelected =
     selectableSessions.length > 0 && selectableSessions.every((s) => !!batchSelected[s.id]);
@@ -1133,7 +1129,7 @@ export function Sidebar({
                 onClick={() => {
                   const workspace = menu.workspace;
                   const label = menu.label;
-                  const count = titledSessions.filter((s) => s.groupCwd && samePath(s.groupCwd, workspace)).length;
+                  const count = statusDateFilteredSessions.filter((s) => s.groupCwd && samePath(s.groupCwd, workspace)).length;
                   setMenu(null);
                   setConfirm({ kind: "group", workspace, label, count });
                 }}

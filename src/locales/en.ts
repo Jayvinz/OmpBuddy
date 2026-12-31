@@ -1123,6 +1123,7 @@ const messages: Messages = {
   "查看该自动化的运行记录": "View run records for this automation",
   "查看队列": "View queue",
   "标准 5 字段 cron；保存时由主进程校验表达式是否合法与可触发。": "Standard 5-field cron; validated by the main process on save for syntax and trigger validity.",
+  "标题": "Title",
   "标题：{value}": "Title: {value}",
   "校验与发现通过": "Validation and discovery passed",
   "校验后生效；仅作用于 PiBuddy 内嵌内核与隔离 CLI 子进程。": "Takes effect after validation; applies only to PiBuddy's embedded kernel and isolated CLI subprocesses.",

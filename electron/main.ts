@@ -70,6 +70,7 @@ import {
   setSessionGroup,
   setSessionMode,
   setSessionWorktree,
+  updateSessionTitleSlot,
   type SessionWorktreeMeta,
 } from "./sessions";
 import { resolveAppPaths, resolveVariant } from "./paths";
@@ -1067,6 +1068,16 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("pibuddy:sessions:set-title-slot", async (_event, file: string, title: string) => {
+    try {
+      const result = await updateSessionTitleSlot(store.agentDir, file, title);
+      searchService?.invalidate();
+      return ok(result);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("pibuddy:sessions:delete", async (_event, file: string) => {
     try {
       const result = await deleteSession(store.agentDir, file, store.userDataDir);
@@ -1836,6 +1847,7 @@ function registerIpc(): void {
         send("pibuddy:cli:data", { id: cli.id, data: chunk.data, seq: chunk.seq }),
       );
       cli.on("session", (file: string) => send("pibuddy:cli:session", { id: cli.id, workspace, sessionId, file }));
+      cli.on("file", (file: string) => send("pibuddy:cli:file", { id: cli.id, workspace, sessionId, file }));
       cli.on("exit", (payload: unknown) => send("pibuddy:cli:exit", payload));
       activeCli = cli;
       try {

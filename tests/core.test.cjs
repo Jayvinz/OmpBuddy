@@ -34,6 +34,7 @@ const {
   SessionStatusStore,
   setSessionMode,
   setSessionWorktree,
+  updateSessionTitleSlot,
 } = require("../out/debug/electron/sessions.js");
 const { buildKernelEnv, buildTuiEnv } = require("../out/debug/electron/omp/kernel.js");
 const { buildCliArgs, OmpCli } = require("../out/debug/electron/omp/cli.js");
@@ -673,6 +674,45 @@ test("renameSession rejects files outside the sessions directory", async () => {
   fs.rmSync(agentDir, { recursive: true, force: true });
 });
 
+test("updateSessionTitleSlot rewrites only the fixed-width title slot in place", async () => {
+  const agentDir = tempDir("agent-slot");
+  const sessionDir = path.join(agentDir, "sessions", "proj");
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const file = path.join(sessionDir, "s1.jsonl");
+  const makeLine = (pad) =>
+    `${JSON.stringify({
+      type: "title",
+      v: 1,
+      title: "",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      pad,
+    })}\n`;
+  const slot = makeLine(" ".repeat(256 - Buffer.byteLength(makeLine(""), "utf8")));
+  const body = `${JSON.stringify({ type: "session", id: "s1", cwd: "/tmp/proj" })}\n${JSON.stringify({
+    type: "message",
+    message: { role: "user", content: "hello" },
+  })}\n`;
+  fs.writeFileSync(file, `${slot}${body}`);
+  const before = fs.statSync(file);
+
+  const title = await updateSessionTitleSlot(agentDir, file, "1+1=");
+  assert.equal(title, "1+1=");
+  const bytes = fs.readFileSync(file);
+  assert.equal(Buffer.byteLength(bytes.subarray(0, 256).toString("utf8"), "utf8"), 256);
+  assert.equal(JSON.parse(bytes.subarray(0, bytes.indexOf(0x0a)).toString("utf8")).title, "1+1=");
+  assert.equal(bytes.subarray(256).toString("utf8"), body);
+  assert.equal(fs.statSync(file).size, before.size);
+  // An existing title (e.g. omp auto title) is kept.
+  assert.equal(await updateSessionTitleSlot(agentDir, file, "other"), "1+1=");
+  assert.equal(fs.readFileSync(file).subarray(256).toString("utf8"), body);
+  await assert.rejects(() => updateSessionTitleSlot(agentDir, file, "  "), /会话名称不能为空/);
+  await assert.rejects(() => updateSessionTitleSlot(agentDir, path.join(agentDir, "outside.jsonl"), "x"), /无效的会话文件/);
+  const slotless = path.join(sessionDir, "legacy.jsonl");
+  fs.writeFileSync(slotless, `${JSON.stringify({ type: "session", id: "legacy" })}\n${"x".repeat(300)}`);
+  await assert.rejects(() => updateSessionTitleSlot(agentDir, slotless, "x"), /无法识别会话文件格式/);
+  fs.rmSync(agentDir, { recursive: true, force: true });
+});
+
 test("buildKernelEnv isolates omp state from host env and reserved user overrides", () => {
   const saved = {
     OMP_PROFILE: process.env.OMP_PROFILE,
@@ -1033,6 +1073,15 @@ test("OmpCli discovers a new session file from the watcher before the fallback p
     fs.writeFileSync(sessionFile, "{}\n", "utf8");
     await sessionEvent;
     assert.equal(discovered, path.resolve(sessionFile));
+    const fileEvent = new Promise((resolve, reject) => {
+      watchTimer = setTimeout(() => reject(new Error("file watch did not fire")), 2000);
+      cli.on("file", (file) => {
+        clearTimeout(watchTimer);
+        resolve(file);
+      });
+    });
+    fs.appendFileSync(sessionFile, '{"type":"message"}\n');
+    assert.equal(await fileEvent, path.resolve(sessionFile));
     fake.emitExit(0);
     await new Promise((resolve) => setTimeout(resolve, 0));
   } finally {

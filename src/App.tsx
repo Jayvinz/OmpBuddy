@@ -401,6 +401,7 @@ export default function App() {
   const sessionModeRef = useRef<SessionMode>("chat");
   const cliRuntimeRef = useRef<CliRuntimeState | null>(null);
   const cliPendingStartRef = useRef<Promise<CliRuntimeState> | null>(null);
+  const cliPendingTitleRef = useRef<{ sessionId: string; title: string } | null>(null);
   const cliStoppingRef = useRef<Set<string>>(new Set());
   const cliStartTokenRef = useRef(new CliStartToken());
   const modeBusyRef = useRef(false);
@@ -552,8 +553,16 @@ export default function App() {
 
   const refreshSessions = useCallback(async (): Promise<SessionInfo[] | null> => {
     try {
+      const titleAtStart = currentRef.current.title;
       const list = await unwrap(api.listSessions());
       setSessions(list);
+      const cur = currentRef.current;
+      const found = cur.id ? list.find((session) => session.id === cur.id) : undefined;
+      if (cur.title === titleAtStart && found?.title && found.title !== cur.title) {
+        const updated = { ...cur, title: found.title };
+        currentRef.current = updated;
+        setCurrent((prev) => (prev.id === cur.id ? { ...prev, title: found.title } : prev));
+      }
       return list;
     } catch {
       return null;
@@ -1271,12 +1280,20 @@ export default function App() {
       currentRef.current = updated;
       setCurrent((prev) => (prev.id === rt.sessionId ? { ...prev, file: sessionFile } : prev));
     }
+    if (sessionFile && latest.id === rt.sessionId && latest.title) {
+      try {
+        await unwrap(api.updateSessionTitleSlot(sessionFile, latest.title));
+        scheduleSessionsRefresh();
+      } catch {
+        /* title is optional */
+      }
+    }
     if (cliRuntimeRef.current?.id === rt.id) {
       cliRuntimeRef.current = null;
       setCliRuntime(null);
     }
     if (cliStartTokenRef.current.isCurrent(token)) setCliStarting(false);
-  }, []);
+  }, [scheduleSessionsRefresh]);
 
   const rememberSessionMode = useCallback(async (sessionId: string | undefined, mode: SessionMode) => {
     if (!sessionId) return;
@@ -2137,6 +2154,11 @@ export default function App() {
         if (!latest.id) return;
         const found = list.find((session) => session.id === latest.id);
         if (!found) return;
+        if (!found.title && latest.title) {
+          void unwrap(api.updateSessionTitleSlot(found.file, latest.title))
+            .then(() => scheduleSessionsRefresh())
+            .catch(() => undefined);
+        }
         const title = found.title || latest.title;
         if (latest.file === found.file && latest.title === title) return;
         const updated = { ...latest, file: found.file, title };
@@ -2158,11 +2180,24 @@ export default function App() {
         currentRef.current = updated;
         setCurrent((prev) => (prev.id === payload.sessionId ? { ...prev, file: payload.file } : prev));
       }
+      const pendingTitle = cliPendingTitleRef.current;
+      if (pendingTitle && pendingTitle.sessionId === payload.sessionId) {
+        cliPendingTitleRef.current = null;
+        void unwrap(api.updateSessionTitleSlot(payload.file, pendingTitle.title))
+          .then(() => scheduleSessionsRefresh())
+          .catch(() => undefined);
+      }
+      scheduleSessionsRefresh();
+    });
+    const offFile = api.onCliFile((payload) => {
+      const rt = cliRuntimeRef.current;
+      if (!rt || rt.id !== payload.id) return;
       scheduleSessionsRefresh();
     });
     return () => {
       offExit();
       offSessionFile();
+      offFile();
     };
   }, [pushToast, refreshSessions, scheduleSessionsRefresh]);
 
@@ -2604,6 +2639,7 @@ export default function App() {
         await rollbackPrepared();
         return false;
       }
+      const derivedTitle = text.trim() ? deriveTitle(text) : "";
       const sessionId = randomSessionId();
       resetChatForCli();
       setView("chat");
@@ -2618,11 +2654,12 @@ export default function App() {
         workspace: runWs,
         groupWorkspace: groupWs,
         id: sessionId,
-        title: "",
+        title: derivedTitle,
         ...(worktree ? { worktree } : {}),
       };
       setCurrent(next);
       currentRef.current = next;
+      cliPendingTitleRef.current = derivedTitle ? { sessionId, title: derivedTitle } : null;
       setNewTaskInput("");
       try {
         const started = await startCliSession({
@@ -2631,6 +2668,7 @@ export default function App() {
           ...(text.trim() ? { prompt: text } : {}),
         });
         if (seq !== switchSeqRef.current) {
+          if (cliPendingTitleRef.current?.sessionId === sessionId) cliPendingTitleRef.current = null;
           if (cliRuntimeRef.current?.id === started.id) await stopCli();
           await rollbackPrepared();
           return false;
@@ -2651,6 +2689,7 @@ export default function App() {
         scheduleSessionsRefresh();
         return true;
       } catch (err) {
+        if (cliPendingTitleRef.current?.sessionId === sessionId) cliPendingTitleRef.current = null;
         if (seq === switchSeqRef.current) {
           if (errorText(err) !== CLI_START_CANCELED) {
             pushToast("error", errorText(err), worktree ? t("创建 Worktree CLI 会话失败") : t("启动 CLI 会话失败"));
