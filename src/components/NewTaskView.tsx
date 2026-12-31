@@ -20,6 +20,7 @@ import {
   FolderPlus,
   GitBranch,
   GitFork,
+  House,
   Info,
   Loader2,
   Menu,
@@ -55,7 +56,7 @@ import { api, unwrap } from "../bridge";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { isRecord } from "../lib/messages";
-import { baseName, groupLabel, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
+import { groupLabel, groupWorkspaces, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
@@ -203,14 +204,14 @@ export function NewTaskView({
 
   const suggestions = useMemo(() => getSuggestions(selectedCategory, categoryPage), [selectedCategory, categoryPage]);
   const hideSuggestions = focused && input.trim().length > 0;
-  const workspaces = settings?.workspaces ?? [];
   const filteredWorkspaces = useMemo(() => {
     const q = groupQuery.trim().toLowerCase();
-    if (!q) return workspaces;
-    return workspaces.filter(
+    const groups = groupWorkspaces(settings);
+    if (!q) return groups;
+    return groups.filter(
       (w) => groupLabel(settings, w).toLowerCase().includes(q) || w.toLowerCase().includes(q),
     );
-  }, [settings, workspaces, groupQuery]);
+  }, [settings, groupQuery]);
 
   const branchRows = useMemo(() => {
     const available = (gitInfo?.branches ?? []).filter((branch) => {
@@ -516,6 +517,7 @@ export function NewTaskView({
   };
 
   const workspaceIsDefault = isDefaultWorkspace(settings, workspace);
+  const defaultSelected = !workspace || workspaceIsDefault;
   const activeWorkspaceLabel = !workspace
     ? "选择分组"
     : workspaceIsDefault
@@ -732,6 +734,16 @@ export function NewTaskView({
                               />
                             </div>
                             <div className="nt-group-list">
+                              <button
+                                type="button"
+                                className={`nt-group-item ${defaultSelected ? "is-selected" : ""}`}
+                                title={settings?.defaultWorkspace ?? ""}
+                                onClick={() => selectGroup(settings?.defaultWorkspace ?? null)}
+                              >
+                                <House size={15} />
+                                <span className="nt-group-name">默认工作区</span>
+                                {defaultSelected && <Check size={14} />}
+                              </button>
                               {filteredWorkspaces.map((ws) => {
                                 const selected =
                                   !!workspace && !workspaceIsDefault && normalizePath(workspace) === normalizePath(ws);
@@ -749,7 +761,9 @@ export function NewTaskView({
                                   </button>
                                 );
                               })}
-                              {filteredWorkspaces.length === 0 && <div className="nt-sub-empty">未找到分组</div>}
+                              {filteredWorkspaces.length === 0 && (
+                                <div className="nt-sub-empty">{groupQuery.trim() ? "未找到分组" : "暂无分组"}</div>
+                              )}
                             </div>
                             <div className="nt-menu-divider" />
                             <button

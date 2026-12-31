@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { Check, Filter, PanelLeft, PanelLeftOpen, Search, SquarePen } from "lucide-react";
+import { Check, ChevronRight, Filter, Menu, PanelLeft, PanelLeftOpen, Search, SquarePen } from "lucide-react";
 import { api } from "../bridge";
 import type {
   EditCommand,
@@ -106,14 +106,17 @@ export function TitleBar({
   onFilterChange,
   onToast,
 }: TitleBarProps) {
-  const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [openSubmenu, setOpenSubmenu] = useState<MenuId | null>(null);
+  const [menuFocusIndex, setMenuFocusIndex] = useState(-1);
   const [focusedIndex, setFocusedIndex] = useState(-1);
   const [filterOpen, setFilterOpen] = useState(false);
   const [mnemonicsVisible, setMnemonicsVisible] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-  const menuButtonRefs = useRef(new Map<MenuId, HTMLButtonElement>());
+  const panelRef = useRef<HTMLDivElement>(null);
+  const submenuRef = useRef<HTMLDivElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
   const capturedFocusRef = useRef<CapturedFocus | null>(null);
 
   const hasFilter = filter.status !== null || filter.date !== null;
@@ -178,7 +181,9 @@ export function TitleBar({
   };
 
   const closeMenu = (restoreFocus = false) => {
-    setOpenMenu(null);
+    setMenuOpen(false);
+    setOpenSubmenu(null);
+    setMenuFocusIndex(-1);
     setFocusedIndex(-1);
     if (restoreFocus) restoreCapturedFocus();
     else capturedFocusRef.current = null;
@@ -246,30 +251,36 @@ export function TitleBar({
     },
   ];
 
-  const activeMenu = menus.find((menu) => menu.id === openMenu) ?? null;
-
   useEffect(() => {
-    if (!openMenu) return;
-    const menu = menus.find((entry) => entry.id === openMenu);
+    if (!menuOpen) return;
+    if (!openSubmenu) {
+      panelRef.current?.focus();
+      return;
+    }
+    const menu = menus.find((entry) => entry.id === openSubmenu);
     if (!menu) return;
     setFocusedIndex(menu.items.findIndex((item) => !item.divider && !item.disabled));
-    dropdownRef.current?.focus();
+    submenuRef.current?.focus();
     // Only re-focus when the open menu changes; menu item data updates must not steal focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openMenu]);
+  }, [menuOpen, openSubmenu]);
 
   useEffect(() => {
-    if (!openMenu && !filterOpen) return;
+    if (!menuOpen && !filterOpen) return;
     const onDown = (event: MouseEvent) => {
       if (rootRef.current?.contains(event.target as Node)) return;
-      setOpenMenu(null);
+      setMenuOpen(false);
+      setOpenSubmenu(null);
+      setMenuFocusIndex(-1);
       setFocusedIndex(-1);
       capturedFocusRef.current = null;
       setFilterOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setOpenMenu(null);
+      setMenuOpen(false);
+      setOpenSubmenu(null);
+      setMenuFocusIndex(-1);
       setFocusedIndex(-1);
       capturedFocusRef.current = null;
       setFilterOpen(false);
@@ -280,7 +291,7 @@ export function TitleBar({
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
-  }, [openMenu, filterOpen]);
+  }, [menuOpen, filterOpen]);
 
   useEffect(() => {
     if (!sidebarVisible) setFilterOpen(false);
@@ -299,15 +310,13 @@ export function TitleBar({
         if (target) {
           event.preventDefault();
           event.stopPropagation();
-          captureEditableFocus();
-          setFilterOpen(false);
-          setOpenMenu(target.id);
+          openPanel(target.id);
         }
         return;
       }
       if (event.key === "F10" && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
         event.preventDefault();
-        menuButtonRefs.current.get("edit")?.focus();
+        menuButtonRef.current?.focus();
       }
     };
     const onKeyUp = (event: KeyboardEvent) => {
@@ -321,39 +330,78 @@ export function TitleBar({
     };
   }, []);
 
-  const openMenuById = (id: MenuId) => {
+  const openPanel = (submenuId?: MenuId, keyboard = false) => {
     captureEditableFocus();
     setFilterOpen(false);
-    setOpenMenu(id);
-  };
-
-  const cycleMenuButton = (current: MenuId, delta: number, open: boolean) => {
-    const ids = menus.map((menu) => menu.id);
-    const index = ids.indexOf(current);
-    const next = ids[(index + delta + ids.length) % ids.length];
-    menuButtonRefs.current.get(next)?.focus();
-    if (open) {
-      setFilterOpen(false);
-      setOpenMenu(next);
+    setMenuOpen(true);
+    if (submenuId) {
+      setMenuFocusIndex(menus.findIndex((menu) => menu.id === submenuId));
+      setOpenSubmenu(submenuId);
+    } else {
+      setMenuFocusIndex(keyboard ? 0 : -1);
+      setOpenSubmenu(null);
     }
   };
 
-  const handleMenuButtonKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>, menuId: MenuId) => {
+  const openSubmenuById = (id: MenuId) => {
+    setMenuFocusIndex(menus.findIndex((menu) => menu.id === id));
+    setOpenSubmenu(id);
+  };
+
+  const cycleSubmenu = (current: MenuId, delta: number) => {
+    const ids = menus.map((menu) => menu.id);
+    const index = ids.indexOf(current);
+    const nextIndex = (index + delta + ids.length) % ids.length;
+    setMenuFocusIndex(nextIndex);
+    setOpenSubmenu(ids[nextIndex]);
+  };
+
+  const handleMenuButtonKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
     switch (event.key) {
       case "Enter":
       case " ":
       case "ArrowDown":
         event.preventDefault();
-        openMenuById(menuId);
+        openPanel(undefined, true);
         break;
-      case "ArrowLeft":
+      case "Escape":
         event.preventDefault();
-        cycleMenuButton(menuId, -1, openMenu !== null);
+        closeMenu(true);
         break;
-      case "ArrowRight":
+      default:
+        break;
+    }
+  };
+
+  const handlePanelKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    const count = menus.length;
+    const position = menuFocusIndex;
+    switch (event.key) {
+      case "ArrowDown":
         event.preventDefault();
-        cycleMenuButton(menuId, 1, openMenu !== null);
+        setMenuFocusIndex(position < 0 ? 0 : (position + 1) % count);
         break;
+      case "ArrowUp":
+        event.preventDefault();
+        setMenuFocusIndex(position < 0 ? count - 1 : (position - 1 + count) % count);
+        break;
+      case "Home":
+        event.preventDefault();
+        setMenuFocusIndex(0);
+        break;
+      case "End":
+        event.preventDefault();
+        setMenuFocusIndex(count - 1);
+        break;
+      case "Enter":
+      case " ":
+      case "ArrowRight": {
+        event.preventDefault();
+        const menu = menus[position];
+        if (menu) openSubmenuById(menu.id);
+        break;
+      }
       case "Escape":
         event.preventDefault();
         closeMenu(true);
@@ -367,7 +415,9 @@ export function TitleBar({
     if (item.divider || item.disabled) return;
     if (item.editCommand) {
       const command = item.editCommand;
-      setOpenMenu(null);
+      setMenuOpen(false);
+      setOpenSubmenu(null);
+      setMenuFocusIndex(-1);
       setFocusedIndex(-1);
       restoreCapturedFocus();
       void api.editCommand(command).then((result) => {
@@ -375,13 +425,17 @@ export function TitleBar({
       });
       return;
     }
-    setOpenMenu(null);
+    setMenuOpen(false);
+    setOpenSubmenu(null);
+    setMenuFocusIndex(-1);
     setFocusedIndex(-1);
     capturedFocusRef.current = null;
     item.action?.();
   };
 
-  const handleDropdownKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+  const handleSubmenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget || !openSubmenu) return;
+    const activeMenu = menus.find((menu) => menu.id === openSubmenu);
     if (!activeMenu) return;
     const items = activeMenu.items;
     const enabledIndices = items
@@ -425,12 +479,12 @@ export function TitleBar({
       }
       case "ArrowLeft": {
         event.preventDefault();
-        cycleMenuButton(activeMenu.id, -1, true);
+        setOpenSubmenu(null);
         break;
       }
       case "ArrowRight": {
         event.preventDefault();
-        cycleMenuButton(activeMenu.id, 1, true);
+        cycleSubmenu(activeMenu.id, 1);
         break;
       }
       default: {
@@ -463,6 +517,100 @@ export function TitleBar({
   return (
     <div className="titlebar" ref={rootRef}>
       <div className="titlebar-left">
+        <div className="titlebar-menu-wrap">
+          <button
+            type="button"
+            ref={menuButtonRef}
+            className={`titlebar-icon-btn ${menuOpen ? "is-active" : ""}`}
+            title="菜单"
+            aria-label="菜单"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onMouseDown={(event) => {
+              captureEditableFocus();
+              event.preventDefault();
+            }}
+            onClick={() => {
+              if (menuOpen) closeMenu(true);
+              else openPanel();
+            }}
+            onKeyDown={handleMenuButtonKeyDown}
+          >
+            <Menu size={16} />
+          </button>
+          {menuOpen && (
+            <div
+              className={`titlebar-menu-panel ${mnemonicsVisible ? "mnemonics-visible" : ""}`}
+              role="menu"
+              tabIndex={-1}
+              ref={panelRef}
+              onKeyDown={handlePanelKeyDown}
+            >
+              <div className="titlebar-menu-heading">PiBuddy</div>
+              {menus.map((menu, menuIndex) => {
+                const open = openSubmenu === menu.id;
+                return (
+                  <div className="titlebar-menu-entry" key={menu.id}>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      aria-haspopup="menu"
+                      aria-expanded={open}
+                      tabIndex={-1}
+                      className={`titlebar-menu-row${open ? " is-open" : ""}${
+                        menuFocusIndex === menuIndex ? " is-focused" : ""
+                      }`}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseEnter={() => {
+                        if (openSubmenu !== menu.id) openSubmenuById(menu.id);
+                      }}
+                      onClick={() => openSubmenuById(menu.id)}
+                    >
+                      <span className="titlebar-menu-row-label">{formatMenuLabel(menu.label)}</span>
+                      <ChevronRight size={14} />
+                    </button>
+                    {open && (
+                      <div
+                        className="titlebar-dropdown"
+                        role="menu"
+                        tabIndex={-1}
+                        ref={submenuRef}
+                        onKeyDown={handleSubmenuKeyDown}
+                      >
+                        {menu.items.map((item, index) =>
+                          item.divider ? (
+                            <div className="titlebar-dropdown-divider" key={item.id} role="separator" />
+                          ) : (
+                            <button
+                              type="button"
+                              key={item.id}
+                              role="menuitem"
+                              disabled={item.disabled}
+                              tabIndex={-1}
+                              className={`titlebar-dropdown-item ${
+                                focusedIndex === index ? "is-focused" : ""
+                              }`}
+                              onMouseDown={(event) => event.preventDefault()}
+                              onMouseEnter={() => {
+                                if (!item.disabled) setFocusedIndex(index);
+                              }}
+                              onClick={() => handleItemActivate(item)}
+                            >
+                              <span className="titlebar-dropdown-label">{formatMenuLabel(item.label)}</span>
+                              {item.accelerator && (
+                                <span className="titlebar-dropdown-keybinding">{item.accelerator}</span>
+                              )}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
         {sidebarVisible ? (
           <>
             <button
@@ -491,7 +639,10 @@ export function TitleBar({
                 aria-label="筛选"
                 aria-expanded={filterOpen}
                 onClick={() => {
-                  setOpenMenu(null);
+                  setMenuOpen(false);
+                  setOpenSubmenu(null);
+                  setMenuFocusIndex(-1);
+                  setFocusedIndex(-1);
                   capturedFocusRef.current = null;
                   setFilterOpen((open) => !open);
                 }}
@@ -581,80 +732,6 @@ export function TitleBar({
             </button>
           </>
         )}
-      </div>
-
-      <div className={`titlebar-menus ${mnemonicsVisible ? "mnemonics-visible" : ""}`} role="menubar">
-        {menus.map((menu) => {
-          const open = openMenu === menu.id;
-          return (
-            <div className="titlebar-menu" key={menu.id}>
-              <button
-                type="button"
-                ref={(element) => {
-                  if (element) menuButtonRefs.current.set(menu.id, element);
-                  else menuButtonRefs.current.delete(menu.id);
-                }}
-                className={`titlebar-menu-btn ${open ? "is-open" : ""}`}
-                role="menuitem"
-                aria-haspopup="menu"
-                aria-expanded={open}
-                onMouseDown={(event) => {
-                  captureEditableFocus();
-                  event.preventDefault();
-                }}
-                onClick={() => {
-                  if (open) closeMenu(true);
-                  else openMenuById(menu.id);
-                }}
-                onMouseEnter={() => {
-                  if (openMenu && openMenu !== menu.id) {
-                    setFilterOpen(false);
-                    setOpenMenu(menu.id);
-                  }
-                }}
-                onKeyDown={(event) => handleMenuButtonKeyDown(event, menu.id)}
-              >
-                {formatMenuLabel(menu.label)}
-              </button>
-              {open && (
-                <div
-                  className="titlebar-dropdown"
-                  role="menu"
-                  tabIndex={-1}
-                  ref={dropdownRef}
-                  onKeyDown={handleDropdownKeyDown}
-                >
-                  {menu.items.map((item, index) =>
-                    item.divider ? (
-                      <div className="titlebar-dropdown-divider" key={item.id} role="separator" />
-                    ) : (
-                      <button
-                        type="button"
-                        key={item.id}
-                        role="menuitem"
-                        disabled={item.disabled}
-                        tabIndex={-1}
-                        className={`titlebar-dropdown-item ${
-                          focusedIndex === index ? "is-focused" : ""
-                        }`}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onMouseEnter={() => {
-                          if (!item.disabled) setFocusedIndex(index);
-                        }}
-                        onClick={() => handleItemActivate(item)}
-                      >
-                        <span className="titlebar-dropdown-label">{formatMenuLabel(item.label)}</span>
-                        {item.accelerator && (
-                          <span className="titlebar-dropdown-keybinding">{item.accelerator}</span>
-                        )}
-                      </button>
-                    ),
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
       </div>
       <div className="titlebar-drag" />
     </div>

@@ -3906,8 +3906,6 @@ export default function App() {
             onSelectWorkspace={handleSelectWorkspace}
             onToast={pushToast}
             onSetView={setView}
-            onOpenSettings={openSettings}
-            onOpenAbout={() => openSettings("about")}
           />
         )}
         {sidebarVisible && (
