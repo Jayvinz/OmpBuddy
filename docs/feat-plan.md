@@ -31,7 +31,7 @@
 | P5 | Prewalk + 回退链可视化 | P1 | merged | `docs/prd-prewalk-fallback.md` | `87e259a` | 角色行备用链编辑 + Prewalk 省钱模式卡片；实机验证与未知键保留完成 |
 | P6 | Memory 记忆中心 | P1 | merged | `docs/prd-memory-center.md` | `0d0e75e` | 记忆中心后端选择 + /memory 查看/统计/队列/整理/清空；实机验证完成 |
 | P7 | 扩展 / Marketplace 中心 | P1 | merged | `docs/prd-extensions-marketplace.md` | `2708a16` | 能力中心扩展 tab：已安装启停/卸载、市场添加/更新/移除、可用插件搜索/安装；实机验证完成 |
-| P8 | Vibe 模式（常驻 worker 团队） | P2 | implementing | `docs/prd-vibe.md` | — | RPC 不可达已核实，降级只读展示；PRD 已审核 |
+| P8 | Vibe 模式（常驻 worker 团队） | P2 | merged（只读降级） | `docs/prd-vibe.md` | `ccc5aad` | `/vibe` RPC 不可达；解析 lifecycle + worker transcript 只读展示 tier/状态/输出，控制禁用并提示 |
 | P9 | Autoresearch 指标面板 | P2 | pending | `docs/prd-autoresearch.md` | — | 先核实命令/结果库/事件桥 |
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | pending | `docs/prd-composer-polish.md` | — | 纯前端包装，低成本 |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | pending | `docs/prd-review-commit.md` | — | 结构化卡片 + 提交拆分 |
@@ -205,6 +205,9 @@
 | 2026-12-31 | P7 | Gate 4 | 隔离 PB_HOME + 本地市场实测：添加市场→发现 2 插件→user 安装/禁用/启用（CLI 确认 enabled=false/true）→project 安装→卸载取消/确认→更新市场→无效来源错误提示→移除市场；搜索过滤与技能 tab 正常；截图确认视觉 | — |
 | 2026-12-31 | P7 | Gate 5 | 自审通过（参数以 - 拒绝、scope 校验、CLI 超时杀树、discover 失败不阻塞、卸载/移除确认、重启内核提示）；typecheck/125 tests/build debug+prod 通过；提交 `2708a16` 合入 main | `2708a16` |
 | 2026-12-31 | P8 | Gate 1-2 | 核实 `/vibe` 仅 TUI handler（acp-builtins 无 handle 返回 false）、RPC 状态/命令/事件无 vibe、工具仅模式激活时安装；按计划降级只读并记录阻塞证据（`docs/prd-vibe.md`） | — |
+| 2026-12-31 | P8 | Gate 3 | 实现 `parseVibeLifecycleEvents`、readSessionSubagents 关联/合成 vibe transcript、vibeTierOf/vibeStateText 与 SubagentDock/Panel 只读 UI（tier 徽标、只读横幅、禁用发送/终止） | — |
+| 2026-12-31 | P8 | Gate 4 | 隔离 PB_HOME + 构造父会话 lifecycle/child transcript 实测：Dock 显示 3 worker（fast 待命/good 运行中/fast 已停止）与只读说明；点击 worker 面板显示横幅、禁用按钮（title 说明）与输出；截图确认视觉 | — |
+| 2026-12-31 | P8 | Gate 5 | 自审通过（malformed 忽略、无 child 合成、普通 task 不误判、无 RPC 可点击控制）；typecheck/128 tests/build debug+prod 通过；提交 `ccc5aad` 合入 main | `ccc5aad` |
 
 ## 7. 中断恢复说明
 
