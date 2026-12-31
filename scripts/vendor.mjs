@@ -175,8 +175,12 @@ async function runCli() {
   const action = process.argv[2];
   if (action === "install") {
     const { bun } = await ensureVendorRuntime();
+    const bunEnv = { ...process.env };
+    const pathKey = Object.keys(bunEnv).find((key) => key.toLowerCase() === "path") ?? "PATH";
+    bunEnv[pathKey] = `${path.dirname(bun)}${path.delimiter}${bunEnv[pathKey] ?? ""}`;
     const result = spawnSync(bun, ["install", "--frozen-lockfile"], {
       cwd: vendorRoot,
+      env: bunEnv,
       stdio: "inherit",
       windowsHide: true,
     });

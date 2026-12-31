@@ -136,7 +136,7 @@ test("git changes, diffs, stage/unstage and commit work end to end", async () =>
   assert.equal(fs.readFileSync(path.join(dir, "a.txt"), "utf8"), "one\ntwo\n");
 
   const trashPath = await git.resolveUntrackedForTrash(dir, "b.txt");
-  assert.equal(path.resolve(trashPath), path.resolve(dir, "b.txt"));
+  assert.equal(fs.realpathSync.native(trashPath), path.join(fs.realpathSync.native(dir), "b.txt"));
 
   fs.writeFileSync(path.join(dir, "a.txt"), "one\ntwo\nthree\n");
   info = await git.commitGitChanges(dir, ["a.txt"], "update a");

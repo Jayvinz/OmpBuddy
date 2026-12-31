@@ -677,7 +677,7 @@ test("mcp-test real helper reports structured failure for unreachable server", a
   };
 
   const listed = run({ action: "list", cwd: root, agentDir });
-  assert.equal(listed.ok, true);
+  assert.equal(listed.ok, true, listed.error);
   assert.ok(listed.skills.some((item) => item.name === "demo-skill" && item.managed && item.enabled));
   assert.ok(listed.agents.some((item) => item.name === "demo-expert" && item.managed && item.enabled));
   const connector = listed.connectors.find((item) => item.name === "demo");
