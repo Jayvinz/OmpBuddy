@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024.00" height="1024.00" viewBox="0 0 1024.00 1024.00" role="img" aria-label="OmpBuddy">
+  <defs>
+    <linearGradient id="ob-tile-icon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B7F68"/>
+      <stop offset="1" stop-color="#129A62"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="64" y="64" width="896" height="896" rx="224" fill="url(#ob-tile-icon)"/>
+  <path d="M280 360 H744" stroke="#F7F2E7" stroke-width="112" stroke-linecap="round"/>
+  <path d="M362 360 V720" stroke="#F7F2E7" stroke-width="112" stroke-linecap="round"/>
+  <path d="M662 360 V720" stroke="#F7F2E7" stroke-width="112" stroke-linecap="round"/>
+  <rect x="430" y="454" width="76" height="120" rx="38" fill="#F7F2E7"/>
+  <rect x="518" y="454" width="76" height="120" rx="38" fill="#F7F2E7"/>
+</svg>
