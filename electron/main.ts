@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -39,6 +39,7 @@ import {
 import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
 import { t, resolveLanguage, setMainLanguage } from "./i18n";
+import { checkForUpdates, downloadReleaseFile, parseReleaseDownload } from "./update";
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { AutomationService } from "./automations";
@@ -185,6 +186,7 @@ let stopCapabilitiesWatcher: (() => void) | undefined;
 let ptyManager: PtyManager | null = null;
 let activeCli: OmpCli | null = null;
 let rendererReloadEpoch = 0;
+const updateDownloads = new Map<number, AbortController>();
 let screenshotService: ScreenshotService | null = null;
 let automationService: AutomationService | null = null;
 
@@ -2094,6 +2096,53 @@ function registerIpc(): void {
       return fail(err);
     }
   });
+
+  ipcMain.handle("pibuddy:update:check", async () => {
+    try {
+      return ok(await checkForUpdates(app.getVersion(), { platform: process.platform, arch: process.arch }));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:update:download", async (event, rawUrl: unknown, rawName: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    const controller = new AbortController();
+    try {
+      const { url, name } = parseReleaseDownload(rawUrl, rawName);
+      const saveOptions = { defaultPath: path.join(app.getPath("downloads"), name) };
+      const picked = mainWindow
+        ? await dialog.showSaveDialog(mainWindow, saveOptions)
+        : await dialog.showSaveDialog(saveOptions);
+      if (picked.canceled || !picked.filePath) return ok({ canceled: true });
+      updateDownloads.get(event.sender.id)?.abort();
+      updateDownloads.set(event.sender.id, controller);
+      try {
+        await downloadReleaseFile(url, picked.filePath, {
+          signal: controller.signal,
+          fetchImpl: (input, init) => net.fetch(input, init),
+          onProgress: (received, total) => {
+            if (!event.sender.isDestroyed()) {
+              event.sender.send("pibuddy:update:download-progress", { received, total });
+            }
+          },
+        });
+      } finally {
+        if (updateDownloads.get(event.sender.id) === controller) updateDownloads.delete(event.sender.id);
+      }
+      shell.showItemInFolder(picked.filePath);
+      return ok({ canceled: false, path: picked.filePath, folder: path.dirname(picked.filePath) });
+    } catch (err) {
+      if (controller.signal.aborted) return ok({ canceled: true });
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:update:cancel", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    updateDownloads.get(event.sender.id)?.abort();
+    return ok(null);
+  });
 }
 
 function registerAutomationIpc(): void {
@@ -2242,6 +2291,8 @@ function createWindow(): void {
     mainWindow = null;
     screenshotService?.cancel();
     if (activeCli && !activeCli.isExited) void activeCli.stop();
+    for (const controller of updateDownloads.values()) controller.abort();
+    updateDownloads.clear();
   });
 
   if (devUrl) {

@@ -19,6 +19,7 @@ interface TitleBarProps {
   onNewTask: () => void;
   onOpenSearch: () => void;
   onOpenAbout: () => void;
+  onOpenUpdate: () => void;
   onOpenSettings: () => void;
   onOpenDiagnostics: () => void;
   onOpenResourceMonitor: () => void;
@@ -103,6 +104,7 @@ export function TitleBar({
   onNewTask,
   onOpenSearch,
   onOpenAbout,
+  onOpenUpdate,
   onOpenSettings,
   onOpenDiagnostics,
   onOpenResourceMonitor,
@@ -254,6 +256,7 @@ export function TitleBar({
       label: t("关于(&&A)"),
       items: [
         { id: "about", label: t("关于 OmpBuddy"), action: onOpenAbout },
+        { id: "checkUpdate", label: t("检查更新"), action: onOpenUpdate },
         { id: "app-separator", label: "", divider: true },
         {
           id: "quit",

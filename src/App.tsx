@@ -27,6 +27,7 @@ import { Toasts } from "./components/Toasts";
 import { CapabilitiesView, type CapabilityTab } from "./components/CapabilitiesView";
 import { AutomationsView } from "./components/AutomationsView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
+import { UpdateDialog } from "./components/UpdateDialog";
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { getLanguage, setLanguage, t } from "./lib/i18n";
@@ -341,7 +342,7 @@ export default function App() {
     name: string;
     nonce: number;
   } | null>(null);
-  const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | null>(null);
+  const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | "update" | null>(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [sessionInfoOpen, setSessionInfoOpen] = useState(false);
   const [rightPanelOpen, setRightPanelOpen] = useState(() => window.localStorage.getItem("pibuddy:rightPanelOpen") === "1");
@@ -4041,6 +4042,7 @@ export default function App() {
         onNewTask={() => startNewTask()}
         onOpenSearch={openGlobalSearch}
         onOpenAbout={() => openSettings("about")}
+        onOpenUpdate={() => setTopbarDialog("update")}
         onOpenSettings={() => openSettings("general")}
         onOpenDiagnostics={() => setTopbarDialog("diagnostics")}
         onOpenResourceMonitor={() => setTopbarDialog("resources")}
@@ -4444,6 +4446,7 @@ export default function App() {
       {topbarDialog === "feedback" && (
         <FeedbackDialog appInfo={appInfo} onClose={() => setTopbarDialog(null)} onToast={pushToast} />
       )}
+      {topbarDialog === "update" && <UpdateDialog onClose={() => setTopbarDialog(null)} />}
 
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
     </div>

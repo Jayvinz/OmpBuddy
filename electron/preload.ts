@@ -5,6 +5,9 @@ const initialTheme = ipcRenderer.sendSync("pibuddy:initial-theme") as string;
 contextBridge.exposeInMainWorld("pibuddy", {
   initialTheme,
   appInfo: () => ipcRenderer.invoke("pibuddy:app-info"),
+  checkForUpdates: () => ipcRenderer.invoke("pibuddy:update:check"),
+  downloadUpdate: (url: string, name: string) => ipcRenderer.invoke("pibuddy:update:download", url, name),
+  cancelUpdateDownload: () => ipcRenderer.invoke("pibuddy:update:cancel"),
   getSettings: () => ipcRenderer.invoke("pibuddy:settings:get"),
   saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:save", patch),
   runOmpModels: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:omp-models:run", request),
@@ -230,5 +233,10 @@ contextBridge.exposeInMainWorld("pibuddy", {
     const listener = () => callback();
     ipcRenderer.on("pibuddy:automations:changed", listener);
     return () => ipcRenderer.removeListener("pibuddy:automations:changed", listener);
+  },
+  onUpdateDownloadProgress: (callback: (payload: { received: number; total: number }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { received: number; total: number }) => callback(payload);
+    ipcRenderer.on("pibuddy:update:download-progress", listener);
+    return () => ipcRenderer.removeListener("pibuddy:update:download-progress", listener);
   },
 });

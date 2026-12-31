@@ -1791,6 +1791,20 @@ const zhCN = {
   "淡海蓝底，钴蓝强调": "淡海蓝底，钴蓝强调",
   "深海军蓝，青蓝与暖金点缀": "深海军蓝，青蓝与暖金点缀",
   "omp 外观": "omp 外观",
+  "检查更新": "检查更新",
+  "软件更新": "软件更新",
+  "正在检查更新…": "正在检查更新…",
+  "OmpBuddy {version} 已是最新版": "OmpBuddy {version} 已是最新版",
+  "发现新版本 {version}": "发现新版本 {version}",
+  "前往下载": "前往下载",
+  "我知道啦": "我知道啦",
+  "检查更新失败：{message}": "检查更新失败：{message}",
+  "立即下载": "立即下载",
+  "正在下载…": "正在下载…",
+  "已下载到 {path}": "已下载到 {path}",
+  "下载失败：{message}": "下载失败：{message}",
+  "取消下载": "取消下载",
+  "打开链接失败：{message}": "打开链接失败：{message}",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

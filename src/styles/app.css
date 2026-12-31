@@ -4115,6 +4115,78 @@ code,
   margin-top: 14px;
 }
 
+.update-dialog {
+  width: 480px;
+  max-width: calc(100vw - 60px);
+  padding: 16px 20px 18px;
+  border-radius: 16px;
+  background: var(--wb-bg-elevated);
+  box-shadow: var(--wb-shadow-xl);
+}
+
+.update-dialog-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+}
+
+.update-dialog-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--wb-text-strong);
+}
+
+.update-dialog-close {
+  position: absolute;
+  top: 0;
+  right: -6px;
+}
+
+.update-dialog-body {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 4px 24px;
+}
+
+.update-dialog-text {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--wb-text-strong);
+  word-break: break-word;
+}
+
+.update-dialog-muted {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--wb-text-tertiary);
+}
+
+.update-dialog-error {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--wb-danger);
+}
+
+.update-dialog-downloaded {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--wb-text-secondary);
+  word-break: break-all;
+}
+
+.update-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* Dialogs */
 .dialog-card {
   width: 500px;
