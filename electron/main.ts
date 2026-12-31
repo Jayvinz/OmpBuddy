@@ -184,6 +184,7 @@ const kernelPendingSyncKeys = new Set<string>();
 let stopCapabilitiesWatcher: (() => void) | undefined;
 let ptyManager: PtyManager | null = null;
 let activeCli: OmpCli | null = null;
+let rendererReloadEpoch = 0;
 let screenshotService: ScreenshotService | null = null;
 let automationService: AutomationService | null = null;
 
@@ -751,7 +752,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   const resolved = path.resolve(workspace);
   const key = kernelKey(resolved);
   if (activeCli && !activeCli.isExited && kernelKey(activeCli.workspace) === key) {
-    throw new Error(t("CLI 会话正在此工作区运行，请先停止 CLI 会话或切回对话模式"));
+    await activeCli.stop();
   }
   const existing = kernels.get(key);
   if (existing?.isAlive) return existing;
@@ -1820,7 +1821,9 @@ function registerIpc(): void {
         return fail(t("工作区目录不存在"));
       }
       if (!stat.isDirectory()) return fail(t("工作区目录不存在"));
-      if (activeCli && !activeCli.isExited) return fail(t("已有 CLI 会话正在运行，请先停止当前 CLI 会话"));
+      const reloadEpoch = rendererReloadEpoch;
+      if (activeCli && !activeCli.isExited) await activeCli.stop();
+      if (rendererReloadEpoch !== reloadEpoch) return fail(t("页面已刷新，CLI 启动已取消"));
       const key = kernelKey(workspace);
       if (kernels.get(key)?.isAlive || kernelStarts.has(key)) {
         return fail(t("请先停止当前对话内核再启动 CLI 会话"));
@@ -2228,10 +2231,17 @@ function createWindow(): void {
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
+  // A renderer reload (dev HMR or crash reload) loses the CLI terminal UI; stop the orphaned PTY.
+  mainWindow.webContents.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) => {
+    if (!isMainFrame || isInPlace) return;
+    rendererReloadEpoch += 1;
+    if (activeCli && !activeCli.isExited) void activeCli.stop();
+  });
   mainWindow.once("ready-to-show", () => mainWindow?.show());
   mainWindow.on("closed", () => {
     mainWindow = null;
     screenshotService?.cancel();
+    if (activeCli && !activeCli.isExited) void activeCli.stop();
   });
 
   if (devUrl) {
