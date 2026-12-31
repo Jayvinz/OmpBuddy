@@ -16,6 +16,11 @@ const {
   sameRect,
 } = require("../out/debug/electron/screenshot/geometry.js");
 const { screenshotFailureMessage } = require("../out/debug/electron/screenshot/types.js");
+const {
+  hasPngSignature,
+  parseCandidateId,
+  pngBufferFromPayload,
+} = require("../out/debug/electron/screenshot/protocol.js");
 
 function loadRendererModule(rel) {
   const source = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
@@ -178,4 +183,53 @@ test("renderer selection helpers pick windows and resize regions within bounds",
   const drag = normalizeDragRect({ x: 0, y: 0, width: 100, height: 100 }, { x: 10, y: 10 }, { x: 20, y: 20 });
   assert.deepEqual(drag, { x: 10, y: 10, width: 10, height: 10 });
   assert.match(maskPath(100, 100, { x: 10, y: 10, width: 20, height: 20 }), /M10 10/);
+});
+
+test("parseCandidateId accepts only canonical window and display ids", () => {
+  assert.deepEqual(parseCandidateId("window:12345"), { kind: "window", windowId: 12345 });
+  assert.deepEqual(parseCandidateId("window:-7"), { kind: "window", windowId: -7 });
+  assert.deepEqual(parseCandidateId("display:42"), { kind: "display", displayId: 42 });
+  assert.deepEqual(parseCandidateId("display"), { kind: "display" });
+  assert.equal(parseCandidateId("window:"), undefined);
+  assert.equal(parseCandidateId("display:"), undefined);
+  assert.equal(parseCandidateId("window:abc"), undefined);
+  assert.equal(parseCandidateId("window: 5"), undefined);
+  assert.equal(parseCandidateId("window:0x10"), undefined);
+  assert.equal(parseCandidateId("window:99999999999999999999"), undefined);
+  assert.equal(parseCandidateId("other:1"), undefined);
+});
+
+test("png helpers accept only real PNG buffers from overlay payloads", () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+  assert.equal(hasPngSignature(png), true);
+  assert.equal(hasPngSignature(png.subarray(0, 7)), false);
+  assert.equal(hasPngSignature(Buffer.from("not a png at all")), false);
+  assert.deepEqual(pngBufferFromPayload(new Uint8Array([1, 2, 3])), Buffer.from([1, 2, 3]));
+  assert.deepEqual(pngBufferFromPayload([1, 2, 3]), Buffer.from([1, 2, 3]));
+  assert.deepEqual(pngBufferFromPayload(Buffer.from([9])), Buffer.from([9]));
+  assert.equal(pngBufferFromPayload("string"), undefined);
+  assert.equal(pngBufferFromPayload([1, "x"]), undefined);
+  assert.equal(pngBufferFromPayload(null), undefined);
+});
+
+test("mosaicBounds aligns to the block grid and clamps to the canvas", () => {
+  const { mosaicBounds } = loadRendererModule("src/screenshot-editor/annotations.ts");
+  assert.deepEqual(mosaicBounds(300, 200, [{ x: 100, y: 60, radius: 12 }], 10), {
+    x: 80,
+    y: 40,
+    width: 40,
+    height: 40,
+  });
+  assert.deepEqual(mosaicBounds(300, 200, [{ x: 2, y: 3, radius: 10 }], 10), {
+    x: 0,
+    y: 0,
+    width: 20,
+    height: 20,
+  });
+  assert.deepEqual(
+    mosaicBounds(300, 200, [{ x: 100, y: 60, radius: 12 }, { x: 250, y: 150, radius: 12 }], 10),
+    { x: 80, y: 40, width: 190, height: 130 },
+  );
+  assert.equal(mosaicBounds(100, 100, [{ x: -50, y: -50, radius: 10 }], 10), undefined);
+  assert.equal(mosaicBounds(100, 100, [], 10), undefined);
 });

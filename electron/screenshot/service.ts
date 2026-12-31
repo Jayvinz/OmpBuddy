@@ -10,6 +10,7 @@ import {
   type WebContents,
 } from "electron";
 import { captureDisplays, captureNativeWindow, ScreenshotCaptureError } from "./capture";
+import { hasPngSignature, parseCandidateId, pngBufferFromPayload } from "./protocol";
 import {
   computePixelSize,
   containsRect,
@@ -100,32 +101,6 @@ function isFinitePoint(value: unknown): value is Point {
   const x = "x" in value ? value.x : undefined;
   const y = "y" in value ? value.y : undefined;
   return typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y);
-}
-
-function pngBufferFromPayload(payload: unknown): Buffer | undefined {
-  if (Buffer.isBuffer(payload)) return payload;
-  if (payload instanceof Uint8Array) {
-    return Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
-  }
-  if (payload instanceof ArrayBuffer) return Buffer.from(payload);
-  if (Array.isArray(payload) && payload.every((item) => typeof item === "number")) {
-    return Buffer.from(payload);
-  }
-  return undefined;
-}
-
-function hasPngSignature(buffer: Buffer): boolean {
-  return (
-    buffer.length >= 8 &&
-    buffer[0] === 0x89 &&
-    buffer[1] === 0x50 &&
-    buffer[2] === 0x4e &&
-    buffer[3] === 0x47 &&
-    buffer[4] === 0x0d &&
-    buffer[5] === 0x0a &&
-    buffer[6] === 0x1a &&
-    buffer[7] === 0x0a
-  );
 }
 
 function formatScreenshotName(date = new Date()): string {
@@ -240,9 +215,12 @@ export class ScreenshotService {
       case "painted": {
         entry.painted = true;
         session.painted.add(entry.displayId);
-        if (session.painted.size >= session.overlays.size && session.selectGuardTimer) {
-          clearTimeout(session.selectGuardTimer);
-          session.selectGuardTimer = undefined;
+        if (session.painted.size >= session.overlays.size) {
+          if (session.selectGuardTimer) {
+            clearTimeout(session.selectGuardTimer);
+            session.selectGuardTimer = undefined;
+          }
+          this.showOverlays(session);
         }
         return;
       }
@@ -468,6 +446,20 @@ export class ScreenshotService {
       session.prepareTimer = undefined;
     }
     session.phase = "selecting";
+    session.selectGuardTimer = setTimeout(() => {
+      session.selectGuardTimer = undefined;
+      if (session.finished || session.phase !== "selecting") return;
+      if (session.painted.size < session.overlays.size) {
+        console.warn("[screenshot] no first frame from overlays; ending session");
+        this.finish(session, this.failure("CAPTURE_FAILED"), { restoreFocus: true });
+      }
+    }, SELECTING_GUARD_MS);
+    this.broadcastSnapshot(session);
+  }
+
+  /** Overlays stay hidden until every display has decoded its frozen frame, so the user never sees the live desktop. */
+  private showOverlays(session: ActiveSession): void {
+    if (session.finished || session.phase !== "selecting" || session.overlayShown) return;
     session.overlayShown = true;
     session.shownAt = Date.now();
     for (const entry of session.overlays.values()) {
@@ -479,15 +471,6 @@ export class ScreenshotService {
       }
     }
     this.focusCursorOverlay(session);
-    session.selectGuardTimer = setTimeout(() => {
-      session.selectGuardTimer = undefined;
-      if (session.finished || session.phase !== "selecting") return;
-      if (session.painted.size < session.overlays.size) {
-        console.warn("[screenshot] no first frame from overlays; ending session");
-        this.finish(session, this.failure("CAPTURE_FAILED"), { restoreFocus: true });
-      }
-    }, SELECTING_GUARD_MS);
-    this.broadcastSnapshot(session);
     setTimeout(() => this.checkFocusLoss(session), FOCUS_GRACE_MS + 10);
   }
 
@@ -565,19 +548,6 @@ export class ScreenshotService {
     );
   }
 
-  private parseCandidateId(candidateId: string): { kind: "window"; windowId: number } | { kind: "display"; displayId?: number } | undefined {
-    if (candidateId === "display") return { kind: "display" };
-    if (candidateId.startsWith("display:")) {
-      const displayId = Number(candidateId.slice("display:".length));
-      return Number.isFinite(displayId) ? { kind: "display", displayId } : undefined;
-    }
-    if (candidateId.startsWith("window:")) {
-      const windowId = Number(candidateId.slice("window:".length));
-      return Number.isFinite(windowId) ? { kind: "window", windowId } : undefined;
-    }
-    return undefined;
-  }
-
   private async handleSelect(
     session: ActiveSession,
     displayId: number,
@@ -590,7 +560,7 @@ export class ScreenshotService {
       this.finish(session, this.failure("DISPLAY_CHANGED"), { restoreFocus: true });
       return;
     }
-    const parsed = this.parseCandidateId(candidateId);
+    const parsed = parseCandidateId(candidateId);
     if (!parsed) return;
     if (parsed.kind === "display") {
       if (parsed.displayId !== undefined && parsed.displayId !== display.id) {

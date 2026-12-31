@@ -13,15 +13,6 @@ export function containsPoint(bounds: Rect, point: Point): boolean {
   );
 }
 
-export function sameRect(a: Rect, b: Rect, tolerance = 1): boolean {
-  return (
-    Math.abs(a.x - b.x) <= tolerance &&
-    Math.abs(a.y - b.y) <= tolerance &&
-    Math.abs(a.width - b.width) <= tolerance &&
-    Math.abs(a.height - b.height) <= tolerance
-  );
-}
-
 export function windowOuterBounds(candidate: WindowCandidate): Rect {
   return candidate.regions.find((region) => region.kind === "window")?.bounds ?? candidate.bounds;
 }
@@ -62,15 +53,6 @@ export function maskPath(width: number, height: number, hole?: Rect): string {
   const right = Math.max(x, Math.min(width, hole.x + hole.width));
   const bottom = Math.max(y, Math.min(height, hole.y + hole.height));
   return `${full} M${x} ${y} H${right} V${bottom} H${x} Z`;
-}
-
-export function rectFromPoints(a: Point, b: Point): Rect {
-  return {
-    x: Math.min(a.x, b.x),
-    y: Math.min(a.y, b.y),
-    width: Math.abs(a.x - b.x),
-    height: Math.abs(a.y - b.y),
-  };
 }
 
 export type SelectHit =

@@ -47,6 +47,38 @@ function drawArrow(
   ctx.stroke();
 }
 
+export interface MosaicStamp {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/** Block-aligned pixel box that covers every stamp, clamped to the canvas. */
+export function mosaicBounds(
+  width: number,
+  height: number,
+  stamps: MosaicStamp[],
+  block: number,
+): Rect | undefined {
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const stamp of stamps) {
+    minX = Math.min(minX, stamp.x - stamp.radius);
+    minY = Math.min(minY, stamp.y - stamp.radius);
+    maxX = Math.max(maxX, stamp.x + stamp.radius);
+    maxY = Math.max(maxY, stamp.y + stamp.radius);
+  }
+  if (!Number.isFinite(minX)) return undefined;
+  const x = Math.max(0, Math.floor(minX / block) * block);
+  const y = Math.max(0, Math.floor(minY / block) * block);
+  const right = Math.min(width, Math.ceil(maxX / block) * block);
+  const bottom = Math.min(height, Math.ceil(maxY / block) * block);
+  if (right <= x || bottom <= y) return undefined;
+  return { x, y, width: right - x, height: bottom - y };
+}
+
 function applyMosaic(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -57,57 +89,57 @@ function applyMosaic(
   scaleY: number,
 ): void {
   if (marks.length === 0) return;
-  const imageData = ctx.getImageData(0, 0, width, height);
-  const data = imageData.data;
-  const block = Math.max(4, Math.round(10 * ((scaleX + scaleY) / 2)));
   const avgScale = (scaleX + scaleY) / 2;
+  const block = Math.max(4, Math.round(10 * avgScale));
+  const groups: Array<{ stamps: MosaicStamp[]; bounds: Rect }> = [];
+  const allStamps: MosaicStamp[] = [];
   for (const mark of marks) {
     if (mark.kind !== "mosaic") continue;
-    let minX = Number.POSITIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-    for (const point of mark.points) {
-      const cx = (point.x - regionOffset.x) * scaleX;
-      const cy = (point.y - regionOffset.y) * scaleY;
-      const r = point.radius * avgScale;
-      minX = Math.min(minX, cx - r);
-      minY = Math.min(minY, cy - r);
-      maxX = Math.max(maxX, cx + r);
-      maxY = Math.max(maxY, cy + r);
-    }
-    if (!Number.isFinite(minX)) continue;
-    const startX = Math.max(0, Math.floor(minX / block) * block);
-    const startY = Math.max(0, Math.floor(minY / block) * block);
-    const endX = Math.min(width, Math.ceil(maxX));
-    const endY = Math.min(height, Math.ceil(maxY));
-    for (let by = startY; by < endY; by += block) {
-      for (let bx = startX; bx < endX; bx += block) {
+    const stamps = mark.points.map((point) => ({
+      x: (point.x - regionOffset.x) * scaleX,
+      y: (point.y - regionOffset.y) * scaleY,
+      radius: point.radius * avgScale,
+    }));
+    const bounds = mosaicBounds(width, height, stamps, block);
+    if (!bounds) continue;
+    groups.push({ stamps, bounds });
+    allStamps.push(...stamps);
+  }
+  if (groups.length === 0) return;
+  const box = mosaicBounds(width, height, allStamps, block);
+  if (!box) return;
+  // Only read/write the mosaic box; large selections would otherwise copy the whole canvas on every pointer move.
+  const imageData = ctx.getImageData(box.x, box.y, box.width, box.height);
+  const data = imageData.data;
+  for (const group of groups) {
+    const endX = group.bounds.x + group.bounds.width;
+    const endY = group.bounds.y + group.bounds.height;
+    for (let by = group.bounds.y; by < endY; by += block) {
+      for (let bx = group.bounds.x; bx < endX; bx += block) {
         const centerX = bx + block / 2;
         const centerY = by + block / 2;
         let inside = false;
-        for (const point of mark.points) {
-          const dx = centerX - (point.x - regionOffset.x) * scaleX;
-          const dy = centerY - (point.y - regionOffset.y) * scaleY;
-          const r = point.radius * avgScale;
-          if (dx * dx + dy * dy <= r * r) {
+        for (const stamp of group.stamps) {
+          const dx = centerX - stamp.x;
+          const dy = centerY - stamp.y;
+          if (dx * dx + dy * dy <= stamp.radius * stamp.radius) {
             inside = true;
             break;
           }
         }
         if (!inside) continue;
-        const sx = Math.min(width - 1, Math.max(0, bx));
-        const sy = Math.min(height - 1, Math.max(0, by));
-        const si = (sy * width + sx) * 4;
+        const lx = bx - box.x;
+        const ly = by - box.y;
+        const si = (ly * box.width + lx) * 4;
         const r = data[si];
         const g = data[si + 1];
         const b = data[si + 2];
         const a = data[si + 3];
-        const x2 = Math.min(width, bx + block);
-        const y2 = Math.min(height, by + block);
-        for (let y = by; y < y2; y += 1) {
-          for (let x = bx; x < x2; x += 1) {
-            const oi = (y * width + x) * 4;
+        const x2 = Math.min(box.width, lx + block);
+        const y2 = Math.min(box.height, ly + block);
+        for (let y = ly; y < y2; y += 1) {
+          for (let x = lx; x < x2; x += 1) {
+            const oi = (y * box.width + x) * 4;
             data[oi] = r;
             data[oi + 1] = g;
             data[oi + 2] = b;
@@ -117,7 +149,7 @@ function applyMosaic(
       }
     }
   }
-  ctx.putImageData(imageData, 0, 0);
+  ctx.putImageData(imageData, box.x, box.y);
 }
 
 function drawMarks(

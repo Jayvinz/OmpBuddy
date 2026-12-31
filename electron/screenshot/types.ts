@@ -5,9 +5,7 @@ export type ScreenshotErrorCode =
   | "DISPLAY_CHANGED"
   | "TARGET_LOST"
   | "TIMEOUT"
-  | "FOCUS_LOST"
   | "RENDERER_CLOSED"
-  | "COPY_FAILED"
   | "EXPORT_FAILED"
   | "INTERNAL_ERROR";
 
@@ -35,8 +33,6 @@ export function screenshotFailureMessage(code: ScreenshotErrorCode): string {
       return "目标窗口已关闭，请重新选择";
     case "TIMEOUT":
       return "截图超时，请重试";
-    case "FOCUS_LOST":
-    case "COPY_FAILED":
     case "CAPTURE_FAILED":
     case "RENDERER_CLOSED":
     case "EXPORT_FAILED":

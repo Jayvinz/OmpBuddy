@@ -83,18 +83,8 @@ export function SelectingView({
 
   useEffect(() => {
     if (!imageReady || paintedRef.current) return;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        if (paintedRef.current) return;
-        paintedRef.current = true;
-        sendInput({ type: "painted" });
-      });
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
+    paintedRef.current = true;
+    sendInput({ type: "painted" });
   }, [imageReady]);
 
   useEffect(() => {
@@ -135,7 +125,7 @@ export function SelectingView({
   }, [pointer, imageReady, imageError, displayBounds, snapshot.pixelSize]);
 
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || dragStart || imageError) return;
+    if (event.button !== 0 || dragStart || !imageReady || imageError) return;
     const point = toGlobal(event);
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -196,8 +186,12 @@ export function SelectingView({
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
       sampleCanvasRef.current = canvas;
     }
-    setImageReady(true);
-    setImageError(false);
+    const markReady = () => {
+      setImageReady(true);
+      setImageError(false);
+    };
+    // Hidden overlay windows may never receive an animation frame, so report painted once the bitmap is decoded.
+    image.decode().then(markReady, markReady);
   };
 
   const handleImageError = () => {
