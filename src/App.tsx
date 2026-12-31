@@ -13,6 +13,7 @@ import { Composer } from "./components/Composer";
 import { ExtensionDialog } from "./components/ExtensionDialog";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { GoalLoopBar } from "./components/GoalLoopBar";
+import { AutoresearchPanel } from "./components/AutoresearchPanel";
 import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
@@ -57,6 +58,7 @@ import {
 import type {
   AppInfo,
   ApprovalMode,
+  AutoresearchSnapshot,
   CapabilityKind,
   CapabilityMutationResult,
   CapabilitySnapshot,
@@ -342,6 +344,9 @@ export default function App() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [chatSearchSeed, setChatSearchSeed] = useState<{ keyword: string; nonce: number } | null>(null);
   const [rightPanelOpenFileRequest, setRightPanelOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [autoresearchSnapshot, setAutoresearchSnapshot] = useState<AutoresearchSnapshot | null>(null);
+  const [autoresearchLoading, setAutoresearchLoading] = useState(false);
+  const [autoresearchError, setAutoresearchError] = useState("");
   const [capabilityFocusRequest, setCapabilityFocusRequest] = useState<{
     kind: CapabilityKind;
     name: string;
@@ -539,6 +544,50 @@ export default function App() {
   const cmd = useCallback(async (ws: string, command: Record<string, unknown>): Promise<unknown> => {
     return unwrap(api.kernelCommand(ws, command));
   }, []);
+
+  const runAutoresearchCommand = useCallback(
+    async (command: string): Promise<string> => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") {
+        throw new Error("请先打开一个会话后再操作 Autoresearch");
+      }
+      const capture: string[] = [];
+      commandCaptureRef.current = capture;
+      try {
+        await cmd(ws, { type: "prompt", message: command });
+        await sleep(200);
+        return capture.join("\n").trim();
+      } finally {
+        if (commandCaptureRef.current === capture) commandCaptureRef.current = null;
+      }
+    },
+    [cmd],
+  );
+
+  const refreshAutoresearch = useCallback(async (): Promise<void> => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    if (!ws) {
+      setAutoresearchSnapshot(null);
+      setAutoresearchError("");
+      return;
+    }
+    setAutoresearchLoading(true);
+    try {
+      const data = await unwrap(api.autoresearchSnapshot(ws, currentRef.current.file));
+      if ((currentRef.current.workspace || activeWorkspaceRef.current) !== ws) return;
+      setAutoresearchSnapshot(data);
+      setAutoresearchError("");
+    } catch (err) {
+      setAutoresearchError(errorText(err));
+    } finally {
+      setAutoresearchLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (running) return;
+    void refreshAutoresearch();
+  }, [current.file, current.workspace, activeWorkspace, kernelStatus, running, refreshAutoresearch]);
 
   const runMemoryCommand = useCallback(
     async (command: string): Promise<string> => {
@@ -3932,6 +3981,16 @@ export default function App() {
                   ) : null
                 }
               >
+                <AutoresearchPanel
+                  snapshot={autoresearchSnapshot}
+                  loading={autoresearchLoading}
+                  error={autoresearchError}
+                  kernelReady={kernelStatus === "ready" && !loadingSession}
+                  onRefresh={() => void refreshAutoresearch()}
+                  onCommand={runAutoresearchCommand}
+                  onInsertComposer={insertComposerText}
+                  onToast={pushToast}
+                />
                 <GoalLoopBar
                   key={`goal-${current.file ?? current.id ?? current.workspace}`}
                   goal={kernelState?.goal ?? null}

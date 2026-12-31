@@ -51,6 +51,7 @@ import {
 } from "./omp/settings";
 import { isRollbackableModelConfigFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
 import { getPluginSnapshot, parsePluginAction, runPluginAction } from "./omp/plugins";
+import { getAutoresearchSnapshot } from "./omp/autoresearch";
 import { SearchService } from "./search";
 import {
   deleteSession,
@@ -1407,6 +1408,19 @@ function registerIpc(): void {
     try {
       if (typeof name !== "string" || !name.trim()) return fail("无效的连接器名称");
       return ok(await testConnector(capabilityDeps(workspace), name.trim()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:autoresearch:snapshot", async (_event, workspace?: string, sessionFile?: string) => {
+    try {
+      return ok(
+        await getAutoresearchSnapshot(
+          ompSettingsOptions(typeof workspace === "string" ? workspace : undefined),
+          typeof sessionFile === "string" && sessionFile.trim() ? sessionFile : undefined,
+        ),
+      );
     } catch (err) {
       return fail(err);
     }

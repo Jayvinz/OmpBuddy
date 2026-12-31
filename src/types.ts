@@ -781,6 +781,57 @@ export interface PluginActionResult {
   snapshot: PluginCenterSnapshot;
 }
 
+export interface AutoresearchSession {
+  id: number;
+  name: string;
+  goal: string | null;
+  primaryMetric: string;
+  metricUnit: string;
+  direction: "lower" | "higher";
+  preferredCommand: string | null;
+  branch: string | null;
+  baselineCommit: string | null;
+  currentSegment: number;
+  maxIterations: number | null;
+  scopePaths: string[];
+  offLimits: string[];
+  constraints: string[];
+  secondaryMetrics: string[];
+  notes: string;
+  createdAt: number;
+  closedAt: number | null;
+}
+
+export interface AutoresearchRun {
+  id: number;
+  sessionId: number;
+  segment: number;
+  command: string;
+  startedAt: number;
+  completedAt: number | null;
+  durationMs: number | null;
+  exitCode: number | null;
+  timedOut: boolean;
+  parsedPrimary: number | null;
+  logPath: string;
+  status: string | null;
+  description: string | null;
+  metric: number | null;
+  commitHash: string | null;
+  confidence: number | null;
+  flagged: boolean;
+  flaggedReason: string | null;
+  loggedAt: number | null;
+  abandonedAt: number | null;
+}
+
+export interface AutoresearchSnapshot {
+  dbPath: string | null;
+  controlMode: "on" | "off" | "clear" | null;
+  session: AutoresearchSession | null;
+  runs: AutoresearchRun[];
+}
+
 export interface SaveCapabilityInput {
   kind: CapabilityKind;
   name?: string;

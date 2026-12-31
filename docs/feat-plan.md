@@ -32,7 +32,7 @@
 | P6 | Memory 记忆中心 | P1 | merged | `docs/prd-memory-center.md` | `0d0e75e` | 记忆中心后端选择 + /memory 查看/统计/队列/整理/清空；实机验证完成 |
 | P7 | 扩展 / Marketplace 中心 | P1 | merged | `docs/prd-extensions-marketplace.md` | `2708a16` | 能力中心扩展 tab：已安装启停/卸载、市场添加/更新/移除、可用插件搜索/安装；实机验证完成 |
 | P8 | Vibe 模式（常驻 worker 团队） | P2 | merged（只读降级） | `docs/prd-vibe.md` | `ccc5aad` | `/vibe` RPC 不可达；解析 lifecycle + worker transcript 只读展示 tier/状态/输出，控制禁用并提示 |
-| P9 | Autoresearch 指标面板 | P2 | pending | `docs/prd-autoresearch.md` | — | 先核实命令/结果库/事件桥 |
+| P9 | Autoresearch 指标面板 | P2 | implementing | `docs/prd-autoresearch.md` | — | 结果库 helper + 聊天面板；PRD 已审核 |
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | pending | `docs/prd-composer-polish.md` | — | 纯前端包装，低成本 |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | pending | `docs/prd-review-commit.md` | — | 结构化卡片 + 提交拆分 |
 | P12 | 上下文 / 队列小控制 | P1 | pending | `docs/prd-context-queue.md` | — | `queue_update`、`compact`、fast/slow/extended 状态 |
@@ -208,6 +208,7 @@
 | 2026-12-31 | P8 | Gate 3 | 实现 `parseVibeLifecycleEvents`、readSessionSubagents 关联/合成 vibe transcript、vibeTierOf/vibeStateText 与 SubagentDock/Panel 只读 UI（tier 徽标、只读横幅、禁用发送/终止） | — |
 | 2026-12-31 | P8 | Gate 4 | 隔离 PB_HOME + 构造父会话 lifecycle/child transcript 实测：Dock 显示 3 worker（fast 待命/good 运行中/fast 已停止）与只读说明；点击 worker 面板显示横幅、禁用按钮（title 说明）与输出；截图确认视觉 | — |
 | 2026-12-31 | P8 | Gate 5 | 自审通过（malformed 忽略、无 child 合成、普通 task 不误判、无 RPC 可点击控制）；typecheck/128 tests/build debug+prod 通过；提交 `ccc5aad` 合入 main | `ccc5aad` |
+| 2026-12-31 | P9 | Gate 1-2 | PRD 已产出并审核（`docs/prd-autoresearch.md`）；确认 `/autoresearch` extension command 可经 RPC prompt 执行、结果库为 bun:sqlite（`sessions`/`runs`）、control mode 在会话 `autoresearch-control` entry，采用 bun helper 读取，开始实施 | — |
 
 ## 7. 中断恢复说明
 
