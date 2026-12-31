@@ -1,11 +1,15 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ClipboardEvent,
   type Dispatch,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type SetStateAction,
 } from "react";
 import {
@@ -13,6 +17,7 @@ import {
   ArrowUpRight,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   FileText,
   Folder,
@@ -201,6 +206,15 @@ export function NewTaskView({
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const [refreshSpin, setRefreshSpin] = useState(false);
+  const [chipNav, setChipNav] = useState({ left: false, right: false });
+  const [chipDragging, setChipDragging] = useState(false);
+  const chipDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startScroll: number;
+    dragging: boolean;
+  } | null>(null);
+  const chipSuppressClickRef = useRef(false);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const chipsRef = useRef<HTMLDivElement>(null);
@@ -209,6 +223,85 @@ export function NewTaskView({
   const attachSeq = useRef(0);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+
+  const updateChipNav = useCallback(() => {
+    const el = chipsRef.current;
+    const left = !!el && el.scrollLeft > 1;
+    const right = !!el && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setChipNav((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+  }, []);
+
+  useLayoutEffect(() => {
+    updateChipNav();
+  }, [cliMode, updateChipNav]);
+
+  useEffect(() => {
+    const el = chipsRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(updateChipNav);
+    observer.observe(el);
+    for (const child of Array.from(el.children)) observer.observe(child);
+    window.addEventListener("resize", updateChipNav);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateChipNav);
+    };
+  }, [cliMode, updateChipNav]);
+
+  const onChipsPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch" || event.button !== 0) return;
+    const el = chipsRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+    chipDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScroll: el.scrollLeft,
+      dragging: false,
+    };
+  };
+
+  const onChipsPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = chipDragRef.current;
+    const el = chipsRef.current;
+    if (!drag || !el || drag.pointerId !== event.pointerId) return;
+    const dx = event.clientX - drag.startX;
+    if (!drag.dragging) {
+      if (Math.abs(dx) < 4) return;
+      drag.dragging = true;
+      setChipDragging(true);
+      try {
+        el.setPointerCapture(event.pointerId);
+      } catch {
+        /* pointer capture can fail if the pointer already ended */
+      }
+    }
+    el.scrollLeft = drag.startScroll - dx;
+  };
+
+  const endChipDrag = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = chipDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (drag.dragging) {
+      chipSuppressClickRef.current = true;
+      window.setTimeout(() => {
+        chipSuppressClickRef.current = false;
+      }, 0);
+      try {
+        chipsRef.current?.releasePointerCapture(event.pointerId);
+      } catch {
+        /* ignore */
+      }
+      setChipDragging(false);
+    }
+    chipDragRef.current = null;
+    updateChipNav();
+  };
+
+  const onChipsClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!chipSuppressClickRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const suggestions = useMemo(() => getSuggestions(selectedCategory, categoryPage), [selectedCategory, categoryPage]);
   const hideSuggestions = focused && input.trim().length > 0;
@@ -608,7 +701,27 @@ export function NewTaskView({
               <div className="home-composer">
                 {!cliMode && (
                   <div className="home-chips-row">
-                    <div className="home-chips-scroll" ref={chipsRef}>
+                    <button
+                      type="button"
+                      className={`home-chip-nav home-chip-prev ${chipNav.left ? "is-visible" : ""}`}
+                      title={t("上一个")}
+                      aria-label={t("上一个")}
+                      aria-hidden={!chipNav.left}
+                      tabIndex={chipNav.left ? 0 : -1}
+                      onClick={() => chipsRef.current?.scrollBy({ left: -180, behavior: "smooth" })}
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <div
+                      className={`home-chips-scroll ${chipDragging ? "is-dragging" : ""}`}
+                      ref={chipsRef}
+                      onScroll={updateChipNav}
+                      onPointerDown={onChipsPointerDown}
+                      onPointerMove={onChipsPointerMove}
+                      onPointerUp={endChipDrag}
+                      onPointerCancel={endChipDrag}
+                      onClickCapture={onChipsClickCapture}
+                    >
                       {QUICK_CATEGORIES.map((cat) => (
                         <button
                           type="button"
@@ -622,8 +735,11 @@ export function NewTaskView({
                     </div>
                     <button
                       type="button"
-                      className="home-chip-next"
+                      className={`home-chip-nav home-chip-next ${chipNav.right ? "is-visible" : ""}`}
                       title={t("查看更多分类")}
+                      aria-label={t("查看更多分类")}
+                      aria-hidden={!chipNav.right}
+                      tabIndex={chipNav.right ? 0 : -1}
                       onClick={() => chipsRef.current?.scrollBy({ left: 180, behavior: "smooth" })}
                     >
                       <ChevronRight size={15} />
