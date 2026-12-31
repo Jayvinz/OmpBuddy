@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640.00" height="640.00" viewBox="0 0 640.00 640.00" role="img" aria-label="OmpBuddy">
+  <g transform="translate(-192.0 -220.0)">
+    <path d="M280 360 H744" stroke="#F7F2E7" stroke-width="112" stroke-linecap="round"/>
+  <path d="M362 360 V720" stroke="#F7F2E7" stroke-width="112" stroke-linecap="round"/>
+  <path d="M662 360 V720" stroke="#F7F2E7" stroke-width="112" stroke-linecap="round"/>
+  <rect x="430" y="454" width="76" height="120" rx="38" fill="#F7F2E7"/>
+  <rect x="518" y="454" width="76" height="120" rx="38" fill="#F7F2E7"/>
+  </g>
+</svg>
