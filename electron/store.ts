@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { RESERVED_KERNEL_ENV } from "./omp/kernel";
+import { normalizeTheme, type ThemeId } from "./theme";
 
 export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
 export const PROVIDER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -80,6 +81,7 @@ export interface PinnedItem {
 
 export interface PiBuddySettings {
   version: 1;
+  theme: ThemeId;
   workspaces: string[];
   workspaceNames: Record<string, string>;
   pinnedItems: PinnedItem[];
@@ -294,6 +296,7 @@ export function normalizeSettings(input: Partial<PiBuddySettings> | undefined): 
   }
   return {
     version: 1,
+    theme: normalizeTheme(src.theme),
     workspaces,
     workspaceNames,
     pinnedItems,

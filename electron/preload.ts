@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
+const initialTheme = ipcRenderer.sendSync("pibuddy:initial-theme") as string;
+
 contextBridge.exposeInMainWorld("pibuddy", {
+  initialTheme,
   appInfo: () => ipcRenderer.invoke("pibuddy:app-info"),
   getSettings: () => ipcRenderer.invoke("pibuddy:settings:get"),
   saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:save", patch),
@@ -117,6 +120,7 @@ contextBridge.exposeInMainWorld("pibuddy", {
   windowControl: (action: "minimize" | "toggle-maximize" | "close" | "quit") =>
     ipcRenderer.invoke("pibuddy:window-control", action),
   setModalOpen: (open: boolean) => ipcRenderer.invoke("pibuddy:modal-open", open),
+  setAppearance: (theme: string) => ipcRenderer.invoke("pibuddy:appearance:set", { theme }),
   editCommand: (command: string) => ipcRenderer.invoke("pibuddy:edit-command", command),
   diagnostics: () => ipcRenderer.invoke("pibuddy:diagnostics"),
   resourceMonitor: () => ipcRenderer.invoke("pibuddy:resource-monitor"),

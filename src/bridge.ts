@@ -54,6 +54,7 @@ import type {
   SessionSubagentTranscript,
   SessionWorktreeMeta,
   Settings,
+  ThemeId,
   ScreenshotCaptureResult,
   TerminalCreateResult,
   TerminalDataEvent,
@@ -78,6 +79,7 @@ export interface KernelExitPayload {
 }
 
 export interface PiBuddyApi {
+  readonly initialTheme: string;
   appInfo(): Promise<IpcResult<AppInfo>>;
   getSettings(): Promise<IpcResult<Settings>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
@@ -193,6 +195,7 @@ export interface PiBuddyApi {
   openExternal(url: string): Promise<IpcResult<null>>;
   windowControl(action: "minimize" | "toggle-maximize" | "close" | "quit"): Promise<IpcResult<null>>;
   setModalOpen(open: boolean): Promise<IpcResult<null>>;
+  setAppearance(theme: ThemeId): Promise<IpcResult<{ theme: ThemeId }>>;
   editCommand(command: EditCommand): Promise<IpcResult<null>>;
   diagnostics(): Promise<IpcResult<DiagnosticsReport>>;
   resourceMonitor(): Promise<IpcResult<ResourceSnapshot>>;

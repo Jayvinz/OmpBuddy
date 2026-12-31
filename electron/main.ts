@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, Notification, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -72,6 +72,15 @@ import {
   type SessionWorktreeMeta,
 } from "./sessions";
 import { resolveAppPaths, resolveVariant } from "./paths";
+import {
+  isThemeId,
+  normalizeTheme,
+  resolveThemeMode,
+  themeShell,
+  themeSource,
+  type ThemeId,
+  type ThemeMode,
+} from "./theme";
 import { ScreenshotService } from "./screenshot/service";
 import { createTaskDir, discardTaskDir } from "./task-workspace";
 import {
@@ -134,9 +143,27 @@ function resolveDevUrl(): string | undefined {
   return undefined;
 }
 
-const TITLEBAR_OVERLAY = { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 };
 // Native caption buttons paint above web content; transparent colors let modal backdrops cover them.
 const TITLEBAR_OVERLAY_HIDDEN = { color: "#00000000", symbolColor: "#00000000", height: 30 };
+let currentTheme: ThemeId = "light";
+let currentMode: ThemeMode = "light";
+let currentOverlay = { color: "#f7f7f7", symbolColor: "#1f2a22", height: 30 };
+let titlebarOverlayHidden = false;
+
+function applyWindowAppearance(theme: ThemeId, options: { knownMode?: ThemeMode; fromRenderer?: boolean } = {}): void {
+  currentTheme = theme;
+  // Startup forces the saved mode so the first CSS paint matches; once the renderer applies data-mode,
+  // keep nativeTheme on "system" so matchMedia continues to report the real OS preference.
+  nativeTheme.themeSource = options.fromRenderer ? "system" : themeSource(theme);
+  const mode = options.knownMode ?? resolveThemeMode(theme, nativeTheme.shouldUseDarkColors);
+  currentMode = mode;
+  const shell = themeShell(theme, mode);
+  currentOverlay = { color: shell.sidebarBg, symbolColor: shell.symbolColor, height: 30 };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setBackgroundColor(shell.mainBg);
+    if (!titlebarOverlayHidden) mainWindow.setTitleBarOverlay(currentOverlay);
+  }
+}
 
 let store: SettingsStore;
 let statusStore: SessionStatusStore;
@@ -827,6 +854,10 @@ function registerIpc(): void {
       settingsRecoveryWarning: store.recoveryWarning,
     }),
   );
+
+  ipcMain.on("pibuddy:initial-theme", (event) => {
+    event.returnValue = currentTheme;
+  });
 
   ipcMain.handle("pibuddy:settings:get", () => ok(store.get()));
 
@@ -1966,8 +1997,16 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:modal-open", (event, open: boolean) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return fail("window not found");
-    win.setTitleBarOverlay(open ? TITLEBAR_OVERLAY_HIDDEN : TITLEBAR_OVERLAY);
+    titlebarOverlayHidden = !!open;
+    win.setTitleBarOverlay(open ? TITLEBAR_OVERLAY_HIDDEN : currentOverlay);
     return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:appearance:set", (_event, raw: { theme?: unknown }) => {
+    const theme = raw && typeof raw === "object" ? raw.theme : undefined;
+    if (!isThemeId(theme)) return fail("unsupported theme");
+    applyWindowAppearance(theme, { fromRenderer: true });
+    return ok({ theme });
   });
 
   ipcMain.handle("pibuddy:edit-command", (event, action: EditCommand) => {
@@ -2088,10 +2127,10 @@ function createWindow(): void {
     minWidth: 1024,
     minHeight: 660,
     show: false,
-    backgroundColor: "#ffffff",
+    backgroundColor: themeShell(currentTheme, currentMode).mainBg,
     title: "PiBuddy",
     titleBarStyle: "hidden",
-    titleBarOverlay: TITLEBAR_OVERLAY,
+    titleBarOverlay: currentOverlay,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -2161,6 +2200,13 @@ if (!gotLock) {
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null);
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
+    applyWindowAppearance(normalizeTheme(store.get().theme));
+    nativeTheme.on("updated", () => {
+      if (themeSource(currentTheme) !== "system") return;
+      const mode: ThemeMode = nativeTheme.shouldUseDarkColors ? "dark" : "light";
+      if (mode === currentMode) return;
+      applyWindowAppearance(currentTheme, { knownMode: mode });
+    });
     try {
       store.writeOmpConfig();
     } catch (err) {

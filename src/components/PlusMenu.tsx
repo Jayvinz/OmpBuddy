@@ -458,7 +458,7 @@ export function PlusMenu({
                 <div className="nt-sub-list">
                   {filteredConnectors.map((server) => (
                     <div className={`nt-sub-row nt-connector-row ${server.enabled ? "" : "is-disabled"}`} key={server.name}>
-                      <span className="nt-sub-icon" style={{ background: "#5E6F64" }}>
+                      <span className="nt-sub-icon" style={{ background: "var(--wb-bg-control-strong)" }}>
                         <Link2 size={13} />
                       </span>
                       <span className="nt-skill-text">

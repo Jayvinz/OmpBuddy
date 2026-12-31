@@ -56,6 +56,7 @@ import {
 } from "./lib/subagents";
 import { CliStartToken } from "./lib/cliStartToken";
 import { readTerminalTheme } from "./lib/terminalTheme";
+import { normalizeTheme, resolveTheme, rollbackTheme } from "./lib/themes";
 import {
   groupLabel,
   groupLabels,
@@ -102,6 +103,7 @@ import type {
   Settings,
   SlashCommand,
   SubagentInfo,
+  ThemeId,
   Toast,
   ToolRunState,
   TtsrEvent,
@@ -353,6 +355,7 @@ export default function App() {
   const [fsRevision, setFsRevision] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const [newTaskInput, setNewTaskInput] = useState("");
   const [newTaskCategory, setNewTaskCategory] = useState<string | null>(null);
   const [newTaskWorkspace, setNewTaskWorkspace] = useState<string | null>(null);
@@ -411,6 +414,8 @@ export default function App() {
   const pendingCapabilitySyncRef = useRef<{ workspace: string; mode: "reload" | "restart" } | null>(null);
   const runningRef = useRef(false);
   const capabilitiesRequestSeqRef = useRef(0);
+  const themeRequestRef = useRef(0);
+  const persistedThemeRef = useRef<ThemeId>("light");
 
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
@@ -491,6 +496,57 @@ export default function App() {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 6000);
   }, []);
+
+  const activeTheme = normalizeTheme(settings?.theme);
+  const appearanceMode = resolveTheme(activeTheme, systemDark).mode;
+  const settingsLoaded = settings !== null;
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setSystemDark(media.matches);
+    onChange();
+    media.addEventListener?.("change", onChange);
+    return () => media.removeEventListener?.("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    const root = document.documentElement;
+    root.dataset.theme = activeTheme;
+    root.dataset.mode = appearanceMode;
+    root.style.colorScheme = appearanceMode;
+    void api.setAppearance(activeTheme).catch(() => undefined);
+  }, [settingsLoaded, activeTheme, appearanceMode]);
+
+  const selectTheme = useCallback(
+    async (nextTheme: ThemeId) => {
+      const prev = settingsRef.current;
+      if (!prev || prev.theme === nextTheme) return;
+      const requestId = ++themeRequestRef.current;
+      const optimistic: Settings = { ...prev, theme: nextTheme };
+      settingsRef.current = optimistic;
+      setSettings(optimistic);
+      try {
+        const saved = await unwrap(api.saveSettings({ theme: nextTheme }));
+        persistedThemeRef.current = normalizeTheme(saved.theme);
+        if (themeRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        const merged: Settings = { ...(current ?? saved), theme: normalizeTheme(saved.theme) };
+        settingsRef.current = merged;
+        setSettings(merged);
+      } catch (err) {
+        if (themeRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        if (current) {
+          const reverted = rollbackTheme(current, persistedThemeRef.current);
+          settingsRef.current = reverted;
+          setSettings(reverted);
+        }
+        pushToast("error", errorText(err), "保存外观失败");
+      }
+    },
+    [pushToast],
+  );
 
   const refreshSessions = useCallback(async (): Promise<SessionInfo[] | null> => {
     try {
@@ -2267,8 +2323,10 @@ export default function App() {
         ]);
         if (canceled || seq !== switchSeqRef.current) return;
         setAppInfo(info);
-        setSettings(loadedSettings);
-        settingsRef.current = loadedSettings;
+        const normalizedSettings: Settings = { ...loadedSettings, theme: normalizeTheme(loadedSettings.theme) };
+        persistedThemeRef.current = normalizedSettings.theme;
+        setSettings(normalizedSettings);
+        settingsRef.current = normalizedSettings;
         setDefaultModel(defaultRes.defaultModel);
         defaultModelRef.current = defaultRes.defaultModel;
         setSessions(list);
@@ -3245,14 +3303,16 @@ export default function App() {
   const saveSettings = useCallback(
     async (next: Settings) => {
       const prev = settingsRef.current;
+      const nextWithTheme: Settings = { ...next, theme: prev?.theme ?? normalizeTheme(next.theme) };
       const willRestart =
         !!prev &&
-        (prev.approvalMode !== next.approvalMode ||
-          JSON.stringify(prev.providers) !== JSON.stringify(next.providers) ||
-          JSON.stringify(prev.env) !== JSON.stringify(next.env));
+        (prev.approvalMode !== nextWithTheme.approvalMode ||
+          JSON.stringify(prev.providers) !== JSON.stringify(nextWithTheme.providers) ||
+          JSON.stringify(prev.env) !== JSON.stringify(nextWithTheme.env));
       if (willRestart) restartingRef.current = true;
       try {
-        const saved = await unwrap(api.saveSettings(next));
+        const saved = await unwrap(api.saveSettings(nextWithTheme));
+        persistedThemeRef.current = normalizeTheme(saved.theme);
         setSettings(saved);
         settingsRef.current = saved;
         const defaultChanged =
@@ -4276,6 +4336,8 @@ export default function App() {
           section={settingsSection}
           workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
           settings={settings}
+          theme={activeTheme}
+          effectiveMode={appearanceMode}
           appInfo={appInfo}
           defaultModel={defaultModel}
           kernelState={kernelState}
@@ -4283,6 +4345,7 @@ export default function App() {
           onSelectSection={setSettingsSection}
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettings}
+          onSelectTheme={selectTheme}
           onSaveDefaultModel={async (selector) => {
             await applyDefaultModelFromSettings(selector);
           }}
