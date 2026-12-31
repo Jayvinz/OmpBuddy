@@ -1,6 +1,6 @@
 # PiBuddy Goal + Loop 自动任务面板 接入需求文档（P1）
 
-- 状态：已审核，实施中（见 `docs/feat-plan.md` P1）
+- 状态：已审核并实施合入（提交 `dcacc53`；见 `docs/feat-plan.md` P1）
 - 范围：会话内 Goal 目标模式状态/创建/暂停/继续/放弃，Loop 循环模式状态/暂停/结束；不包含 `/guided-goal` 访谈 UI、定时任务、后台无人值守调度
 - 对齐：vendored omp 19.8.16（`vendor/oh-my-pi/PIBUDDY_VENDOR.md`）
 - 关联代码：`src/App.tsx`、`src/types.ts`、`src/components/GoalLoopBar.tsx`（新）、`src/lib/goalLoop.ts`（新）、`src/styles/app.css`、`tests/goal-loop.test.cjs`（新）
