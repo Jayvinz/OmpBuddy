@@ -1,6 +1,6 @@
 # PiBuddy 可审阅编辑（ast_edit / conflict://）接入需求文档（P4）
 
-- 状态：已审核，实施中（见 `docs/feat-plan.md` P4）
+- 状态：已审核，已合并（`5094e26`，见 `docs/feat-plan.md` P4）
 - 范围：`ast_edit` 工具卡「待接受 / 已应用 / 已拒绝」状态与接受/拒绝操作；`conflict://` 读取结果渲染冲突解决卡（ours/base/theirs + 复制 URI + 已解决状态）；不实现完整 diff 编辑器、不直接改写冲突文件（仍由 omp `write` 工具落盘）
 - 对齐：vendored omp 19.8.16
 - 关联代码：`src/lib/editReview.ts`（新）、`src/components/ToolCard.tsx`、`src/components/ChatView.tsx`、`src/lib/messages.ts`、`src/App.tsx`、`src/types.ts`、`src/styles/app.css`、`tests/edit-review.test.cjs`（新）、`vendor/oh-my-pi` 最小 RPC 补丁
