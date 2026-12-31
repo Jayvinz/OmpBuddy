@@ -59,6 +59,9 @@ import type {
   TerminalCreateResult,
   TerminalDataEvent,
   TerminalExitEvent,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateDownloadResult,
   WorktreeCleanupCriteria,
   WorktreeCleanupPreview,
   WorktreeCleanupResult,
@@ -81,6 +84,9 @@ export interface KernelExitPayload {
 export interface OmpBuddyApi {
   readonly initialTheme: string;
   appInfo(): Promise<IpcResult<AppInfo>>;
+  checkForUpdates(): Promise<IpcResult<UpdateCheckResult>>;
+  downloadUpdate(url: string, name: string): Promise<IpcResult<UpdateDownloadResult>>;
+  cancelUpdateDownload(): Promise<IpcResult<null>>;
   getSettings(): Promise<IpcResult<Settings>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
   runOmpModels(request: OmpModelsRunRequest): Promise<IpcResult<OmpModelsRunResult>>;
@@ -222,6 +228,7 @@ export interface OmpBuddyApi {
   cancelAutomationRun(runId: string): Promise<IpcResult<{ run: AutomationRun }>>;
   automationUiResponse(runId: string, response: Record<string, unknown>): Promise<IpcResult<{ ok: true }>>;
   onAutomationsChanged(callback: () => void): () => void;
+  onUpdateDownloadProgress(callback: (payload: UpdateDownloadProgress) => void): () => void;
 }
 
 declare global {

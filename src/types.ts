@@ -22,6 +22,26 @@ export interface AppInfo {
   settingsRecoveryWarning?: string | null;
 }
 
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string | null;
+  hasUpdate: boolean;
+  releaseUrl: string | null;
+  downloadUrl: string | null;
+  assetName: string | null;
+}
+
+export interface UpdateDownloadResult {
+  canceled: boolean;
+  path?: string;
+  folder?: string;
+}
+
+export interface UpdateDownloadProgress {
+  received: number;
+  total: number;
+}
+
 export type SessionMode = "chat" | "cli";
 export type SessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
 export type SessionFilterDate = "Today" | "Last 7 days" | "Last 30 days";

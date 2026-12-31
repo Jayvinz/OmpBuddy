@@ -1791,6 +1791,20 @@ const messages: Messages = {
   "淡海蓝底，钴蓝强调": "Pale sea blue base with cobalt accents",
   "深海军蓝，青蓝与暖金点缀": "Deep navy with cyan blue and warm gold accents",
   "omp 外观": "omp Appearance",
+  "检查更新": "Check for Updates",
+  "软件更新": "Software Update",
+  "正在检查更新…": "Checking for updates…",
+  "OmpBuddy {version} 已是最新版": "OmpBuddy {version} is up to date",
+  "发现新版本 {version}": "New version {version} available",
+  "前往下载": "Download",
+  "我知道啦": "Got it",
+  "检查更新失败：{message}": "Update check failed: {message}",
+  "立即下载": "Download Now",
+  "正在下载…": "Downloading…",
+  "已下载到 {path}": "Downloaded to {path}",
+  "下载失败：{message}": "Download failed: {message}",
+  "取消下载": "Cancel Download",
+  "打开链接失败：{message}": "Failed to open link: {message}",
 };
 
 export default messages;
