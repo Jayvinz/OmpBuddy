@@ -1,14 +1,14 @@
 # PiBuddy 审查与提交 接入需求文档（P11）
 
-- 状态：已审核，实施中（见 `docs/feat-plan.md` P11）
+- 状态：已审核，已合并（`96497ca`，见 `docs/feat-plan.md` P11）
 - 范围：
   1. 结构化 Review 结果卡片：解析 omp reviewer 子代理产出的 `yield` 结果（P0–P3 优先级、置信度、文件/行号、标题/正文、总结/verdict），在 `task` 工具卡内渲染为可折叠卡片；非结构化输出保持原文（降级为文本）。
-  2. 提交建议面板：在右侧 Git 变更页提供只读「生成提交建议」按钮，调用 `omp commit --dry-run --no-changelog`（临时 index 隔离，避免改动真实暂存区），解析并展示单提交消息或拆分提交计划（顺序、消息、文件）；不自动提交，不执行任何写操作。
+  2. 提交建议面板：在右侧 Git 变更页提供只读「生成提交建议」按钮，调用 `omp commit --dry-run --no-changelog`（运行前后备份/恢复真实 git index，避免 native VCS 自动 stage 改动真实暂存区），解析并展示单提交消息或拆分提交计划（顺序、消息、文件）；不自动提交，不执行任何写操作。
 - 对齐：vendored omp 19.8.16
 - omp 依据：
   - `/review`（`packages/coding-agent/src/extensibility/custom-commands/bundled/review/`）：要求 reviewer 子代理使用增量 `yield` 上报 `findings`（`title/body/priority 0-3/confidence/file_path/line_start/line_end`）与 verdict 字段 `overall_correctness`（correct|incorrect）、`explanation`、`confidence`；结果位于 `task` 工具详情的 `results[].extractedToolData.yield`（或结构化输出/文本 JSON）
   - `/annotate`：TUI 交互式批注（`ctx.ui` overlay / pasteToEditor），RPC 无 overlay 能力；本 Plan 不伪造批注 UI，保持命令降级为文本（输入 `/annotate` 时由内核返回提示/toast），不修改 vendored
-  - `omp commit`（`packages/coding-agent/src/commands/commit.ts`、`commit/agentic/index.ts`）：`--dry-run --no-changelog` 输出 `Generated commit message:\n<msg>` 或 `Split commit plan (dry run):\nCommit N:\n<msg>\nChanges: ...`；若暂存区为空会 `stageFiles([])`，故用临时 `GIT_INDEX_FILE`（复制真实 index）隔离
+  - `omp commit`（`packages/coding-agent/src/commands/commit.ts`、`commit/agentic/index.ts`）：`--dry-run --no-changelog` 输出 `Generated commit message:\n<msg>` 或 `Split commit plan (dry run):\nCommit N:\n<msg>\nChanges: ...`；若暂存区为空会 `stageFiles([])`，故运行前后备份/恢复真实 index 隔离
 - 关联代码：新增 `electron/omp/commit.ts`、`src/lib/reviewCommit.ts`、`src/components/ReviewFindingsCard.tsx`、`tests/review-commit.test.cjs`；修改 `electron/main.ts`、`electron/preload.ts`、`src/bridge.ts`、`src/types.ts`、`src/components/ToolCard.tsx`、`src/components/right-panel/ChangesTab.tsx`、`src/styles/app.css`
 
 ## 1. Review 结果解析（纯函数 `src/lib/reviewCommit.ts`）
@@ -47,7 +47,7 @@
 
 - Electron `electron/omp/commit.ts`：`runCommitSuggestion(options)`：
   - 用 `git rev-parse --git-path index` 定位真实 index，复制到临时文件；
-  - 以 `GIT_INDEX_FILE=<temp>` 启动 `bun <cli> commit --dry-run --no-changelog`（`buildKernelEnv` 隔离目录，超时 120s，杀进程树），返回 `{ raw, stderr, exitCode }`；finally 删除临时 index/lock；
+  - 实测 native VCS 忽略 `GIT_INDEX_FILE`，改为运行前把真实 index 备份到临时文件，启动 `bun <cli> commit --dry-run --no-changelog`（`buildKernelEnv` 隔离目录，超时 120s，杀进程树），结束/超时/错误时恢复真实 index 并清理备份/lock，返回 `{ raw, stderr, exitCode }`；
   - 真实工作区 index 不被修改；不创建 commit；非 git/启动失败抛错。
 - IPC `pibuddy:commit:suggestion`（workspace?）→ `ok(runCommitSuggestion(ompSettingsOptions(workspace)))`；preload/bridge/types 增加 `commitSuggestion`。
 - ChangesTab（Git 变更页）：
@@ -58,7 +58,7 @@
     - `none`：显示「没有可提交的变更」；
     - `unknown`：显示原始输出文本（降级）；
     - 错误：显示错误文本；
-  - 明确文案「只读建议，不会自动提交」；不提供执行提交按钮，不修改提交输入框/暂存区。
+  - 明确文案「只读建议，不会自动提交」；不提供执行提交按钮，不修改提交输入框/暂存区（index 恢复见 shortcut 注释）。
 - 生成期间不阻塞文件列表/其它 Git 操作；面板切换/刷新不自动重跑（仅用户点击触发）。
 
 ## 4. 错误与边界
@@ -70,11 +70,11 @@
 | findings 为空 verdict correct | 显示「未发现问题」 |
 | 正文超长 | 默认折叠，可展开/收起 |
 | workspace 非 Git | IPC 返回错误，面板显示错误文本 |
-| 无变更/暂存区为空 | `omp commit --dry-run` 可能自动 stage 到临时 index；真实 index 不变；输出 No changes 时 mode none |
+| 无变更/暂存区为空 | `omp commit --dry-run` 可能自动 stage；运行后恢复备份 index，真实暂存区不变；输出 No changes 时 mode none |
 | `omp commit` 退出码 1（fallback）但有 stdout | 仍返回 raw 供解析；不视为 IPC 失败 |
-| 命令超时/启动失败 | 杀进程树并清理临时 index；IPC fail → 面板错误文本 |
+| 命令超时/启动失败 | 杀进程树并恢复 index/清理备份；IPC fail → 面板错误文本 |
 | 原始输出不可解析 | mode unknown → 原样文本展示 |
-| 防止误提交 | 无自动执行；仅只读展示与复制；真实 index 不变 |
+| 防止误提交 | 无自动执行；仅只读展示与复制；真实 index 恢复（生成期间并发 git 暂存可能被覆盖，已注释 shortcut） |
 
 ## 5. 验收标准
 
@@ -90,4 +90,4 @@
   - 构造会话（task 工具调用 + toolResult details 含 reviewer yield findings/verdict，含 P0/P1、长正文、多文件行号）：打开会话展开/查看工具卡，验证 Review 卡片、排序、折叠/展开；
   - 非结构化 task 输出会话：确认无卡片、原文展示；
   - git 仓库含 whitespace-only 改动（触发 trivial 提交，避免模型调用）：打开右侧变更页，点击「生成提交建议」，验证面板展示 `Generated commit message` 解析结果、真实 `git diff --cached` 未改变、无新 commit；
-  - 另用单元测试覆盖 split 计划解析；截图确认视觉。
+  - 另用单元测试覆盖 split 计划解析；截图确认视觉。实测发现 native VCS 忽略 `GIT_INDEX_FILE`，已改为备份/恢复 index 并复测暂存区不变。
