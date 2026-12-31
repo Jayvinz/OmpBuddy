@@ -1214,3 +1214,107 @@ export interface SessionMeta {
   title: string;
   worktree?: SessionWorktreeInfo;
 }
+
+export type AutomationSchedule =
+  | { kind: "once"; at: number }
+  | { kind: "interval"; everyMinutes: number; anchorAt: number }
+  | { kind: "cron"; expression: string };
+
+export type AutomationAction =
+  | { kind: "prompt"; prompt: string; sessionMode: "new" | "reuse"; model?: string }
+  | { kind: "shell"; command: string };
+
+export interface AutomationPrecheck {
+  command: string;
+  timeoutSeconds: number;
+}
+
+export type AutomationStatus = "active" | "paused" | "done";
+export type AutomationOutcome = "completed" | "failed" | "skipped" | "aborted";
+
+export interface Automation {
+  id: string;
+  name: string;
+  action: AutomationAction;
+  workspace: string;
+  schedule: AutomationSchedule;
+  timezone: string;
+  precheck?: AutomationPrecheck;
+  missedGraceMinutes: number;
+  expiresAt?: number;
+  status: AutomationStatus;
+  nextRunAt: number | null;
+  lastRunAt?: number;
+  lastOutcome?: AutomationOutcome;
+  sessionId?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type AutomationRunStatus =
+  | "pending"
+  | "running"
+  | "waiting"
+  | "completed"
+  | "failed"
+  | "skipped"
+  | "aborted";
+
+export interface AutomationRunUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface AutomationPrecheckResult {
+  command: string;
+  exitCode: number | null;
+  durationMs: number;
+  timedOut: boolean;
+  output?: string;
+  error?: string;
+}
+
+export interface AutomationRun {
+  id: string;
+  automationId: string;
+  trigger: "scheduled" | "manual";
+  scheduledFor: number;
+  status: AutomationRunStatus;
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+  sessionId?: string;
+  sessionFile?: string;
+  error?: string;
+  output?: string;
+  usage?: AutomationRunUsage;
+  precheck?: AutomationPrecheckResult;
+}
+
+export interface AutomationPendingUi {
+  runId: string;
+  automationId: string;
+  workspace: string;
+  frame: Record<string, unknown>;
+}
+
+export interface AutomationSnapshot {
+  automations: Automation[];
+  runs: AutomationRun[];
+  pendingUi: AutomationPendingUi[];
+  recoveryWarning?: string;
+}
+
+export interface AutomationDraft {
+  id?: string;
+  name: string;
+  action: AutomationAction;
+  workspace: string;
+  schedule: AutomationSchedule;
+  timezone?: string;
+  precheck?: { command: string; timeoutSeconds?: number } | null;
+  missedGraceMinutes?: number;
+  expiresAt?: number | null;
+  status?: "active" | "paused";
+}

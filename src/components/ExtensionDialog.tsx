@@ -9,6 +9,7 @@ interface ExtensionDialogProps {
   request: ExtensionUiRequest;
   onDone: (requestId: string) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+  respond?: (response: Record<string, unknown>) => Promise<unknown>;
 }
 
 interface AskQuestion {
@@ -45,7 +46,7 @@ function parseQuestions(raw: unknown): AskQuestion[] {
   return out;
 }
 
-export function ExtensionDialog({ workspace, request, onDone, onToast }: ExtensionDialogProps) {
+export function ExtensionDialog({ workspace, request, onDone, onToast, respond }: ExtensionDialogProps) {
   const [selected, setSelected] = useState<number>(request.initialIndex ?? 0);
   const [text, setText] = useState<string>(request.prefill ?? "");
   const [askChecked, setAskChecked] = useState<Record<string, Set<string>>>({});
@@ -62,11 +63,13 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
 
   const questions = useMemo(() => parseQuestions(request.raw.questions), [request.raw.questions]);
 
-  const respond = async (payload: Record<string, unknown>) => {
+  const send = async (payload: Record<string, unknown>) => {
     if (submitting) return;
     setSubmitting(true);
     try {
-      await unwrap(api.uiResponse(workspace, { type: "extension_ui_response", id: request.id, ...payload }));
+      const full = { type: "extension_ui_response", id: request.id, ...payload };
+      if (respond) await respond(full);
+      else await unwrap(api.uiResponse(workspace, full));
       onDone(request.id);
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err));
@@ -74,7 +77,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
     }
   };
 
-  const cancel = () => void respond({ cancelled: true });
+  const cancel = () => void send({ cancelled: true });
 
   const method = request.method;
   const title = request.title || (method === "confirm" ? "请确认" : method === "input" ? "输入" : method === "editor" ? "编辑" : "需要你的确认");
@@ -111,10 +114,10 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
                   }}
                   onClick={() => {
                     if (checkbox) {
-                      void respond({ value: option });
+                      void send({ value: option });
                     } else {
                       setSelected(index);
-                      void respond({ value: option });
+                      void send({ value: option });
                     }
                   }}
                 >
@@ -162,10 +165,10 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
           </div>
           <div className="dialog-message">{request.message}</div>
           <div className="dialog-actions">
-            <button type="button" className="ghost-btn" onClick={() => void respond({ confirmed: false })}>
+            <button type="button" className="ghost-btn" onClick={() => void send({ confirmed: false })}>
               取消
             </button>
-            <button type="button" className="primary-btn" onClick={() => void respond({ confirmed: true })}>
+            <button type="button" className="primary-btn" onClick={() => void send({ confirmed: true })}>
               确认
             </button>
           </div>
@@ -201,7 +204,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
               placeholder={request.placeholder}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void respond({ value: text });
+                if (e.key === "Enter") void send({ value: text });
               }}
             />
           )}
@@ -209,7 +212,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
             <button type="button" className="ghost-btn" onClick={cancel}>
               取消
             </button>
-            <button type="button" className="primary-btn" onClick={() => void respond({ value: text })}>
+            <button type="button" className="primary-btn" onClick={() => void send({ value: text })}>
               确定
             </button>
           </div>
@@ -240,7 +243,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast }: Extensi
           ...(custom ? { customInput: custom } : {}),
         };
       });
-      void respond({ answers });
+      void send({ answers });
     };
     return (
       <div className="dialog-overlay">

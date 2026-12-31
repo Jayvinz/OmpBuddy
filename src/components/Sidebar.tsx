@@ -12,6 +12,7 @@ import {
 import {
   Check,
   ChevronDown,
+  Clock,
   ChevronRight,
   Folder,
   FolderInput,
@@ -35,7 +36,7 @@ import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
 import { placeMenu, placeSubmenu } from "../lib/menu";
 
-export type ViewMode = "chat" | "skills";
+export type ViewMode = "chat" | "skills" | "automations";
 
 const GROUP_PREVIEW_COUNT = 5;
 const SUBMENU_CLOSE_DELAY = 160;
@@ -47,6 +48,7 @@ interface SidebarProps {
   currentFile?: string;
   activeWorkspace: string;
   view: ViewMode;
+  automationWaitingCount: number;
   isNewTask: boolean;
   running: boolean;
   filter: SessionFilterState;
@@ -86,6 +88,7 @@ export function Sidebar({
   currentFile,
   activeWorkspace,
   view,
+  automationWaitingCount,
   isNewTask,
   running,
   filter,
@@ -349,6 +352,13 @@ export function Sidebar({
   const navItems: Array<{ id: ViewMode | "new"; label: string; icon: ReactNode; badge?: string; action: () => void }> = [
     { id: "new", label: "新建任务", icon: <SquarePen size={16} />, action: () => onNewTask(activeWorkspace) },
     { id: "skills", label: "能力中心", icon: <Sparkles size={16} />, action: () => onSetView("skills") },
+    {
+      id: "automations",
+      label: "自动化",
+      icon: <Clock size={16} />,
+      badge: automationWaitingCount > 0 ? String(automationWaitingCount) : undefined,
+      action: () => onSetView("automations"),
+    },
   ];
 
   const clearDragState = () => {
