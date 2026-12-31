@@ -1,6 +1,6 @@
 # PiBuddy 会话分叉 / 导出 / 分享 接入需求文档（P3）
 
-- 状态：已审核，实施中（见 `docs/feat-plan.md` P3）
+- 状态：已审核，已合并（`2ae5df5`，见 `docs/feat-plan.md` P3）
 - 范围：会话信息弹层新增「分叉会话」「导出 HTML」「分享链接」「复制摘要」；不实现会话树可视化、完整 `/dump` 浏览器、自定义 share handler
 - 对齐：vendored omp 19.8.16
 - 关联代码：`src/App.tsx`、`src/components/ChatView.tsx`、`src/lib/sessionOps.ts`（新）、`src/types.ts`、`src/styles/app.css`、`tests/session-ops.test.cjs`（新）
