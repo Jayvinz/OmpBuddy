@@ -837,6 +837,51 @@ export interface RoleMatrixData {
   source: "kernel" | "catalog" | "none";
 }
 
+export type GoalStatus = "active" | "paused" | "budget-limited" | "complete" | "dropped";
+
+export interface Goal {
+  id: string;
+  objective: string;
+  status: GoalStatus;
+  tokensUsed: number;
+  timeUsedSeconds: number;
+  createdAt: number;
+  updatedAt: number;
+  tokenBudget?: number;
+}
+
+export interface GoalModeState {
+  enabled: boolean;
+  mode: "active" | "exiting";
+  goal: Goal;
+  reason?: "completed";
+}
+
+export interface LoopIterationsLimit {
+  kind: "iterations";
+  initial: number;
+  remaining: number;
+}
+
+export interface LoopDurationLimit {
+  kind: "duration";
+  durationMs: number;
+  deadlineMs: number;
+}
+
+export type LoopLimit = LoopIterationsLimit | LoopDurationLimit;
+
+export interface LoopCondition {
+  command: string;
+  until: boolean;
+}
+
+export interface LoopState {
+  state: "waiting" | "running" | "paused";
+  limit?: LoopLimit;
+  condition?: LoopCondition;
+}
+
 export interface KernelState {
   model?: KernelModel;
   thinkingLevel?: string;
@@ -855,8 +900,8 @@ export interface KernelState {
   tokensPerSecond?: number | null;
   messageCount?: number;
   isSettled?: boolean;
-  goal?: unknown;
-  loop?: unknown;
+  goal?: GoalModeState | null;
+  loop?: LoopState | null;
   advisorEnabled?: boolean;
   advisors?: AdvisorStatusEntry[];
 }

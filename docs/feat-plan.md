@@ -1,0 +1,199 @@
+# PiBuddy omp 能力包装 feat-plan 与自闭环实施循环
+
+- 状态：进行中（按 Plan 循环实施）
+- 创建：2026-12-31
+- 分支：`Jayvinz/feat` → 每轮完成后 fast-forward 合入 `main` 并推送
+- 已完成基线：模型角色矩阵 + Advisor 开关（`1a5bba6`，已合入 `main` 的 `7369638`）
+- 本文件是**唯一进度真相源**：每完成一个 gate 立即更新 §2 进度表与 §6 进度日志；会话中断后按 §7 恢复。
+
+## 1. 目标与原则
+
+把 vendored omp 已有、但 PiBuddy GUI 尚未露出或尚未包装的能力，按 Plan 逐个做成用户可感知的桌面体验。
+
+约束：
+
+- 优先复用 omp 原生 RPC / 事件 / 配置，不复制 omp 内部逻辑；需要补 RPC 时优先改 PiBuddy 侧桥接，必须改 `vendor/oh-my-pi` 时记录到 `vendor/oh-my-pi/PIBUDDY_VENDOR.md`。
+- 每个 Plan 一轮闭环：调研 → PRD 审核落盘 → 实施到可交付 → 启动真实界面实测 → 代码审查修复 → 提交并合入 `main`。
+- 一个 Plan 未达到验收标准，不进入下一个 Plan。
+- 每轮改动尽量小、可独立回滚；不顺手做 Plan 外功能。
+- 保持现有架构：`IpcResult<T>`、`window.pibuddy`、每 workspace 一个 `OmpKernel`、`App.tsx` 状态机、`mdl-*`/现有组件约定。
+
+## 2. Plan 总览与进度
+
+状态值：`pending` → `researching` → `prd-review` → `implementing` → `live-test` → `review` → `merged`（`blocked` 仅在记录阻塞证据后使用）。
+
+| ID | Plan | 优先级 | 状态 | PRD | 提交 | 备注 |
+|---|---|---|---|---|---|---|
+| P1 | Goal + Loop 自动任务面板 | P0 | review | `docs/prd-goal-loop.md` | — | RPC `goal` + `/loop` + `goal_updated`/`loop_updated`；实施与实机验证完成，待审查 |
+| P2 | TTSR 规则拦截事件卡 | P0 | pending | `docs/prd-ttsr.md` | — | `ttsr_triggered` 事件已在 RPC |
+| P3 | 会话分叉 / 导出 / 分享 | P0 | pending | `docs/prd-session-ops.md` | — | RPC `fork` / `export_html`；分享需桥接 |
+| P4 | 可审阅编辑：`ast_edit` + `conflict://` | P1 | pending | `docs/prd-reviewable-edits.md` | — | 工具卡交互；冲突链接解析 |
+| P5 | Prewalk + 回退链可视化 | P1 | pending | `docs/prd-prewalk-fallback.md` | — | 承接模型角色矩阵，PRD P1 预留 |
+| P6 | Memory 记忆中心 | P1 | pending | `docs/prd-memory-center.md` | — | 后端设置 + 记忆查看/整理 |
+| P7 | 扩展 / Marketplace 中心 | P1 | pending | `docs/prd-extensions-marketplace.md` | — | 能力中心新增 tab；CLI 桥接 |
+| P8 | Vibe 模式（常驻 worker 团队） | P2 | pending | `docs/prd-vibe.md` | — | 先核实 `/vibe` RPC 可用性 |
+| P9 | Autoresearch 指标面板 | P2 | pending | `docs/prd-autoresearch.md` | — | 先核实命令/结果库/事件桥 |
+| P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | pending | `docs/prd-composer-polish.md` | — | 纯前端包装，低成本 |
+| P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | pending | `docs/prd-review-commit.md` | — | 结构化卡片 + 提交拆分 |
+| P12 | 上下文 / 队列小控制 | P1 | pending | `docs/prd-context-queue.md` | — | `queue_update`、`compact`、fast/slow/extended 状态 |
+
+> 状态更新规则：进入一轮先改本表状态并写 §6 日志起始时间；每个 gate 完成即更新对应字段（PRD 路径、提交 hash），不等到整轮结束。
+
+## 3. 每轮自闭环流程（Round Protocol）
+
+每轮只处理总览表中下一个 `pending` Plan（按 ID 顺序；`blocked` 跳过并记录原因，继续下一个）。
+
+### Gate 1：调研与需求文档产出
+
+1. 阅读 `vendor/oh-my-pi/README.md`、`docs/`、相关 `packages/coding-agent/src/modes/rpc/*`、`wire/*` 与 PiBuddy 对应代码（`src/App.tsx`、`src/components/*`、`src/lib/*`、`electron/*`、`src/types.ts`）。
+2. 写 `docs/prd-<slug>.md`：背景与目标、现状与代码证据、omp 原生契约（RPC/事件/配置）、GUI 设计、范围/非目标、类型与数据流、错误与边界、验收标准、测试与实测计划、风险。
+3. 在 `docs/feat-plan.md` 将状态改为 `prd-review`，记录 PRD 路径。
+
+### Gate 2：需求文档审核落盘
+
+1. 复审 PRD：对照 omp 源码逐条确认字段名、命令/事件形状、默认值、限制条件；检查是否与现有设置/模型/会话状态冲突；补充「审核修订」表。
+2. 修正 PRD 后状态改为 `implementing`，在 §6 日志记录审核结论（一行）。
+
+### Gate 3：自主实施到可交付
+
+1. 按 PRD 实现，必要时先写纯逻辑/单测；所有改动保持最小。
+2. 补必要测试（`tests/*.test.cjs` 或新增 `tests/<slug>.test.cjs`），覆盖新增分支/解析/错误路径。
+3. 自查：类型、未知键保留、错误处理、空状态、内核未就绪回退、性能（避免重复 RPC/CLI 启动）。
+4. 最后一次编辑后运行：`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod`。
+5. 状态改为 `live-test`。
+
+### Gate 4：自主启动界面实测
+
+1. 使用隔离 `PB_HOME`（临时目录）启动 `out/debug` Electron，避免污染用户真实配置；必要时启动本地 mock OpenAI 兼容服务提供流式回复/工具调用。
+2. 通过 CDP 或 accessibility tree 驱动真实 UI，覆盖 PRD 验收标准：主流程、空状态、失败/禁用状态、内核未启动状态；截图确认视觉布局。
+3. 记录实测命令、关键观察、发现的问题；发现 bug 回到 Gate 3 修复，直到验收通过。状态改为 `review`。
+
+### Gate 5：代码审查、修复、提交并合入主分支
+
+1. 自审（可用 `reviewer`/`security-reviewer` 或人工逐文件审查）：bug、数据丢失、安全、重复加载、可访问性、多余代码；对照 PRD 验收逐条核对。
+2. 修复审查发现，重新运行 Gate 3 检查与必要的 Gate 4 回归。
+3. 提交到当前分支（仅提交本 Plan 相关文件与进度文档），`git merge --ff-only` 合入 `main` 并推送 `origin main`；若 `main` 前进则先合并 `main` 到 feat 解决冲突再验证。
+4. 更新本文件状态为 `merged`、记录提交 hash 与实测摘要；清理临时目录/mock 进程。
+5. 进入下一个 Plan；全部 `merged` 后停止循环。
+
+## 4. 每个 Plan 的详细定义
+
+### P1 Goal + Loop 自动任务面板
+
+- **omp 依据**：RPC `goal`（`get|create|resume|pause|drop`，返回 `{goal,state}`）、`get_state.goal`/`loop`、事件 `goal_updated`、`loop_updated`、`notice(source:"loop")`；`/loop` 通过 prompt 驱动；`goal.enabled` 默认 `true`，`goal.continuationModes` 默认 `["interactive"]`，RPC 自动续跑必须包含 `"rpc"`；`abort` 会暂停 goal/loop。
+- **GUI 包装**：会话内「目标」状态条：目标文案、状态、token 预算/用量、用时、暂停/继续/放弃；创建入口（输入目标 + 可选预算）；Loop 状态条：次数/时长/条件、暂停/结束；`goal_updated`/`loop_updated` 实时刷新；配置未开启 `rpc` 续跑时给出可操作提示。
+- **范围**：仅目标/循环状态与生命周期控制；不做 `/guided-goal` 访谈 UI；不做定时任务。
+- **验收**：创建目标后显示 active 与预算；暂停/继续/放弃同步到 `get_state.goal` 与 `config`；`goal.continuationModes` 缺失时能一键补齐并提示；`/loop 3 echo hi` 显示 loop 状态并随 `loop_updated` 更新；中止后显示 paused；错误（goal 已存在、plan 模式、内核未就绪）有中文提示。
+- **风险**：自动续跑可能消耗大量 token，默认预算提示/上限需清晰；abort 与 goal 交互。
+
+### P2 TTSR 规则拦截事件卡
+
+- **omp 依据**：`ttsr_triggered` 事件 `{ rules: [{name,path,content}] }`（`wire/events.ts:175`），无对应 RPC 命令。
+- **GUI 包装**：聊天流插入系统事件卡，显示命中规则名/路径与注入内容（折叠），说明「已拦截并原地重试」；设置里可看规则列表/开关（若规则来自可读配置）；不把规则内容当用户消息。
+- **验收**：mock/触发 TTSR 规则后事件卡出现在正确时间点；多条规则合并显示；折叠/展开正常；刷新/重开会话不产生重复卡片；无规则事件时无渲染变化。
+- **风险**：规则内容可能很长，需截断/折叠；事件与 assistant 消息排序。
+
+### P3 会话分叉 / 导出 / 分享
+
+- **omp 依据**：RPC `fork {entryId?}`（返回 `CancellationResult`）、`export_html {outputPath?}`（返回 path）、`get_state.dumpTools/systemPrompt`；`/collab` 文档（`docs/collab.md`）提供只读/协作链接与二维码，端到端加密。
+- **GUI 包装**：会话菜单/信息弹层加「分叉会话」「导出 HTML」「复制摘要」；导出后用现有 openPath 安全扩展名打开；分享入口（若 RPC/命令桥可用）显示只读/协作选项与链接。
+- **验收**：分叉后新会话出现在列表且原会话不变；导出生成 HTML 文件并可打开；取消/失败有提示；分享入口在不可用时明确禁用说明。
+- **风险**：fork 可能带活跃任务；导出路径安全与文件覆盖。
+
+### P4 可审阅编辑：`ast_edit` + `conflict://`
+
+- **omp 依据**：README §18/§19：`ast_edit` 返回 proposed 卡，`resolve` 后才落盘；`conflict://N` 支持 `@ours/@theirs/@base` 一行解决冲突；`edit` 使用 hashline 锚点。
+- **GUI 包装**：`ast_edit` 工具卡显示「待接受」状态与 Accept/Reject 按钮（通过 resolve 工具/命令）；`conflict://` 在工具输出/markdown 中渲染为冲突解决卡或可点击链接；复用现有 diff 视图。
+- **验收**：proposed 卡可接受/拒绝并反馈结果；冲突链接可打开/解决；普通 edit 卡不回归。
+- **风险**：resolve 的调用通道与工具可用性需核实；避免误触发落盘。
+
+### P5 Prewalk + 回退链可视化
+
+- **omp 依据**：`docs/prewalk.md`（`prewalk.from` 默认 `@default`、`prewalk.into` 默认 `@smol`、auto-prewalk）；`retry.fallbackChains`（按角色/模型/通配配置失败链）。
+- **GUI 包装**：模型角色矩阵行展开「备用模型链」编辑（有序列表、添加/删除/上移下移）；「省钱模式」卡片：Prewalk 开关 + from/into 角色选择 + auto 模式说明。
+- **验收**：回退链读写正确、清空恢复默认、未知键保留；Prewalk 开关/角色写入 `config.yml` 并热重载；已有角色矩阵不回归。
+- **风险**：`retry.fallbackChains` 结构复杂（通配/作用域），需按 omp schema 校验；避免误写。
+
+### P6 Memory 记忆中心
+
+- **omp 依据**：`docs/memory.md`（5 种后端、`retain/recall/reflect/learn`、`memory://`、`/memory view/stats/queue/sync/clear`）；设置键 `memory.backend` 等。
+- **GUI 包装**：设置「记忆」页升级为记忆中心：后端选择、状态/统计、最近学习/记忆条目、立即整理/同步/清空（带确认）；展示 memory:// 内容。
+- **验收**：切换后端保存并热重载；读取统计/条目；清空需确认且失败可恢复提示；后端不可用时明确错误。
+- **风险**：部分后端依赖外部服务；`/memory` 命令桥接与输出解析需核实。
+
+### P7 扩展 / Marketplace 中心
+
+- **omp 依据**：`docs/extensions.md`、`docs/marketplace.md`；CLI marketplace/plugin 子命令；`ExtensionDialog` 已处理扩展 UI 请求。
+- **GUI 包装**：能力中心新增「扩展」tab：已安装列表、启用/禁用、市场搜索/安装/卸载、扩展命令提示；复用现有能力中心布局与卡片。
+- **验收**：列表与安装/卸载结果正确；错误提示；不阻塞现有 skills/experts/MCP tab。
+- **风险**：CLI 输出格式、网络失败、权限/安全提示。
+
+### P8 Vibe 模式（常驻 worker 团队）
+
+- **omp 依据**：`docs/vibe-mode.md`（director 模式、`fast`/`good` worker、`vibe_spawn/send/wait/kill/list`）；文档标注 `/vibe` 为交互式 TUI 命令，需先核实 RPC 可达性。
+- **GUI 包装**：扩展 `SubagentDock/Panel`：director 状态、常驻 worker 分栏、tier 标签、发送消息/终止；显示 worker 输出摘要。
+- **验收**：启动 vibe 后 worker 出现并持续存活；发送/等待/终止可用；退出清理；若 RPC 不可达则记录阻塞证据并降级为只读展示（需在 PRD 明确）。
+- **风险**：可能需要 vendor RPC 桥接；持久 worker 资源占用。
+
+### P9 Autoresearch 指标面板
+
+- **omp 依据**：`docs/autoresearch.md`（内置扩展、`/autoresearch`、实验工具、停止条件、结果库、分支隔离）。
+- **GUI 包装**：实验面板：目标、baseline/best、最近运行指标折线、停止/继续/清空；结果库读取桥接。
+- **验收**：能展示结果与指标；停止/继续生效；空状态明确。
+- **风险**：命令/结果库存储格式与 RPC 可达性需核实；可能需要扩展事件桥。
+
+### P10 输入与消息增强（magic keywords + 内部 URL）
+
+- **omp 依据**：`docs/magic-keywords.md`（`ultrathink/chillax/orchestrate/workflowz`）；README §17 内部 URL（`pr://`、`issue://`、`agent://`、`skill://`、`memory://`、`conflict://`、`ssh://`）。
+- **GUI 包装**：composer 快捷 chip 插入关键词；消息/工具卡中的内部 URL 渲染为可点击芯片（可复制/打开对应面板），不破坏纯文本。
+- **验收**：chip 插入正确位置且可撤销；内部 URL 芯片点击行为正确、外部链接仍按原逻辑；无 URL 文本不受影响。
+- **风险**：URL 解析误伤普通文本；安全打开限制。
+
+### P11 审查与提交（`/review` + `/annotate` + `omp commit`）
+
+- **omp 依据**：`/review` P0–P3 裁决、`/annotate` 行内批注；`omp commit` 原子拆分提交。
+- **GUI 包装**：review 结果结构化卡片（优先级/置信度/文件）；提交建议面板展示拆分与顺序；只读展示优先，执行动作需明确确认。
+- **验收**：结构化卡片渲染正确、长文本可折叠；提交建议不自动提交；命令不可用时降级为文本。
+- **风险**：命令输出格式不稳定，需容错解析；避免误提交。
+
+### P12 上下文 / 队列小控制
+
+- **omp 依据**：`get_state.queuedMessages`、`queue_update`、`remove_queued_message`、`promote_queued_message`、`compact`、`set_auto_compaction`、`fastModeSupported`、`extendedContextEnabled`、`slowModeSupported` 等（`docs/rpc.md`）。
+- **GUI 包装**：输入区队列 chip（可移除/提升）；手动压缩按钮；Fast/Slow/长上下文状态提示与可切换项；自动压缩开关。
+- **验收**：队列快照与移除/提升同步；压缩触发与状态；不支持的模型显示禁用原因。
+- **风险**：队列文本需与 `remove_queued_message` 完全一致；fast/slow 支持因模型而异。
+
+## 5. 每轮交付物与命名
+
+- PRD：`docs/prd-<slug>.md`（每个 Plan 一个）
+- 代码：最小改动 + 测试
+- 进度：更新本文件 §2 表格与 §6 日志
+- 提交信息：`feat(<slug>): <中文/英文摘要>`，正文列验证结果
+- 合入：`git merge --ff-only` 到 `main` 后推送；feat 分支同步推送
+
+## 6. 进度日志（append-only）
+
+| 时间 | Plan | Gate | 结果/摘要 | 提交 |
+|---|---|---|---|---|
+| 2026-12-31 | setup | — | 创建 feat-plan 与循环协议；基线 `7369638` | — |
+| 2026-12-31 | P1 | Gate 1-2 | PRD 已产出并审核落盘（`docs/prd-goal-loop.md`）；确认 goal/loop RPC 与事件契约，开始实施 | — |
+| 2026-12-31 | P1 | Gate 3 | 实现 GoalLoopBar + `lib/goalLoop.ts` + App 事件/回调 + 样式 + 5 组单测；typecheck/test/build 通过 | — |
+| 2026-12-31 | P1 | Gate 4 | 隔离 PB_HOME + mock 模型实机验证：目标创建（带预算）、自动补齐 `goal.continuationModes`、暂停/继续/放弃、`goal.enabled=false` 拒绝、规划模式禁用、Loop 状态/暂停/结束、`/loop ` 插入；修复配置 watcher 竞态（写后等待 1s） | — |
+| 2026-12-31 | P1 | Gate 5 | 代码复审发现 3 项 must-fix + 6 项 should-fix（同 workspace 切换会话竞态、GoalLoopBar 跨会话状态、显式空 continuationModes、globalValue/覆盖层、长目标折叠、aria、焦点/幂等、刷新失败误报、Loop 阻塞提示），已全部修复并补测；待最终检查后提交合入 | — |
+
+## 7. 中断恢复说明
+
+会话意外停止后按以下顺序恢复：
+
+1. 读本文件 §2 总览表，找第一个非 `merged` 的 Plan（或当前 `in_progress` Plan）。
+2. 读 §6 最后一行日志，确认停在哪一个 Gate。
+3. 读对应 `docs/prd-<slug>.md`（若已存在）与 `git status` / `git log -3`，不要重做已完成 gate。
+4. 从该 Gate 继续；若 Gate 3/4 有未提交改动，先检查 diff 是否符合 PRD，再补齐验证。
+5. 每完成一个 gate 立即更新 §2 状态与 §6 日志，再进入下一步。
+
+## 8. 实测基座（可复用）
+
+- 隔离运行：`PB_HOME=<temp> ./node_modules/electron/dist/electron.exe --remote-debugging-port=9223 out/debug`
+- mock 模型：本地 `http://127.0.0.1:18080/v1` OpenAI 兼容服务（SSE 流式），配置到临时 `settings.json` 的 provider（`api: "openai-completions"`）。
+- 驱动 UI：CDP `/json/list` + `Runtime.evaluate`；关键交互用真实 DOM 点击/输入，截图确认布局。
+- 收尾：停掉测试 Electron 与 mock 进程，删除临时目录与截图。

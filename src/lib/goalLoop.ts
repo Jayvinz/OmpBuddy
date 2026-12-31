@@ -1,0 +1,115 @@
+import type { Goal, GoalModeState, GoalStatus, LoopCondition, LoopLimit, LoopState } from "../types";
+import { formatTokenCount } from "./contextUsage";
+
+export interface GoalStatusMeta {
+  label: string;
+  tone: "ok" | "muted" | "warn";
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function goalStatusMeta(status: GoalStatus): GoalStatusMeta {
+  switch (status) {
+    case "active":
+      return { label: "进行中", tone: "ok" };
+    case "paused":
+      return { label: "已暂停", tone: "muted" };
+    case "budget-limited":
+      return { label: "预算用尽", tone: "warn" };
+    case "complete":
+      return { label: "已完成", tone: "ok" };
+    case "dropped":
+      return { label: "已放弃", tone: "muted" };
+    default:
+      return { label: String(status), tone: "muted" };
+  }
+}
+
+export function formatGoalTokens(goal: Goal): string {
+  const used = formatTokenCount(goal.tokensUsed);
+  return goal.tokenBudget && goal.tokenBudget > 0 ? `${used} / ${formatTokenCount(goal.tokenBudget)}` : used;
+}
+
+export function formatGoalDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0 秒";
+  const total = Math.floor(seconds);
+  if (total < 60) return `${total} 秒`;
+  const minutes = Math.floor(total / 60);
+  if (minutes < 60) return `${minutes} 分 ${total % 60} 秒`;
+  return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`;
+}
+
+export function goalBudgetPercent(goal: Goal): number | null {
+  if (!goal.tokenBudget || goal.tokenBudget <= 0) return null;
+  return Math.max(0, Math.min(100, (goal.tokensUsed / goal.tokenBudget) * 100));
+}
+
+export function loopStateMeta(state: LoopState["state"]): GoalStatusMeta {
+  switch (state) {
+    case "waiting":
+      return { label: "等待首轮", tone: "muted" };
+    case "running":
+      return { label: "循环运行中", tone: "ok" };
+    case "paused":
+      return { label: "循环已暂停", tone: "warn" };
+    default:
+      return { label: String(state), tone: "muted" };
+  }
+}
+
+export function loopLimitText(limit: LoopLimit | undefined, now = Date.now()): string {
+  if (!limit) return "";
+  if (limit.kind === "iterations") {
+    return `剩余 ${limit.remaining} / ${limit.initial} 次`;
+  }
+  if (limit.deadlineMs <= now) return "已到期";
+  const deadline = new Date(limit.deadlineMs);
+  const time = deadline.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  return `截止 ${time}`;
+}
+
+export function loopConditionText(condition: LoopCondition | undefined): string {
+  if (!condition?.command) return "";
+  return `${condition.until ? "直到成功" : "直到失败"} · ${condition.command}`;
+}
+
+/** Read the `state`/`goal` pair from a `goal_updated` frame. `undefined` means malformed. */
+export function parseGoalUpdatedFrame(frame: unknown): GoalModeState | null | undefined {
+  if (!isObject(frame)) return undefined;
+  const state = frame.state;
+  if (state === null) return null;
+  if (isObject(state) && isObject(state.goal)) return state as unknown as GoalModeState;
+  if (frame.goal === null) return null;
+  if (isObject(frame.goal)) {
+    return { enabled: true, mode: "active", goal: frame.goal as unknown as Goal };
+  }
+  return undefined;
+}
+
+/** Read the `loop` field from a `loop_updated` frame. `undefined` means malformed. */
+export function parseLoopUpdatedFrame(frame: unknown): LoopState | null | undefined {
+  if (!isObject(frame)) return undefined;
+  if (frame.loop === null) return null;
+  if (isObject(frame.loop)) return frame.loop as unknown as LoopState;
+  return undefined;
+}
+
+/**
+ * Return the continuation-mode list to write when RPC auto-continuation is missing,
+ * or `null` when the effective value already includes `"rpc"`.
+ */
+export function continuationModesWithRpc(effective: unknown, global: unknown): string[] | null {
+  const effectiveList = Array.isArray(effective)
+    ? effective.filter((value): value is string => typeof value === "string")
+    : null;
+  const globalList = Array.isArray(global)
+    ? global.filter((value): value is string => typeof value === "string")
+    : null;
+  if (effectiveList?.includes("rpc") || globalList?.includes("rpc")) return null;
+  const base = globalList ?? effectiveList ?? ["interactive"];
+  const merged = [...base];
+  if (!merged.includes("rpc")) merged.push("rpc");
+  return merged;
+}

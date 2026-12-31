@@ -12,6 +12,7 @@ import { CliSessionView, type CliRuntimeState } from "./components/CliSessionVie
 import { Composer } from "./components/Composer";
 import { ExtensionDialog } from "./components/ExtensionDialog";
 import { GlobalSearch } from "./components/GlobalSearch";
+import { GoalLoopBar } from "./components/GoalLoopBar";
 import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
@@ -26,6 +27,7 @@ import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./comp
 import { RightPanel } from "./components/RightPanel";
 import { parseBackgroundJobs, sameBackgroundJobs } from "./lib/backgroundJobs";
 import { buildContextUsageDetails } from "./lib/contextUsage";
+import { continuationModesWithRpc, parseGoalUpdatedFrame, parseLoopUpdatedFrame } from "./lib/goalLoop";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import { resolveRoleAssignments } from "./lib/modelRoles";
@@ -59,10 +61,12 @@ import type {
   ContextUsageDetails,
   DraftAttachment,
   ExtensionUiRequest,
+  GoalModeState,
   ImageContentInput,
   ImagePreviewInput,
   KernelModel,
   KernelState,
+  LoopState,
   ModelPickerResult,
   NewTaskGitOptions,
   NewTaskTextFile,
@@ -825,6 +829,22 @@ export default function App() {
     },
     [refreshState],
   );
+
+  const applyGoalState = useCallback((next: GoalModeState | null) => {
+    const prev = kernelStateRef.current;
+    if (!prev) return;
+    const updated = { ...prev, goal: next };
+    kernelStateRef.current = updated;
+    setKernelState(updated);
+  }, []);
+
+  const applyLoopState = useCallback((next: LoopState | null) => {
+    const prev = kernelStateRef.current;
+    if (!prev) return;
+    const updated = { ...prev, loop: next };
+    kernelStateRef.current = updated;
+    setKernelState(updated);
+  }, []);
 
   useEffect(() => {
     if (kernelStatus !== "ready") setAdvisorCatchup(false);
@@ -1660,6 +1680,21 @@ export default function App() {
         scheduleAdvisorStateRefresh(ws);
         return;
       }
+      if (type === "goal_updated") {
+        const next = parseGoalUpdatedFrame(frame);
+        if (next !== undefined) {
+          applyGoalState(next);
+          if (next === null || next.goal.status === "complete" || next.goal.status === "dropped") {
+            void refreshState(ws, switchSeqRef.current).catch(() => {});
+          }
+        }
+        return;
+      }
+      if (type === "loop_updated") {
+        const next = parseLoopUpdatedFrame(frame);
+        if (next !== undefined) applyLoopState(next);
+        return;
+      }
       if (type === "subagent_lifecycle") {
         const info = parseSubagentLifecycle(frame.payload);
         if (info) upsertSubagentInfo(info);
@@ -1835,6 +1870,8 @@ export default function App() {
       offExit();
     };
   }, [
+    applyGoalState,
+    applyLoopState,
     applyMessageEvent,
     applySubagentEvent,
     failActiveTurn,
@@ -2620,6 +2657,115 @@ export default function App() {
       pushToast("error", errorText(err));
     }
   }, [cmd, pushToast]);
+
+  const ensureGoalRpcContinuation = useCallback(async (ws: string): Promise<boolean> => {
+    const snapshot = await unwrap(api.listOmpSettings(ws));
+    const enabledEntry = snapshot.entries.find((entry) => entry.id === "goal.enabled");
+    if (enabledEntry && (enabledEntry.effective === false || enabledEntry.value === false)) {
+      throw new Error("目标模式已在 omp 设置中关闭（goal.enabled=false），请先在 omp 设置 → 任务 中开启 Goal Mode");
+    }
+    const entry = snapshot.entries.find((item) => item.id === "goal.continuationModes");
+    const next = continuationModesWithRpc(entry?.effective, entry?.globalValue);
+    if (next === null) return false;
+    const applied = await unwrap(api.applyOmpSettings(ws, [{ key: "goal.continuationModes", value: next }]));
+    const appliedEntry = applied.snapshot.entries.find((item) => item.id === "goal.continuationModes");
+    if (Array.isArray(appliedEntry?.effective) && !appliedEntry.effective.includes("rpc")) {
+      throw new Error("goal.continuationModes 已写入全局配置，但当前工作区覆盖了该设置，无法启用 RPC 自动续跑");
+    }
+    return true;
+  }, []);
+
+  const createGoal = useCallback(
+    async (objective: string, tokenBudget?: number): Promise<boolean> => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      const seq = switchSeqRef.current;
+      if (!ws) return false;
+      try {
+        const ready = await ensureKernel(ws);
+        if (!ready || seq !== switchSeqRef.current) return false;
+        const continuationChanged = await ensureGoalRpcContinuation(ws);
+        if (seq !== switchSeqRef.current) return false;
+        if (continuationChanged) {
+          // shortcut: omp reloads config after a 200ms debounce and 500ms stat poll; wait one second so the
+          // newly written goal.continuationModes reaches the live session before goal create, upgrade if omp
+          // exposes a config-reload event.
+          await sleep(1000);
+        }
+        if (seq !== switchSeqRef.current) return false;
+        if (!samePath(currentRef.current.workspace || activeWorkspaceRef.current, ws)) return false;
+        const response = await cmd(ws, {
+          type: "goal",
+          op: "create",
+          objective,
+          ...(tokenBudget ? { token_budget: tokenBudget } : {}),
+        });
+        if (seq !== switchSeqRef.current) return false;
+        const state = isRecord(response) && isRecord(response.state) ? (response.state as unknown as GoalModeState) : null;
+        if (samePath(currentRef.current.workspace || activeWorkspaceRef.current, ws)) applyGoalState(state);
+        await refreshState(ws, seq).catch(() => undefined);
+        return true;
+      } catch (err) {
+        pushToast("error", errorText(err), "创建目标失败");
+        return false;
+      }
+    },
+    [applyGoalState, cmd, ensureGoalRpcContinuation, ensureKernel, pushToast, refreshState],
+  );
+
+  const goalOp = useCallback(
+    async (op: "pause" | "resume" | "drop") => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      const seq = switchSeqRef.current;
+      if (!ws) return;
+      try {
+        const response = await cmd(ws, { type: "goal", op });
+        if (seq !== switchSeqRef.current) return;
+        const state = isRecord(response) && isRecord(response.state) ? (response.state as unknown as GoalModeState) : null;
+        if (samePath(currentRef.current.workspace || activeWorkspaceRef.current, ws)) applyGoalState(state);
+        await refreshState(ws, seq).catch(() => undefined);
+      } catch (err) {
+        pushToast("error", errorText(err), "目标操作失败");
+      }
+    },
+    [applyGoalState, cmd, pushToast, refreshState],
+  );
+
+  const pauseLoop = useCallback(async () => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    const seq = switchSeqRef.current;
+    if (!ws) return;
+    try {
+      await cmd(ws, { type: "abort" });
+      if (seq !== switchSeqRef.current) return;
+      await refreshState(ws, seq).catch(() => undefined);
+    } catch (err) {
+      pushToast("error", errorText(err), "暂停循环失败");
+    }
+  }, [cmd, pushToast, refreshState]);
+
+  const stopLoop = useCallback(async () => {
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    const seq = switchSeqRef.current;
+    if (!ws) return;
+    try {
+      await cmd(ws, { type: "prompt", message: "/loop off" });
+      if (seq !== switchSeqRef.current) return;
+      await refreshState(ws, seq).catch(() => undefined);
+    } catch (err) {
+      pushToast("error", errorText(err), "结束循环失败");
+    }
+  }, [cmd, pushToast, refreshState]);
+
+  const insertComposerText = useCallback((text: string) => {
+    setInput((prev) => {
+      const trimmed = prev.trim();
+      if (trimmed.startsWith("/loop")) return prev;
+      return trimmed ? `${text}${prev}` : text;
+    });
+    window.requestAnimationFrame(() => {
+      document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
+    });
+  }, []);
 
   const cancelBackgroundJob = useCallback(
     async (jobId: string) => {
@@ -3574,6 +3720,19 @@ export default function App() {
                   ) : null
                 }
               >
+                <GoalLoopBar
+                  key={current.file ?? current.id ?? current.workspace}
+                  goal={kernelState?.goal ?? null}
+                  loop={kernelState?.loop ?? null}
+                  kernelStatus={kernelStatus}
+                  running={running}
+                  planModeEnabled={kernelState?.planModeEnabled === true}
+                  onCreateGoal={createGoal}
+                  onGoalOp={goalOp}
+                  onPauseLoop={pauseLoop}
+                  onStopLoop={stopLoop}
+                  onInsertComposer={insertComposerText}
+                />
                 <Composer
                   key={current.file ?? current.id ?? current.workspace}
                   value={input}
