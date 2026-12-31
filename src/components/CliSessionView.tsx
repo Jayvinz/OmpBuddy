@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
@@ -27,6 +27,7 @@ import {
   mode2031Reply,
   mode2031SequenceFor,
   parseOscColorQuerySlots,
+  pendingAfterSeq,
   resolveCliKeyAction,
   utf8ByteLength,
 } from "../lib/cliTerminal";
@@ -77,8 +78,8 @@ interface CliTerminalProps {
 
 interface LinkTip {
   text: string;
-  left: number;
-  top: number;
+  x: number;
+  y: number;
 }
 
 function CliTerminal({
@@ -106,6 +107,8 @@ function CliTerminal({
   const [searchOpen, setSearchOpen] = useState(false);
   const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
   const [linkTip, setLinkTip] = useState<LinkTip | null>(null);
+  const [linkTipPos, setLinkTipPos] = useState<{ left: number; top: number } | null>(null);
+  const linkTipRef = useRef<HTMLDivElement>(null);
   const linkTipVisibleRef = useRef(false);
   const [fontSize, setFontSize] = useState(CLI_TERMINAL_FONT_SIZE);
   const [hasSelection, setHasSelection] = useState(false);
@@ -193,15 +196,8 @@ function CliTerminal({
         .catch(() => onToastRef.current("error", "打开链接失败", "CLI"));
     };
     const showLinkTip = (event: MouseEvent, text: string) => {
-      const wrap = wrapRef.current;
-      if (!wrap) return;
-      const rect = wrap.getBoundingClientRect();
       linkTipVisibleRef.current = true;
-      setLinkTip({
-        text,
-        left: Math.max(8, Math.min(event.clientX - rect.left, rect.width - 8)),
-        top: Math.max(8, event.clientY - rect.top - 28),
-      });
+      setLinkTip({ text, x: event.clientX, y: event.clientY });
     };
     const hideLinkTip = () => {
       if (!linkTipVisibleRef.current) return;
@@ -416,15 +412,14 @@ function CliTerminal({
     const finishReplay = () => {
       if (!replaying) return;
       replaying = false;
-      const rest = pending.splice(0);
-      for (const item of rest) {
-        if (item.seq > lastBufferSeq) enqueueOutput(item.data);
+      for (const item of pendingAfterSeq(pending.splice(0), lastBufferSeq)) {
+        enqueueOutput(item.data);
       }
     };
     const offData = api.onCliData((payload) => {
       if (payload.id !== runtimeId) return;
       if (replaying) pending.push({ data: payload.data, seq: payload.seq });
-      else enqueueOutput(payload.data);
+      else if (payload.seq > lastBufferSeq) enqueueOutput(payload.data);
     });
     void api
       .cliBuffer(runtimeId)
@@ -512,6 +507,7 @@ function CliTerminal({
       if (!disposed) setHasSelection(term.hasSelection());
     });
     const writeParsedDisposable = term.onWriteParsed(() => hideLinkTip());
+    const scrollDisposable = term.onScroll(() => hideLinkTip());
     const renderDisposable = term.onRender(() => {
       if (disposed) return;
       const buffer = term.buffer.active;
@@ -532,6 +528,8 @@ function CliTerminal({
       if (!action) return true;
       event.preventDefault();
       switch (action.type) {
+        case "none":
+          break;
         case "copy": {
           const text = term.getSelection();
           if (text) void api.writeClipboard(text).catch(() => undefined);
@@ -587,6 +585,7 @@ function CliTerminal({
       resizeDisposable.dispose();
       selectionDisposable.dispose();
       writeParsedDisposable.dispose();
+      scrollDisposable.dispose();
       renderDisposable.dispose();
       for (const disposable of oscDisposables) disposable.dispose();
       decrqmDisposable.dispose();
@@ -608,6 +607,25 @@ function CliTerminal({
       }
     };
   }, [runtimeId, pasteFromClipboard, openSearch]);
+
+  useLayoutEffect(() => {
+    if (!linkTip) {
+      setLinkTipPos(null);
+      return;
+    }
+    const wrap = wrapRef.current;
+    const tip = linkTipRef.current;
+    if (!wrap || !tip) return;
+    const wrapRect = wrap.getBoundingClientRect();
+    const tipRect = tip.getBoundingClientRect();
+    const relX = linkTip.x - wrapRect.left;
+    const relY = linkTip.y - wrapRect.top;
+    const left = Math.max(8, Math.min(relX - tipRect.width / 2, wrapRect.width - tipRect.width - 8));
+    const above = relY - tipRect.height - 8;
+    const maxTop = Math.max(8, wrapRect.height - tipRect.height - 8);
+    const top = Math.max(8, Math.min(above >= 8 ? above : relY + 18, maxTop));
+    setLinkTipPos((prev) => (prev && prev.left === left && prev.top === top ? prev : { left, top }));
+  }, [linkTip]);
 
   useEffect(() => {
     exitedRef.current = exited;
@@ -640,7 +658,15 @@ function CliTerminal({
         </div>
       )}
       {linkTip && (
-        <div className="cli-link-tooltip" style={{ left: linkTip.left, top: linkTip.top }}>
+        <div
+          ref={linkTipRef}
+          className="cli-link-tooltip"
+          style={{
+            left: linkTipPos?.left ?? 0,
+            top: linkTipPos?.top ?? 0,
+            visibility: linkTipPos ? "visible" : "hidden",
+          }}
+        >
           {linkTip.text}
         </div>
       )}

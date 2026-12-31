@@ -44,7 +44,7 @@ const DARK_ANSI = {
   brightWhite: "#e5e5e5",
 } as const;
 
-function parseColor(value: string): [number, number, number] | null {
+export function parseColor(value: string): [number, number, number] | null {
   const text = value.trim();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
   if (hex) {
@@ -138,7 +138,8 @@ export function readTerminalTheme(): TerminalThemeSnapshot {
   if (typeof document === "undefined" || typeof getComputedStyle !== "function") {
     return buildTerminalThemeFromVars(() => "");
   }
-  const style = getComputedStyle(document.documentElement);
+  // Body inherits :root tokens and also carries any theme overrides applied to <body>.
+  const style = getComputedStyle(document.body ?? document.documentElement);
   return buildTerminalThemeFromVars((name) => style.getPropertyValue(name));
 }
 

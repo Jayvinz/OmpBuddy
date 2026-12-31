@@ -1,6 +1,7 @@
 import type { ITerminalOptions, ITheme } from "@xterm/xterm";
+import { parseColor } from "./terminalTheme";
 
-/** Pure helpers for the embedded omp CLI terminal (no runtime imports so tests can transpile directly). */
+/** Pure helpers for the embedded omp CLI terminal (transpiled directly by tests; runtime imports stay relative). */
 
 export const CLI_TERMINAL_FONT_SIZE = 13;
 export const CLI_TERMINAL_FONT_SIZE_MIN = 8;
@@ -114,7 +115,8 @@ export type CliKeyAction =
   | { type: "selectAll" }
   | { type: "search" }
   | { type: "zoom"; zoom: "in" | "out" | "reset" }
-  | { type: "send"; data: string };
+  | { type: "send"; data: string }
+  | { type: "none" };
 
 /** Resolve PiBuddy-owned terminal shortcuts before xterm sees the key. Returns null to pass through. */
 export function resolveCliKeyAction(
@@ -162,7 +164,8 @@ export function resolveCliKeyAction(
 
   const action = resolve();
   if (!action) return null;
-  if (event.repeat && action.type !== "zoom" && action.type !== "send") return null;
+  // Swallow repeats of one-shot actions so xterm does not turn them into control bytes.
+  if (event.repeat && action.type !== "zoom" && action.type !== "send") return { type: "none" };
   return action;
 }
 
@@ -214,43 +217,14 @@ export function chunkPasteText(
   return chunks;
 }
 
-function parseColorToRgb(value: string): [number, number, number] | null {
-  const text = value.trim();
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
-  if (hex) {
-    let h = hex[1];
-    if (h.length === 3) {
-      h = h
-        .split("")
-        .map((char) => char + char)
-        .join("");
-    }
-    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-  }
-  const rgb = /^rgba?\(\s*([^)]+)\)$/i.exec(text);
-  if (rgb) {
-    const parts = rgb[1]
-      .split(/[,\s/]+/)
-      .filter(Boolean)
-      .slice(0, 3);
-    if (parts.length !== 3) return null;
-    const channels: number[] = [];
-    for (const part of parts) {
-      const percent = part.endsWith("%");
-      const n = Number(percent ? part.slice(0, -1) : part);
-      if (!Number.isFinite(n)) return null;
-      channels.push(
-        Math.round(percent ? (Math.max(0, Math.min(100, n)) * 255) / 100 : Math.max(0, Math.min(255, n))),
-      );
-    }
-    return [channels[0], channels[1], channels[2]];
-  }
-  return null;
+/** Keep only live chunks not already covered by the replay buffer (seq > buffer seq). */
+export function pendingAfterSeq<T extends { seq: number }>(items: readonly T[], lastSeq: number): T[] {
+  return items.filter((item) => item.seq > lastSeq);
 }
 
 /** Convert a CSS color to the 16-bit-per-channel OSC rgb spec (Orca terminal-osc-color-reply.ts). */
 export function cssColorToOscRgb(color: string): string | null {
-  const rgb = parseColorToRgb(color);
+  const rgb = parseColor(color);
   if (!rgb) return null;
   const word = (byte: number) => byte.toString(16).padStart(2, "0").repeat(2);
   return `rgb:${word(rgb[0])}/${word(rgb[1])}/${word(rgb[2])}`;

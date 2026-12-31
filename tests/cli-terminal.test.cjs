@@ -5,14 +5,18 @@ const test = require("node:test");
 const ts = require("typescript");
 
 function loadTs(rel) {
-  const source = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+  const full = path.join(__dirname, "..", rel);
+  const source = fs.readFileSync(full, "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const module = { exports: {} };
-  new Function("exports", "module", "require", outputText)(module.exports, module, () => {
-    throw new Error(`${rel} should not require runtime modules`);
-  });
+  const req = (id) => {
+    if (!id.startsWith(".")) throw new Error(`${rel} should not require runtime modules`);
+    const target = path.join(path.dirname(full), id.endsWith(".ts") ? id : `${id}.ts`);
+    return loadTs(path.relative(path.join(__dirname, ".."), target));
+  };
+  new Function("exports", "module", "require", outputText)(module.exports, module, req);
   return module.exports;
 }
 
@@ -116,13 +120,13 @@ test("resolveCliKeyAction passes through during IME composition and ignores acti
     resolveCliKeyAction(key({ key: "Enter", code: "Enter", shiftKey: true, keyCode: 229 }), state),
     null,
   );
-  assert.equal(
+  assert.deepEqual(
     resolveCliKeyAction(key({ key: "v", code: "KeyV", ctrlKey: true, repeat: true }), state),
-    null,
+    { type: "none" },
   );
-  assert.equal(
+  assert.deepEqual(
     resolveCliKeyAction(key({ key: "c", code: "KeyC", ctrlKey: true, repeat: true }), state),
-    null,
+    { type: "none" },
   );
   assert.deepEqual(
     resolveCliKeyAction(key({ key: "=", code: "Equal", ctrlKey: true, repeat: true }), state),
@@ -230,6 +234,15 @@ test("chunkPasteText splits by UTF-8 bytes without breaking surrogate pairs", ()
   assert.equal(largeChunks.length, 3);
   assert.equal(largeChunks.every((chunk) => utf8ByteLength(chunk) <= 16 * 1024), true);
   assert.equal(largeChunks.join(""), large);
+});
+
+test("pendingAfterSeq drops live chunks already covered by the replay buffer", () => {
+  const { pendingAfterSeq } = cliTerminal;
+  const items = [{ seq: 1, data: "a" }, { seq: 2, data: "b" }, { seq: 3, data: "c" }];
+  assert.deepEqual(pendingAfterSeq(items, 0), items);
+  assert.deepEqual(pendingAfterSeq(items, 2), [items[2]]);
+  assert.deepEqual(pendingAfterSeq(items, 3), []);
+  assert.deepEqual(pendingAfterSeq([], 5), []);
 });
 
 test("buildCliTerminalOptions matches the Orca baseline", () => {

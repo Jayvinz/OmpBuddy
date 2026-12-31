@@ -5705,7 +5705,6 @@ code,
   position: absolute;
   z-index: 4;
   pointer-events: none;
-  transform: translateX(-50%);
   padding: 3px 8px;
   border-radius: 6px;
   border: 1px solid var(--wb-border, #e6e6e6);
