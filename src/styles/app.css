@@ -2248,9 +2248,18 @@ code,
 
 /* Composer */
 .chat-composer-area {
+  --composer-max-width: 784px;
   flex: none;
   padding: 0 24px 6px;
   background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #fff 26px);
+}
+
+/* Every block above the composer (dock, task panel, status cards, composer) shares one centered column. */
+.chat-shell .chat-composer-area > * {
+  width: 100%;
+  max-width: var(--composer-max-width, 784px);
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .composer-wrap {
@@ -5894,7 +5903,7 @@ code,
 .vibe-readonly-actions .ghost-btn.is-danger { color: #a33a2a; border-color: #e9c9c1; }
 
 /* Autoresearch panel */
-.autoresearch-panel { margin: 0 0 8px; border: 1px solid #e3ebe5; border-radius: 12px; background: #fbfdfb; overflow: hidden; }
+.autoresearch-panel { width: 100%; max-width: var(--composer-max-width, 784px); margin: 0 auto 8px; border: 1px solid #e3ebe5; border-radius: 12px; background: #fbfdfb; overflow: hidden; }
 .ar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; }
 .ar-head-main { display: flex; align-items: center; gap: 7px; min-width: 0; color: #2f4d3b; font-size: 12.5px; }
 .ar-title { font-weight: 600; color: #233b2c; }

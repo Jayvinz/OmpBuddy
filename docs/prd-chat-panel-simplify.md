@@ -268,3 +268,4 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
   - omp 设置条目确认：`extendedContext`（context）、`compaction.enabled`（context）、`magicKeywords.enabled` + 逐词（interaction）均暴露。
 - 复审修复：`.nt-magic-row` 与 `.nt-sub-row` 同优先级导致居中，改为 `.nt-sub-row.nt-magic-row` 后左对齐（截图复核）。
 - 评审修复（ponytail-review）：Autoresearch 读取失败时即使无活动实验也保留错误面板与「重试」（实机 corrupt DB 验证）；`/compact` 的 `manual_compaction_end` 仅在 `aborted` 时 toast，成功/跳过/失败统一由 `command_output` 提示（实机 `/compact` 由 3 条降为 2 条）；修正 §10 表格 `\|` 转义。
+- 布局修复：`.chat-composer-area` 定义 `--composer-max-width: 784px`，新增 `.chat-shell .chat-composer-area > * { width: 100%; max-width: var(--composer-max-width); margin-left/right: auto; }` 统一约束所有子块（dock/后台任务/状态卡/Composer），并为 `.autoresearch-panel` 显式加 `width: 100%; max-width: var(--composer-max-width); margin: 0 auto 8px`；实机宽/窄视口验证 Autoresearch 面板、Goal 卡片、Composer 三者左右边界与宽度完全一致（784px / 窄屏 656px）。
