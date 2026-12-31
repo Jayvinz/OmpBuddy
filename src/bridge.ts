@@ -13,6 +13,7 @@ import type {
   BrowserFindResultEvent,
   BrowserNoticeEvent,
   BrowserOpenTabEvent,
+  CliBufferResult,
   CliDataEvent,
   CliExitEvent,
   CliSessionFileEvent,
@@ -145,7 +146,8 @@ export interface PiBuddyApi {
   cliStart(request: CliStartRequest): Promise<IpcResult<CliStartResult>>;
   cliWrite(id: string, data: string): Promise<IpcResult<null>>;
   cliResize(id: string, cols: number, rows: number): Promise<IpcResult<null>>;
-  cliBuffer(id: string): Promise<IpcResult<string>>;
+  cliBuffer(id: string): Promise<IpcResult<CliBufferResult>>;
+  cliClearBuffer(id: string): Promise<IpcResult<null>>;
   cliStop(id: string): Promise<IpcResult<CliStopResult>>;
   browserClearData(): Promise<IpcResult<null>>;
   browserFind(

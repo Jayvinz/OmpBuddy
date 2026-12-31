@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld("pibuddy", {
   cliResize: (id: string, cols: number, rows: number) =>
     ipcRenderer.invoke("pibuddy:cli:resize", id, cols, rows),
   cliBuffer: (id: string) => ipcRenderer.invoke("pibuddy:cli:buffer", id),
+  cliClearBuffer: (id: string) => ipcRenderer.invoke("pibuddy:cli:clear-buffer", id),
   cliStop: (id: string) => ipcRenderer.invoke("pibuddy:cli:stop", id),
   browserClearData: () => ipcRenderer.invoke("pibuddy:browser:clear-data"),
   browserFind: (webContentsId: number, text: string, options?: unknown) =>

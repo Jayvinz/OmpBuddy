@@ -1046,13 +1046,29 @@ test("OmpCli replay buffer contains only flushed output", async () => {
     cli.on("data", (chunk) => chunks.push(chunk));
     cli.start();
     fake.emitData("hello");
-    assert.equal(cli.getBuffer(), "");
+    assert.deepEqual(cli.getBuffer(), { data: "", seq: 0 });
     await new Promise((resolve) => setTimeout(resolve, 25));
-    assert.equal(cli.getBuffer(), "hello");
-    assert.deepEqual(chunks, ["hello"]);
+    assert.deepEqual(cli.getBuffer(), { data: "hello", seq: 1 });
+    assert.deepEqual(chunks, [{ data: "hello", seq: 1 }]);
+    fake.emitData(" world");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.deepEqual(cli.getBuffer(), { data: "hello world", seq: 2 });
+    assert.deepEqual(chunks, [
+      { data: "hello", seq: 1 },
+      { data: " world", seq: 2 },
+    ]);
+    cli.clearBuffer();
+    assert.deepEqual(cli.getBuffer(), { data: "", seq: 2 });
+    fake.emitData("!");
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.deepEqual(cli.getBuffer(), { data: "!", seq: 3 });
+    fake.emitData("x".repeat(2 * 1024 * 1024 + 64));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.equal(cli.getBuffer().data.length, 2 * 1024 * 1024);
+    assert.equal(cli.getBuffer().seq, 4);
     fake.emitExit(0);
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(cli.getBuffer(), "hello");
+    assert.equal(cli.getBuffer().seq, 4);
   } finally {
     pty.spawn = originalSpawn;
     fs.rmSync(dir, { recursive: true, force: true });

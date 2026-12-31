@@ -266,6 +266,8 @@ export interface CliStartRequest {
   prompt?: string;
   cols?: number;
   rows?: number;
+  /** Current PiBuddy terminal theme; Windows ConPTY swallows OSC 11, so the child starts from COLORFGBG. */
+  theme?: "light" | "dark";
 }
 
 export interface CliStartResult {
@@ -278,9 +280,15 @@ export interface CliStopResult {
   sessionFile?: string;
 }
 
+export interface CliBufferResult {
+  data: string;
+  seq: number;
+}
+
 export interface CliDataEvent {
   id: string;
   data: string;
+  seq: number;
 }
 
 export interface CliExitEvent {

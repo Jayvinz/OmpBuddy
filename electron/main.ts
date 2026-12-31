@@ -1770,6 +1770,11 @@ function registerIpc(): void {
       store.ensureDirs();
       store.writeOmpConfig();
       const settings = store.get();
+      const theme = raw.theme === "dark" ? "dark" : raw.theme === "light" ? "light" : undefined;
+      const cliEnv =
+        theme && !settings.env.COLORFGBG
+          ? { ...settings.env, COLORFGBG: theme === "dark" ? "15;0" : "0;15" }
+          : settings.env;
       const cli = new OmpCli({
         workspace,
         sessionId,
@@ -1777,7 +1782,7 @@ function registerIpc(): void {
         ...(typeof raw.prompt === "string" && raw.prompt.trim() ? { prompt: raw.prompt } : {}),
         ompRoot: store.ompRoot,
         agentDir: store.agentDir,
-        env: settings.env,
+        env: cliEnv,
         paths: kernelPaths(),
         approvalMode: settings.approvalMode,
         thinkingLevel: settings.thinkingLevel,
@@ -1787,7 +1792,9 @@ function registerIpc(): void {
       const send = (channel: string, payload: unknown) => {
         mainWindow?.webContents.send(channel, payload);
       };
-      cli.on("data", (data: string) => send("pibuddy:cli:data", { id: cli.id, data }));
+      cli.on("data", (chunk: { data: string; seq: number }) =>
+        send("pibuddy:cli:data", { id: cli.id, data: chunk.data, seq: chunk.seq }),
+      );
       cli.on("session", (file: string) => send("pibuddy:cli:session", { id: cli.id, workspace, sessionId, file }));
       cli.on("exit", (payload: unknown) => send("pibuddy:cli:exit", payload));
       activeCli = cli;
@@ -1825,7 +1832,14 @@ function registerIpc(): void {
   ipcMain.handle("pibuddy:cli:buffer", (event, id: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     const cli = activeCli;
-    return ok(cli && cli.id === String(id) ? cli.getBuffer() : "");
+    return ok(cli && cli.id === String(id) ? cli.getBuffer() : { data: "", seq: 0 });
+  });
+
+  ipcMain.handle("pibuddy:cli:clear-buffer", (event, id: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    const cli = activeCli;
+    if (cli && cli.id === String(id)) cli.clearBuffer();
+    return ok(null);
   });
 
   ipcMain.handle("pibuddy:cli:stop", async (event, id: string) => {

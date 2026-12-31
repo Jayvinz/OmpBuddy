@@ -22,6 +22,12 @@
   --wb-brand-soft: #e6f9f5;
   --wb-brand-soft-strong: #c9f2ea;
 
+  /* Embedded CLI terminal surface; dark themes override these four tokens. */
+  --wb-terminal-bg: #ffffff;
+  --wb-terminal-fg: var(--wb-text-primary);
+  --wb-terminal-cursor: var(--wb-terminal-fg);
+  --wb-terminal-selection: var(--wb-brand-soft-strong);
+
   --wb-primary: #191919;
   --wb-primary-hover: #000000;
   --wb-selected: #404040;

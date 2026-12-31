@@ -42,7 +42,7 @@ export function TerminalTab({ workspace, termId, title, active, onTermChange, on
       fontSize: 13,
       lineHeight: 1.25,
       scrollback: 5000,
-      theme: readTerminalTheme(),
+      theme: readTerminalTheme().theme,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);

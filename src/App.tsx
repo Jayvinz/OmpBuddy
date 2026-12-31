@@ -53,6 +53,7 @@ import {
   subagentInfoFromTranscript,
 } from "./lib/subagents";
 import { CliStartToken } from "./lib/cliStartToken";
+import { readTerminalTheme } from "./lib/terminalTheme";
 import {
   groupLabel,
   groupLabels,
@@ -1224,21 +1225,20 @@ export default function App() {
         }
         if (!cliStartTokenRef.current.isCurrent(token)) throw new Error(CLI_START_CANCELED);
         const existing = cliRuntimeRef.current;
-        if (existing) {
-          if (!existing.exited) {
-            cliStoppingRef.current.add(existing.id);
-            try {
-              await api.cliStop(existing.id);
-            } catch {
-              /* ignore */
-            }
-            cliStoppingRef.current.delete(existing.id);
+        if (existing && !existing.exited) {
+          cliStoppingRef.current.add(existing.id);
+          try {
+            await api.cliStop(existing.id);
+          } catch {
+            /* ignore */
           }
+          cliStoppingRef.current.delete(existing.id);
           if (cliRuntimeRef.current?.id === existing.id) {
             cliRuntimeRef.current = null;
             setCliRuntime(null);
           }
         }
+        // An exited runtime stays mounted (exit overlay) until the new runtime replaces it.
         if (!cliStartTokenRef.current.isCurrent(token)) throw new Error(CLI_START_CANCELED);
         const data = await unwrap(
           api.cliStart({
@@ -1248,6 +1248,7 @@ export default function App() {
             ...(request.prompt?.trim() ? { prompt: request.prompt } : {}),
             cols: 120,
             rows: 36,
+            theme: readTerminalTheme().isDark ? "dark" : "light",
           }),
         );
         if (!cliStartTokenRef.current.isCurrent(token)) {
@@ -2034,7 +2035,12 @@ export default function App() {
       const rt = cliRuntimeRef.current;
       if (!rt || rt.id !== payload.id) return;
       if (cliStoppingRef.current.has(payload.id)) return;
-      const next: CliRuntimeState = { ...rt, exited: true, exitCode: payload.exitCode };
+      const next: CliRuntimeState = {
+        ...rt,
+        exited: true,
+        exitCode: payload.exitCode,
+        ...(payload.signal !== undefined ? { signal: payload.signal } : {}),
+      };
       cliRuntimeRef.current = next;
       setCliRuntime(next);
       if (payload.exitCode !== null && payload.exitCode !== 0) {

@@ -53,7 +53,17 @@ export interface CliExitEvent {
 }
 
 const OUTPUT_FLUSH_MS = 8;
-const BUFFER_LIMIT = 262144;
+const BUFFER_LIMIT = 2 * 1024 * 1024;
+
+export interface CliDataChunk {
+  data: string;
+  seq: number;
+}
+
+export interface CliBufferSnapshot {
+  data: string;
+  seq: number;
+}
 const FILE_EVENT_DEBOUNCE_MS = 250;
 const FILE_FALLBACK_POLL_MS = 2000;
 const FILE_FALLBACK_MAX_MS = 30_000;
@@ -81,6 +91,7 @@ export class OmpCli extends EventEmitter {
   private pending = "";
   private flushTimer: NodeJS.Timeout | null = null;
   private buffer = "";
+  private seq = 0;
   private exited = false;
   private exitInfo: { exitCode: number; signal?: number } | null = null;
   private stopPromise: Promise<void> | null = null;
@@ -150,7 +161,8 @@ export class OmpCli extends EventEmitter {
     this.pending = "";
     if (!chunk) return;
     this.buffer = `${this.buffer}${chunk}`.slice(-BUFFER_LIMIT);
-    this.emit("data", chunk);
+    this.seq += 1;
+    this.emit("data", { data: chunk, seq: this.seq } satisfies CliDataChunk);
   }
 
   private stopFileWatching(): void {
@@ -284,8 +296,12 @@ export class OmpCli extends EventEmitter {
     }
   }
 
-  getBuffer(): string {
-    return this.buffer;
+  getBuffer(): CliBufferSnapshot {
+    return { data: this.buffer, seq: this.seq };
+  }
+
+  clearBuffer(): void {
+    this.buffer = "";
   }
 
   /** Ask the TUI to quit (double Ctrl+C), wait for its clean dispose, then force-kill on timeout. */
