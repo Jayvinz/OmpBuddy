@@ -90,6 +90,7 @@ import {
   sameWorkspacePath,
   SettingsStore,
   validateSettingsInput,
+  workspacePathKey,
   type ApprovalMode,
   type PiBuddySettings,
 } from "./store";
@@ -121,7 +122,7 @@ const APP_PATHS = resolveAppPaths({
   variant: VARIANT,
   packaged: app.isPackaged,
   appData: app.getPath("appData"),
-  localAppData: process.env.LOCALAPPDATA,
+  localAppData: process.platform === "win32" ? process.env.LOCALAPPDATA : undefined,
   homeDir: os.homedir(),
   env: process.env,
 });
@@ -163,7 +164,7 @@ function applyWindowAppearance(theme: ThemeId, options: { knownMode?: ThemeMode;
   currentOverlay = { color: shell.sidebarBg, symbolColor: shell.symbolColor, height: 30 };
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setBackgroundColor(shell.mainBg);
-    if (!titlebarOverlayHidden) mainWindow.setTitleBarOverlay(currentOverlay);
+    if (!titlebarOverlayHidden && process.platform !== "darwin") mainWindow.setTitleBarOverlay(currentOverlay);
   }
 }
 
@@ -233,8 +234,7 @@ async function worktreeBaseRefs(): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   for (const entry of Object.values(meta)) {
     if (!entry.worktree) continue;
-    const key = path.resolve(entry.worktree.path).replace(/\\/g, "/").toLowerCase();
-    map.set(key, entry.worktree.baseRef || entry.worktree.baseBranch);
+    map.set(workspacePathKey(entry.worktree.path), entry.worktree.baseRef || entry.worktree.baseBranch);
   }
   return map;
 }
@@ -340,15 +340,25 @@ function ompCliCandidates(): string[] {
 function kernelPaths(): KernelPaths {
   const bunName = process.platform === "win32" ? "bun.exe" : "bun";
   if (!app.isPackaged) {
+    const primary = path.join(SOURCE_ROOT, "vendor", "runtime", "bun", bunName);
+    const downloaded = path.join(
+      SOURCE_ROOT,
+      "vendor",
+      "runtime",
+      "bun",
+      "downloads",
+      `${process.platform}-${process.arch}`,
+      bunName,
+    );
     return {
-      bun: process.env.PB_BUN || path.join(SOURCE_ROOT, "vendor", "runtime", "bun", bunName),
+      bun: process.env.PB_BUN || firstExisting([downloaded, primary]),
       cli: process.env.PB_OMP_CLI || path.join(SOURCE_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "src", "cli.ts"),
     };
   }
   // Packaged builds ignore PB_BUN/PB_OMP_CLI so the kernel entry cannot be redirected by env.
   return {
     bun: firstExisting([
-      path.join(process.resourcesPath, "bun.exe"),
+      path.join(process.resourcesPath, bunName),
       path.join(process.resourcesPath, "bun", bunName),
       path.join(process.resourcesPath, "runtime", bunName),
     ]),
@@ -1243,12 +1253,12 @@ function registerIpc(): void {
           activeKernelPaths(),
           await worktreeBaseRefs(),
         );
-        const cleanedSet = new Set(result.cleanedPaths.map((item) => path.resolve(item).toLowerCase()));
+        const cleanedSet = new Set(result.cleanedPaths.map((item) => workspacePathKey(item)));
         const sessionList = await listSessions(store.agentDir, store.userDataDir);
         const deletedSessionIds: string[] = [];
         for (const session of sessionList) {
           if (!session.worktree) continue;
-          if (!cleanedSet.has(path.resolve(session.worktree.path).toLowerCase())) continue;
+          if (!cleanedSet.has(workspacePathKey(session.worktree.path))) continue;
           await deleteSession(store.agentDir, session.file, store.userDataDir);
           deletedSessionIds.push(session.id);
         }
@@ -2012,7 +2022,9 @@ function registerIpc(): void {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return fail("window not found");
     titlebarOverlayHidden = !!open;
-    win.setTitleBarOverlay(open ? TITLEBAR_OVERLAY_HIDDEN : currentOverlay);
+    if (process.platform !== "darwin") {
+      win.setTitleBarOverlay(open ? TITLEBAR_OVERLAY_HIDDEN : currentOverlay);
+    }
     return ok(null);
   });
 
@@ -2134,6 +2146,17 @@ function registerAutomationIpc(): void {
   });
 }
 
+function setupApplicationMenu(): void {
+  if (process.platform !== "darwin") {
+    Menu.setApplicationMenu(null);
+    return;
+  }
+  // macOS needs role-backed menus for Cmd+C/V/X/A/Z and Cmd+Q/W; an empty menu disables them.
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { role: "windowMenu" }]),
+  );
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1445,
@@ -2144,7 +2167,8 @@ function createWindow(): void {
     backgroundColor: themeShell(currentTheme, currentMode).mainBg,
     title: "PiBuddy",
     titleBarStyle: "hidden",
-    titleBarOverlay: currentOverlay,
+    trafficLightPosition: process.platform === "darwin" ? { x: 12, y: 8 } : undefined,
+    titleBarOverlay: process.platform === "darwin" ? undefined : currentOverlay,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -2212,7 +2236,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
-    Menu.setApplicationMenu(null);
+    setupApplicationMenu();
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
     const startupLanguage = resolveLanguage(store.get().language, app.getLocale());
     setMainLanguage(startupLanguage);
@@ -2284,14 +2308,7 @@ if (!gotLock) {
   });
 
   app.on("window-all-closed", () => {
-    stopCapabilitiesWatcher?.();
-    stopCapabilitiesWatcher = undefined;
-    automationService?.stop();
-    activeCli?.kill();
-    activeCli = null;
-    ptyManager?.disposeAll();
-    stopAllWorkspaceWatches();
-    killAllKernelsSync();
+    // macOS stays resident until Cmd+Q (before-quit performs cleanup); other platforms quit here.
     if (process.platform !== "darwin") app.quit();
   });
 

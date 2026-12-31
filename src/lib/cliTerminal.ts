@@ -126,6 +126,8 @@ export function resolveCliKeyAction(
 ): CliKeyAction | null {
   if (isImeComposing(event)) return null;
   const ctrl = event.ctrlKey;
+  const meta = !!event.metaKey;
+  const mod = ctrl || meta;
   const alt = event.altKey;
   const shift = event.shiftKey;
   const key = event.key.toLowerCase();
@@ -134,17 +136,19 @@ export function resolveCliKeyAction(
 
   const resolve = (): CliKeyAction | null => {
     if (isEnter) {
-      if (shift && !ctrl && !alt) return { type: "send", data: CLI_TERMINAL_SHIFT_ENTER };
-      if (ctrl && !shift && !alt) return { type: "send", data: CLI_TERMINAL_CTRL_ENTER };
+      if (shift && !ctrl && !meta && !alt) return { type: "send", data: CLI_TERMINAL_SHIFT_ENTER };
+      if (ctrl && !shift && !meta && !alt) return { type: "send", data: CLI_TERMINAL_CTRL_ENTER };
       return null;
     }
 
-    if (shift && !ctrl && !alt && (code === "Insert" || event.key === "Insert")) return { type: "paste" };
+    if (shift && !ctrl && !meta && !alt && (code === "Insert" || event.key === "Insert")) return { type: "paste" };
 
-    if (!ctrl || alt) return null;
+    if (!mod || alt) return null;
 
-    // omp's legacy key decoder treats 0x17 as backward-kill-word; xterm would send 0x7f.
-    if (code === "Backspace" || event.key === "Backspace") return { type: "send", data: "\x17" };
+    // omp's legacy key decoder maps 0x17 to backward-kill-word and 0x15 to delete-to-line-start.
+    if (code === "Backspace" || event.key === "Backspace") {
+      return { type: "send", data: meta && !ctrl ? "\x15" : "\x17" };
+    }
 
     if (code === "Equal" || code === "NumpadAdd" || (code === "" && (event.key === "=" || event.key === "+"))) {
       return { type: "zoom", zoom: "in" };

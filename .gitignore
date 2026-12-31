@@ -3,3 +3,6 @@ out/
 .tmp/
 release/
 *.log
+vendor/runtime/bun/bun
+vendor/runtime/bun/pi_natives.*.node
+vendor/runtime/bun/downloads/

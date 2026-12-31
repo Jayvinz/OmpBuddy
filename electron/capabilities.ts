@@ -7,6 +7,7 @@ import * as yauzl from "yauzl";
 import { buildKernelEnv, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
 import { t } from "./i18n";
+import { detachedProcessOption, killProcessTree } from "./process-tree";
 
 export type CapabilityKind = "skill" | "expert" | "connector";
 export type CapabilityReload = "none" | "reload" | "restart";
@@ -253,7 +254,11 @@ function asRecordArray(value: unknown): Record<string, unknown>[] {
 
 export function isWithin(root: string, target: string): boolean {
   const pathMod = process.platform === "win32" ? path.win32 : path.posix;
-  const relative = pathMod.relative(pathMod.resolve(root).toLowerCase(), pathMod.resolve(target).toLowerCase());
+  const key = (value: string): string => {
+    const resolved = pathMod.resolve(value);
+    return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+  };
+  const relative = pathMod.relative(key(root), key(target));
   return relative !== "" && !relative.startsWith("..") && !pathMod.isAbsolute(relative);
 }
 
@@ -393,6 +398,7 @@ function runCapabilitiesHelperProcess(
       env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      ...detachedProcessOption,
     });
     let stdout = "";
     let stderr = "";
@@ -404,7 +410,7 @@ function runCapabilitiesHelperProcess(
       fn();
     };
     const timer = setTimeout(() => {
-      child.kill();
+      killProcessTree(child);
       finish(() => reject(new Error("omp capabilities helper timed out after 90s")));
     }, 90_000);
     child.stdout.setEncoding("utf8");

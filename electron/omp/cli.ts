@@ -441,13 +441,22 @@ export class OmpCli extends EventEmitter {
       return;
     }
     let killed = false;
-    if (process.platform === "win32" && proc.pid) {
+    const pid = proc.pid;
+    if (process.platform === "win32" && pid) {
       try {
-        const result = spawnSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"], {
+        const result = spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], {
           windowsHide: true,
           timeout: 5000,
         });
         killed = result.status === 0;
+      } catch {
+        killed = false;
+      }
+    } else if (pid) {
+      try {
+        // node-pty's forkpty child is a session leader; signal its group so omp descendants exit too.
+        process.kill(-pid, "SIGHUP");
+        killed = true;
       } catch {
         killed = false;
       }

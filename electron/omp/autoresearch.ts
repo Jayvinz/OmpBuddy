@@ -1,8 +1,9 @@
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import * as path from "node:path";
 import { buildKernelEnv } from "./kernel";
 import type { PluginsOptions } from "./plugins";
 import { t } from "../i18n";
+import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 const HELPER_FILE = path.join(__dirname, "autoresearch-helper.js");
 const HELPER_MARKER = "__PB_OMP_AUTORESEARCH__";
@@ -103,14 +104,6 @@ export function parseAutoresearchHelperOutput(stdout: string): AutoresearchSnaps
   };
 }
 
-function killProcessTree(child: ChildProcess): void {
-  if (child.pid && process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true });
-  } else {
-    child.kill("SIGKILL");
-  }
-}
-
 /** Read the current project's Autoresearch SQLite store through the embedded Bun helper. */
 export function getAutoresearchSnapshot(options: PluginsOptions, sessionFile?: string): Promise<AutoresearchSnapshot> {
   return new Promise((resolve, reject) => {
@@ -121,6 +114,7 @@ export function getAutoresearchSnapshot(options: PluginsOptions, sessionFile?: s
         env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
+        ...detachedProcessOption,
       });
     } catch (err) {
       reject(new Error(t("无法启动 autoresearch helper：{value}", { value: errorMessage(err) })));

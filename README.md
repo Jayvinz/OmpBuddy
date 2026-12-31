@@ -6,18 +6,18 @@ WorkBuddy 风格的 **omp 桌面版**：把 [oh-my-pi](https://github.com/can135
 
 ## 快速开始
 
-需要 Node.js >= 22.12（`@electron/packager` 要求）与 Git LFS。
+需要 Node.js >= 22.12（`@electron/packager` 要求）；支持 Windows / macOS / Linux 桌面端（x64 / arm64）。Git LFS 可选：缺失时 `vendor:install` 会按当前平台从 npm 下载 Bun 运行时与 `pi_natives` 原生模块（Windows 的 Bun 下载到 `vendor/runtime/bun/downloads/`，不会改动 LFS 跟踪文件）。
 
 ```bash
-git lfs install && git lfs pull   # 拉取 bun.exe 与原生 addon
-npm install
-npm run vendor:install            # 安装内嵌 omp 依赖（vendor/oh-my-pi/node_modules）
+git lfs install && git lfs pull   # 可选：拉取 win32-x64 的 bun.exe 与原生 addon
+npm install                       # Linux 首次安装需 python3/make/g++ 以构建 node-pty
+npm run vendor:install            # 补齐当前平台运行时并安装内嵌 omp 依赖
 npm run dev                       # Vite + Electron 开发（debug 变体）
 npm run build:debug               # 构建 debug 变体到 out/debug
 npm run build:prod                # 构建 prod 变体到 out/prod
 npm start                         # 运行 out/debug（debug profile）
 npm test                          # 构建 debug electron + 运行单元测试
-npm run package                   # 构建并打包 prod 到 release/PiBuddy-win32-x64/PiBuddy.exe
+npm run package                   # 构建并打包 prod 到 release/PiBuddy-<platform>-<arch>/
 ```
 
 ### 数据目录与三个隔离域
@@ -25,8 +25,8 @@ npm run package                   # 构建并打包 prod 到 release/PiBuddy-win
 | 域 | 目录 | 说明 |
 |---|---|---|
 | host omp | `~/.omp` | 永不读写 |
-| PiBuddy debug | `%APPDATA%/PiBuddy-debug`、`%LOCALAPPDATA%/PiBuddy-debug/worktrees` | dev 与 debug 构建（`PB_HOME` 仅在未打包构建可覆盖全部目录） |
-| PiBuddy prod | `%APPDATA%/PiBuddy`、`%LOCALAPPDATA%/PiBuddy/worktrees` | prod 构建与打包应用 |
+| PiBuddy debug | Windows：`%APPDATA%/PiBuddy-debug`、`%LOCALAPPDATA%/PiBuddy-debug/worktrees`；macOS：`~/Library/Application Support/PiBuddy-debug`；Linux：`~/.config/PiBuddy-debug` | dev 与 debug 构建（`PB_HOME` 仅在未打包构建可覆盖全部目录） |
+| PiBuddy prod | Windows：`%APPDATA%/PiBuddy`、`%LOCALAPPDATA%/PiBuddy/worktrees`；macOS：`~/Library/Application Support/PiBuddy`；Linux：`~/.config/PiBuddy` | prod 构建与打包应用；非 Windows 平台 worktrees 位于用户数据目录下 |
 
 - 每个 profile 内：`settings.json`、`omp/`（`PI_CONFIG_ROOT`）、`omp/agent/`（`PI_CODING_AGENT_DIR`）、`logs/`。
 - 默认工作区与新建分组根目录：`~/PiBuddy/workspaces`（prod）/ `~/PiBuddy-debug/workspaces`（debug）。
@@ -104,7 +104,8 @@ PiBuddy (Electron 37 + React 18 + TypeScript + Vite)
 - 技能/专家开关分别写入 omp `config.yml` 的 `disabledExtensions`（`skill:<name>`）/ `enabledExtensions` 与 `task.disabledAgents`；技能“仅手动调用”写入 `skills.manualSkills`。只读来源（项目/扩展/内置/宿主其他代理目录）在能力中心展示但只允许启停，不支持编辑/删除。
 - 连接器探活通过独立 Bun 辅助进程按当前配置连接并列出工具，结果仅代表最近一次测试（非内核实时连接状态）；连接器配置变更后需重启内核生效，运行中任务会在结束后自动重启。
 - 导入的专家包原始文件保存在 `<agentDir>/experts/<id>/`，物化 agent 写入 `<agentDir>/agents/<name>.md` 并重写包内相对资产引用；删除专家会清理其随包安装且未被其他资产引用的技能。导入的连接器插件包保存在 `<profile>/capability-packages/`（相对命令解析到该目录），`${PLUGIN_DATA}` 映射到 `<profile>/capability-data/`。
-- 打包产物是免安装目录（`@electron/packager`），未生成 NSIS 安装包；仅验证 win32-x64。
+- 打包产物是宿主平台的免安装目录（`@electron/packager`）：Windows `PiBuddy-win32-x64/PiBuddy.exe`、macOS `PiBuddy-darwin-<arch>/PiBuddy.app`（临时签名）、Linux `PiBuddy-linux-<arch>/PiBuddy`；未生成 NSIS / dmg / deb 安装包，macOS 未公证。
+- Linux 打包依赖 `node-pty/build/Release/pty.node`（`npm ci` 时由 node-gyp 编译，需要 python3/make/g++）；macOS/Linux 的截图依赖系统屏幕录制权限与桌面会话（Wayland 下可能回退到 Electron `desktopCapturer`）。
 - 旧位置 `<profile>/worktrees` 的 Worktree 不自动迁移（移动会破坏 `.git/worktrees` 记录）；旧会话仍可打开，但不会出现在新根目录的批量清理列表，诊断页会给出警告。
 - 原生 addon `pi_natives.win32-x64.node` 采用 npm 预编译包 `@oh-my-pi/pi-natives-win32-x64@19.8.16`（本机 Rust 全量构建未完成）；需要改 Rust 部分时请用 Bun 1.5.0 运行 `bun --cwd=packages/natives run build`。
 

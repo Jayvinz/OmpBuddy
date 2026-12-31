@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { api } from "./bridge";
 import { normalizeTheme, resolveTheme } from "./lib/themes";
+import { PLATFORM } from "./lib/platform";
 import "./styles/tokens.css";
 import "./styles/themes.css";
 import "./styles/app.css";
@@ -48,6 +49,7 @@ const initialMode = resolveTheme(initialTheme, window.matchMedia("(prefers-color
 const rootElement = document.documentElement;
 rootElement.dataset.theme = initialTheme;
 rootElement.dataset.mode = initialMode;
+rootElement.dataset.platform = PLATFORM;
 rootElement.style.colorScheme = initialMode;
 
 createRoot(document.getElementById("root")!).render(

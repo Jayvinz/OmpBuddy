@@ -61,7 +61,7 @@
 |---|---|---|
 | `PB_HOME` | — | 绝对路径。设置后覆盖全部运行目录：`<PB_HOME>` 作为 userData，`omp/`、`logs/`、`worktrees/`、`workspaces/` 均在其下。相对路径忽略并打印警告 |
 | `PB_DEFAULT_CWD` | `<workspaceRoot>` | 绝对路径；覆盖默认工作区。相对路径忽略并打印警告 |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe` | 覆盖未打包构建的 Bun 路径 |
+| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`（Windows 缺失时回退 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`） | 覆盖未打包构建的 Bun 路径 |
 | `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | 覆盖未打包构建的 omp CLI 入口 |
 | `PB_DEV_URL` | — | 开发服务器地址；仅当 `PB_DEV=1` 且协议 `http:`、主机为本机回环（`localhost` / `127.0.0.1` / `[::1]`）时生效 |
 | `PB_DEV` | — | `scripts/dev.mjs` 注入为 `1`，缺少该标记时忽略 `PB_DEV_URL` |
@@ -299,7 +299,7 @@ omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。PiBuddy 扫描时�
 | 默认工作区 | `PB_DEFAULT_CWD`（未打包且为绝对路径）否则 `<workspaceRoot>` |
 | 新建分组 | 在 `<workspaceRoot>/<name>` 创建目录并加入 `workspaces`；名称不能含 `\ / : * ? " < > |`、不能超过 255 字符、不能为 `.`/`..` 或 Windows 保留设备名（`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`）；结果必须位于 `<workspaceRoot>` 内；Windows 下按大小写不敏感判重并复用已登记路径 |
 | 工作区路径 | 保存与加载时去空白、仅保留绝对路径；Windows 下 `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` 与 `workspaces` 按大小写不敏感匹配 |
-| Worktree 根 | `%LOCALAPPDATA%\<profile>\worktrees`；`LOCALAPPDATA` 缺失/非绝对时回退 `<profile>/worktrees` |
+| Worktree 根 | Windows：`%LOCALAPPDATA%\<profile>\worktrees`（`LOCALAPPDATA` 缺失/非绝对时回退 `<profile>/worktrees`）；macOS/Linux：`<userData>/worktrees` |
 | Worktree 路径 | `<worktreeRoot>/<repo 目录名>/<base 分支 slug>-<8 位随机 hex>` |
 | 任务分支前缀 | `workbuddy/`；任务分支名 `workbuddy/<slug>-<uid>`；禁止以任务分支作为基础分支；只能通过 PiBuddy 清理任务分支 |
 | 基础分支 | 必须为 `HEAD`、`refs/heads/*` 或 `refs/remotes/*` 且可解析为 commit |
@@ -312,7 +312,7 @@ omp 会话文件，位于 `<agentDir>/sessions` 深度 ≤3。PiBuddy 扫描时�
 ```text
 out/debug/{package.json, variant.json, electron/*.js(+.map), renderer/…}   # sourcemap、未压缩渲染层
 out/prod/{package.json, variant.json, electron/*.js, renderer/…}          # 压缩渲染层
-release/PiBuddy-win32-x64/                                                 # 仅 prod 打包
+release/PiBuddy-<platform>-<arch>/                                         # 宿主平台 prod 打包（win32/darwin/linux）
 ```
 
 变体 `package.json`：`{ name: "pibuddy", version, description, main: "electron/main.js" }`；`variant.json`：`{"variant":"<variant>"}`。
@@ -328,8 +328,8 @@ release/PiBuddy-win32-x64/                                                 # 仅
 | `npm run start` | `electron out/debug`（变体取自 `out/debug/variant.json`） |
 | `npm run start:prod` | 运行 `out/prod`；**要求 `PB_HOME` 为绝对路径**，否则拒绝启动 |
 | `npm test` | 编译 debug electron → `node --test tests/*.test.cjs` |
-| `npm run package` | `build:prod` → `@electron/packager` 打包 `out/prod` → 复制 Bun 与 vendored omp → release |
-| `npm run vendor:install` | 用内嵌 `bun.exe install --frozen-lockfile` 安装 `vendor/oh-my-pi/node_modules` |
+| `npm run package` | `build:prod` → `@electron/packager` 按宿主平台/架构打包 `out/prod` → 复制当前平台 Bun、原生 addon 与 vendored omp → `release/`（macOS 附加临时签名） |
+| `npm run vendor:install` | 缺失时按当前平台从 npm 下载 Bun 运行时与 `pi_natives` 原生 addon，再用内嵌 Bun 执行 `install --frozen-lockfile` 安装 `vendor/oh-my-pi/node_modules` |
 
 ### 8.3 Vite（`vite.config.mts`）
 
@@ -349,28 +349,29 @@ release/PiBuddy-win32-x64/                                                 # 仅
 | 项 | 值 |
 |---|---|
 | 源目录 | `out/prod`（缺失 `electron/main.js` 或 `renderer/index.html` 时拒绝打包） |
-| 输出 | `release/PiBuddy-win32-x64/`，可执行文件 `PiBuddy.exe` |
-| 元数据 | `name: PiBuddy`、`executableName: PiBuddy`、`ProductName: PiBuddy`、`FileDescription: "PiBuddy — omp desktop"`、`CompanyName: PiBuddy` |
-| 平台/架构 | `win32` / `x64`，`asar: false`，`prune: false`，`overwrite: true` |
+| 输出 | `release/PiBuddy-<platform>-<arch>/`；Windows 为 `PiBuddy.exe`，macOS 为 `PiBuddy.app`，Linux 为 `PiBuddy` |
+| 元数据 | `name: PiBuddy`、`executableName: PiBuddy`；Windows 附加 `ProductName`/`FileDescription`/`CompanyName` |
+| 平台/架构 | 宿主平台/架构（`win32`/`darwin`/`linux` × `x64`/`arm64`），`asar: false`，`prune: false`，`overwrite: true` |
 | Electron 版本 | 读取根 `package.json` 的 `devDependencies.electron`（当前 `37.10.3`） |
 | Fuses | `RunAsNode=false`、`EnableNodeOptionsEnvironmentVariable=false`、`EnableNodeCliInspectArguments=false` |
-| 随包资源 | `resources/bun.exe`；`vendor/oh-my-pi` → `resources/oh-my-pi`（解引用复制，跳过 `tests`/`test`/`__tests__`/`site`/`bench`/`.github`/`docs`/`.git`） |
+| 随包资源 | `resources/bun(.exe)` + `resources/pi_natives.<platform>-<arch>.node` + 运行时依赖（node-pty、koffi、node-screenshots 及平台包、yauzl）；`vendor/oh-my-pi` → `resources/oh-my-pi`（解引用复制，跳过 `tests`/`test`/`__tests__`/`site`/`bench`/`.github`/`docs`/`.git` 与 `pi_natives.*.node`）；macOS 资源位于 `PiBuddy.app/Contents/Resources` |
 
-打包态资源定位：内核 `resources/bun.exe` + `resources/oh-my-pi/packages/coding-agent/src/cli.ts`；渲染层 `resources/app/renderer/index.html`（导航白名单只允许该文件及 hash/query 变体）。
+打包态资源定位：内核 `resources/bun(.exe)` + `resources/oh-my-pi/packages/coding-agent/src/cli.ts`（原生 addon 与 Bun 同目录，供 omp loader 的 execDir 候选加载）；渲染层 `resources/app/renderer/index.html`（导航白名单只允许该文件及 hash/query 变体）。
 
 ### 8.6 仓库级环境前提（`scripts/vendor.mjs` 与 `.gitattributes`）
 
 - Node.js `>= 22.12.0`（`package.json.engines`）。
-- Git LFS 跟踪：`vendor/runtime/bun/bun.exe`（Bun 1.5.0）、`vendor/oh-my-pi/packages/natives/native/pi_natives.win32-x64.node`；缺失或仍为 LFS 指针时 `dev`/`package` 直接失败。
+- Git LFS 跟踪：`vendor/runtime/bun/bun.exe`（Bun 1.5.0）、`vendor/oh-my-pi/packages/natives/native/pi_natives.win32-x64.node`；非 Windows 或缺失/仍为 LFS 指针时由 `npm run vendor:install` 通过 `npm pack @oven/bun-*` / `@oh-my-pi/pi-natives-<platform>-<arch>` 下载：Windows 的 Bun 写入 `vendor/runtime/bun/downloads/<platform>-<arch>/`（不覆盖 LFS 跟踪文件），其余写入 `vendor/runtime/bun/`；下载先写临时文件再原子重命名。
 - `vendor/oh-my-pi/node_modules` 必须存在（`npm run vendor:install`）。
-- `.gitignore`：`node_modules/`、`out/`、`.tmp/`、`release/`、`*.log`。
+- `.gitignore`：`node_modules/`、`out/`、`.tmp/`、`release/`、`*.log`、`vendor/runtime/bun/bun`、`vendor/runtime/bun/pi_natives.*.node`、`vendor/runtime/bun/downloads/`。
+- CI（`.github/workflows/ci.yml`）：PR/push 跑 Linux + Windows（typecheck/test/package）；macOS 仅在 `v*` tag 或手动 `workflow_dispatch` 时运行；产物先打成 `tar.gz` 再上传以保留 Unix 权限与 symlink。
 - 已知版本：Electron `37.10.3`、TypeScript `5.7.x`、Vite `6.x`、内嵌 omp `19.8.16`。
 
 ## 9. 安全与运行时常量
 
 | 项 | 配置 |
 |---|---|
-| 窗口 | `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`、`preload: electron/preload.js`、自定义标题栏（`titleBarStyle: "hidden"`，overlay 高度 30） |
+| 窗口 | `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`、`preload: electron/preload.js`、自定义标题栏（`titleBarStyle: "hidden"`；Windows/Linux 使用高度 30 的 titleBarOverlay，macOS 使用系统交通灯并保留 role 菜单以支持 Cmd+C/V/Q/W） |
 | 导航限制 | 阻止 `will-navigate`/`will-redirect` 到非白名单 URL；`setWindowOpenHandler` 一律 `deny`；dev 仅允许 dev server origin |
 | 打开路径 | `openPath` 仅允许目录及安全扩展名：`.html .htm .txt .md .json .log .png .jpg .jpeg .gif .webp .pdf` |
 | 外链 | `openExternal` 仅允许 `http(s)://` |

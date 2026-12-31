@@ -118,6 +118,10 @@ code,
   z-index: 60;
 }
 
+[data-platform="darwin"] .titlebar-left {
+  padding-left: 76px;
+}
+
 .titlebar-left {
   position: relative;
   height: 100%;
