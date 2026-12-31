@@ -5,9 +5,9 @@
 
 .rp-host {
   display: flex;
-  min-width: 0;
+  min-width: 344px;
   min-height: 0;
-  flex: none;
+  flex: 0 1 auto;
   background: var(--wb-bg-main);
 }
 

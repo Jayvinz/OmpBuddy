@@ -94,8 +94,8 @@ code,
 }
 
 .main-area {
-  flex: 1;
-  min-width: 0;
+  flex: 1 1 420px;
+  min-width: 420px;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -2268,6 +2268,7 @@ code,
   justify-content: space-between;
   gap: 8px;
   margin-top: 5px;
+  min-width: 0;
 }
 
 .composer-left,
@@ -2276,6 +2277,23 @@ code,
   align-items: center;
   gap: 4px;
   min-width: 0;
+}
+
+.composer-left {
+  flex: none;
+}
+
+.composer-right {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
+
+.perm-control {
+  flex: none;
+}
+
+.perm-trigger {
+  white-space: nowrap;
 }
 
 .composer-icon-btn {
@@ -2634,6 +2652,8 @@ code,
   font-size: 12.5px;
   color: var(--wb-text-secondary);
   max-width: 260px;
+  min-width: 0;
+  flex: 0 1 auto;
 }
 
 .model-chip:hover {
@@ -2641,6 +2661,7 @@ code,
 }
 
 .model-chip-label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
