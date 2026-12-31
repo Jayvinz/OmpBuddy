@@ -3169,7 +3169,15 @@ export default function App() {
         if (changes.some((change) => change.key === "modelRoles" || change.key === "disabledProviders")) {
           await refreshDefaultModel(ws);
         }
-        if (changes.some((change) => change.key === "modelRoles" || change.key === "advisor.enabled" || change.key === "retry.fallbackChains")) {
+        if (
+          changes.some(
+            (change) =>
+              change.key === "modelRoles" ||
+              change.key === "advisor.enabled" ||
+              change.key === "retry.fallbackChains" ||
+              change.key.startsWith("prewalk."),
+          )
+        ) {
           if (kernelStatusRef.current === "ready") {
             void refreshState(ws, switchSeqRef.current).catch(() => undefined);
             window.setTimeout(() => {

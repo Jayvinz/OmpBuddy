@@ -243,6 +243,68 @@ export function applyRoleDraft(current: Record<string, string>, edits: Record<st
   return next;
 }
 
+export const PREWALK_AUTO_MODES = ["off", "suggest", "on", "escalate"] as const;
+export const PREWALK_DEFAULTS = {
+  enabled: false,
+  from: "@default",
+  into: "@smol",
+  auto: "off",
+} as const;
+
+/** Parse `retry.fallbackChains` while keeping every valid key (including explicit empty chains and unknown keys). */
+export function parseFallbackChains(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const out: Record<string, string[]> = {};
+  for (const [key, raw] of Object.entries(value)) {
+    if (!key || !Array.isArray(raw)) continue;
+    out[key] = raw.flatMap((item) => (typeof item === "string" && item.trim() ? [item.trim()] : []));
+  }
+  return out;
+}
+
+/** Set or clear one fallback chain; an empty chain deletes the key so omp falls back to its built-in chain. */
+export function applyFallbackChain(
+  current: Record<string, string[]>,
+  key: string,
+  chain: readonly string[],
+): Record<string, string[]> {
+  const next: Record<string, string[]> = { ...current };
+  if (!key) return next;
+  const clean = chain.flatMap((item) => (item.trim() ? [item.trim()] : []));
+  if (clean.length === 0) delete next[key];
+  else next[key] = clean;
+  return next;
+}
+
+export function addFallbackItem(chain: readonly string[], selector: string): string[] {
+  const trimmed = selector.trim();
+  if (!trimmed || chain.includes(trimmed)) return [...chain];
+  return [...chain, trimmed];
+}
+
+export function moveFallbackItem(chain: readonly string[], index: number, delta: -1 | 1): string[] {
+  const target = index + delta;
+  if (index < 0 || index >= chain.length || target < 0 || target >= chain.length) return [...chain];
+  const next = [...chain];
+  [next[index], next[target]] = [next[target], next[index]];
+  return next;
+}
+
+export function sameFallbackChains(a: Record<string, string[]>, b: Record<string, string[]>): boolean {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    const left = a[key];
+    const right = b[key];
+    if (!right || left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) {
+      if (left[i] !== right[i]) return false;
+    }
+  }
+  return true;
+}
+
 export function sameRoleRecord(a: Record<string, string>, b: Record<string, string>): boolean {
   const aKeys = Object.keys(a).filter((key) => a[key] !== "");
   const bKeys = Object.keys(b).filter((key) => b[key] !== "");

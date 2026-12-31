@@ -5832,3 +5832,24 @@ code,
 .conflict-side { min-width: 0; border: 1px solid #eee7d8; border-radius: 6px; overflow: hidden; background: #fcfbf8; }
 .conflict-side-label { padding: 2px 6px; font-size: 10px; font-weight: 600; color: #8a7a58; background: #f6f1e5; border-bottom: 1px solid #eee7d8; }
 .conflict-side-pre { margin: 0; padding: 5px 6px; font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow: auto; }
+
+/* Fallback chains and Prewalk */
+.mr-fallback-toggle { display: inline-flex; align-items: center; gap: 2px; }
+.mr-fallback-panel { grid-column: 1 / -1; margin: 2px 0 4px; padding: 8px 10px; border: 1px solid #e3ece5; border-radius: 8px; background: #f8fbf9; display: flex; flex-direction: column; gap: 6px; }
+.mr-fallback-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 500; color: #3d5345; }
+.mr-fallback-head .mr-link { margin-left: auto; }
+.mr-fallback-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mr-fallback-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; border: 1px solid #e6efe8; border-radius: 6px; background: #fff; }
+.mr-fallback-item code { font-size: 11.5px; color: #2c4a37; word-break: break-all; }
+.mr-fallback-actions { display: inline-flex; gap: 3px; flex-shrink: 0; }
+.mr-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid #d7e5da; border-radius: 5px; background: #fff; color: #3d5345; }
+.mr-icon-btn:disabled { opacity: 0.4; cursor: default; }
+.mr-fallback-add { display: flex; align-items: center; gap: 6px; }
+.mr-fallback-add .mr-link:disabled { opacity: 0.5; cursor: default; }
+.prewalk-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 8px; }
+.prewalk-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 11.5px; color: #4c5d51; }
+.prewalk-field .mdl-select { width: 100%; }
+.prewalk-resolved { font-size: 10.5px; color: #84948a; }
+@media (max-width: 860px) {
+  .prewalk-grid { grid-template-columns: minmax(0, 1fr); }
+}

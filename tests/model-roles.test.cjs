@@ -62,6 +62,33 @@ test("applyRoleDraft sets and deletes roles while preserving unknown keys", () =
   assert.equal("slow" in edited, false);
 });
 
+test("fallback chain helpers preserve unknown keys and order", () => {
+  const { parseFallbackChains, applyFallbackChain, addFallbackItem, moveFallbackItem, sameFallbackChains } = loadModelRoles();
+  const parsed = parseFallbackChains({
+    default: [" a/b ", ""],
+    smol: [],
+    "google/*": ["google-vertex/*"],
+    bad: "not-an-array",
+  });
+  assert.deepEqual(parsed, { default: ["a/b"], smol: [], "google/*": ["google-vertex/*"] });
+
+  const added = applyFallbackChain(parsed, "slow", ["c/d"]);
+  assert.deepEqual(added.slow, ["c/d"]);
+  assert.deepEqual(added["google/*"], ["google-vertex/*"]);
+  const cleared = applyFallbackChain(added, "slow", []);
+  assert.equal("slow" in cleared, false);
+  assert.deepEqual(cleared["google/*"], ["google-vertex/*"]);
+
+  assert.deepEqual(addFallbackItem(["a/b"], "c/d"), ["a/b", "c/d"]);
+  assert.deepEqual(addFallbackItem(["a/b"], "a/b"), ["a/b"]);
+  assert.deepEqual(addFallbackItem(["a/b"], " "), ["a/b"]);
+  assert.deepEqual(moveFallbackItem(["a", "b", "c"], 1, -1), ["b", "a", "c"]);
+  assert.deepEqual(moveFallbackItem(["a", "b", "c"], 2, 1), ["a", "b", "c"]);
+  assert.equal(sameFallbackChains({ a: ["x", "y"], b: [] }, { b: [], a: ["x", "y"] }), true);
+  assert.equal(sameFallbackChains({ a: ["x", "y"] }, { a: ["y", "x"] }), false);
+  assert.equal(sameFallbackChains({ a: [] }, {}), false);
+});
+
 test("resolveRoleAssignments prefers explicit assignments and auto flags remain visible", () => {
   const { resolveRoleAssignments } = loadModelRoles();
   const rows = [

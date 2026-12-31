@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { RefreshCw } from "lucide-react";
-import type { KernelModel, KernelState, OmpSettingChange, OmpSettingsSnapshot, RoleMatrixData } from "../types";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Plus, RefreshCw, Trash2 } from "lucide-react";
+import type { KernelModel, KernelState, OmpSettingChange, OmpSettingEntry, OmpSettingsSnapshot, RoleMatrixData } from "../types";
 import {
   CHAT_ROLE_IDS,
   KIND_ROLE_IDS,
+  PREWALK_AUTO_MODES,
+  PREWALK_DEFAULTS,
   ROLE_DEFS,
   ROLE_DEF_BY_ID,
+  addFallbackItem,
   advisorStatusMeta,
   advisorSummary,
+  applyFallbackChain,
   applyRoleDraft,
   isKnownRole,
   mergeRoleModels,
   modelsForRole,
+  moveFallbackItem,
+  parseFallbackChains,
   parseRoleSelector,
+  sameFallbackChains,
   sameRoleRecord,
   type RoleDef,
 } from "../lib/modelRoles";
@@ -48,6 +55,12 @@ function optionLabel(model: KernelModel): string {
   return model.name && model.name !== model.id ? `${selector} · ${model.name}` : selector;
 }
 
+interface PrewalkStringSetting {
+  value: string;
+  global: string;
+  set: (next: string) => void;
+}
+
 function optionGroup(role: string): string {
   if (role === "tiny" || role === "memory") return "tiny";
   if (role === "image" || role === "speech" || role === "dictation" || role === "judge" || role === "web") return role;
@@ -74,8 +87,17 @@ export function ModelRolesPanel({
   const [kernelLoading, setKernelLoading] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
   const [rawEdits, setRawEdits] = useState<Record<string, boolean>>({});
+  const [expandedFallbacks, setExpandedFallbacks] = useState<Record<string, boolean>>({});
+  const [fallbackSelection, setFallbackSelection] = useState<Record<string, string>>({});
 
   const modelRolesEntry = snapshot?.entries.find((entry) => entry.id === "modelRoles");
+  const fallbackEntry = snapshot?.entries.find((entry) => entry.id === "retry.fallbackChains");
+  const globalFallbacks = useMemo(() => parseFallbackChains(fallbackEntry?.globalValue), [fallbackEntry]);
+  const effectiveFallbacks = useMemo(() => parseFallbackChains(fallbackEntry?.value), [fallbackEntry]);
+  const pendingFallbackChange = changes["retry.fallbackChains"];
+  const pendingFallbacks = useMemo(() => parseFallbackChains(pendingFallbackChange?.value), [pendingFallbackChange]);
+  const draftFallbacks = pendingFallbackChange ? pendingFallbacks : globalFallbacks;
+  const fallbackProjectOverride = !!fallbackEntry && !sameFallbackChains(globalFallbacks, effectiveFallbacks);
   const globalRoles = useMemo(() => stringRecord(modelRolesEntry?.globalValue), [modelRolesEntry]);
   const effectiveRoles = useMemo(() => stringRecord(modelRolesEntry?.value), [modelRolesEntry]);
   const advisorEntry = snapshot?.entries.find((entry) => entry.id === "advisor.enabled");
@@ -167,6 +189,33 @@ export function ModelRolesPanel({
     if (sameRoleRecord(record, globalRoles)) onDraftChange("modelRoles", null);
     else onDraftChange("modelRoles", { key: "modelRoles", value: record });
   };
+
+  const setFallbackChain = (role: string, chain: readonly string[]) => {
+    const record = applyFallbackChain(draftFallbacks, role, chain);
+    if (sameFallbackChains(record, globalFallbacks)) onDraftChange("retry.fallbackChains", null);
+    else onDraftChange("retry.fallbackChains", { key: "retry.fallbackChains", value: record });
+  };
+
+  const prewalkOptionNodes = useMemo(() => {
+    const roleNodes = CHAT_ROLE_IDS.map((id) => (
+      <option key={`@${id}`} value={`@${id}`}>
+        @{id} · {ROLE_DEF_BY_ID[id].label}
+      </option>
+    ));
+    const modelNodes = modelsForRole("default", data.models).map((model) => (
+      <option key={`${model.provider}/${model.id}`} value={`${model.provider}/${model.id}`}>
+        {optionLabel(model)}
+      </option>
+    ));
+    return [...roleNodes, ...modelNodes];
+  }, [data.models]);
+  const prewalkOptionValues = useMemo(
+    () => [
+      ...CHAT_ROLE_IDS.map((id) => `@${id}`),
+      ...modelsForRole("default", data.models).map((model) => `${model.provider}/${model.id}`),
+    ],
+    [data.models],
+  );
 
   const effectiveText = (role: string): { text: string; auto: boolean; missing: boolean } => {
     const assignment = data.assignments[role];
@@ -280,6 +329,8 @@ export function ModelRolesPanel({
     );
   };
 
+  const nonRoleChainKeys = Object.keys(draftFallbacks).filter((id) => !isKnownRole(id));
+
   const renderRoleRow = (def: RoleDef) => {
     const role = def.id;
     const current = role === "default" ? defaultModel : (draftRoles[role] ?? "");
@@ -290,6 +341,14 @@ export function ModelRolesPanel({
         ? defaultModel.trim() !== (globalRoles.default ?? "")
         : pendingRolesChange !== undefined && draftRoles[role] !== globalRoles[role];
     const project = projectOverrides.includes(role);
+    const fallbackExpanded = expandedFallbacks[role] === true;
+    const fallbackChain = draftFallbacks[role] ?? [];
+    const globalChain = globalFallbacks[role] ?? [];
+    const fallbackPending =
+      pendingFallbackChange !== undefined &&
+      (fallbackChain.length !== globalChain.length || fallbackChain.some((value, index) => value !== globalChain[index]));
+    const fallbackOptions = roleOptions[role] ?? roleOptions.default ?? { values: [], nodes: [] };
+    const fallbackSelected = fallbackSelection[role] ?? "";
     return (
       <div className="mr-row" key={role}>
         <div className="mr-role">
@@ -319,12 +378,109 @@ export function ModelRolesPanel({
             ) : (
               <span className="mr-badge">未设置</span>
             )}
+            <button
+              type="button"
+              className="mr-link mr-fallback-toggle"
+              aria-expanded={fallbackExpanded}
+              onClick={() => setExpandedFallbacks((prev) => ({ ...prev, [role]: !fallbackExpanded }))}
+            >
+              {fallbackExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              <span>
+                备用链{fallbackChain.length > 0 ? ` · ${fallbackChain.length}` : ""}
+              </span>
+            </button>
           </div>
         </div>
         <div className="mr-effective">
           <span>{effective.auto ? "自动解析" : effective.missing ? "解析结果" : "生效模型"}</span>
           <code>{effective.text}</code>
         </div>
+        {fallbackExpanded && (
+          <div className="mr-fallback-panel">
+            <div className="mr-fallback-head">
+              <span>备用模型链（失败时按顺序切换）</span>
+              {fallbackPending && <span className="mr-badge is-warn">待保存</span>}
+              {fallbackChain.length > 0 && (
+                <button type="button" className="mr-link" onClick={() => setFallbackChain(role, [])}>
+                  清空（恢复默认）
+                </button>
+              )}
+            </div>
+            {fallbackChain.length === 0 ? (
+              <div className="mdl-hint">
+                未配置：使用 omp 内置链{role === "default" ? "（default 链同时作为聊天回退）" : ""}。
+              </div>
+            ) : (
+              <ol className="mr-fallback-list">
+                {fallbackChain.map((selector, index) => (
+                  <li key={`${selector}-${index}`} className="mr-fallback-item">
+                    <code>{selector}</code>
+                    <div className="mr-fallback-actions">
+                      <button
+                        type="button"
+                        className="mr-icon-btn"
+                        title="上移"
+                        disabled={index === 0}
+                        onClick={() => setFallbackChain(role, moveFallbackItem(fallbackChain, index, -1))}
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="mr-icon-btn"
+                        title="下移"
+                        disabled={index === fallbackChain.length - 1}
+                        onClick={() => setFallbackChain(role, moveFallbackItem(fallbackChain, index, 1))}
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="mr-icon-btn"
+                        title="删除"
+                        onClick={() => setFallbackChain(role, fallbackChain.filter((_, itemIndex) => itemIndex !== index))}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <div className="mr-fallback-add">
+              <select
+                className="mdl-select mr-select"
+                aria-label={`${role} 添加备用模型`}
+                value={fallbackSelected}
+                onChange={(event) =>
+                  setFallbackSelection((prev) => ({ ...prev, [role]: event.target.value }))
+                }
+              >
+                <option value="">选择备用模型…</option>
+                {fallbackOptions.nodes}
+              </select>
+              <button
+                type="button"
+                className="mr-link"
+                disabled={!fallbackSelected}
+                onClick={() => {
+                  setFallbackChain(role, addFallbackItem(fallbackChain, fallbackSelected));
+                  setFallbackSelection((prev) => ({ ...prev, [role]: "" }));
+                }}
+              >
+                <Plus size={12} /> 添加
+              </button>
+            </div>
+            <div className="mdl-hint">
+              清空会删除 <code>retry.fallbackChains.{role}</code> 并恢复 omp 默认链；其它键保持不变。
+            </div>
+            {nonRoleChainKeys.length > 0 && (
+              <div className="mdl-hint">
+                保留其它键：<code>{nonRoleChainKeys.join(", ")}</code>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -354,12 +510,102 @@ export function ModelRolesPanel({
   const summary = advisorSummary(kernelState);
   const storageValue = typeof storageEntry?.value === "string" ? storageEntry.value : "";
   const advisorModelDef = ROLE_DEF_BY_ID.advisor;
+
+  const prewalkEntries = {
+    enabled: snapshot?.entries.find((entry) => entry.id === "prewalk.enabled"),
+    from: snapshot?.entries.find((entry) => entry.id === "prewalk.from"),
+    into: snapshot?.entries.find((entry) => entry.id === "prewalk.into"),
+    auto: snapshot?.entries.find((entry) => entry.id === "prewalk.auto"),
+  };
+  const prewalkEnabledHasGlobal = prewalkEntries.enabled?.hasGlobal === true;
+  const prewalkEnabledGlobal = prewalkEntries.enabled?.globalValue === true;
+  const prewalkEnabledPending = changes["prewalk.enabled"];
+  const prewalkEnabledValue = prewalkEnabledPending?.reset
+    ? false
+    : prewalkEnabledPending?.value !== undefined
+      ? Boolean(prewalkEnabledPending.value)
+      : prewalkEnabledGlobal;
+  const setPrewalkEnabled = (next: boolean) => {
+    if (!next) {
+      if (prewalkEnabledHasGlobal) onDraftChange("prewalk.enabled", { key: "prewalk.enabled", reset: true });
+      else onDraftChange("prewalk.enabled", null);
+      return;
+    }
+    if (prewalkEnabledHasGlobal && prewalkEnabledGlobal) onDraftChange("prewalk.enabled", null);
+    else onDraftChange("prewalk.enabled", { key: "prewalk.enabled", value: true });
+  };
+  const prewalkStringSetting = (
+    key: string,
+    entry: OmpSettingEntry | undefined,
+    defaultValue: string,
+  ): PrewalkStringSetting => {
+    const hasGlobal = entry?.hasGlobal === true;
+    const global =
+      typeof entry?.globalValue === "string" && entry.globalValue.trim() ? entry.globalValue.trim() : defaultValue;
+    const pending = changes[key];
+    const value =
+      pending?.reset ? defaultValue : typeof pending?.value === "string" ? pending.value : global;
+    const set = (next: string) => {
+      if (next === defaultValue) {
+        if (hasGlobal) onDraftChange(key, { key, reset: true });
+        else onDraftChange(key, null);
+        return;
+      }
+      if (hasGlobal && next === global) onDraftChange(key, null);
+      else onDraftChange(key, { key, value: next });
+    };
+    return { value, set, global };
+  };
+  const prewalkFrom = prewalkStringSetting("prewalk.from", prewalkEntries.from, PREWALK_DEFAULTS.from);
+  const prewalkInto = prewalkStringSetting("prewalk.into", prewalkEntries.into, PREWALK_DEFAULTS.into);
+  const prewalkAuto = prewalkStringSetting("prewalk.auto", prewalkEntries.auto, PREWALK_DEFAULTS.auto);
+  const prewalkPending = ["prewalk.enabled", "prewalk.from", "prewalk.into", "prewalk.auto"].some(
+    (key) => changes[key] !== undefined,
+  );
+  const prewalkOverrides = (["enabled", "from", "into", "auto"] as const).filter((key) => {
+    const entry = prewalkEntries[key];
+    return !!entry && (entry.provenance === "project" || (entry.hasGlobal && entry.value !== entry.globalValue));
+  });
+
   const sourceLabel =
     data.source === "kernel"
       ? "内核 RPC（可用 chat 模型与角色解析）+ omp models --kind all（模型种类）"
       : data.source === "catalog"
         ? "omp models --json --kind all（启动会话后显示自动解析）"
         : "不可用";
+
+  const prewalkResolvedText = (value: string): string => {
+    if (!value.startsWith("@")) return "";
+    const role = value.slice(1);
+    const assignment = data.assignments[role];
+    return assignment ? `${assignment.provider}/${assignment.id}${assignment.auto ? "（自动）" : ""}` : "";
+  };
+  const renderPrewalkSelect = (key: string, label: string, setting: PrewalkStringSetting) => {
+    const hasCurrent = setting.value !== "" && !prewalkOptionValues.includes(setting.value);
+    const resolved = prewalkResolvedText(setting.value);
+    return (
+      <label className="prewalk-field" key={key}>
+        <span>{label}</span>
+        <select
+          className="mdl-select mr-select"
+          aria-label={label}
+          value={setting.value}
+          onChange={(event) => setting.set(event.target.value)}
+        >
+          {hasCurrent && <option value={setting.value}>{setting.value}（当前值）</option>}
+          {prewalkOptionNodes}
+        </select>
+        {resolved && <small className="prewalk-resolved">当前解析：{resolved}</small>}
+      </label>
+    );
+  };
+  const prewalkAutoHasCurrent = !PREWALK_AUTO_MODES.some((mode) => mode === prewalkAuto.value);
+  const prewalkAutoLabels: Record<string, string> = {
+    off: "off · 关闭",
+    suggest: "suggest · 仅建议",
+    on: "on · 自动启用",
+    escalate: "escalate · 升级规划",
+  };
 
   return (
     <>
@@ -394,6 +640,12 @@ export function ModelRolesPanel({
           <div className="mdl-alert is-warn">
             项目 <code>.omp/config.yml</code> 覆盖了以下角色：<code>{projectOverrides.join(", ")}</code>
             ；此处保存写入全局 config.yml，被项目层覆盖的角色不会改变生效值。
+          </div>
+        )}
+        {fallbackProjectOverride && (
+          <div className="mdl-alert is-warn">
+            项目 <code>.omp/config.yml</code> 覆盖了 <code>retry.fallbackChains</code>；此处保存写入全局
+            config.yml，生效值以项目层为准。
           </div>
         )}
         {(storageValue === "project" || storageValue === "session") && (
@@ -532,6 +784,72 @@ export function ModelRolesPanel({
           </>
         ) : (
           <div className="mdl-hint">{loading ? "正在读取 omp 设置…" : "未找到 advisor.enabled 设置项。"}</div>
+        )}
+      </section>
+
+      <section className="mdl-card">
+        <div className="mdl-card-head">
+          <div>
+            <div className="mdl-card-title">省钱模式 · Prewalk</div>
+            <p className="mdl-hint">
+              强模型先规划并开始实现，在 todo 建立后的首个 edit/write 交接给便宜模型；开关与角色写入{" "}
+              <code>config.yml</code> 的 <code>prewalk.*</code>，保存后由 omp 配置监听热重载，不切换当前会话已选的模型。
+            </p>
+          </div>
+          <div className="mr-head-actions">
+            {prewalkPending && <span className="mr-badge is-warn">待保存</span>}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={prewalkEnabledValue}
+              aria-label="启用 Prewalk"
+              className={`omp-switch ${prewalkEnabledValue ? "is-on" : ""}`}
+              onClick={() => setPrewalkEnabled(!prewalkEnabledValue)}
+            >
+              <span className="omp-switch-knob" />
+            </button>
+          </div>
+        </div>
+        {prewalkOverrides.length > 0 && (
+          <div className="mdl-alert is-warn">
+            项目/覆盖层设置了 <code>prewalk.{prewalkOverrides.join(", prewalk.")}</code>；此处保存写入全局 config.yml，
+            生效值以覆盖层为准。
+          </div>
+        )}
+        {snapshot ? (
+          <>
+            <div className="prewalk-grid">
+              {renderPrewalkSelect("prewalk.from", "规划模型 · prewalk.from", prewalkFrom)}
+              {renderPrewalkSelect("prewalk.into", "交接目标 · prewalk.into", prewalkInto)}
+              <label className="prewalk-field">
+                <span>自动判断 · prewalk.auto</span>
+                <select
+                  className="mdl-select mr-select"
+                  aria-label="自动判断 · prewalk.auto"
+                  value={prewalkAuto.value}
+                  onChange={(event) => prewalkAuto.set(event.target.value)}
+                >
+                  {prewalkAutoHasCurrent && <option value={prewalkAuto.value}>{prewalkAuto.value}（当前值）</option>}
+                  {PREWALK_AUTO_MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {prewalkAutoLabels[mode] ?? mode}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="mdl-hint">
+              auto：<code>off</code> 关闭；<code>suggest</code> 仅报告判断；<code>on</code> 对适合任务自动启用；
+              <code>escalate</code> 先切到规划模型再交接（需要可用的 judge 原生模型）。from/into 接受角色（如{" "}
+              <code>@default</code> / <code>@smol</code>）或模型 selector；交接发生在 todo 建立后的首个 edit/write。
+            </div>
+            <div className="mdl-hint">
+              当前状态：{prewalkEnabledValue ? "Prewalk 已启用" : "Prewalk 未启用"}；清空/选回默认值时保存会恢复 omp
+              默认值。auto 的目标使用 <code>prewalk.autoTarget</code>（默认 @smol），可在 omp 高级设置中修改。
+            </div>
+          </>
+        ) : (
+          <div className="mdl-hint">{loading ? "正在读取 omp 设置…" : "未找到 prewalk 设置项。"}</div>
         )}
       </section>
     </>
