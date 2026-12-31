@@ -392,7 +392,7 @@ export default function App() {
   const kernelStateRef = useRef<KernelState | null>(null);
   const advisorRefreshTimerRef = useRef<number | null>(null);
   const ttsrSeqRef = useRef(0);
-  const shareCaptureRef = useRef<string[] | null>(null);
+  const commandCaptureRef = useRef<string[] | null>(null);
   const messagesRef = useRef<UiMessage[]>([]);
   const kernelStatusRef = useRef<KernelStatus>("idle");
   const turnStartRef = useRef<number | null>(null);
@@ -539,6 +539,25 @@ export default function App() {
   const cmd = useCallback(async (ws: string, command: Record<string, unknown>): Promise<unknown> => {
     return unwrap(api.kernelCommand(ws, command));
   }, []);
+
+  const runMemoryCommand = useCallback(
+    async (command: string): Promise<string> => {
+      const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (!ws || kernelStatusRef.current !== "ready") {
+        throw new Error("请先打开一个会话后再操作记忆");
+      }
+      const capture: string[] = [];
+      commandCaptureRef.current = capture;
+      try {
+        await cmd(ws, { type: "prompt", message: command });
+        await sleep(150);
+        return capture.join("\n").trim();
+      } finally {
+        if (commandCaptureRef.current === capture) commandCaptureRef.current = null;
+      }
+    },
+    [cmd],
+  );
 
   const loadRoleData = useCallback(
     async (ws: string): Promise<RoleMatrixData> => {
@@ -1733,7 +1752,7 @@ export default function App() {
       }
       if (type === "command_output") {
         const text = typeof frame.text === "string" ? frame.text : "";
-        if (text && shareCaptureRef.current) shareCaptureRef.current.push(text);
+        if (text && commandCaptureRef.current) commandCaptureRef.current.push(text);
         return;
       }
       if (type === "subagent_lifecycle") {
@@ -2858,7 +2877,7 @@ export default function App() {
     if (!window.confirm("将生成端到端加密的分享链接并上传会话快照（默认脱敏），确定继续吗？")) return;
     setSessionActionBusy("share");
     const capture: string[] = [];
-    shareCaptureRef.current = capture;
+    commandCaptureRef.current = capture;
     try {
       await cmd(ws, { type: "prompt", message: "/share" });
       await sleep(200);
@@ -2879,7 +2898,7 @@ export default function App() {
     } catch (err) {
       pushToast("error", errorText(err), "分享失败");
     } finally {
-      shareCaptureRef.current = null;
+      commandCaptureRef.current = null;
       setSessionActionBusy(null);
     }
   }, [cmd, pushToast, sessionActionBusy]);
@@ -3175,6 +3194,7 @@ export default function App() {
               change.key === "modelRoles" ||
               change.key === "advisor.enabled" ||
               change.key === "retry.fallbackChains" ||
+              change.key === "memory.backend" ||
               change.key.startsWith("prewalk."),
           )
         ) {
@@ -4017,6 +4037,8 @@ export default function App() {
             await applyDefaultModelFromSettings(selector);
           }}
           onSaveOmp={applyOmpSettings}
+          onRunMemoryCommand={runMemoryCommand}
+          kernelReady={kernelStatus === "ready" && !loadingSession && sessionMode !== "cli"}
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}
         />

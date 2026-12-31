@@ -315,6 +315,7 @@ interface OmpSettingsPanelProps {
   changes: Record<string, OmpSettingChange>;
   onDraft: (key: string, change: OmpSettingChange | null) => void;
   onRetry: () => void;
+  excludeIds?: ReadonlySet<string>;
 }
 
 export function OmpSettingsPanel({
@@ -325,16 +326,18 @@ export function OmpSettingsPanel({
   changes,
   onDraft,
   onRetry,
+  excludeIds,
 }: OmpSettingsPanelProps) {
   const [query, setQuery] = useState("");
   const entries = useMemo(() => snapshot?.entries ?? [], [snapshot]);
   const trimmed = query.trim().toLowerCase();
   const visible = useMemo(() => {
-    if (!trimmed) return entries.filter((entry) => entry.tab === tab);
-    return entries.filter((entry) =>
+    const base = excludeIds ? entries.filter((entry) => !excludeIds.has(entry.id)) : entries;
+    if (!trimmed) return base.filter((entry) => entry.tab === tab);
+    return base.filter((entry) =>
       `${entry.id} ${entry.label} ${entry.description} ${entry.group ?? ""} ${entry.tab}`.toLowerCase().includes(trimmed),
     );
-  }, [entries, tab, trimmed]);
+  }, [entries, excludeIds, tab, trimmed]);
 
   return (
     <div className="omp-panel">

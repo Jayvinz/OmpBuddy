@@ -33,6 +33,7 @@ import type {
 } from "../types";
 import { Logo } from "./Logo";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
+import { MemoryCenter } from "./MemoryCenter";
 import { ModelsSettingsPanel } from "./ModelsSettingsPanel";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
@@ -58,6 +59,8 @@ interface SettingsModalProps {
   onSave: (next: Settings) => Promise<void>;
   onSaveDefaultModel: (selector: string | null) => Promise<void>;
   onSaveOmp: (changes: OmpSettingChange[]) => Promise<OmpSettingsSnapshot>;
+  onRunMemoryCommand: (command: string) => Promise<string>;
+  kernelReady: boolean;
   kernelState: KernelState | null;
   loadRoleData: (workspace: string) => Promise<RoleMatrixData>;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -118,6 +121,8 @@ export function SettingsModal({
   onSave,
   onSaveDefaultModel,
   onSaveOmp,
+  onRunMemoryCommand,
+  kernelReady,
   kernelState,
   loadRoleData,
   onToast,
@@ -351,15 +356,29 @@ export function SettingsModal({
 
           <div className="settings-body">
             {isOmpSection ? (
-              <OmpSettingsPanel
-                tab={section.slice(4)}
-                snapshot={ompSnapshot}
-                loading={ompLoading}
-                error={ompError}
-                changes={ompChanges}
-                onDraft={setOmpChange}
-                onRetry={() => setOmpReload((n) => n + 1)}
-              />
+              section === "omp:memory" ? (
+                <MemoryCenter
+                  snapshot={ompSnapshot}
+                  loading={ompLoading}
+                  error={ompError}
+                  changes={ompChanges}
+                  onDraft={setOmpChange}
+                  onRetry={() => setOmpReload((n) => n + 1)}
+                  kernelReady={kernelReady}
+                  onRunMemoryCommand={onRunMemoryCommand}
+                  onToast={onToast}
+                />
+              ) : (
+                <OmpSettingsPanel
+                  tab={section.slice(4)}
+                  snapshot={ompSnapshot}
+                  loading={ompLoading}
+                  error={ompError}
+                  changes={ompChanges}
+                  onDraft={setOmpChange}
+                  onRetry={() => setOmpReload((n) => n + 1)}
+                />
+              )
             ) : (
               <>
             {section === "general" && (
