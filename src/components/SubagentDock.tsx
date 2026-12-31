@@ -7,6 +7,8 @@ import {
   subagentRole,
   subagentStatusText,
   subagentTaskText,
+  vibeStateText,
+  vibeTierOf,
 } from "../lib/subagents";
 
 interface SubagentDockProps {
@@ -26,7 +28,15 @@ const STATUS_ICONS: Record<SubagentStatus, typeof Loader2> = {
 export function SubagentDock({ subagents, selectedId, onSelect }: SubagentDockProps) {
   const [open, setOpen] = useState(true);
   const activeCount = subagents.filter((item) => isSubagentActive(item.status)).length;
-  const kicker = activeCount > 0 ? "正在执行子任务" : "子任务已结束";
+  const vibeCount = subagents.filter((item) => vibeTierOf(item) !== null).length;
+  const kicker =
+    vibeCount > 0
+      ? activeCount > 0
+        ? "Vibe 常驻 worker 运行中 · 只读"
+        : "Vibe 常驻 worker · 只读"
+      : activeCount > 0
+        ? "正在执行子任务"
+        : "子任务已结束";
 
   return (
     <section className="subagent-dock" aria-label="子代理列表">
@@ -45,15 +55,22 @@ export function SubagentDock({ subagents, selectedId, onSelect }: SubagentDockPr
           {open ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
         </span>
       </button>
+       {vibeCount > 0 && (
+        <div className="vibe-readonly-note" role="note">
+          RPC 未暴露 /vibe 切换与 vibe_send / vibe_kill 控制；此处只读展示 worker 状态与输出，控制请在 omp TUI/CLI 中使用 /vibe。
+        </div>
+      )}
       {open && (
         <div className="subagent-dock-list">
           {subagents.map((item) => {
-            const role = subagentRole(item);
+            const tier = vibeTierOf(item);
+            const role = tier ? "Vibe worker" : subagentRole(item);
             const name = subagentName(item);
             const active = isSubagentActive(item.status);
             const StatusIcon = STATUS_ICONS[item.status];
             const task = subagentTaskText(item);
             const selected = selectedId === item.id;
+            const statusLabel = tier ? vibeStateText(item.vibeState) || subagentStatusText(item.status) : subagentStatusText(item.status);
             return (
               <button
                 key={item.id}
@@ -68,11 +85,12 @@ export function SubagentDock({ subagents, selectedId, onSelect }: SubagentDockPr
                 </span>
                 <span className="subagent-row-label">
                   <span className="subagent-row-role">{role}</span>
+                  {tier && <span className={`vibe-tier-badge is-${tier}`}>{tier}</span>}
                   {name && <span className="subagent-row-name">{name}</span>}
                 </span>
                 <span className={`subagent-row-status is-${item.status}`}>
                   <StatusIcon size={15} className={active ? "spin" : undefined} />
-                  <span>{subagentStatusText(item.status)}</span>
+                  <span>{statusLabel}</span>
                 </span>
                 <ChevronRight size={16} className="subagent-row-chevron" aria-hidden="true" />
               </button>

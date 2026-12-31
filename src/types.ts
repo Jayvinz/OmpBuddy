@@ -128,7 +128,7 @@ export interface SessionInfo {
 }
 
 export type SubagentStatus = "pending" | "running" | "completed" | "failed" | "aborted";
-export type SubagentTranscriptStatus = Extract<SubagentStatus, "completed" | "failed" | "aborted">;
+export type SubagentTranscriptStatus = Extract<SubagentStatus, "running" | "completed" | "failed" | "aborted">;
 
 export interface SessionSubagentTranscript {
   id: string;
@@ -140,6 +140,8 @@ export interface SessionSubagentTranscript {
   timestamp?: number;
   updatedAt: number;
   durationMs?: number;
+  vibeTier?: "fast" | "good";
+  vibeState?: "running" | "idle" | "stopped";
 }
 
 export interface SessionDeleteResult {
@@ -163,6 +165,8 @@ export interface SubagentInfo {
   currentTool?: string;
   lastIntent?: string;
   detached?: boolean;
+  vibeTier?: "fast" | "good";
+  vibeState?: "running" | "idle" | "stopped";
 }
 
 export type EditCommand = "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";

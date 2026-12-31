@@ -10,6 +10,36 @@ import { isRecord, normalizeRawMessage, toUiMessage } from "./messages";
 
 const ASSIGNMENT_PREFIX = /^\s*Complete assignment thoroughly:\s*/i;
 
+export type VibeTier = "fast" | "good";
+export type VibeWorkerState = "running" | "idle" | "stopped";
+
+export function vibeTierOf(info: Pick<SubagentInfo, "description" | "vibeTier">): VibeTier | null {
+  if (info.vibeTier === "fast" || info.vibeTier === "good") return info.vibeTier;
+  const match = /^vibe\s+(fast|good)\s+session\b/i.exec((info.description ?? "").trim());
+  return match ? (match[1]!.toLowerCase() as VibeTier) : null;
+}
+
+export function vibeStateText(state: VibeWorkerState | undefined): string {
+  if (state === "running") return "运行中";
+  if (state === "idle") return "待命";
+  if (state === "stopped") return "已停止";
+  return "";
+}
+
+function vibeStateFromStatus(status: SubagentStatus): VibeWorkerState {
+  if (status === "running" || status === "pending") return "running";
+  if (status === "aborted" || status === "failed") return "stopped";
+  return "idle";
+}
+
+function withVibeFields(info: SubagentInfo): SubagentInfo {
+  const tier = vibeTierOf(info);
+  if (!tier) return info;
+  info.vibeTier = tier;
+  if (!info.vibeState) info.vibeState = vibeStateFromStatus(info.status);
+  return info;
+}
+
 export function normalizeSubagentStatus(value: unknown): SubagentStatus | null {
   if (value === "started" || value === "running") return "running";
   if (value === "pending" || value === "completed" || value === "failed" || value === "aborted") return value;
@@ -73,7 +103,7 @@ export function parseSubagentSnapshot(value: unknown): SubagentInfo | null {
   copyStrings(info, value, ["agentSource", "description", "task", "assignment", "sessionFile", "parentToolCallId"]);
   if (typeof value.detached === "boolean") info.detached = value.detached;
   if (isRecord(value.progress)) applyProgress(info, value.progress);
-  return info;
+  return withVibeFields(info);
 }
 
 export function parseSubagentLifecycle(payload: unknown): SubagentInfo | null {
@@ -90,7 +120,7 @@ export function parseSubagentLifecycle(payload: unknown): SubagentInfo | null {
   };
   copyStrings(info, payload, ["agentSource", "description", "sessionFile", "parentToolCallId"]);
   if (typeof payload.detached === "boolean") info.detached = payload.detached;
-  return info;
+  return withVibeFields(info);
 }
 
 export function parseSubagentProgress(payload: unknown): SubagentInfo | null {
@@ -109,7 +139,7 @@ export function parseSubagentProgress(payload: unknown): SubagentInfo | null {
   copyStrings(info, payload, ["agentSource", "task", "assignment", "sessionFile", "parentToolCallId"]);
   if (typeof payload.detached === "boolean") info.detached = payload.detached;
   applyProgress(info, progress);
-  return info;
+  return withVibeFields(info);
 }
 
 export function parseSubagentEventPayload(value: unknown): { id: string; event: Record<string, unknown> } | null {
@@ -216,6 +246,8 @@ export function mergeSubagentInfo(prev: SubagentInfo | undefined, next: Subagent
     currentTool: next.currentTool ?? prev.currentTool,
     lastIntent: next.lastIntent ?? prev.lastIntent,
     detached: next.detached ?? prev.detached,
+    vibeTier: next.vibeTier ?? prev.vibeTier,
+    vibeState: next.vibeState ?? prev.vibeState,
   };
 }
 
@@ -233,6 +265,10 @@ export function subagentInfoFromTranscript(
     parentToolCallId: transcript.parentToolCallId,
     lastUpdate: transcript.updatedAt,
     durationMs: transcript.durationMs,
+    ...(transcript.vibeTier
+      ? { vibeTier: transcript.vibeTier, description: `vibe ${transcript.vibeTier} session` }
+      : {}),
+    ...(transcript.vibeState ? { vibeState: transcript.vibeState } : {}),
   };
 }
 

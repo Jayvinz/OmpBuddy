@@ -33,7 +33,19 @@ export function isSessionMode(value: unknown): value is SessionMode {
   return value === "chat" || value === "cli";
 }
 
-export type SubagentTranscriptStatus = "completed" | "failed" | "aborted";
+export type SubagentTranscriptStatus = "running" | "completed" | "failed" | "aborted";
+
+export type VibeTier = "fast" | "good";
+export type VibeWorkerState = "running" | "idle" | "stopped";
+
+export interface VibeLifecycleRecord {
+  id: string;
+  cli: VibeTier;
+  childSessionFile: string;
+  createdAt: number;
+  state: VibeWorkerState;
+  turns: number;
+}
 
 export interface SessionSubagentTranscript {
   id: string;
@@ -45,6 +57,8 @@ export interface SessionSubagentTranscript {
   timestamp?: number;
   updatedAt: number;
   durationMs?: number;
+  vibeTier?: VibeTier;
+  vibeState?: VibeWorkerState;
 }
 
 export interface SessionDeleteResult {
@@ -582,6 +596,53 @@ function artifactsDirForSession(sessionFile: string): string | null {
   return path.dirname(dir) === path.dirname(sessionFile) ? dir : null;
 }
 
+/** Fold persisted `vibe-session-lifecycle` entries into per-worker read-only state. */
+export function parseVibeLifecycleEvents(text: string): VibeLifecycleRecord[] {
+  const records = new Map<string, VibeLifecycleRecord>();
+  for (const line of text.split("\n")) {
+    const entry = parseJsonLine(line);
+    if (!entry || entry.type !== "custom" || entry.customType !== "vibe-session-lifecycle") continue;
+    const data = entry.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) continue;
+    const payload = data as Record<string, unknown>;
+    const id = typeof payload.id === "string" ? payload.id.trim() : "";
+    if (!id) continue;
+    const action = typeof payload.action === "string" ? payload.action : "";
+    if (action === "spawn") {
+      const cli = payload.cli === "fast" || payload.cli === "good" ? payload.cli : null;
+      if (!cli) continue;
+      const rawCreated = typeof payload.createdAt === "number" && Number.isFinite(payload.createdAt) ? payload.createdAt : 0;
+      const entryTs = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : NaN;
+      const childSessionFile =
+        typeof payload.childSessionFile === "string" && payload.childSessionFile.trim()
+          ? payload.childSessionFile.trim()
+          : `${id}.jsonl`;
+      records.set(id, {
+        id,
+        cli,
+        childSessionFile,
+        createdAt: rawCreated || (Number.isFinite(entryTs) ? entryTs : 0),
+        state: "idle",
+        turns: 0,
+      });
+      continue;
+    }
+    const record = records.get(id);
+    if (!record) continue;
+    if (action === "turn-started") {
+      record.state = "running";
+      record.turns += 1;
+    } else if (action === "turn-settled") {
+      if (record.state !== "stopped") record.state = "idle";
+    } else if (action === "tombstone") {
+      record.state = "stopped";
+    } else if (action === "tombstone-revoked") {
+      record.state = "idle";
+    }
+  }
+  return [...records.values()];
+}
+
 function stringField(value: Record<string, unknown> | null, key: string): string | undefined {
   const raw = value?.[key];
   return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
@@ -719,6 +780,18 @@ export async function readSessionSubagents(agentDir: string, sessionFile: string
   const resolved = sessionFilePath(agentDir, sessionFile);
   const artifactsDir = artifactsDirForSession(resolved);
   if (!artifactsDir) return [];
+  let parentText = "";
+  try {
+    parentText = await fsp.readFile(resolved, "utf8");
+  } catch {
+    /* missing parent session: no vibe records */
+  }
+  const vibeRecords = parseVibeLifecycleEvents(parentText);
+  const vibeByFile = new Map<string, VibeLifecycleRecord>();
+  for (const record of vibeRecords) {
+    vibeByFile.set(path.basename(record.childSessionFile), record);
+    vibeByFile.set(`${record.id}.jsonl`, record);
+  }
   const files = await collectTranscriptFiles(artifactsDir);
   const out: SessionSubagentTranscript[] = [];
   for (const file of files) {
@@ -738,6 +811,7 @@ export async function readSessionSubagents(agentDir: string, sessionFile: string
     const parentToolCallId = stringField(scanned.init, "parentToolCallId");
     const timestamp =
       scanned.firstTs ?? (Number.isFinite(headerTimestamp) ? headerTimestamp : stat.birthtimeMs);
+    const vibe = vibeByFile.get(path.basename(file));
     out.push({
       id: path.basename(file).replace(/\.jsonl$/i, ""),
       sessionFile: file,
@@ -752,6 +826,24 @@ export async function readSessionSubagents(agentDir: string, sessionFile: string
       scanned.lastTs > scanned.firstTs
         ? { durationMs: scanned.lastTs - scanned.firstTs }
         : {}),
+      ...(vibe ? { vibeTier: vibe.cli, vibeState: vibe.state } : {}),
+    });
+  }
+  const seen = new Set(out.map((item) => item.id));
+  for (const record of vibeRecords) {
+    if (seen.has(record.id)) continue;
+    const status: SubagentTranscriptStatus =
+      record.state === "stopped" ? "aborted" : record.state === "running" ? "running" : "completed";
+    out.push({
+      id: record.id,
+      sessionFile: path.resolve(artifactsDir, record.childSessionFile || `${record.id}.jsonl`),
+      agent: record.cli === "fast" ? "sonic" : "task",
+      task: `vibe ${record.cli} session`,
+      status,
+      timestamp: record.createdAt,
+      updatedAt: record.createdAt,
+      vibeTier: record.cli,
+      vibeState: record.state,
     });
   }
   out.sort((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0) || a.id.localeCompare(b.id));

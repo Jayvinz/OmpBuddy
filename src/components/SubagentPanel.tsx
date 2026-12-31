@@ -8,6 +8,8 @@ import {
   subagentName,
   subagentRole,
   subagentStatusText,
+  vibeStateText,
+  vibeTierOf,
 } from "../lib/subagents";
 import { AssistantTurnBlocks } from "./ChatView";
 import { Markdown } from "./Markdown";
@@ -35,10 +37,11 @@ export function SubagentPanel({
 }: SubagentPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
-  const role = subagentRole(subagent);
+  const tier = vibeTierOf(subagent);
+  const role = tier ? "Vibe worker" : subagentRole(subagent);
   const name = subagentName(subagent);
   const active = isSubagentActive(subagent.status);
-  const statusText = subagentStatusText(subagent.status);
+  const statusText = tier ? vibeStateText(subagent.vibeState) || subagentStatusText(subagent.status) : subagentStatusText(subagent.status);
   const duration =
     typeof subagent.durationMs === "number" && subagent.durationMs > 0 ? formatClock(subagent.durationMs) : "";
 
@@ -75,8 +78,9 @@ export function SubagentPanel({
         </span>
         <div className="subagent-panel-title" title={role}>
           <strong>{role}</strong>
+          {tier && <span className={`vibe-tier-badge is-${tier}`}>{tier}</span>}
           {name && <span className="subagent-panel-name">{name}</span>}
-          <span className="subagent-panel-suffix">的任务</span>
+          <span className="subagent-panel-suffix">{tier ? `· ${statusText}` : "的任务"}</span>
         </div>
         <button type="button" className="subagent-panel-close" title="关闭" onClick={onClose}>
           <X size={16} />
@@ -84,6 +88,22 @@ export function SubagentPanel({
       </div>
       <div className="subagent-panel-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="subagent-panel-body">
+          {tier && (
+            <div className="vibe-panel-banner" role="note">
+              <div>
+                只读模式：RPC 未暴露 <code>/vibe</code> 与 <code>vibe_send</code> / <code>vibe_kill</code>；当前仅展示 worker
+                输出，发送消息/终止请在 omp TUI/CLI 中操作。
+              </div>
+              <div className="vibe-readonly-actions">
+                <button type="button" className="ghost-btn" disabled title="RPC 模式不支持 vibe_send">
+                  发送消息
+                </button>
+                <button type="button" className="ghost-btn is-danger" disabled title="RPC 模式不支持 vibe_kill">
+                  终止 worker
+                </button>
+              </div>
+            </div>
+          )}
           {loading && messages.length === 0 && (
             <div className="subagent-panel-state">
               <Loader2 size={15} className="spin" /> 正在加载子代理会话…

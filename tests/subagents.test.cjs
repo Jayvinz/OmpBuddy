@@ -8,6 +8,7 @@ const ts = require("typescript");
 const {
   deleteSession,
   listSessions,
+  parseVibeLifecycleEvents,
   readSessionSubagentMessages,
   readSessionSubagents,
 } = require("../out/debug/electron/sessions.js");
@@ -252,6 +253,86 @@ test("subagent naming helpers strip the task preamble and fall back for generic 
   assert.equal(subagentName({ id: "黄蓉", agent: "产品经理（PM）", description: "整理需求" }), "黄蓉");
   assert.equal(subagentName({ id: "整理需求", agent: "task", description: "整理需求" }), "");
   assert.equal(subagentStatusText("running"), "执行中");
+});
+
+test("vibe helpers detect tier and worker state labels", () => {
+  const { vibeStateText, vibeTierOf } = loadTsModule("src/lib/subagents.ts");
+  assert.equal(vibeTierOf({ description: "vibe fast session" }), "fast");
+  assert.equal(vibeTierOf({ description: "Vibe Good Session" }), "good");
+  assert.equal(vibeTierOf({ vibeTier: "good", description: "anything" }), "good");
+  assert.equal(vibeTierOf({ description: "General-purpose subagent" }), null);
+  assert.equal(vibeTierOf({ description: "vibe worker" }), null);
+  assert.equal(vibeStateText("running"), "运行中");
+  assert.equal(vibeStateText("idle"), "待命");
+  assert.equal(vibeStateText("stopped"), "已停止");
+  assert.equal(vibeStateText(undefined), "");
+});
+
+test("parseVibeLifecycleEvents folds spawn, turns, tombstones and ignores malformed entries", () => {
+  const lines = [
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v1", action: "spawn", cli: "fast", childSessionFile: "v1.jsonl", createdAt: 100 } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v1", action: "turn-started", turn: 1 } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v1", action: "turn-settled", turn: 1 } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v2", action: "spawn", cli: "good", childSessionFile: "v2.jsonl", createdAt: 200 } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v2", action: "turn-started", turn: 1 } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v2", action: "tombstone", reason: "explicit-kill" } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v3", action: "spawn", cli: "fast", createdAt: 300 } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v3", action: "tombstone", reason: "mode-exit" } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "v3", action: "tombstone-revoked", reason: "mode-exit" } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "bad", action: "spawn", cli: "slow" } },
+    { type: "custom", customType: "vibe-session-lifecycle", data: { version: 1, id: "orphan", action: "turn-started", turn: 1 } },
+    { type: "message", message: { role: "user", content: "ignored" } },
+  ];
+  const records = parseVibeLifecycleEvents(lines.map((line) => JSON.stringify(line)).join("\n"));
+  assert.equal(records.length, 3);
+  assert.deepEqual(records[0], { id: "v1", cli: "fast", childSessionFile: "v1.jsonl", createdAt: 100, state: "idle", turns: 1 });
+  assert.deepEqual(records[1], { id: "v2", cli: "good", childSessionFile: "v2.jsonl", createdAt: 200, state: "stopped", turns: 1 });
+  assert.deepEqual(records[2], { id: "v3", cli: "fast", childSessionFile: "v3.jsonl", createdAt: 300, state: "idle", turns: 0 });
+});
+
+test("readSessionSubagents attaches vibe tier/state and synthesizes missing transcripts", async () => {
+  const agentDir = tempDir("vibe-subagents");
+  const workspace = path.join(agentDir, "workspace");
+  fs.mkdirSync(workspace, { recursive: true });
+  const sessionDir = path.join(agentDir, "sessions", "proj");
+  fs.mkdirSync(sessionDir, { recursive: true });
+  const parentFile = path.join(sessionDir, "2026-01-01T00-00-00-000Z_parent.jsonl");
+  const timestamp = "2026-01-01T00:00:00.000Z";
+  const lifecycle = (data) => ({ type: "custom", customType: "vibe-session-lifecycle", timestamp, data });
+  const parentLines = [
+    { type: "session", id: "parent", timestamp, cwd: workspace },
+    lifecycle({ version: 1, id: "v-fast", action: "spawn", cli: "fast", childSessionFile: "v-fast.jsonl", createdAt: 1000 }),
+    lifecycle({ version: 1, id: "v-fast", action: "turn-started", turn: 1 }),
+    lifecycle({ version: 1, id: "v-fast", action: "turn-settled", turn: 1 }),
+    lifecycle({ version: 1, id: "v-good", action: "spawn", cli: "good", childSessionFile: "v-good.jsonl", createdAt: 2000 }),
+    lifecycle({ version: 1, id: "v-good", action: "turn-started", turn: 1 }),
+    lifecycle({ version: 1, id: "v-stopped", action: "spawn", cli: "fast", childSessionFile: "v-stopped.jsonl", createdAt: 3000 }),
+    lifecycle({ version: 1, id: "v-stopped", action: "tombstone", reason: "explicit-kill" }),
+  ];
+  fs.writeFileSync(parentFile, `${parentLines.map((line) => JSON.stringify(line)).join("\n")}\n`);
+  const artifactsDir = parentFile.replace(/\.jsonl$/, "");
+  fs.mkdirSync(artifactsDir, { recursive: true });
+  const child = [
+    { type: "session", id: "v-fast", timestamp, cwd: workspace, forkTrigger: "task", parentSession: parentFile },
+    { type: "session_init", id: "i1", parentId: null, timestamp, task: "say hi", agent: "sonic", tools: ["read"], systemPrompt: [] },
+    { type: "message", id: "m1", parentId: null, timestamp, message: { role: "user", content: [{ type: "text", text: "say hi" }], timestamp: 1100 } },
+    { type: "message", id: "m2", parentId: null, timestamp, message: { role: "assistant", content: [{ type: "text", text: "VIBE_FAST_OUTPUT" }], stopReason: "stop", timestamp: 1200 } },
+  ];
+  fs.writeFileSync(path.join(artifactsDir, "v-fast.jsonl"), `${child.map((line) => JSON.stringify(line)).join("\n")}\n`);
+
+  const transcripts = await readSessionSubagents(agentDir, parentFile);
+  const byId = new Map(transcripts.map((item) => [item.id, item]));
+  assert.equal(byId.get("v-fast")?.vibeTier, "fast");
+  assert.equal(byId.get("v-fast")?.vibeState, "idle");
+  assert.equal(byId.get("v-fast")?.status, "completed");
+  assert.equal(byId.get("v-good")?.vibeTier, "good");
+  assert.equal(byId.get("v-good")?.vibeState, "running");
+  assert.equal(byId.get("v-good")?.status, "running");
+  assert.equal(byId.get("v-stopped")?.vibeTier, "fast");
+  assert.equal(byId.get("v-stopped")?.vibeState, "stopped");
+  assert.equal(byId.get("v-stopped")?.status, "aborted");
+  const messages = await readSessionSubagentMessages(agentDir, byId.get("v-fast").sessionFile);
+  assert.equal(messages.length, 2);
 });
 
 test("readSessionSubagents reads nested task transcripts, infers status, and loads messages on demand", async () => {

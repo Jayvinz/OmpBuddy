@@ -31,7 +31,7 @@
 | P5 | Prewalk + 回退链可视化 | P1 | merged | `docs/prd-prewalk-fallback.md` | `87e259a` | 角色行备用链编辑 + Prewalk 省钱模式卡片；实机验证与未知键保留完成 |
 | P6 | Memory 记忆中心 | P1 | merged | `docs/prd-memory-center.md` | `0d0e75e` | 记忆中心后端选择 + /memory 查看/统计/队列/整理/清空；实机验证完成 |
 | P7 | 扩展 / Marketplace 中心 | P1 | merged | `docs/prd-extensions-marketplace.md` | `2708a16` | 能力中心扩展 tab：已安装启停/卸载、市场添加/更新/移除、可用插件搜索/安装；实机验证完成 |
-| P8 | Vibe 模式（常驻 worker 团队） | P2 | pending | `docs/prd-vibe.md` | — | 先核实 `/vibe` RPC 可用性 |
+| P8 | Vibe 模式（常驻 worker 团队） | P2 | implementing | `docs/prd-vibe.md` | — | RPC 不可达已核实，降级只读展示；PRD 已审核 |
 | P9 | Autoresearch 指标面板 | P2 | pending | `docs/prd-autoresearch.md` | — | 先核实命令/结果库/事件桥 |
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | pending | `docs/prd-composer-polish.md` | — | 纯前端包装，低成本 |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | pending | `docs/prd-review-commit.md` | — | 结构化卡片 + 提交拆分 |
@@ -204,6 +204,7 @@
 | 2026-12-31 | P7 | Gate 3 | 实现 electron/omp/plugins.ts（CLI 桥接 + 解析/校验）、IPC/preload/bridge/types、CapabilitiesView 扩展 tab 与 ExtensionsPanel（已安装/市场/可用/命令提示）、4 组解析单测 | — |
 | 2026-12-31 | P7 | Gate 4 | 隔离 PB_HOME + 本地市场实测：添加市场→发现 2 插件→user 安装/禁用/启用（CLI 确认 enabled=false/true）→project 安装→卸载取消/确认→更新市场→无效来源错误提示→移除市场；搜索过滤与技能 tab 正常；截图确认视觉 | — |
 | 2026-12-31 | P7 | Gate 5 | 自审通过（参数以 - 拒绝、scope 校验、CLI 超时杀树、discover 失败不阻塞、卸载/移除确认、重启内核提示）；typecheck/125 tests/build debug+prod 通过；提交 `2708a16` 合入 main | `2708a16` |
+| 2026-12-31 | P8 | Gate 1-2 | 核实 `/vibe` 仅 TUI handler（acp-builtins 无 handle 返回 false）、RPC 状态/命令/事件无 vibe、工具仅模式激活时安装；按计划降级只读并记录阻塞证据（`docs/prd-vibe.md`） | — |
 
 ## 7. 中断恢复说明
 
