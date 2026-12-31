@@ -19,6 +19,10 @@ OmpBuddy is an open-source desktop version of the [oh-my-pi](https://github.com/
 
 The interface is built for desktop workflows. It keeps terminal-grade agent capabilities and adds a workspace for documents, files, Git, and everyday tasks. The UI is available in seven languages: English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Russian, and Arabic (RTL).
 
+<p align="center">
+  <img src="docs/assets/ompbuddy-main-window.png" alt="OmpBuddy main window" width="860">
+</p>
+
 ## Features
 
 - **Sessions and workspaces** — create, resume, rename, pin, and delete sessions; organize them into workspace groups; reorder groups and pinned items by drag and drop; move tasks across groups; run batch actions; search all sessions and jump between them quickly.

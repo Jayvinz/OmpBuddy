@@ -19,6 +19,10 @@ OmpBuddy 是 [oh-my-pi](https://github.com/can1357/oh-my-pi)（`omp`）编程智
 
 界面专为桌面工作流而打造。它保留了终端级智能体能力，并新增了用于文档、文件、Git 和日常任务的工作台。界面提供七种语言：英语、简体中文、繁体中文、日语、韩语、俄语和阿拉伯语（RTL）。
 
+<p align="center">
+  <img src="docs/assets/ompbuddy-main-window.png" alt="OmpBuddy 主窗口" width="860">
+</p>
+
 ## 功能特性
 
 - **会话与工作区** —— 创建、恢复、重命名、固定和删除会话；将其整理为工作区分组；通过拖放重新排列分组和固定项；在分组间移动任务；执行批量操作；搜索所有会话并快速跳转。
