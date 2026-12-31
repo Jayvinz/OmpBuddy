@@ -36,7 +36,7 @@
 | P10 | 输入与消息增强（magic keywords + 内部 URL） | P1 | merged | `docs/prd-composer-polish.md` | `75c5713` | composer 5 关键词 chip（光标插入/可撤销）+ 7 类内部 URL 芯片（复制/打开面板） |
 | P11 | 审查与提交（`/review` + `/annotate` + `omp commit`） | P1 | merged | `docs/prd-review-commit.md` | `96497ca` | Review 结构化卡片（P0–P3/置信度/文件/折叠）+ Git 页只读提交建议（dry-run 隔离/拆分展示） |
 | P12 | 上下文 / 队列小控制 | P1 | merged | `docs/prd-context-queue.md` | `e1111c6` | 队列 chip（移除/提升/运行中排队）+ 压缩 + Fast/Slow/长上下文/自动压缩状态切换 |
-| P13 | Chat 面板精简 | P1 | review | `docs/prd-chat-panel-simplify.md` | — | 移除常驻 Autoresearch 空态 / Goal-Loop 入口 / 模式压缩行 / 关键词行 / PiMascot / 免责声明；动作改斜杠命令、偏好复用 omp 设置、仅活动状态显示卡片、魔法词移入 `+` 菜单 |
+| P13 | Chat 面板精简 | P1 | review | `docs/prd-chat-panel-simplify.md` | `29c52bdec6` | 移除常驻 Autoresearch 空态 / Goal-Loop 入口 / 模式压缩行 / 关键词行 / PiMascot / 免责声明；动作改斜杠命令、偏好复用 omp 设置、仅活动状态显示卡片、魔法词移入 `+` 菜单 |
 
 > 全部 P1–P12 已完成并合入 `main`（最新同步提交 `04c57f5`）。
 
@@ -231,7 +231,7 @@
 | 2026-12-31 | P13 | Gate 2 | 用户确认：保留活动状态卡、移除 PiMascot/免责声明、魔法词移入 `+` 菜单；对照 omp 源码复核 `/goal` 解析/续跑与 `command_output` 输出路径，PRD 已修订落盘；开始实施 | — |
 | 2026-12-31 | P13 | Gate 3 | 实现 App/组件/纯函数/样式清理与测试更新；删除 PiMascot；`+` 菜单「魔法词」子菜单；`/goal` 发送前补齐 `goal.continuationModes`；`command_output` 无 capture toast；typecheck/test（140 pass）/build debug+prod 通过 | — |
 | 2026-12-31 | P13 | Gate 4 | 隔离 PB_HOME + mock 模型 + 预置 autoresearch DB 实测：无 Mascot/免责声明/常驻块；魔法词插入+撤销；斜杠命令与 toast；`/goal ship it` 自动写 rpc 续跑并显示/放弃卡片；`/loop 20 ping` 卡片出现/结束消失；活动 Autoresearch 面板出现/清空后隐藏；截图确认 | — |
-| 2026-12-31 | P13 | Gate 5 | 自审通过（无新增依赖、死代码/样式清理完整、`/goal` 解析对齐 omp、`command_output` capture 路径保留）；修复魔法词行对齐 CSS 优先级；typecheck/test 140 pass/build debug+prod 通过 | — |
+| 2026-12-31 | P13 | Gate 5 | 自审通过（无新增依赖、死代码/样式清理完整、`/goal` 解析对齐 omp、`command_output` capture 路径保留）；修复魔法词行对齐 CSS 优先级；typecheck/test 140 pass/build debug+prod 通过；提交 `29c52bdec6`（分支 `Jayvinz/chat-ui-less`，待合并） | `29c52bdec6` |
 
 ## 7. 中断恢复说明
 
