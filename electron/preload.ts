@@ -203,4 +203,17 @@ contextBridge.exposeInMainWorld("pibuddy", {
     ipcRenderer.on("pibuddy:kernel-exit", listener);
     return () => ipcRenderer.removeListener("pibuddy:kernel-exit", listener);
   },
+  listAutomations: () => ipcRenderer.invoke("pibuddy:automations:list"),
+  saveAutomation: (draft: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:automations:save", draft),
+  deleteAutomation: (id: string) => ipcRenderer.invoke("pibuddy:automations:delete", id),
+  setAutomationStatus: (id: string, status: string) => ipcRenderer.invoke("pibuddy:automations:set-status", id, status),
+  runAutomationNow: (id: string) => ipcRenderer.invoke("pibuddy:automations:run-now", id),
+  cancelAutomationRun: (runId: string) => ipcRenderer.invoke("pibuddy:automations:cancel-run", runId),
+  automationUiResponse: (runId: string, response: Record<string, unknown>) =>
+    ipcRenderer.invoke("pibuddy:automations:ui-response", runId, response),
+  onAutomationsChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("pibuddy:automations:changed", listener);
+    return () => ipcRenderer.removeListener("pibuddy:automations:changed", listener);
+  },
 });
