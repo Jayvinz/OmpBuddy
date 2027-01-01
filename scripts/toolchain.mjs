@@ -35,6 +35,7 @@ export function tarTool() {
 export function fetchNpmPackage(pkg, version, dir) {
   const target = path.join(dir, "pkg");
   if (fs.existsSync(path.join(target, "package.json"))) return target;
+  fs.mkdirSync(dir, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(dir, "pack-"));
   try {
     const npmArgs = ["pack", `${pkg}@${version}`, "--pack-destination", tmp, "--silent"];

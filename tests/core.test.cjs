@@ -4,7 +4,20 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
-const bunName = process.platform === "win32" ? "bun.exe" : "bun";
+function bunExecutable(root) {
+  const bunName = process.platform === "win32" ? "bun.exe" : "bun";
+  const candidates = [path.join(root, "vendor/runtime/bun", bunName)];
+  if (process.platform === "win32") {
+    candidates.push(path.join(root, "vendor/runtime/bun/downloads", `${process.platform}-${process.arch}`, bunName));
+  }
+  return candidates.find((file) => {
+    try {
+      return fs.existsSync(file) && fs.statSync(file).size > 1024;
+    } catch {
+      return false;
+    }
+  }) || candidates[0];
+}
 
 function loadI18nStub() {
   return {
@@ -1357,7 +1370,7 @@ test("getProviderCatalog does not cache a degraded fallback", async () => {
   assert.ok(first.providers.length < 20);
   const second = await getProviderCatalog({
     ...options,
-    paths: { ...options.paths, bun: path.join(root, "vendor/runtime/bun", bunName) },
+    paths: { ...options.paths, bun: bunExecutable(root) },
   });
   assert.notEqual(second.degraded, true);
   assert.ok(second.providers.length > 100);
@@ -1367,7 +1380,7 @@ test("getProviderCatalog does not cache a degraded fallback", async () => {
 test("providers-helper exports native catalog metadata", () => {
   const { execFileSync } = require("node:child_process");
   const root = path.join(__dirname, "..");
-  const bun = path.join(root, "vendor/runtime/bun", bunName);
+  const bun = bunExecutable(root);
   const cli = path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts");
   const helper = path.join(root, "out/debug/electron/omp/providers-helper.js");
   const stdout = execFileSync(bun, [helper, cli], { cwd: root, encoding: "utf8", timeout: 30_000 });
@@ -1402,7 +1415,7 @@ test("top-level providerIcons and fallbackImageCountBudget render and pass nativ
     fs.mkdirSync(path.join(fixture, "agent"), { recursive: true });
     fs.writeFileSync(path.join(fixture, "agent", "models.yml"), yml, "utf8");
     const stdout = execFileSync(
-      path.join(root, "vendor/runtime/bun", bunName),
+      bunExecutable(root),
       [path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts"), "models", "--json"],
       {
         cwd: root,
@@ -1505,7 +1518,7 @@ test("models-io-helper parses models.yml with the vendored omp schema", () => {
     '',
   ].join("\n");
   const stdout = execFileSync(
-    path.join(root, "vendor/runtime/bun", bunName),
+    bunExecutable(root),
     [path.join(root, "out/debug/electron/omp/models-io-helper.js"), path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts")],
     { cwd: root, encoding: "utf8", input: yml, timeout: 30_000 },
   );
@@ -1563,7 +1576,7 @@ test("v2 model settings copy is localized in all 7 renderer dictionaries", () =>
 test("probe-helper inherits omp PI_PROXY and returns structured probe results", () => {
   const { execFileSync } = require("node:child_process");
   const root = path.join(__dirname, "..");
-  const bun = path.join(root, "vendor/runtime/bun", bunName);
+  const bun = bunExecutable(root);
   const cli = path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts");
   const helper = path.join(root, "out/debug/electron/omp/probe-helper.js");
   const payload = JSON.stringify({
