@@ -1706,7 +1706,6 @@ const messages: Messages = {
   "高级记忆设置": "Advanced memory settings",
   "高级设置 · 原生 ProviderConfig 字段": "Advanced settings · native ProviderConfig fields",
   "高级选项（有效期 / 预检 / 错过宽限）": "Advanced options (validity / pre-check / missed grace)",
-  "高级键": "Advanced keys",
   "魔法词": "Magic word",
   "黄色": "Yellow",
   "默认": "Default",

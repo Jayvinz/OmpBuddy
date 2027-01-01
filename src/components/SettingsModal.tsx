@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Brain,
-  Braces,
   Cpu,
   ExternalLink,
   FileText,
@@ -115,7 +114,6 @@ const OMP_SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactN
   { id: "omp:tools", label: t("工具"), icon: <Wrench size={15} /> },
   { id: "omp:tasks", label: t("任务"), icon: <ListChecks size={15} /> },
   { id: "omp:providers", label: t("服务商"), icon: <Server size={15} /> },
-  { id: "omp:advanced", label: t("高级键"), icon: <Braces size={15} /> },
 ];
 
 

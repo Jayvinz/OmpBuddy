@@ -7,6 +7,8 @@ export interface OmpSettingOption {
   value: string;
   label: string;
   description?: string;
+  /** Runtime value (theme name, audio device); excluded from the translated source manifest. */
+  dynamic?: boolean;
 }
 
 export interface OmpSettingEntry {
@@ -29,6 +31,8 @@ export interface OmpSettingEntry {
   globalValue: unknown;
   provenance: string;
   envName?: string;
+  /** Not shown in the settings panel: internal key without ui.tab, or its ui.condition is false. */
+  hidden?: boolean;
 }
 
 export interface OmpSettingsSnapshot {

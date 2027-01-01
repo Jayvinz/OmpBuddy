@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Eye, List, Play, RefreshCw, Trash2 } from "lucide-react";
 import type { OmpSettingChange, OmpSettingsSnapshot, Toast } from "../types";
 import { OmpSettingsPanel } from "./OmpSettingsPanel";
+import { ompT } from "../lib/ompI18n";
 import { getLanguage, t } from "../lib/i18n";
 import { formatDateTime } from "../lib/locale";
 
@@ -144,7 +145,7 @@ export function MemoryCenter({
                 ))}
               </select>
             </div>
-            <div className="settings-desc">{BACKEND_COPY[backend]?.description ?? entry.description}</div>
+            <div className="settings-desc">{BACKEND_COPY[backend]?.description ?? ompT(entry.description)}</div>
             {entry.provenance === "project" && (
               <div className="omp-warning">{t("当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。")}</div>
             )}

@@ -222,9 +222,12 @@ See section 5.3; loaded through omp's own model configuration loader.
 
 ### 6.2 `config.yml`
 
-Native omp configuration managed by omp's settings registry, covering every key supported by `omp config list/get/set/reset` (the omp settings section of the dialog groups them into appearance/model/interaction/context/memory/files/terminal/tools/tasks/providers/advanced).
+Native omp configuration managed by omp's settings registry, covering every key supported by `omp config list/get/set/reset` (the omp settings section of the dialog groups them into appearance/model/interaction/context/memory/files/terminal/tools/tasks/providers).
 
 - Read/write entry point: Settings dialog → omp settings; OmpBuddy uses `settings-helper` to call omp's registry for validation, normalization, reset, and secret masking.
+- The settings panel only lists keys with omp UI metadata; internal keys (e.g. `modelRoles`, `disabledProviders`) stay in the snapshot for OmpBuddy's own panels and remain editable through `omp config` / `config.yml`. Rows whose `ui.condition` is false (Advisor/Plan/memory-backend sub-settings, macOS-only options, etc.) are hidden until their controlling setting enables them.
+- `ui.options: "runtime"` choices are resolved by the helper: theme lists (`theme.dark`/`theme.light`), composer shapes (`composer.shape`), and audio devices (`live.inputDevice`/`live.outputDevice`). `todo.backend` stays free text because extension-registered backends only exist in a running session.
+- Registry text follows the UI language: `en` is the source; `zh-CN`/`zh-TW`/`ja`/`ko`/`ru`/`ar` cover the full registry text and fall back to the English source for any missing key. After a vendored omp upgrade, run `node scripts/omp-settings-i18n.mjs extract` and `node scripts/omp-settings-i18n.mjs check` to refresh `src/locales/omp/source.json` and report coverage.
 - Model role matrix and Advisor toggle: Settings dialog → Models & keys reads and writes `config.yml`'s `modelRoles` and `advisor.enabled` directly (no new OmpBuddy persistence fields; the `default` row still goes through `onSaveDefaultModel`).
 - Bidirectional sync key: `tools.approvalMode` ↔ `settings.json.approvalMode` (synced on settings save/omp settings apply, repaired at startup when missing or inconsistent; reading the list does not write to disk).
 - Before saving, `settings-helper`'s `validate` action validates every pending key in memory (no writes, no full snapshot returned), then writes the batch atomically.
