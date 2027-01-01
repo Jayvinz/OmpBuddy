@@ -41,6 +41,11 @@ export function shouldGenerateTaskDir(
   return !useWorktree && isDefaultWorkspace(settings, workspace);
 }
 
+/** Root-relative mention paths need one parent step when the kernel runs in a generated task folder. */
+export function mentionPathForTaskDir(relativePath: string, usesTaskDir: boolean): string {
+  return usesTaskDir ? `../${relativePath}` : relativePath;
+}
+
 export function groupLabel(
   settings: Pick<Settings, "workspaceNames"> | null | undefined,
   workspace: string,

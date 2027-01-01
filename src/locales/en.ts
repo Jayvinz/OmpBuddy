@@ -853,6 +853,7 @@ const messages: Messages = {
   "技能「{name}」已{value}": "Skill \"{name}\" {value}",
   "技能与专家已重载": "Skills and experts reloaded",
   "技能与指令": "Skills and commands",
+  "指令": "Commands",
   "技能目录": "Skills directory",
   "把一段文字整理成 PPT": "Turn a passage of text into a PPT",
   "把这段需求拆成开发任务": "Break this requirement down into development tasks",
@@ -2195,6 +2196,11 @@ const messages: Messages = {
   "云平台": "Cloud platforms",
   "Anthropic 兼容": "Anthropic-compatible",
   "speechFormats (逗号分隔)": "speechFormats (comma-separated)",
+  "分组中的文件": "Files in this group",
+  "当前分组中暂无文件": "No files in this group",
+  "无搜索结果": "No search results",
+  "文件搜索出错，请稍后重试": "File search failed. Please try again later",
+  "工作区较大，未能搜索完，请输入更完整的名称": "Workspace too large to finish searching. Try a more complete name",
 };
 
 export default messages;

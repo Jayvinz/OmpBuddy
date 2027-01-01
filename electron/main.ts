@@ -41,6 +41,7 @@ import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stop
 import { t, resolveLanguage, setMainLanguage } from "./i18n";
 import { checkForUpdates, downloadReleaseFile, parseReleaseDownload } from "./update";
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
+import { invalidateMentionSearchCache, searchMentionFiles } from "./mention-search";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { ensureVendorWorkspaceLinks } from "./omp/vendorLinks";
 import { AutomationService } from "./automations";
@@ -1941,6 +1942,18 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle(
+    "ompbuddy:fs:search-mention",
+    async (event, workspace: string, query: string, limit?: number) => {
+      if (!isMainSender(event)) return fail("unauthorized");
+      try {
+        return ok(await searchMentionFiles(String(workspace ?? ""), String(query ?? ""), limit));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
   ipcMain.handle("ompbuddy:fs:read", (event, workspace: string, relPath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
@@ -1964,6 +1977,7 @@ function registerIpc(): void {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const started = startWorkspaceWatch(String(workspace ?? ""), (ws) => {
+        invalidateMentionSearchCache(ws);
         mainWindow?.webContents.send("ompbuddy:fs:changed", { workspace: ws });
       });
       return ok(started);

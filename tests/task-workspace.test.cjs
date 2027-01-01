@@ -110,10 +110,13 @@ test("groupWorkspaces excludes the default workspace", () => {
 });
 
 test("shouldGenerateTaskDir only applies to the default workspace without worktree", () => {
-  const { shouldGenerateTaskDir } = loadRendererModule("src/lib/workspaces.ts");
+  const { mentionPathForTaskDir, shouldGenerateTaskDir } = loadRendererModule("src/lib/workspaces.ts");
   const settings = { defaultWorkspace: "C:\\OmpBuddy-debug\\workspaces" };
   assert.equal(shouldGenerateTaskDir(settings, "C:/OmpBuddy-debug/workspaces", false), true);
   assert.equal(shouldGenerateTaskDir(settings, "C:/OmpBuddy-debug/workspaces", true), false);
   assert.equal(shouldGenerateTaskDir(settings, "C:/OmpBuddy-debug/workspaces/group", false), false);
   assert.equal(shouldGenerateTaskDir(null, "C:/OmpBuddy-debug/workspaces", false), false);
+  assert.equal(mentionPathForTaskDir("README.md", true), "../README.md");
+  assert.equal(mentionPathForTaskDir("src/App.tsx", true), "../src/App.tsx");
+  assert.equal(mentionPathForTaskDir("README.md", false), "README.md");
 });

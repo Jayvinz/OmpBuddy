@@ -152,7 +152,7 @@ const STATUS_WEIGHT: Record<SessionStatus, number> = {
   failed: 0.3,
 };
 
-const FILE_SEARCH_IGNORED_DIRS: ReadonlySet<string> = new Set([
+export const FILE_SEARCH_IGNORED_DIRS: ReadonlySet<string> = new Set([
   ...Object.keys(IGNORED_DIR_NAMES).map((name) => name.toLowerCase()),
   "dist",
   "build",

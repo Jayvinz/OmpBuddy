@@ -224,6 +224,18 @@ export interface FsListResult {
   truncated: boolean;
 }
 
+export interface FsMentionEntry {
+  type: "file" | "folder";
+  relativePath: string;
+  fileName?: string;
+  folderName?: string;
+}
+
+export interface FsMentionSearchResult {
+  results: FsMentionEntry[];
+  truncated: boolean;
+}
+
 export type FsReadResult =
   | { kind: "text"; content: string; language: string; size: number }
   | { kind: "image"; dataUrl: string; mime: string; size: number }

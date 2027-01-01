@@ -4373,6 +4373,7 @@ export default function App() {
                 <Composer
                   key={current.file ?? current.id ?? current.workspace}
                   value={input}
+                  workspace={current.workspace || activeWorkspace || ""}
                   onChange={setInput}
                   onSend={sendPrompt}
                   onStop={() => void stopRun()}
