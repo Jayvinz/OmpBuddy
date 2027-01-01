@@ -63,28 +63,28 @@ function loadFrameApi(): FrameApi | null {
     };
     const user32 = koffi.load("user32.dll");
     const dwmapi = koffi.load("dwmapi.dll");
-    koffi.struct("PB_SCREENSHOT_RECT", {
+    koffi.struct("OB_SCREENSHOT_RECT", {
       left: "int32",
       top: "int32",
       right: "int32",
       bottom: "int32",
     });
-    koffi.struct("PB_SCREENSHOT_POINT", { x: "int32", y: "int32" });
+    koffi.struct("OB_SCREENSHOT_POINT", { x: "int32", y: "int32" });
     // Koffi declares native signatures as strings; casts pin the argument shapes at this boundary.
     const isWindow = user32.func(
       "bool __stdcall IsWindow(intptr_t hWnd)",
     ) as unknown as (hwnd: number) => boolean;
     const getWindowRect = user32.func(
-      "bool __stdcall GetWindowRect(intptr_t hWnd, _Out_ PB_SCREENSHOT_RECT *rect)",
+      "bool __stdcall GetWindowRect(intptr_t hWnd, _Out_ OB_SCREENSHOT_RECT *rect)",
     ) as unknown as (hwnd: number, rect: WinRect) => boolean;
     const getClientRect = user32.func(
-      "bool __stdcall GetClientRect(intptr_t hWnd, _Out_ PB_SCREENSHOT_RECT *rect)",
+      "bool __stdcall GetClientRect(intptr_t hWnd, _Out_ OB_SCREENSHOT_RECT *rect)",
     ) as unknown as (hwnd: number, rect: WinRect) => boolean;
     const clientToScreen = user32.func(
-      "bool __stdcall ClientToScreen(intptr_t hWnd, _Inout_ PB_SCREENSHOT_POINT *point)",
+      "bool __stdcall ClientToScreen(intptr_t hWnd, _Inout_ OB_SCREENSHOT_POINT *point)",
     ) as unknown as (hwnd: number, point: WinPoint) => boolean;
     const dwmGetWindowAttribute = dwmapi.func(
-      "int32 __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32 attr, _Out_ PB_SCREENSHOT_RECT *pv, uint32 cb)",
+      "int32 __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32 attr, _Out_ OB_SCREENSHOT_RECT *pv, uint32 cb)",
     ) as unknown as (hwnd: number, attr: number, rect: WinRect, size: number) => number;
     frameApi = {
       isWindow,

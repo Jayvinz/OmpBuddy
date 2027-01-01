@@ -20,7 +20,7 @@
   - 存在 DB → 取 `getActiveSession()`；若无 active，则用 `bun:sqlite` 只读查询最新 session id，再 `getSessionById`；取 `listRuns(session.id)`；
   - `controlMode`：若提供 `sessionFile`，读取 JSONL 中 `customType === "autoresearch-control"` 的 `data.mode`（on/off/clear），取最后一条；否则 null；
   - 返回 `{ dbPath, controlMode, session, runs }`（SessionRow/RunRow camelCase JSON）；错误返回 `{ error }`。
-- 输出格式：`__PB_OMP_AUTORESEARCH__` + JSON 单行（同 capabilities-helper）。
+- 输出格式：`__OB_OMP_AUTORESEARCH__` + JSON 单行（同 capabilities-helper）。
 - 环境：`buildKernelEnv({ ompRoot, agentDir, env })` 保证与内核同一隔离目录/`OMP_AUTORESEARCH_DB_DIR`；cwd 用 `ompSettingsOptions(workspace)`。
 
 ### 1.2 Electron main / IPC
@@ -88,12 +88,12 @@
 3. 点击停止 → `/autoresearch off` 生效（controlMode 变 off、状态徽标变化、toast）；继续 → `/autoresearch` 生效；清空 → 确认后 `clear --keep-tree` 关闭实验（closedAt 设置/状态已关闭）。
 4. helper 解析与指标计算单测通过；错误路径有提示。
 5. 现有聊天/GoalLoopBar/Composer/子代理不回归。
-6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 PB_HOME 实机验证并截图。
+6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 OB_HOME 实机验证并截图。
 
 ## 6. 实测计划
 
 - 单测：`tests/autoresearch.test.cjs`。
-- 实机：隔离 PB_HOME + 非 git workspace + 用 bun 脚本通过 `openAutoresearchStorage` 写入 active session 与多条 logged runs（含 keep/discard、flag、不同 metric）+ 会话文件含 `autoresearch-control` on：
+- 实机：隔离 OB_HOME + 非 git workspace + 用 bun 脚本通过 `openAutoresearchStorage` 写入 active session 与多条 logged runs（含 keep/discard、flag、不同 metric）+ 会话文件含 `autoresearch-control` on：
   - 打开会话：面板显示目标、baseline/best、折线图、运行记录；
   - 点击停止：controlMode off、状态「已停止」；点击继续：controlMode on（mock 模型回复）；点击清空取消/确认：session closedAt 设置、状态「已关闭」；
   - 无实验 workspace：空状态；截图确认视觉。

@@ -62,13 +62,13 @@ npm run package                   # build and package prod for the host platform
 | 도메인 | 위치 | 비고 |
 | --- | --- | --- |
 | 호스트 omp | `~/.omp` | 읽거나 쓰지 않음 |
-| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` 및 `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`; macOS: `~/Library/Application Support/OmpBuddy-debug`; Linux: `~/.config/OmpBuddy-debug` | `npm run dev`, `out/debug`, `npm start`; `PB_HOME`은 비패키지 빌드에만 적용 |
+| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` 및 `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`; macOS: `~/Library/Application Support/OmpBuddy-debug`; Linux: `~/.config/OmpBuddy-debug` | `npm run dev`, `out/debug`, `npm start`; `OB_HOME`은 비패키지 빌드에만 적용 |
 | OmpBuddy prod | Windows: `%APPDATA%\OmpBuddy` 및 `%LOCALAPPDATA%\OmpBuddy\worktrees`; macOS: `~/Library/Application Support/OmpBuddy`; Linux: `~/.config/OmpBuddy` | `out/prod` 및 패키지 빌드(항상 prod) |
 
 - 각 프로필에는 `settings.json`, `omp/`(`PI_CONFIG_ROOT`), `omp/agent/`(`PI_CODING_AGENT_DIR`), `logs/`가 포함됩니다.
 - 기본 워크스페이스는 `~/OmpBuddy/workspaces`(prod) 및 `~/OmpBuddy-debug/workspaces`(debug) 아래에 있습니다.
-- 커널은 항상 `PI_CONFIG_ROOT=<profile>/omp`, `PI_CODING_AGENT_DIR=<profile>/omp/agent`, `PI_NO_PTY=1`을 전달받습니다. 호스트의 `PB_*`, `PI_*`, `OMP_*` 변수는 제거되며, `settings.json`은 예약된 키를 재정의할 수 없습니다.
-- `PB_*` 변수(`PB_HOME`, `PB_DEFAULT_CWD`, `PB_BUN`, `PB_OMP_CLI`, `PB_DEV_URL`)는 비패키지 빌드에만 적용됩니다. `npm run start:prod`는 실제 prod 프로필을 건드리지 않도록 `PB_HOME`이 절대 경로여야 합니다.
+- 커널은 항상 `PI_CONFIG_ROOT=<profile>/omp`, `PI_CODING_AGENT_DIR=<profile>/omp/agent`, `PI_NO_PTY=1`을 전달받습니다. 호스트의 `OB_*`, `PI_*`, `OMP_*` 변수는 제거되며, `settings.json`은 예약된 키를 재정의할 수 없습니다.
+- `OB_*` 변수(`OB_HOME`, `OB_DEFAULT_CWD`, `OB_BUN`, `OB_OMP_CLI`, `OB_DEV_URL`)는 비패키지 빌드에만 적용됩니다. `npm run start:prod`는 실제 prod 프로필을 건드리지 않도록 `OB_HOME`이 절대 경로여야 합니다.
 
 ## 아키텍처
 

@@ -73,11 +73,11 @@ interface TtsrEvent { id: string; sessionId?: string; timestamp: number; rules: 
 ## 6. 测试与实测计划
 
 - 单测 `tests/ttsr.test.cjs`：解析合法/混合/空事件、去重、合并规则补全 content。
-- 实机：隔离 `PB_HOME` + mock 模型（回复固定短语）+ 在 `<PB_HOME>/omp/agent/rules/ttsr-test.md` 写规则（frontmatter `condition: "Mock goal reply"`，`scope: text`），启动 `out/debug`，发消息触发 TTSR；断言 `.ttsr-card` 出现、规则名/路径/内容正确、`规则设置` 打开 `omp:context`；截图确认视觉。
+- 实机：隔离 `OB_HOME` + mock 模型（回复固定短语）+ 在 `<OB_HOME>/omp/agent/rules/ttsr-test.md` 写规则（frontmatter `condition: "Mock goal reply"`，`scope: text`），启动 `out/debug`，发消息触发 TTSR；断言 `.ttsr-card` 出现、规则名/路径/内容正确、`规则设置` 打开 `omp:context`；截图确认视觉。
 
 ## 7. 实测与复审（Gate 4-5）
 
-- 隔离 `PB_HOME` + mock 模型（回复固定短语）+ `<PB_HOME>/omp/agent/rules/ttsr-test.md`、`ttsr-test2.md`（`condition: "Mock goal reply"`）实测：
+- 隔离 `OB_HOME` + mock 模型（回复固定短语）+ `<OB_HOME>/omp/agent/rules/ttsr-test.md`、`ttsr-test2.md`（`condition: "Mock goal reply"`）实测：
   - `ttsr_triggered` 帧包含两条完整规则；聊天流出现 1 张 `.ttsr-card`，显示「2 条规则 / 已中断并重试」、规则名/描述/路径；
   - 展开 `<details>` 显示规则 content；
   - 点击「规则设置」打开设置弹窗并定位到「上下文」；

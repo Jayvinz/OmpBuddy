@@ -835,7 +835,7 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
     PI_PROFILE: process.env.PI_PROFILE,
     PI_CONFIG_ROOT: process.env.PI_CONFIG_ROOT,
     PI_CONFIG_DIR: process.env.PI_CONFIG_DIR,
-    PB_HOME: process.env.PB_HOME,
+    OB_HOME: process.env.OB_HOME,
     NODE_OPTIONS: process.env.NODE_OPTIONS,
     ELECTRON_RUN_AS_NODE: process.env.ELECTRON_RUN_AS_NODE,
     HOST_NEUTRAL_KEY: process.env.HOST_NEUTRAL_KEY,
@@ -844,7 +844,7 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
   process.env.PI_PROFILE = "host";
   process.env.PI_CONFIG_ROOT = "/host/omp";
   process.env.PI_CONFIG_DIR = "/host/dir";
-  process.env.PB_HOME = "/host/pb";
+  process.env.OB_HOME = "/host/pb";
   process.env.NODE_OPTIONS = "--inspect";
   process.env.ELECTRON_RUN_AS_NODE = "1";
   process.env.HOST_NEUTRAL_KEY = "keep";
@@ -859,14 +859,14 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
         PI_PROFILE: "evil",
         OMP_PROFILE: "evil",
         PI_NO_PTY: "0",
-        PB_HOME: "/evil",
+        OB_HOME: "/evil",
         CUSTOM_KEY: "ok",
       },
     });
     assert.equal(env.OMP_PROFILE, undefined);
     assert.equal(env.PI_PROFILE, undefined);
     assert.equal(env.PI_CONFIG_DIR, undefined);
-    assert.equal(env.PB_HOME, undefined);
+    assert.equal(env.OB_HOME, undefined);
     assert.equal(env.NODE_OPTIONS, undefined);
     assert.equal(env.ELECTRON_RUN_AS_NODE, undefined);
     assert.equal(env.PI_CONFIG_ROOT, "/app/omp");
@@ -883,7 +883,7 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
 });
 
 test("buildKernelEnv filters reserved keys case-insensitively on Windows env names", () => {
-  const keys = ["pi_profile", "pi_config_dir", "omp_profile", "pb_home"];
+  const keys = ["pi_profile", "pi_config_dir", "omp_profile", "ob_home"];
   const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
   for (const key of keys) process.env[key] = "host-lower";
   try {
@@ -897,7 +897,7 @@ test("buildKernelEnv filters reserved keys case-insensitively on Windows env nam
         pi_no_pty: "0",
         pi_config_root: "/evil",
         pi_coding_agent_dir: "/evil",
-        pb_home: "/evil",
+        ob_home: "/evil",
         CUSTOM_KEY: "ok",
       },
     });
@@ -906,7 +906,7 @@ test("buildKernelEnv filters reserved keys case-insensitively on Windows env nam
       const upper = key.toUpperCase();
       byUpper.set(upper, [...(byUpper.get(upper) ?? []), value]);
     }
-    for (const forbidden of ["PI_PROFILE", "OMP_PROFILE", "PI_CONFIG_DIR", "PB_HOME"]) {
+    for (const forbidden of ["PI_PROFILE", "OMP_PROFILE", "PI_CONFIG_DIR", "OB_HOME"]) {
       assert.equal(byUpper.has(forbidden), false, `${forbidden} leaked`);
     }
     assert.deepEqual(byUpper.get("PI_CONFIG_ROOT"), ["/app/omp"]);
@@ -928,14 +928,14 @@ test("buildTuiEnv keeps TUI colors and PTY support while isolating omp state", (
     TERM: process.env.TERM,
     COLORTERM: process.env.COLORTERM,
     pi_no_pty: process.env.pi_no_pty,
-    PB_HOME: process.env.PB_HOME,
+    OB_HOME: process.env.OB_HOME,
   };
   process.env.NO_COLOR = "1";
   process.env.FORCE_COLOR = "0";
   process.env.TERM = "dumb";
   process.env.COLORTERM = "";
   process.env.pi_no_pty = "0";
-  process.env.PB_HOME = "/host/pb";
+  process.env.OB_HOME = "/host/pb";
   try {
     const env = buildTuiEnv({
       ompRoot: "/app/omp",
@@ -946,7 +946,7 @@ test("buildTuiEnv keeps TUI colors and PTY support while isolating omp state", (
         PI_NO_PTY: "1",
         pi_config_root: "/evil",
         PI_CODING_AGENT_DIR: "/evil",
-        PB_HOME: "/evil",
+        OB_HOME: "/evil",
         CUSTOM_KEY: "ok",
       },
     });
@@ -960,7 +960,7 @@ test("buildTuiEnv keeps TUI colors and PTY support while isolating omp state", (
     assert.deepEqual(byUpper.get("TERM"), ["xterm-256color"]);
     assert.deepEqual(byUpper.get("COLORTERM"), ["truecolor"]);
     assert.equal(byUpper.has("PI_NO_PTY"), false);
-    assert.equal(byUpper.has("PB_HOME"), false);
+    assert.equal(byUpper.has("OB_HOME"), false);
     assert.deepEqual(byUpper.get("PI_CONFIG_ROOT"), ["/app/omp"]);
     assert.deepEqual(byUpper.get("PI_CODING_AGENT_DIR"), ["/app/omp/agent"]);
     assert.deepEqual(byUpper.get("CUSTOM_KEY"), ["ok"]);
@@ -1345,14 +1345,14 @@ test("probeProviderEndpoint supports explicit probeUrl and env credential mode",
   assert.equal(seen.headers.Authorization, "Bearer sk-live");
 });
 
-test("validateSettingsInputDetailed accepts key-only overrides and normalizeSettings drops PB_ env", () => {
+test("validateSettingsInputDetailed accepts key-only overrides and normalizeSettings drops OB_ env", () => {
   const { normalizeSettings, validateSettingsInputDetailed } = require("../out/debug/electron/store.js");
   const keyOnly = { providers: [{ id: "deepseek", apiKey: "DEEPSEEK_API_KEY", models: [] }] };
   assert.deepEqual(validateSettingsInputDetailed(keyOnly).errors, []);
-  const badEnv = validateSettingsInputDetailed({ env: { PB_HOME: "/tmp/x" } });
-  assert.equal(badEnv.errors.some((m) => m.includes("PB_HOME")), true);
-  assert.equal(normalizeSettings({ env: { PB_HOME: "/tmp/x", GOOD_KEY: "v" } }).env.PB_HOME, undefined);
-  assert.equal(normalizeSettings({ env: { PB_HOME: "/tmp/x", GOOD_KEY: "v" } }).env.GOOD_KEY, "v");
+  const badEnv = validateSettingsInputDetailed({ env: { OB_HOME: "/tmp/x" } });
+  assert.equal(badEnv.errors.some((m) => m.includes("OB_HOME")), true);
+  assert.equal(normalizeSettings({ env: { OB_HOME: "/tmp/x", GOOD_KEY: "v" } }).env.OB_HOME, undefined);
+  assert.equal(normalizeSettings({ env: { OB_HOME: "/tmp/x", GOOD_KEY: "v" } }).env.GOOD_KEY, "v");
 });
 
 test("getProviderCatalog does not cache a degraded fallback", async () => {
@@ -1472,7 +1472,7 @@ test("SettingsStore backups list and restore path guard", () => {
 test("modelTransfer parses .env, redacts exports and plans imports", () => {
   const { parseEnvText, buildConfigExport, planConfigImport, mergeImportedProviders } = loadRendererModule("src/lib/modelTransfer.ts");
   const envLines = parseEnvText(
-    ['# comment', 'export A="x y"', "B='z'", "PB_HOME=/bad", "BAD LINE", "C="].join("\n"),
+    ['# comment', 'export A="x y"', "B='z'", "OB_HOME=/bad", "BAD LINE", "C="].join("\n"),
     { A: "old" },
   );
   assert.equal(envLines.length, 5);

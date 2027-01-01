@@ -691,7 +691,7 @@ export function SettingsModal({
                 <div className="settings-note">
                   {t("debug 与 prod 使用独立的 profile 目录；OmpBuddy 的 omp 内核使用独立的")}<code>PI_CONFIG_ROOT</code> {" "}{t("与")}{" "}
                   <code>PI_CODING_AGENT_DIR</code>{t("，不会读取或修改本机")}{" "}<code>~/.omp</code> {" "}{t("中的 omp 安装状态。应用自身环境变量统一使用")}{" "}
-                  <code>PB_*</code> {t("前缀。")}</div>
+                  <code>OB_*</code> {t("前缀。")}</div>
               </div>
             )}
 

@@ -6,7 +6,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const MARKER = "__PB_OMP_AUTORESEARCH__";
+const MARKER = "__OB_OMP_AUTORESEARCH__";
 
 interface HelperRequest {
   cwd?: string;

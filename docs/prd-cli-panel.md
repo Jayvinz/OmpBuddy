@@ -371,7 +371,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
   - `terminalThemesEqual`：相同/字段差异/`extendedAnsi` 差异；
   - `minimumContrastRatioForTheme`：浅 4.5 / 深 3。
 - `tests/core.test.cjs`：`OmpCli` `getBuffer` 返回 `{data, seq}`、`seq` 递增、`clearBuffer` 清空但 seq 不回退、2 MiB 截断；`cli:data`/`cli:buffer` 形状。
-- 实机（隔离 `PB_HOME` + mock 模型 + 真实 omp TUI）：
+- 实机（隔离 `OB_HOME` + mock 模型 + 真实 omp TUI）：
   - 启动 CLI：Shift+Enter/Ctrl+Enter 换行、中文 IME 组合、搜索、链接、右键菜单、粘贴大文本、清除屏幕、重置终端、字体缩放；
   - 抓取 omp TUI 探针回复（用 PTY 日志或 omp 调试输出确认 2031/OSC11/16t/XTVERSION 应答被收到、omp 使用浅色主题）；
   - 切换对话↔CLI 多次，确认回放无重复/乱序、无残留监听；
@@ -406,7 +406,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 
 - 提交：`9511854d9f`（分支 `Jayvinz/cli-panel-opt`）。
 - 单测：`npm run typecheck` 通过；`npm test` 158 项（158 pass / 0 fail，含新增 `tests/cli-terminal.test.cjs` 15 项与 `tests/core.test.cjs` OmpCli `seq`/`clearBuffer`/2 MiB 用例）；`npm run build:debug`、`npm run build:prod` 通过。
-- 实机（隔离 `PB_HOME` + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI，Electron 37）：
+- 实机（隔离 `OB_HOME` + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI，Electron 37）：
   - Shift+Enter 换行不提交、普通 Enter 提交并收到 mock 回复；`\x1b[13;5u` 实测会被 omp 提交；改为 `\x1b[13;2u` 后在最终 debug 构建复测 Ctrl+Enter：不提交、换行插入（CE1/CE2 分两行）。
   - 搜索：`Ctrl+F` 打开并聚焦，输入 `Mock` 显示 `1/5`，Enter 跳转 `2/5`，切正则 + 非法 `(` 显示「正则无效」且 `aria-invalid=true`，Esc 关闭并回焦终端。
   - 字体缩放：`Ctrl+=` 13→14（cols 168→156 / rows 39→33），`Ctrl+-` 两次 12，`Ctrl+0` 回 13，`onResize` 触发 `cliResize`。
@@ -416,6 +416,6 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
   - 链接：WebLinksAddon 与 OSC 8 `linkHandler` hover 均显示 URL tooltip（`pre-wrap`/`break-all`），移开/离开隐藏。
   - 主题：浅色启动 omp 浅色（`COLORFGBG=0;15`，最终 debug 构建复测 Tip 色 `rgb(121,82,189)`）、深色启动 omp 深色（`15;0`，文本 `rgb(229,229,231)`/气泡 `rgb(15,18,22)`）；token 覆盖 `--wb-terminal-bg:#1e1e1e` 后 xterm 主题/ANSI/`minimumContrastRatio=3`/`.cli-main` 背景实时切换，恢复后回浅色（`4.5`）。
   - 退出/重启：Ctrl+C 退出后退出浮层显示「CLI 会话已结束」+ 按钮，`disableStdin=true`；点「重新启动 CLI」后新 runtime 挂载、旧 buffer 不重放、无重复行；对话↔CLI 切换后回放无重复。
-  - probe CLI（`PB_OMP_CLI`）验证 xterm 应答：DECRQM 2031 → `\x1b[?2031;2$y`/`;1$y`，XTVERSION → `\x1bP>|xterm.js(6.0.0)\x1b\\`，16t → `\x1b[6;18;7t`，OSC 10/11/12 查询 → `rgb:…`（ConPTY 下 OSC 回复被 ConPTY 截获，probe 侧仅收到 Win32 input mode 事件）。
+  - probe CLI（`OB_OMP_CLI`）验证 xterm 应答：DECRQM 2031 → `\x1b[?2031;2$y`/`;1$y`，XTVERSION → `\x1bP>|xterm.js(6.0.0)\x1b\\`，16t → `\x1b[6;18;7t`，OSC 10/11/12 查询 → `rgb:…`（ConPTY 下 OSC 回复被 ConPTY 截获，probe 侧仅收到 Win32 input mode 事件）。
 - 未覆盖/限制：微软拼音真实候选窗交互（仅验证组合事件路径与延迟逻辑）；`openExternal` 实际拉起浏览器未点击验证（仅校验协议过滤与 tooltip）；ConPTY 下 omp 运行中主题实时切换不可达（见 §10）。
 - 复审修复（`bb34ff376d`）：重复的一次性快捷键动作返回 `{ type: "none" }` 并由组件吞掉（不再把重复 Ctrl+C/Ctrl+V/Ctrl+F 变成 `\x03`/`\x16`/`\x06` 发给 omp）；`readTerminalTheme` 改读 `body`（继承 `:root`，兼容 body 级主题覆盖）；链接 tooltip 用 ref 测量后夹紧在 `.cli-terminal-wrap` 内、上方放不下翻到光标下方、`term.onScroll` 隐藏；`cliTerminal` 复用 `terminalTheme.parseColor`（删重复 33 行），测试 loader 支持相对 `.ts` 导入；回放过滤提取 `pendingAfterSeq` 并补单测；回放结束后到达的 `seq <= lastBufferSeq` 实时块丢弃。实机复测：col 0 长 URL tooltip 在窗格内（左 204 ≥ 窗格 196、右 844 ≤ 1445）且翻到光标下方；中间行 tooltip 在光标上方；滚动后隐藏；typecheck / test(159 pass) / build debug+prod 通过。

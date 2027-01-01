@@ -21,7 +21,7 @@
 1. `app.isPackaged === true` → `prod`;
 2. 그렇지 않으면 `<bundleDir>/variant.json`(`out/<variant>/variant.json`)을 읽습니다. 파일이 없거나 유효하지 않으면 오류와 함께 중단됩니다.
 
-패키지된 애플리케이션은 `PB_HOME`, `PB_DEFAULT_CWD`, `PB_BUN`, `PB_OMP_CLI`, `PB_DEV_URL`를 무시하고 항상 실제 prod 프로필을 사용합니다.
+패키지된 애플리케이션은 `OB_HOME`, `OB_DEFAULT_CWD`, `OB_BUN`, `OB_OMP_CLI`, `OB_DEV_URL`를 무시하고 항상 실제 prod 프로필을 사용합니다.
 
 ## 2. 디렉터리 레이아웃(각 프로필 내부)
 
@@ -65,29 +65,29 @@
 
 | 변수 | 기본값 | 설명 |
 | --- | --- | --- |
-| `PB_HOME` | — | 절대 경로. 모든 런타임 디렉터리를 재정의: `<PB_HOME>`이 userData가 되고 그 아래에 `omp/`, `logs/`, `worktrees/`, `workspaces/`가 위치함. 상대 경로는 경고와 함께 무시됨 |
-| `PB_DEFAULT_CWD` | `<workspaceRoot>` | 절대 경로; 기본 워크스페이스를 재정의. 상대 경로는 경고와 함께 무시됨 |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`(없으면 Windows는 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`로 대체) | 비패키지 빌드의 Bun 실행 파일 재정의 |
-| `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | 비패키지 빌드의 omp CLI 진입점 재정의 |
-| `PB_DEV_URL` | — | 개발 서버 URL; `PB_DEV=1`이고 URL이 루프백 호스트(`localhost`, `127.0.0.1`, `[::1]`)와 `http:`를 사용할 때만 적용됨 |
-| `PB_DEV` | — | `scripts/dev.mjs`가 `1`로 주입; 없으면 `PB_DEV_URL`은 무시됨 |
+| `OB_HOME` | — | 절대 경로. 모든 런타임 디렉터리를 재정의: `<OB_HOME>`이 userData가 되고 그 아래에 `omp/`, `logs/`, `worktrees/`, `workspaces/`가 위치함. 상대 경로는 경고와 함께 무시됨 |
+| `OB_DEFAULT_CWD` | `<workspaceRoot>` | 절대 경로; 기본 워크스페이스를 재정의. 상대 경로는 경고와 함께 무시됨 |
+| `OB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`(없으면 Windows는 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`로 대체) | 비패키지 빌드의 Bun 실행 파일 재정의 |
+| `OB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | 비패키지 빌드의 omp CLI 진입점 재정의 |
+| `OB_DEV_URL` | — | 개발 서버 URL; `OB_DEV=1`이고 URL이 루프백 호스트(`localhost`, `127.0.0.1`, `[::1]`)와 `http:`를 사용할 때만 적용됨 |
+| `OB_DEV` | — | `scripts/dev.mjs`가 `1`로 주입; 없으면 `OB_DEV_URL`은 무시됨 |
 
-앱이 읽는 시스템 환경: `APPDATA`(`app.getPath("appData")` 경유), `LOCALAPPDATA`(워크트리 루트; 없거나 상대 경로면 `<profile>/worktrees`로 대체), `USERPROFILE`(`os.homedir()` 경유). `PB_*` 변수는 커널 자식 프로세스에 전달되지 않습니다.
+앱이 읽는 시스템 환경: `APPDATA`(`app.getPath("appData")` 경유), `LOCALAPPDATA`(워크트리 루트; 없거나 상대 경로면 `<profile>/worktrees`로 대체), `USERPROFILE`(`os.homedir()` 경유). `OB_*` 변수는 커널 자식 프로세스에 전달되지 않습니다.
 
 ### 3.2 빌드 스크립트 환경
 
 | 변수 | 값 | 설명 |
 | --- | --- | --- |
-| `PB_BUILD_VARIANT` | `debug` / `prod` | `scripts/build.mjs`가 Vite에 전달해 `out/<variant>/renderer`를 선택; Vite `mode`와 분리됨(항상 프로덕션 의미론) |
+| `OB_BUILD_VARIANT` | `debug` / `prod` | `scripts/build.mjs`가 Vite에 전달해 `out/<variant>/renderer`를 선택; Vite `mode`와 분리됨(항상 프로덕션 의미론) |
 | `ELECTRON_GET_USE_PROXY` | 임의 | 앱 설정이 아님; 네트워크가 제한된 환경에서 Electron 패키징이 체크섬을 가져올 때 사용(`HTTPS_PROXY`와 함께) |
 
 ### 3.3 커널 자식 프로세스 환경(`buildKernelEnv`)
 
 구성 순서:
 
-1. 호스트 프로세스 환경을 복사한 뒤 모든 `PB_*`, `PI_*`, `OMP_*`와 `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`를 제거;
+1. 호스트 프로세스 환경을 복사한 뒤 모든 `OB_*`, `PI_*`, `OMP_*`와 `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS`를 제거;
 2. `NO_COLOR=1`, `FORCE_COLOR=0` 설정;
-3. `settings.json`의 `env` 필드 병합(유효한 키: `^[A-Za-z_][A-Za-z0-9_]*$`; `PB_*`와 예약된 키는 제거; 빈 값은 저장되지 않음; 값은 트리밍 없이 그대로 보존);
+3. `settings.json`의 `env` 필드 병합(유효한 키: `^[A-Za-z_][A-Za-z0-9_]*$`; `OB_*`와 예약된 키는 제거; 빈 값은 저장되지 않음; 값은 트리밍 없이 그대로 보존);
 4. 격리 변수를 강제.
 
 예약된 키(호스트 환경에서 제거되고, `settings.json` 저장 시 거부되며, 커널에 대해 마지막에 덮어씀):
@@ -133,7 +133,7 @@
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | 기본값 `write`; 잘못된 값은 `write`로 대체; `--approval-mode`로 전달됨 |
 | `thinkingLevel` | `string?` | 허용 값: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `persistent`, `inherit`; `auto`는 미설정으로 처리 |
 | `providers` | `CustomProvider[]` | 5.2절 참조 |
-| `env` | `Record<string,string>` | 사용자 정의 환경 변수; 예약된 키는 저장 시 거부(3.3절); 커널에 주입할 때 `PB_*`는 제거 |
+| `env` | `Record<string,string>` | 사용자 정의 환경 변수; 예약된 키는 저장 시 거부(3.3절); 커널에 주입할 때 `OB_*`는 제거 |
 
 ### 5.2 `providers[]`(`CustomProvider`)
 
@@ -303,7 +303,7 @@ omp 설정 레지스트리가 관리하는 네이티브 omp 구성으로, `omp c
 
 | 항목 | 규칙 |
 | --- | --- |
-| 기본 워크스페이스 | `PB_DEFAULT_CWD`(비패키지 및 절대 경로)가 있으면 그것, 없으면 `<workspaceRoot>` |
+| 기본 워크스페이스 | `OB_DEFAULT_CWD`(비패키지 및 절대 경로)가 있으면 그것, 없으면 `<workspaceRoot>` |
 | 새 그룹 | `<workspaceRoot>/<name>`을 만들고 `workspaces`에 추가; 이름에는 `\ / : * ? " < > |`를 포함할 수 없고, 255자를 초과할 수 없으며, `.`/`..`이거나 Windows 예약 장치 이름(`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`)일 수 없음; 결과는 `<workspaceRoot>` 안에 있어야 함; Windows에서는 중복을 대소문자 무시로 감지하고 기존 등록 경로를 재사용 |
 | 워크스페이스 경로 | 저장 및 로드 시 트리밍된 절대 경로만; Windows에서는 `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems`와 `workspaces`가 대소문자 무시로 일치 |
 | 워크트리 루트 | Windows: `%LOCALAPPDATA%\<profile>\worktrees`(`LOCALAPPDATA`가 없거나 절대 경로가 아니면 `<profile>/worktrees`로 대체); macOS/Linux: `<userData>/worktrees` |
@@ -328,12 +328,12 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 | 명령 | 동작 |
 | --- | --- |
-| `npm run dev` | `out/debug/electron` 컴파일 → Vite 개발 서버(포트 5273) → `electron out/debug`, `PB_DEV_URL` + `PB_DEV=1` 주입 |
-| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc(debug는 `--sourceMap`) + Vite 빌드(`PB_BUILD_VARIANT`) |
+| `npm run dev` | `out/debug/electron` 컴파일 → Vite 개발 서버(포트 5273) → `electron out/debug`, `OB_DEV_URL` + `OB_DEV=1` 주입 |
+| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc(debug는 `--sourceMap`) + Vite 빌드(`OB_BUILD_VARIANT`) |
 | `npm run build` | `build:prod`와 동일 |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.electron.json --noEmit` |
 | `npm run start` | `electron out/debug`(`out/debug/variant.json`에서 변형 읽음) |
-| `npm run start:prod` | `out/prod` 실행; **`PB_HOME`이 절대 경로여야 하며**, 그렇지 않으면 시작을 거부 |
+| `npm run start:prod` | `out/prod` 실행; **`OB_HOME`이 절대 경로여야 하며**, 그렇지 않으면 시작을 거부 |
 | `npm test` | debug electron 컴파일 → `node --test tests/*.test.cjs` |
 | `npm run package` | `build:prod` → `@electron/packager`가 `out/prod`를 호스트 플랫폼/아키텍처용으로 패키징 → 호스트 Bun, 네이티브 애드온, 벤더링된 omp 복사 → `release/`(macOS는 애드혹 서명 추가) |
 | `npm run vendor:install` | 호스트 Bun 런타임과 `pi_natives` 네이티브 애드온이 없으면 npm에서 다운로드한 뒤, 내장 Bun으로 `install --frozen-lockfile`을 실행해 `vendor/oh-my-pi/node_modules`를 설치 |
@@ -388,8 +388,8 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 ## 10. 진입점 및 우선순위
 
-1. **디렉터리 해석 우선순위**: 비패키지에 절대 경로 `PB_HOME`이 있으면 → `PB_HOME` 루트; 그렇지 않으면 `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. `LOCALAPPDATA`를 사용할 수 없으면 워크트리는 `<profile>/worktrees`로 대체됩니다.
-2. **기본 워크스페이스 우선순위**: 비패키지에 절대 경로 `PB_DEFAULT_CWD`가 있으면 → 그 경로; 그렇지 않으면 `<workspaceRoot>`; 시작 검증 후에는 `settings.defaultWorkspace`가 권위를 가집니다.
-3. **커널 환경 우선순위**: 호스트 프로세스 환경(`PB_*`/`PI_*`/`OMP_*` 제거) → `settings.json.env`(`PB_*` 및 예약 키 제거) → 강제 격리 변수.
+1. **디렉터리 해석 우선순위**: 비패키지에 절대 경로 `OB_HOME`이 있으면 → `OB_HOME` 루트; 그렇지 않으면 `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. `LOCALAPPDATA`를 사용할 수 없으면 워크트리는 `<profile>/worktrees`로 대체됩니다.
+2. **기본 워크스페이스 우선순위**: 비패키지에 절대 경로 `OB_DEFAULT_CWD`가 있으면 → 그 경로; 그렇지 않으면 `<workspaceRoot>`; 시작 검증 후에는 `settings.defaultWorkspace`가 권위를 가집니다.
+3. **커널 환경 우선순위**: 호스트 프로세스 환경(`OB_*`/`PI_*`/`OMP_*` 제거) → `settings.json.env`(`OB_*` 및 예약 키 제거) → 강제 격리 변수.
 4. **UI 진입점**: 사이드바 → 기능 센터(스킬 / 전문가 / 커넥터 관리, 가져오기, 생성/편집, 상태 검사, 디렉터리 및 커널 동기화); 설정 → 데이터 및 디렉터리(런타임 변형/프로필, 구성 파일, `PI_CONFIG_ROOT`, `PI_CODING_AGENT_DIR`, userData, 워크트리 디렉터리, 기본 워크스페이스 루트); 설정 → 모델 및 키(제공자, env); 설정 → 권한(`approvalMode`); 설정 → omp 설정(모든 `config.yml` 키).
 5. **초기화**: 앱을 종료하고 해당 `<profile>` 디렉터리를 삭제하면 그 변형이 초기화됩니다(다른 변형과 호스트 omp는 영향 없음). 아티팩트를 다시 빌드하려면 `out/`을 삭제하세요.

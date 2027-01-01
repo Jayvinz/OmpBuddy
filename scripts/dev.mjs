@@ -22,7 +22,7 @@ const electronPath = electronModule.default ?? electronModule;
 electronProcess = spawn(electronPath, [path.join(root, "out", "debug")], {
   cwd: root,
   stdio: "inherit",
-  env: { ...process.env, PB_DEV_URL: url, PB_DEV: "1" },
+  env: { ...process.env, OB_DEV_URL: url, OB_DEV: "1" },
 });
 
 let closing = false;

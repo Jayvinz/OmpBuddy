@@ -21,7 +21,7 @@
 1. `app.isPackaged === true` → `prod`；
 2. 否则读取 `<bundleDir>/variant.json`（`out/<variant>/variant.json`）；文件缺失或无效时会报错中止。
 
-打包后的应用会忽略 `PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI` 和 `PB_DEV_URL`，始终使用真正的生产档案。
+打包后的应用会忽略 `OB_HOME`、`OB_DEFAULT_CWD`、`OB_BUN`、`OB_OMP_CLI` 和 `OB_DEV_URL`，始终使用真正的生产档案。
 
 ## 2. 目录布局（各档案内部）
 
@@ -65,29 +65,29 @@
 
 | 变量 | 默认值 | 描述 |
 | --- | --- | --- |
-| `PB_HOME` | — | 绝对路径。覆盖所有运行时目录：`<PB_HOME>` 成为 userData，其下包含 `omp/`、`logs/`、`worktrees/` 和 `workspaces/`。相对路径会被忽略并给出警告 |
-| `PB_DEFAULT_CWD` | `<workspaceRoot>` | 绝对路径；覆盖默认工作区。相对路径会被忽略并给出警告 |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`（Windows 缺失时回退至 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`） | 为未打包构建覆盖 Bun 可执行文件 |
-| `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | 为未打包构建覆盖 omp CLI 入口 |
-| `PB_DEV_URL` | — | 开发服务器 URL；仅当 `PB_DEV=1` 且该 URL 使用 `http:` 与回环主机（`localhost`、`127.0.0.1` 或 `[::1]`）时生效 |
-| `PB_DEV` | — | 由 `scripts/dev.mjs` 注入为 `1`；缺少它时 `PB_DEV_URL` 会被忽略 |
+| `OB_HOME` | — | 绝对路径。覆盖所有运行时目录：`<OB_HOME>` 成为 userData，其下包含 `omp/`、`logs/`、`worktrees/` 和 `workspaces/`。相对路径会被忽略并给出警告 |
+| `OB_DEFAULT_CWD` | `<workspaceRoot>` | 绝对路径；覆盖默认工作区。相对路径会被忽略并给出警告 |
+| `OB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`（Windows 缺失时回退至 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`） | 为未打包构建覆盖 Bun 可执行文件 |
+| `OB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | 为未打包构建覆盖 omp CLI 入口 |
+| `OB_DEV_URL` | — | 开发服务器 URL；仅当 `OB_DEV=1` 且该 URL 使用 `http:` 与回环主机（`localhost`、`127.0.0.1` 或 `[::1]`）时生效 |
+| `OB_DEV` | — | 由 `scripts/dev.mjs` 注入为 `1`；缺少它时 `OB_DEV_URL` 会被忽略 |
 
-应用读取的系统环境：`APPDATA`（通过 `app.getPath("appData")`）、`LOCALAPPDATA`（工作树根目录；缺失或为相对路径时回退至 `<profile>/worktrees`）和 `USERPROFILE`（通过 `os.homedir()`）。`PB_*` 变量从不会传递给内核子进程。
+应用读取的系统环境：`APPDATA`（通过 `app.getPath("appData")`）、`LOCALAPPDATA`（工作树根目录；缺失或为相对路径时回退至 `<profile>/worktrees`）和 `USERPROFILE`（通过 `os.homedir()`）。`OB_*` 变量从不会传递给内核子进程。
 
 ### 3.2 构建脚本环境
 
 | 变量 | 值 | 描述 |
 | --- | --- | --- |
-| `PB_BUILD_VARIANT` | `debug` / `prod` | 由 `scripts/build.mjs` 传给 Vite，用于选择 `out/<variant>/renderer`；与 Vite `mode` 解耦（始终采用生产语义） |
+| `OB_BUILD_VARIANT` | `debug` / `prod` | 由 `scripts/build.mjs` 传给 Vite，用于选择 `out/<variant>/renderer`；与 Vite `mode` 解耦（始终采用生产语义） |
 | `ELECTRON_GET_USE_PROXY` | 任意值 | 非应用设置；网络受限时用于 Electron 打包获取校验和（配合 `HTTPS_PROXY`） |
 
 ### 3.3 内核子进程环境（`buildKernelEnv`）
 
 构建顺序：
 
-1. 复制宿主进程环境，移除所有 `PB_*`、`PI_*`、`OMP_*`，以及 `ELECTRON_RUN_AS_NODE` 和 `NODE_OPTIONS`；
+1. 复制宿主进程环境，移除所有 `OB_*`、`PI_*`、`OMP_*`，以及 `ELECTRON_RUN_AS_NODE` 和 `NODE_OPTIONS`；
 2. 设置 `NO_COLOR=1` 和 `FORCE_COLOR=0`；
-3. 合并 `settings.json` 中的 `env` 字段（有效键：`^[A-Za-z_][A-Za-z0-9_]*$`；`PB_*` 与保留键会被丢弃；空值不会被保存；值按原样保留，不做裁剪）；
+3. 合并 `settings.json` 中的 `env` 字段（有效键：`^[A-Za-z_][A-Za-z0-9_]*$`；`OB_*` 与保留键会被丢弃；空值不会被保存；值按原样保留，不做裁剪）；
 4. 强制设置隔离变量。
 
 保留键（会从宿主环境中移除，保存 `settings.json` 时被拒绝，并最终为内核覆盖）：
@@ -133,7 +133,7 @@
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | 默认为 `write`；无效值回退为 `write`；作为 `--approval-mode` 传入 |
 | `thinkingLevel` | `string?` | 接受的值：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`persistent`、`inherit`；`auto` 视为未设置 |
 | `providers` | `CustomProvider[]` | 见 5.2 节 |
-| `env` | `Record<string,string>` | 自定义环境变量；保存时拒绝保留键（3.3 节）；注入内核时丢弃 `PB_*` |
+| `env` | `Record<string,string>` | 自定义环境变量；保存时拒绝保留键（3.3 节）；注入内核时丢弃 `OB_*` |
 
 ### 5.2 `providers[]`（`CustomProvider`）
 
@@ -303,7 +303,7 @@ omp 配置位于 `<profile>/omp/agent`（从不使用 `~/.omp`）。OmpBuddy 会
 
 | 项目 | 规则 |
 | --- | --- |
-| 默认工作区 | `PB_DEFAULT_CWD`（未打包且为绝对路径时）否则为 `<workspaceRoot>` |
+| 默认工作区 | `OB_DEFAULT_CWD`（未打包且为绝对路径时）否则为 `<workspaceRoot>` |
 | 新建分组 | 创建 `<workspaceRoot>/<name>` 并将其加入 `workspaces`；名称不能包含 `\ / : * ? " < > |`、不得超过 255 个字符、不能为 `.`/`..`，也不能使用 Windows 保留设备名（`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`）；结果必须保持在 `<workspaceRoot>` 内；在 Windows 上以大小写不敏感方式检测重复，并复用已注册的现有路径 |
 | 工作区路径 | 保存和加载时均裁剪且仅接受绝对路径；在 Windows 上 `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` 和 `workspaces` 以大小写不敏感方式匹配 |
 | 工作树根目录 | Windows：`%LOCALAPPDATA%\<profile>\worktrees`（`LOCALAPPDATA` 缺失/非绝对时回退至 `<profile>/worktrees`）；macOS/Linux：`<userData>/worktrees` |
@@ -328,12 +328,12 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 | 命令 | 行为 |
 | --- | --- |
-| `npm run dev` | 编译 `out/debug/electron` → Vite 开发服务器（端口 5273）→ `electron out/debug`，注入 `PB_DEV_URL` + `PB_DEV=1` |
-| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`：tsc（调试版带 `--sourceMap`）+ Vite 构建（`PB_BUILD_VARIANT`） |
+| `npm run dev` | 编译 `out/debug/electron` → Vite 开发服务器（端口 5273）→ `electron out/debug`，注入 `OB_DEV_URL` + `OB_DEV=1` |
+| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`：tsc（调试版带 `--sourceMap`）+ Vite 构建（`OB_BUILD_VARIANT`） |
 | `npm run build` | 与 `build:prod` 相同 |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.electron.json --noEmit` |
 | `npm run start` | `electron out/debug`（从 `out/debug/variant.json` 读取变体） |
-| `npm run start:prod` | 运行 `out/prod`；**要求 `PB_HOME` 为绝对路径**，否则拒绝启动 |
+| `npm run start:prod` | 运行 `out/prod`；**要求 `OB_HOME` 为绝对路径**，否则拒绝启动 |
 | `npm test` | 编译调试版 electron → `node --test tests/*.test.cjs` |
 | `npm run package` | `build:prod` → `@electron/packager` 为宿主平台/架构打包 `out/prod` → 复制宿主 Bun、原生插件和内置 omp → `release/`（macOS 添加临时签名） |
 | `npm run vendor:install` | 缺少时从 npm 下载宿主 Bun 运行时和 `pi_natives` 原生插件，然后使用内嵌 Bun 运行 `install --frozen-lockfile` 安装 `vendor/oh-my-pi/node_modules` |
@@ -388,8 +388,8 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 ## 10. 入口点与优先级
 
-1. **目录解析优先级**：未打包且 `PB_HOME` 为绝对路径 → `PB_HOME` 根目录；否则 `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`。当 `LOCALAPPDATA` 不可用时，工作树回退至 `<profile>/worktrees`。
-2. **默认工作区优先级**：未打包且 `PB_DEFAULT_CWD` 为绝对路径 → 该路径；否则 `<workspaceRoot>`；启动校验后，`settings.defaultWorkspace` 为最终依据。
-3. **内核环境优先级**：宿主进程环境（剥离 `PB_*`/`PI_*`/`OMP_*`）→ `settings.json.env`（剥离 `PB_*` 和保留键）→ 强制隔离变量。
+1. **目录解析优先级**：未打包且 `OB_HOME` 为绝对路径 → `OB_HOME` 根目录；否则 `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`。当 `LOCALAPPDATA` 不可用时，工作树回退至 `<profile>/worktrees`。
+2. **默认工作区优先级**：未打包且 `OB_DEFAULT_CWD` 为绝对路径 → 该路径；否则 `<workspaceRoot>`；启动校验后，`settings.defaultWorkspace` 为最终依据。
+3. **内核环境优先级**：宿主进程环境（剥离 `OB_*`/`PI_*`/`OMP_*`）→ `settings.json.env`（剥离 `OB_*` 和保留键）→ 强制隔离变量。
 4. **界面入口**：侧边栏 → 能力中心（技能 / 专家 / 连接器管理、导入、创建/编辑、健康检查、目录与内核同步）；设置 → 数据与目录（运行时变体/档案、配置文件、`PI_CONFIG_ROOT`、`PI_CODING_AGENT_DIR`、userData、工作树目录、默认工作区根目录）；设置 → 模型与密钥（提供商、env）；设置 → 权限（`approvalMode`）；设置 → omp 设置（所有 `config.yml` 键）。
 5. **重置**：退出应用并删除对应的 `<profile>` 目录即可重置该变体（另一变体和宿主 omp 不受影响）；删除 `out/` 可重新构建产物。

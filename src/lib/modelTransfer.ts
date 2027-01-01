@@ -33,7 +33,7 @@ export function parseEnvText(text: string, current: Record<string, string>): Env
       out.push({ key, value, kind: "invalid", reason: "变量名不合法" });
       continue;
     }
-    if (RESERVED.has(key.toUpperCase()) || key.toUpperCase().startsWith("PB_")) {
+    if (RESERVED.has(key.toUpperCase()) || key.toUpperCase().startsWith("OB_")) {
       out.push({ key, value, kind: "invalid", reason: "保留变量名" });
       continue;
     }

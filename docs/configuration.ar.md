@@ -21,7 +21,7 @@
 1. `app.isPackaged === true` ← `prod`؛
 2. وإلا اقرأ `<bundleDir>/variant.json` (`out/<variant>/variant.json`)؛ الملف المفقود أو غير الصالح يُجهض العملية بخطأ.
 
-تتجاهل التطبيقات المحزّمة `PB_HOME` و`PB_DEFAULT_CWD` و`PB_BUN` و`PB_OMP_CLI` و`PB_DEV_URL`، وتستخدم دائمًا ملف تعريف prod الحقيقي.
+تتجاهل التطبيقات المحزّمة `OB_HOME` و`OB_DEFAULT_CWD` و`OB_BUN` و`OB_OMP_CLI` و`OB_DEV_URL`، وتستخدم دائمًا ملف تعريف prod الحقيقي.
 
 ## 2. تخطيط المجلدات (داخل كل ملف تعريف)
 
@@ -65,29 +65,29 @@
 
 | المتغير | الافتراضي | الوصف |
 | --- | --- | --- |
-| `PB_HOME` | — | مسار مطلق. يتجاوز كل مجلدات وقت التشغيل: يصبح `<PB_HOME>` هو userData، مع `omp/` و`logs/` و`worktrees/` و`workspaces/` تحته. تُتجاهل المسارات النسبية مع تحذير |
-| `PB_DEFAULT_CWD` | `<workspaceRoot>` | مسار مطلق؛ يتجاوز مساحة العمل الافتراضية. تُتجاهل المسارات النسبية مع تحذير |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe` (على Windows يعود إلى `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe` عند غيابه) | يتجاوز ملف Bun التنفيذي للبُنيات غير المحزّمة |
-| `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | يتجاوز مدخل CLI الخاص بـ omp للبُنيات غير المحزّمة |
-| `PB_DEV_URL` | — | عنوان URL لخادم التطوير؛ يُحترم فقط عندما يكون `PB_DEV=1` ويستخدم العنوان `http:` مع مضيف حلقي (`localhost` أو `127.0.0.1` أو `[::1]`) |
-| `PB_DEV` | — | يُحقن كـ `1` بواسطة `scripts/dev.mjs`؛ وبدونه يُتجاهل `PB_DEV_URL` |
+| `OB_HOME` | — | مسار مطلق. يتجاوز كل مجلدات وقت التشغيل: يصبح `<OB_HOME>` هو userData، مع `omp/` و`logs/` و`worktrees/` و`workspaces/` تحته. تُتجاهل المسارات النسبية مع تحذير |
+| `OB_DEFAULT_CWD` | `<workspaceRoot>` | مسار مطلق؛ يتجاوز مساحة العمل الافتراضية. تُتجاهل المسارات النسبية مع تحذير |
+| `OB_BUN` | `<repo>/vendor/runtime/bun/bun.exe` (على Windows يعود إلى `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe` عند غيابه) | يتجاوز ملف Bun التنفيذي للبُنيات غير المحزّمة |
+| `OB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | يتجاوز مدخل CLI الخاص بـ omp للبُنيات غير المحزّمة |
+| `OB_DEV_URL` | — | عنوان URL لخادم التطوير؛ يُحترم فقط عندما يكون `OB_DEV=1` ويستخدم العنوان `http:` مع مضيف حلقي (`localhost` أو `127.0.0.1` أو `[::1]`) |
+| `OB_DEV` | — | يُحقن كـ `1` بواسطة `scripts/dev.mjs`؛ وبدونه يُتجاهل `OB_DEV_URL` |
 
-بيئة النظام التي يقرؤها التطبيق: `APPDATA` (عبر `app.getPath("appData")`)، و`LOCALAPPDATA` (جذر worktree؛ يعود إلى `<profile>/worktrees` عند غيابه أو كونه نسبيًا)، و`USERPROFILE` (عبر `os.homedir()`). لا تُمرَّر متغيرات `PB_*` أبدًا إلى عمليات النواة الفرعية.
+بيئة النظام التي يقرؤها التطبيق: `APPDATA` (عبر `app.getPath("appData")`)، و`LOCALAPPDATA` (جذر worktree؛ يعود إلى `<profile>/worktrees` عند غيابه أو كونه نسبيًا)، و`USERPROFILE` (عبر `os.homedir()`). لا تُمرَّر متغيرات `OB_*` أبدًا إلى عمليات النواة الفرعية.
 
 ### 3.2 بيئة سكربت البناء
 
 | المتغير | القيمة | الوصف |
 | --- | --- | --- |
-| `PB_BUILD_VARIANT` | `debug` / `prod` | يمرّره `scripts/build.mjs` إلى Vite لاختيار `out/<variant>/renderer`؛ وهو مفصول عن `mode` في Vite (دلالات production دائمًا) |
+| `OB_BUILD_VARIANT` | `debug` / `prod` | يمرّره `scripts/build.mjs` إلى Vite لاختيار `out/<variant>/renderer`؛ وهو مفصول عن `mode` في Vite (دلالات production دائمًا) |
 | `ELECTRON_GET_USE_PROXY` | أي قيمة | ليس إعدادًا للتطبيق؛ تستخدمه حزمة Electron لجلب مجموعات التحقق (checksums) عند تقييد الشبكة (مع `HTTPS_PROXY`) |
 
 ### 3.3 بيئة عملية النواة الفرعية (`buildKernelEnv`)
 
 ترتيب الإنشاء:
 
-1. انسخ بيئة عملية المضيف وأزل كل `PB_*` و`PI_*` و`OMP_*`، إضافةً إلى `ELECTRON_RUN_AS_NODE` و`NODE_OPTIONS`؛
+1. انسخ بيئة عملية المضيف وأزل كل `OB_*` و`PI_*` و`OMP_*`، إضافةً إلى `ELECTRON_RUN_AS_NODE` و`NODE_OPTIONS`؛
 2. اضبط `NO_COLOR=1` و`FORCE_COLOR=0`؛
-3. ادمج الحقل `env` من `settings.json` (المفاتيح الصالحة: `^[A-Za-z_][A-Za-z0-9_]*$`؛ تُسقط `PB_*` والمفاتيح المحجوزة؛ لا تُحفظ القيم الفارغة؛ وتُحفظ القيم كما هي دون قص)؛
+3. ادمج الحقل `env` من `settings.json` (المفاتيح الصالحة: `^[A-Za-z_][A-Za-z0-9_]*$`؛ تُسقط `OB_*` والمفاتيح المحجوزة؛ لا تُحفظ القيم الفارغة؛ وتُحفظ القيم كما هي دون قص)؛
 4. افرض متغيرات العزل.
 
 المفاتيح المحجوزة (تُزال من بيئة المضيف، وتُرفض عند حفظ `settings.json`، وأخيرًا تُستبدل للنواة):
@@ -133,7 +133,7 @@
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | يعود إلى `write`؛ القيم غير الصالحة تعود إلى `write`؛ ويُمرَّر كـ `--approval-mode` |
 | `thinkingLevel` | `string?` | القيم المقبولة: `off` و`minimal` و`low` و`medium` و`high` و`xhigh` و`max` و`persistent` و`inherit`؛ و`auto` يُعامل كغير مضبوط |
 | `providers` | `CustomProvider[]` | راجع القسم 5.2 |
-| `env` | `Record<string,string>` | متغيرات بيئة مخصصة؛ تُرفض المفاتيح المحجوزة عند الحفظ (القسم 3.3)؛ وتُسقط `PB_*` عند الحقن في النواة |
+| `env` | `Record<string,string>` | متغيرات بيئة مخصصة؛ تُرفض المفاتيح المحجوزة عند الحفظ (القسم 3.3)؛ وتُسقط `OB_*` عند الحقن في النواة |
 
 ### 5.2 `providers[]` (`CustomProvider`)
 
@@ -303,7 +303,7 @@ providers:
 
 | العنصر | القاعدة |
 | --- | --- |
-| مساحة العمل الافتراضية | `PB_DEFAULT_CWD` (غير محزّم ومطلق) وإلا `<workspaceRoot>` |
+| مساحة العمل الافتراضية | `OB_DEFAULT_CWD` (غير محزّم ومطلق) وإلا `<workspaceRoot>` |
 | مجموعة جديدة | ينشئ `<workspaceRoot>/<name>` ويضيفه إلى `workspaces`؛ ولا يجوز أن تحتوي الأسماء على `\ / : * ? " < > |` أو تتجاوز 255 حرفًا أو تكون `.`/`..` أو تستخدم أسماء أجهزة Windows المحجوزة (`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`)؛ ويجب أن تبقى النتيجة داخل `<workspaceRoot>`؛ وعلى Windows تُكتشف التكرارات دون حساسية لحالة الأحرف وتُعاد استخدام المسارات المسجّلة الموجودة |
 | مسارات مساحات العمل | مقصوصة ومطلقة فقط عند الحفظ والتحميل؛ وعلى Windows تُطابق `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` و`workspaces` دون حساسية لحالة الأحرف |
 | جذر worktree | Windows: `%LOCALAPPDATA%\<profile>\worktrees` (`LOCALAPPDATA` المفقود/غير المطلق يعود إلى `<profile>/worktrees`)؛ macOS/Linux: `<userData>/worktrees` |
@@ -328,12 +328,12 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 | الأمر | السلوك |
 | --- | --- |
-| `npm run dev` | يصرّف `out/debug/electron` ← خادم تطوير Vite (المنفذ 5273) ← `electron out/debug`، مع حقن `PB_DEV_URL` + `PB_DEV=1` |
-| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc (مع `--sourceMap` في debug) + بناء Vite (`PB_BUILD_VARIANT`) |
+| `npm run dev` | يصرّف `out/debug/electron` ← خادم تطوير Vite (المنفذ 5273) ← `electron out/debug`، مع حقن `OB_DEV_URL` + `OB_DEV=1` |
+| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc (مع `--sourceMap` في debug) + بناء Vite (`OB_BUILD_VARIANT`) |
 | `npm run build` | مثل `build:prod` |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.electron.json --noEmit` |
 | `npm run start` | `electron out/debug` (يُقرأ variant من `out/debug/variant.json`) |
-| `npm run start:prod` | يشغّل `out/prod`؛ **يتطلب أن يكون `PB_HOME` مسارًا مطلقًا**، وإلا يرفض البدء |
+| `npm run start:prod` | يشغّل `out/prod`؛ **يتطلب أن يكون `OB_HOME` مسارًا مطلقًا**، وإلا يرفض البدء |
 | `npm test` | يصرّف electron في debug ← `node --test tests/*.test.cjs` |
 | `npm run package` | `build:prod` ← تحزّم `@electron/packager` مجلد `out/prod` للمنصة/المعمارية المضيفة ← تنسخ Bun المضيف والإضافة الأصلية وomp المضمّن ← `release/` (macOS يضيف توقيعًا وقتيًا) |
 | `npm run vendor:install` | ينزّل وقت تشغيل Bun المضيف وإضافة `pi_natives` الأصلية من npm عند غيابهما، ثم يشغّل `install --frozen-lockfile` بـBun المضمّن لتثبيت `vendor/oh-my-pi/node_modules` |
@@ -388,8 +388,8 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 ## 10. نقاط الدخول والأسبقية
 
-1. **أسبقية تحليل المجلدات**: غير محزّم مع `PB_HOME` مطلق ← جذر `PB_HOME`؛ وإلا `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. وعندما يكون `LOCALAPPDATA` غير متاح، تعود worktrees إلى `<profile>/worktrees`.
-2. **أسبقية مساحة العمل الافتراضية**: غير محزّم مع `PB_DEFAULT_CWD` مطلق ← ذلك المسار؛ وإلا `<workspaceRoot>`؛ وبعد التحقق عند البدء يكون `settings.defaultWorkspace` هو المرجع.
-3. **أسبقية بيئة النواة**: بيئة عملية المضيف (مع إزالة `PB_*`/`PI_*`/`OMP_*`) ← `settings.json.env` (مع إزالة `PB_*` والمفاتيح المحجوزة) ← متغيرات العزل المفروضة.
+1. **أسبقية تحليل المجلدات**: غير محزّم مع `OB_HOME` مطلق ← جذر `OB_HOME`؛ وإلا `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. وعندما يكون `LOCALAPPDATA` غير متاح، تعود worktrees إلى `<profile>/worktrees`.
+2. **أسبقية مساحة العمل الافتراضية**: غير محزّم مع `OB_DEFAULT_CWD` مطلق ← ذلك المسار؛ وإلا `<workspaceRoot>`؛ وبعد التحقق عند البدء يكون `settings.defaultWorkspace` هو المرجع.
+3. **أسبقية بيئة النواة**: بيئة عملية المضيف (مع إزالة `OB_*`/`PI_*`/`OMP_*`) ← `settings.json.env` (مع إزالة `OB_*` والمفاتيح المحجوزة) ← متغيرات العزل المفروضة.
 4. **نقاط دخول الواجهة**: الشريط الجانبي ← مركز القدرات (إدارة المهارات / الخبراء / الموصلات، والاستيراد، والإنشاء/التحرير، وفحص الصحة، والمزامنة مع المجلد والنواة)؛ الإعدادات ← البيانات والمجلدات (variant/ملف التعريف في وقت التشغيل، وملفات التهيئة، و`PI_CONFIG_ROOT`، و`PI_CODING_AGENT_DIR`، وuserData، ومجلد worktree، وجذر مساحة العمل الافتراضية)؛ الإعدادات ← Models & keys (المزوّدون، وenv)؛ الإعدادات ← الأذونات (`approvalMode`)؛ الإعدادات ← إعدادات omp (كل مفاتيح `config.yml`).
 5. **إعادة الضبط**: أغلق التطبيق واحذف مجلد `<profile>` المطابق لإعادة ضبط ذلك variant (variant الآخر وomp المضيف غير متأثران)؛ واحذف `out/` لإعادة بناء المخرجات.

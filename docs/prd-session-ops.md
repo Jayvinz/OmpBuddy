@@ -80,7 +80,7 @@
 
 - 单测 `tests/session-ops.test.cjs`：`extractShareUrl`、`buildSessionSummary`。
 - 修复既有 P1 回归：`GoalLoopBar` 与 `Composer` 同用 `current.file/id/workspace` 作为兄弟 key 导致 React 切换会话后旧 GoalLoopBar DOM 残留；给 GoalLoopBar key 加 `goal-` 前缀。
-- 实机：隔离 `PB_HOME` + mock 模型 + mock share server（`share.serverUrl: http://127.0.0.1:18082/s`，返回 `{"id":"sharemock12345"}`）：
+- 实机：隔离 `OB_HOME` + mock 模型 + mock share server（`share.serverUrl: http://127.0.0.1:18082/s`，返回 `{"id":"sharemock12345"}`）：
   - 创建会话 → 打开会话信息 → 导出 HTML 断言文件存在、弹层显示路径；
   - 分叉会话断言侧栏新增会话且当前标题/ID 变化；
   - 分享断言弹层显示 `http://127.0.0.1:18082/s/sharemock12345#...` 且剪贴板有链接；

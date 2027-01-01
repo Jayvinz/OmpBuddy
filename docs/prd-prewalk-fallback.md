@@ -80,7 +80,7 @@
 ## 6. 测试与实测计划
 
 - 单测 `tests/model-roles.test.cjs`。
-- 实机：隔离 PB_HOME + mock provider（两个模型 chat-alpha/chat-beta）+ 预置 `retry.fallbackChains.mockprov/*` 未知/通配键：
+- 实机：隔离 OB_HOME + mock provider（两个模型 chat-alpha/chat-beta）+ 预置 `retry.fallbackChains.mockprov/*` 未知/通配键：
   - 设置 → 模型：展开角色备用链，添加/上移/下移/删除，保存，检查 config.yml；
   - 重新打开验证回显；清空并保存验证键删除且 `mockprov/*` 保留；
   - 开启 Prewalk、from=@slow、auto=suggest 保存，检查 config.yml；再恢复默认保存，检查键被清除；

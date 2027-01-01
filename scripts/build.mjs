@@ -35,7 +35,7 @@ export function buildRenderer(variant) {
   execFileSync(process.execPath, [viteBin, "build"], {
     cwd: root,
     stdio: "inherit",
-    env: { ...process.env, PB_BUILD_VARIANT: variant },
+    env: { ...process.env, OB_BUILD_VARIANT: variant },
   });
   writeBundleMetadata(variant);
 }

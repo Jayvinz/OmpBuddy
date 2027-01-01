@@ -162,7 +162,7 @@ export function EnvVarsPanel({ common, prefillKey = "" }: { common: V2CommonProp
       common.onToast("error", t("变量名仅支持字母、数字、下划线，且不能以数字开头"));
       return;
     }
-    if (RESERVED.has(key.toUpperCase()) || key.toUpperCase().startsWith("PB_")) {
+    if (RESERVED.has(key.toUpperCase()) || key.toUpperCase().startsWith("OB_")) {
       common.onToast("error", t("该变量名被 OmpBuddy / omp 保留"));
       return;
     }

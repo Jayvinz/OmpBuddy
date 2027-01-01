@@ -79,12 +79,12 @@
 3. 搜索可过滤已安装与可用插件；错误（无效市场/安装失败）有 toast 提示；卸载/移除市场需确认。
 4. 命令提示可见；重启内核按钮可用；切换 tab/刷新不阻塞/不丢状态。
 5. 单测覆盖 `parsePluginListJson` / `parseMarketplaceListText` / `parseDiscoverText` / `parsePluginAction`。
-6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 PB_HOME + 本地市场实机验证并截图。
+6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 OB_HOME + 本地市场实机验证并截图。
 
 ## 7. 实测计划
 
 - 单元：`tests/plugins.test.cjs` 使用样例 JSON/文本验证解析与校验。
-- 实机：隔离 PB_HOME，本地 fixture marketplace（`test-mkt` + `demo-plugin`）：
+- 实机：隔离 OB_HOME，本地 fixture marketplace（`test-mkt` + `demo-plugin`）：
   - 能力中心 → 扩展：空状态；添加市场 `C:\...\p7-mkt`；出现市场与可用插件 `demo-plugin@test-mkt`；
   - 安装 user → 已安装列表出现 demo-plugin@test-mkt；禁用 → 徽标/开关变化（读 `omp plugin list --json` 确认 enabled=false）；启用；卸载（取消不删/确认删除）；
   - 添加第二个无效/不存在市场错误提示（或 discover 失败提示）；搜索过滤；截图确认视觉。

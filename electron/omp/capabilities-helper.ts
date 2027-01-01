@@ -13,7 +13,7 @@ declare const Bun: {
   Glob: new (pattern: string) => { match(input: string): boolean };
 };
 
-const MARKER = "__PB_OMP_CAPABILITIES__";
+const MARKER = "__OB_OMP_CAPABILITIES__";
 
 interface HelperRequest {
   action: "list" | "validate-skill" | "validate-agent" | "validate-connector" | "mcp-test";

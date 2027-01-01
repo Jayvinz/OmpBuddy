@@ -71,7 +71,7 @@
 
 ## 5. 测试与实测计划
 
-- 实机：隔离 PB_HOME + mock 模型 + 预置 `config.yml`（`memory.backend: local`）和测试 memory 文件（`memories/<encoded cwd>/memory_summary.md`、`learned.md`）：
+- 实机：隔离 OB_HOME + mock 模型 + 预置 `config.yml`（`memory.backend: local`）和测试 memory 文件（`memories/<encoded cwd>/memory_summary.md`、`learned.md`）：
   - 设置 → 记忆查看后端回显；切换后端（如 off）保存检查 config.yml，再切回 local；
   - 打开会话后点查看内容/统计/队列/立即整理，确认输出区文本；
   - 点清空先取消（文件仍在），再确认（文件删除、DB 状态清理），输出「Memory cleared.」；

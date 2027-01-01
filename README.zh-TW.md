@@ -62,13 +62,13 @@ npm run package                   # build and package prod for the host platform
 | 網域 | 位置 | 備註 |
 | --- | --- | --- |
 | 主機 omp | `~/.omp` | 從不讀取或寫入 |
-| OmpBuddy debug | Windows：`%APPDATA%\OmpBuddy-debug` 與 `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`；macOS：`~/Library/Application Support/OmpBuddy-debug`；Linux：`~/.config/OmpBuddy-debug` | `npm run dev`、`out/debug`、`npm start`；`PB_HOME` 僅適用於未封裝的建置 |
+| OmpBuddy debug | Windows：`%APPDATA%\OmpBuddy-debug` 與 `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`；macOS：`~/Library/Application Support/OmpBuddy-debug`；Linux：`~/.config/OmpBuddy-debug` | `npm run dev`、`out/debug`、`npm start`；`OB_HOME` 僅適用於未封裝的建置 |
 | OmpBuddy prod | Windows：`%APPDATA%\OmpBuddy` 與 `%LOCALAPPDATA%\OmpBuddy\worktrees`；macOS：`~/Library/Application Support/OmpBuddy`；Linux：`~/.config/OmpBuddy` | `out/prod` 與封裝建置（一律為 prod） |
 
 - 每個設定檔包含 `settings.json`、`omp/`（`PI_CONFIG_ROOT`）、`omp/agent/`（`PI_CODING_AGENT_DIR`）與 `logs/`。
 - 預設工作區位於 `~/OmpBuddy/workspaces`（prod）與 `~/OmpBuddy-debug/workspaces`（debug）。
-- 核心一律會接收 `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent` 與 `PI_NO_PTY=1`。主機的 `PB_*`、`PI_*` 與 `OMP_*` 變數會被移除，且 `settings.json` 無法覆寫保留的鍵。
-- `PB_*` 變數（`PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI`、`PB_DEV_URL`）僅適用於未封裝的建置。`npm run start:prod` 要求 `PB_HOME` 為絕對路徑，因此不會觸碰真正的 prod 設定檔。
+- 核心一律會接收 `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent` 與 `PI_NO_PTY=1`。主機的 `OB_*`、`PI_*` 與 `OMP_*` 變數會被移除，且 `settings.json` 無法覆寫保留的鍵。
+- `OB_*` 變數（`OB_HOME`、`OB_DEFAULT_CWD`、`OB_BUN`、`OB_OMP_CLI`、`OB_DEV_URL`）僅適用於未封裝的建置。`npm run start:prod` 要求 `OB_HOME` 為絕對路徑，因此不會觸碰真正的 prod 設定檔。
 
 ## 架構
 

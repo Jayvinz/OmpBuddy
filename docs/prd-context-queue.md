@@ -68,12 +68,12 @@
 2. 手动压缩按钮触发 `compact`，压缩状态显示与结束结果 toast 正确。
 3. Fast/Slow 在不支持模型上显示禁用原因；长上下文与自动压缩可切换并反映 `get_state` 状态；长上下文切换实际改变 `extendedContextEnabled`。
 4. 现有 Composer/关键词/附件/发送/停止行为不回归。
-5. 单测覆盖队列/禁用原因纯逻辑；`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 PB_HOME 实机验证并截图。
+5. 单测覆盖队列/禁用原因纯逻辑；`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 OB_HOME 实机验证并截图。
 
 ## 6. 实测计划
 
 - 单测 `tests/context-queue.test.cjs`（队列项解析/匹配/禁用原因/压缩状态文案等纯函数）。
-- 实机：隔离 PB_HOME + mock 模型（含 `loop-slow` 延迟 6s 触发运行中）：
+- 实机：隔离 OB_HOME + mock 模型（含 `loop-slow` 延迟 6s 触发运行中）：
   - 发送 `loop-slow` 开始长回合；输入 `queued follow up` 点击「排队」→ 出现 followUp chip；点击提升/移除验证 `queue_update` 与队列状态同步（实测移除后内核仍 streaming/running）；
   - 点击长上下文/自动压缩切换，读取 `get_state` 验证 `extendedContextEnabled`/`autoCompactionEnabled` 变化；Fast/Slow 在 mock 模型显示不支持禁用原因；
   - 点击压缩（无内容/已有内容）观察 toast/状态与 `manual_compaction_end`；截图确认视觉。

@@ -58,7 +58,7 @@
 ### 2.1 架构约束
 
 - Electron 37 主进程 + React 渲染层；每工作区一个交互内核 `OmpKernel`（`electron/omp/kernel.ts`，`bun <cli> --mode rpc-ui [--approval-mode <mode>]`，cwd = 工作区）。
-- 内核环境严格隔离：`PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent`，过滤宿主 `PB_*`/`PI_*`/`OMP_*`（`buildKernelEnv`）。
+- 内核环境严格隔离：`PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent`，过滤宿主 `OB_*`/`PI_*`/`OMP_*`（`buildKernelEnv`）。
 - 渲染层通过 `window.pibuddy`（`electron/preload.ts`）→ `ipcRenderer.invoke("pibuddy:*")` → `electron/main.ts` 的 `ipcMain.handle` 交互，返回 `IpcResult<T>`，`src/bridge.ts` 的 `unwrap()` 抛错。
 - 会话是 omp JSONL 文件（`<profile>/omp/agent/sessions/**/*.jsonl`），`electron/sessions.ts` 扫描为 `SessionInfo[]` 显示在侧边栏；`session-status.json`（`SessionStatusStore`）记录 `working/completed/failed/pending/planning`。
 - 设置存 `<profile>/settings.json`（`SettingsStore`，`normalizeSettings` 手写校验 + 原子写 + `.bak` 回退）；审批模式 `settings.approvalMode` 为 `yolo | write | always-ask | always-ask-cached`，启动时同步到 omp `tools.approvalMode`，并作为 `--approval-mode` 传给内核。
@@ -120,7 +120,7 @@ RPC 模式下确认请求就是 `extension_ui_request`（`method: "select"` + `a
 7. **持久化**：`<profile>/automations.json`（定义 + 运行记录；原子写；损坏保留 `.corrupt-*` 并从空配置恢复 + 警告；规范化校验；保留上限）。
 8. **IPC/preload/bridge/类型**：快照、保存、删除、启停、立即运行、取消、UI 响应、变更事件。
 9. **安全**：继承全局审批模式（不自动批准工具）；工作区/路径/长度/枚举校验；自动化内核独立于交互内核，不进入 `pibuddy:frame`。
-10. **测试**：调度/存储/校验单测 + 隔离 `PB_HOME` + mock 模型实机验证（含审批、补跑、跳过、中断恢复、shell 动作、复用会话）。
+10. **测试**：调度/存储/校验单测 + 隔离 `OB_HOME` + mock 模型实机验证（含审批、补跑、跳过、中断恢复、shell 动作、复用会话）。
 
 ### 3.2 非目标（明确不做）
 
@@ -230,7 +230,7 @@ export interface AutomationRun {
 }
 ```
 
-- 位置由 `APP_PATHS.userDataDir` 决定（debug/prod/PB_HOME 自动隔离）；加入 `docs/configuration.md` 目录表。
+- 位置由 `APP_PATHS.userDataDir` 决定（debug/prod/OB_HOME 自动隔离）；加入 `docs/configuration.md` 目录表。
 - 写入：进程内串行队列（Promise 链）→ 写唯一临时文件 → rename（失败直接覆盖并删临时文件）；`fsync` 与 `settings.json` 一致（尽力而为）。
 - 读取：`normalizeAutomationsFile` 手写校验：丢弃非法条目、裁剪字段长度、枚举回落、`runs` 中未知 `automationId` 丢弃、非终态 run 在启动时统一收敛（见 §5.1）。主文件无法解析时重命名为 `automations.json.corrupt-<timestamp>`，以空数据启动，并把警告文本放进快照 `recoveryWarning`，在自动化页顶部提示（参照 settings 的 `settingsRecoveryWarning` 模式）。
 - 保留策略：每个自动化保留最近 **100** 条运行记录（终态），非终态（pending/running/waiting）一律保留；按 `createdAt` 倒序淘汰；保存时统一裁剪；`automationId` 不存在的孤立 run 丢弃。
@@ -511,7 +511,7 @@ export interface AutomationRun {
 ## 9. 安全与权限
 
 - **不自动批准任何工具**：自动化内核使用 `settings.approvalMode`（与交互一致）；`extension_ui_request` 必须由用户在自动化页/弹窗显式响应。`yolo` 下的无人值守风险在创建弹窗与列表提示条中明确告知；建议首次先「立即运行」试跑（借鉴 WorkBuddy 使用建议）。
-- **隔离**：复用 `OmpKernel` 与 `buildKernelEnv`（`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` 隔离，过滤宿主 `PB_*`/`PI_*`/`OMP_*` 与保留键），不读写宿主 `~/.omp`；`PI_NO_PTY=1`。
+- **隔离**：复用 `OmpKernel` 与 `buildKernelEnv`（`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` 隔离，过滤宿主 `OB_*`/`PI_*`/`OMP_*` 与保留键），不读写宿主 `~/.omp`；`PI_NO_PTY=1`。
 - **IPC 信任边界**：渲染层只能提交 `AutomationDraft`；`id/status/nextRunAt/lastRunAt/lastOutcome/sessionId/sessionFile/output/error` 由主进程生成或计算；`normalizeAutomationDraft` 手写校验（枚举、长度、范围、绝对路径、目录存在、cron 校验）；未知字段丢弃；`ui-response` 校验 `runId` 与挂起请求 `id` 匹配后才转发。
 - **输出与存储体积**：`output` ≤4000 字符；每自动化 runs ≤100；`automations.json` 单文件原子写，损坏不覆盖原文件（保留 `.corrupt-*`）。
 - **无外部输入**：本期无事件触发，提示词完全由用户撰写，不拼接外部/不可信内容，无提示注入面。
@@ -566,7 +566,7 @@ export interface AutomationRun {
 
 ### 11.2 实机验证（Gate 4 模式）
 
-- 隔离 `PB_HOME=<temp>` 启动 `out/debug` Electron；本地 mock OpenAI 兼容 SSE 服务（可返回普通回复与工具调用）。
+- 隔离 `OB_HOME=<temp>` 启动 `out/debug` Electron；本地 mock OpenAI 兼容 SSE 服务（可返回普通回复与工具调用）。
 - 主流程：UI 新建自动化（单次设为约 1 分钟后 / 间隔 5 分钟 + 立即运行）→ 验证内核启动、会话创建（`sessions/**/*.jsonl` 出现、侧边栏可见）、`completed`、输出、token 用量、打开会话继续追问；模板填充；复用会话连续两次运行写入同一会话文件。
 - shell 动作：新建命令动作（如 `node -e "console.log('auto-ok')"`）→ 立即运行 → `completed` 且输出包含 `auto-ok`；非 0 退出 → `failed`。
 - 预检：配置 `node -e "process.exit(1)"` 预检 → 定时触发（改 nextRunAt 过去 1 分钟）→ run `skipped` 且含预检结果；立即运行跳过预检成功。

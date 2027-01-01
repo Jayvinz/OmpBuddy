@@ -151,8 +151,8 @@ app.setPath("sessionData", APP_PATHS.userDataDir);
 
 /** Dev-server URL is only honored when scripts/dev.mjs launched us and the host is local. */
 function resolveDevUrl(): string | undefined {
-  if (app.isPackaged || process.env.PB_DEV !== "1") return undefined;
-  const raw = process.env.PB_DEV_URL?.trim();
+  if (app.isPackaged || process.env.OB_DEV !== "1") return undefined;
+  const raw = process.env.OB_DEV_URL?.trim();
   if (!raw) return undefined;
   try {
     const url = new URL(raw);
@@ -160,7 +160,7 @@ function resolveDevUrl(): string | undefined {
   } catch {
     /* fall through */
   }
-  console.warn("[ompbuddy] 忽略非本机的 PB_DEV_URL");
+  console.warn("[ompbuddy] 忽略非本机的 OB_DEV_URL");
   return undefined;
 }
 
@@ -373,11 +373,11 @@ function kernelPaths(): KernelPaths {
       bunName,
     );
     return {
-      bun: process.env.PB_BUN || firstExisting([downloaded, primary]),
-      cli: process.env.PB_OMP_CLI || path.join(SOURCE_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "src", "cli.ts"),
+      bun: process.env.OB_BUN || firstExisting([downloaded, primary]),
+      cli: process.env.OB_OMP_CLI || path.join(SOURCE_ROOT, "vendor", "oh-my-pi", "packages", "coding-agent", "src", "cli.ts"),
     };
   }
-  // Packaged builds ignore PB_BUN/PB_OMP_CLI so the kernel entry cannot be redirected by env.
+  // Packaged builds ignore OB_BUN/OB_OMP_CLI so the kernel entry cannot be redirected by env.
   return {
     bun: firstExisting([
       path.join(process.resourcesPath, bunName),

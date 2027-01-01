@@ -21,7 +21,7 @@ English がこのドキュメントのデフォルトかつ正規版です。翻
 1. `app.isPackaged === true` → `prod`；
 2. それ以外は `<bundleDir>/variant.json`（`out/<variant>/variant.json`）を読む。ファイルが欠落または無効ならエラーで中止する。
 
-パッケージ化されたアプリケーションは `PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI`、`PB_DEV_URL` を無視し、常に実際の本番プロファイルを使用します。
+パッケージ化されたアプリケーションは `OB_HOME`、`OB_DEFAULT_CWD`、`OB_BUN`、`OB_OMP_CLI`、`OB_DEV_URL` を無視し、常に実際の本番プロファイルを使用します。
 
 ## 2. ディレクトリレイアウト（各プロファイル内）
 
@@ -65,29 +65,29 @@ English がこのドキュメントのデフォルトかつ正規版です。翻
 
 | 変数 | デフォルト | 説明 |
 | --- | --- | --- |
-| `PB_HOME` | — | 絶対パス。すべてのランタイムディレクトリを上書き：`<PB_HOME>` が userData になり、その下に `omp/`、`logs/`、`worktrees/`、`workspaces/` が置かれる。相対パスは警告付きで無視される |
-| `PB_DEFAULT_CWD` | `<workspaceRoot>` | 絶対パス。デフォルトワークスペースを上書き。相対パスは警告付きで無視される |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`（Windows では存在しない場合 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe` にフォールバック） | パッケージ化されていないビルド用の Bun 実行ファイルを上書き |
-| `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | パッケージ化されていないビルド用の omp CLI エントリを上書き |
-| `PB_DEV_URL` | — | 開発サーバー URL。`PB_DEV=1` で、かつ URL が `http:` でループバックホスト（`localhost`、`127.0.0.1`、`[::1]`）の場合にのみ有効 |
-| `PB_DEV` | — | `scripts/dev.mjs` が `1` として注入。これがないと `PB_DEV_URL` は無視される |
+| `OB_HOME` | — | 絶対パス。すべてのランタイムディレクトリを上書き：`<OB_HOME>` が userData になり、その下に `omp/`、`logs/`、`worktrees/`、`workspaces/` が置かれる。相対パスは警告付きで無視される |
+| `OB_DEFAULT_CWD` | `<workspaceRoot>` | 絶対パス。デフォルトワークスペースを上書き。相対パスは警告付きで無視される |
+| `OB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`（Windows では存在しない場合 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe` にフォールバック） | パッケージ化されていないビルド用の Bun 実行ファイルを上書き |
+| `OB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | パッケージ化されていないビルド用の omp CLI エントリを上書き |
+| `OB_DEV_URL` | — | 開発サーバー URL。`OB_DEV=1` で、かつ URL が `http:` でループバックホスト（`localhost`、`127.0.0.1`、`[::1]`）の場合にのみ有効 |
+| `OB_DEV` | — | `scripts/dev.mjs` が `1` として注入。これがないと `OB_DEV_URL` は無視される |
 
-アプリが読むシステム環境：`APPDATA`（`app.getPath("appData")` 経由）、`LOCALAPPDATA`（ワークツリールート；欠落または相対パスの場合は `<profile>/worktrees` にフォールバック）、`USERPROFILE`（`os.homedir()` 経由）。`PB_*` 変数はカーネルの子プロセスに渡されません。
+アプリが読むシステム環境：`APPDATA`（`app.getPath("appData")` 経由）、`LOCALAPPDATA`（ワークツリールート；欠落または相対パスの場合は `<profile>/worktrees` にフォールバック）、`USERPROFILE`（`os.homedir()` 経由）。`OB_*` 変数はカーネルの子プロセスに渡されません。
 
 ### 3.2 ビルドスクリプト環境
 
 | 変数 | 値 | 説明 |
 | --- | --- | --- |
-| `PB_BUILD_VARIANT` | `debug` / `prod` | `scripts/build.mjs` が Vite に渡して `out/<variant>/renderer` を選択。Vite の `mode` とは分離（常に本番の意味論） |
+| `OB_BUILD_VARIANT` | `debug` / `prod` | `scripts/build.mjs` が Vite に渡して `out/<variant>/renderer` を選択。Vite の `mode` とは分離（常に本番の意味論） |
 | `ELECTRON_GET_USE_PROXY` | 任意 | アプリ設定ではない。ネットワークが制限されている場合に Electron のパッケージングがチェックサムを取得するために使用（`HTTPS_PROXY` と併用） |
 
 ### 3.3 カーネル子プロセス環境（`buildKernelEnv`）
 
 構築順序：
 
-1. ホストプロセスの環境をコピーし、すべての `PB_*`、`PI_*`、`OMP_*`、ならびに `ELECTRON_RUN_AS_NODE` と `NODE_OPTIONS` を削除；
+1. ホストプロセスの環境をコピーし、すべての `OB_*`、`PI_*`、`OMP_*`、ならびに `ELECTRON_RUN_AS_NODE` と `NODE_OPTIONS` を削除；
 2. `NO_COLOR=1` と `FORCE_COLOR=0` を設定；
-3. `settings.json` の `env` フィールドをマージ（有効なキー：`^[A-Za-z_][A-Za-z0-9_]*$`；`PB_*` と予約キーは削除され、空の値は保存されず、値はトリムせずそのまま保持）；
+3. `settings.json` の `env` フィールドをマージ（有効なキー：`^[A-Za-z_][A-Za-z0-9_]*$`；`OB_*` と予約キーは削除され、空の値は保存されず、値はトリムせずそのまま保持）；
 4. 分離変数を強制設定。
 
 予約キー（ホスト環境から削除され、`settings.json` 保存時に拒否され、最後にカーネル用に上書き）：
@@ -133,7 +133,7 @@ English がこのドキュメントのデフォルトかつ正規版です。翻
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | `write` にデフォルト；無効な値は `write` にフォールバック；`--approval-mode` として渡される |
 | `thinkingLevel` | `string?` | 受け付ける値：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`persistent`、`inherit`；`auto` は未設定として扱われる |
 | `providers` | `CustomProvider[]` | セクション 5.2 を参照 |
-| `env` | `Record<string,string>` | カスタム環境変数；保存時に予約キーは拒否される（セクション 3.3）；`PB_*` はカーネルへの注入時に削除される |
+| `env` | `Record<string,string>` | カスタム環境変数；保存時に予約キーは拒否される（セクション 3.3）；`OB_*` はカーネルへの注入時に削除される |
 
 ### 5.2 `providers[]`（`CustomProvider`）
 
@@ -303,7 +303,7 @@ omp の設定レジストリで管理されるネイティブ omp 設定で、`o
 
 | 項目 | ルール |
 | --- | --- |
-| デフォルトワークスペース | `PB_DEFAULT_CWD`（パッケージ化されておらず絶対パスの場合）、そうでなければ `<workspaceRoot>` |
+| デフォルトワークスペース | `OB_DEFAULT_CWD`（パッケージ化されておらず絶対パスの場合）、そうでなければ `<workspaceRoot>` |
 | 新規グループ | `<workspaceRoot>/<name>` を作成し `workspaces` に追加；名前に `\ / : * ? " < > |` を含められず、255 文字を超えられず、`.`／`..` ではなく、Windows の予約デバイス名（`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`）も使えない；結果は `<workspaceRoot>` 内に留まる必要がある；Windows では重複を大文字小文字を区別せず検出し、既存の登録済みパスを再利用する |
 | ワークスペースパス | 保存と読み込み時にトリムされ絶対パスのみ；Windows では `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` と `workspaces` は大文字小文字を区別せず照合 |
 | ワークツリールート | Windows：`%LOCALAPPDATA%\<profile>\worktrees`（`LOCALAPPDATA` が欠落／絶対パスでない場合は `<profile>/worktrees` にフォールバック）；macOS/Linux：`<userData>/worktrees` |
@@ -328,12 +328,12 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 | コマンド | 動作 |
 | --- | --- |
-| `npm run dev` | `out/debug/electron` をコンパイル → Vite 開発サーバー（ポート 5273）→ `electron out/debug`、`PB_DEV_URL` + `PB_DEV=1` を注入 |
-| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`：tsc（debug は `--sourceMap` 付き）+ Vite ビルド（`PB_BUILD_VARIANT`） |
+| `npm run dev` | `out/debug/electron` をコンパイル → Vite 開発サーバー（ポート 5273）→ `electron out/debug`、`OB_DEV_URL` + `OB_DEV=1` を注入 |
+| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`：tsc（debug は `--sourceMap` 付き）+ Vite ビルド（`OB_BUILD_VARIANT`） |
 | `npm run build` | `build:prod` と同じ |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.electron.json --noEmit` |
 | `npm run start` | `electron out/debug`（バリアントは `out/debug/variant.json` から読み込み） |
-| `npm run start:prod` | `out/prod` を実行；**`PB_HOME` が絶対パスであることが必須**、そうでなければ起動を拒否 |
+| `npm run start:prod` | `out/prod` を実行；**`OB_HOME` が絶対パスであることが必須**、そうでなければ起動を拒否 |
 | `npm test` | debug electron をコンパイル → `node --test tests/*.test.cjs` |
 | `npm run package` | `build:prod` → `@electron/packager` が `out/prod` をホストプラットフォーム／アーキテクチャ向けにパッケージ → ホストの Bun、ネイティブアドオン、ベンダーリングされた omp をコピー → `release/`（macOS はアドホック署名を追加） |
 | `npm run vendor:install` | ホストの Bun ランタイムと `pi_natives` ネイティブアドオンが不足している場合に npm からダウンロードし、その後埋め込み Bun で `install --frozen-lockfile` を実行して `vendor/oh-my-pi/node_modules` をインストール |
@@ -388,8 +388,8 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 ## 10. エントリポイントと優先順位
 
-1. **ディレクトリ解決の優先順位**：パッケージ化されていなく絶対パスの `PB_HOME` がある → `PB_HOME` ルート；それ以外は `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`。`LOCALAPPDATA` が利用できない場合、ワークツリーは `<profile>/worktrees` にフォールバック。
-2. **デフォルトワークスペースの優先順位**：パッケージ化されていなく絶対パスの `PB_DEFAULT_CWD` がある → そのパス；それ以外は `<workspaceRoot>`；起動時の検証後は `settings.defaultWorkspace` が権威。
-3. **カーネル環境の優先順位**：ホストプロセス環境（`PB_*`/`PI_*`/`OMP_*` を除去）→ `settings.json.env`（`PB_*` と予約キーを除去）→ 強制された分離変数。
+1. **ディレクトリ解決の優先順位**：パッケージ化されていなく絶対パスの `OB_HOME` がある → `OB_HOME` ルート；それ以外は `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`。`LOCALAPPDATA` が利用できない場合、ワークツリーは `<profile>/worktrees` にフォールバック。
+2. **デフォルトワークスペースの優先順位**：パッケージ化されていなく絶対パスの `OB_DEFAULT_CWD` がある → そのパス；それ以外は `<workspaceRoot>`；起動時の検証後は `settings.defaultWorkspace` が権威。
+3. **カーネル環境の優先順位**：ホストプロセス環境（`OB_*`/`PI_*`/`OMP_*` を除去）→ `settings.json.env`（`OB_*` と予約キーを除去）→ 強制された分離変数。
 4. **UI エントリポイント**：サイドバー → ケーパビリティセンター（スキル／エキスパート／コネクターの管理、インポート、作成／編集、ヘルスチェック、ディレクトリとカーネルの同期）；設定 → データとディレクトリ（ランタイムのバリアント／プロファイル、設定ファイル、`PI_CONFIG_ROOT`、`PI_CODING_AGENT_DIR`、userData、ワークツリーディレクトリ、デフォルトワークスペースルート）；設定 → Models & keys（プロバイダー、env）；設定 → 権限（`approvalMode`）；設定 → omp 設定（すべての `config.yml` キー）。
 5. **リセット**：アプリを終了し、対応する `<profile>` ディレクトリを削除してそのバリアントをリセットします（もう一方のバリアントとホスト omp は影響を受けません）。成果物を再ビルドするには `out/` を削除します。

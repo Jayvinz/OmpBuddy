@@ -81,12 +81,12 @@
 1. task 工具结果含 reviewer yield 时，工具卡内显示结构化 Review 卡片：verdict、置信度、P0–P3、文件行号、标题/正文；长正文可折叠/展开。
 2. 非结构化 task 输出仍按原文显示；不影响现有工具卡（P4 冲突卡、AST 卡等）。
 3. Git 变更页点击「生成提交建议」：展示单提交消息或拆分计划（顺序/消息/文件）；不自动提交、不修改真实暂存区；无变更/未知输出有降级文本。
-4. 单测通过；`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 PB_HOME 实机验证并截图。
+4. 单测通过；`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 OB_HOME 实机验证并截图。
 
 ## 6. 实测计划
 
 - 单测 `tests/review-commit.test.cjs`。
-- 实机：隔离 PB_HOME + git 仓库夹具：
+- 实机：隔离 OB_HOME + git 仓库夹具：
   - 构造会话（task 工具调用 + toolResult details 含 reviewer yield findings/verdict，含 P0/P1、长正文、多文件行号）：打开会话展开/查看工具卡，验证 Review 卡片、排序、折叠/展开；
   - 非结构化 task 输出会话：确认无卡片、原文展示；
   - git 仓库含 whitespace-only 改动（触发 trivial 提交，避免模型调用）：打开右侧变更页，点击「生成提交建议」，验证面板展示 `Generated commit message` 解析结果、真实 `git diff --cached` 未改变、无新 commit；

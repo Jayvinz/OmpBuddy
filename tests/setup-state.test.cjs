@@ -32,7 +32,7 @@ function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-setup-"));
 }
 
-test("setup state defaults to version 0 and is suppressed by PB_SKIP_SETUP", () => {
+test("setup state defaults to version 0 and is suppressed by OB_SKIP_SETUP", () => {
   const dir = tempDir();
   const fresh = readSetupState(dir, {});
   assert.equal(fresh.version, 1);
@@ -40,10 +40,10 @@ test("setup state defaults to version 0 and is suppressed by PB_SKIP_SETUP", () 
   assert.equal(fresh.forced, false);
   assert.equal(fresh.suppressed, false);
   assert.deepEqual(defaultSetupState(true).suppressed, true);
-  assert.equal(isSetupSuppressed({ PB_SKIP_SETUP: "1" }), true);
-  assert.equal(isSetupSuppressed({ PB_SKIP_SETUP: "yes" }), true);
-  assert.equal(isSetupSuppressed({ PB_SKIP_SETUP: "false" }), false);
-  assert.equal(isSetupSuppressed({ PB_SKIP_SETUP: "0" }), false);
+  assert.equal(isSetupSuppressed({ OB_SKIP_SETUP: "1" }), true);
+  assert.equal(isSetupSuppressed({ OB_SKIP_SETUP: "yes" }), true);
+  assert.equal(isSetupSuppressed({ OB_SKIP_SETUP: "false" }), false);
+  assert.equal(isSetupSuppressed({ OB_SKIP_SETUP: "0" }), false);
 });
 
 test("setup state persists completion, skip and forced reset atomically", () => {

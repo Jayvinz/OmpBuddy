@@ -6,7 +6,7 @@ const CSP =
 
 export default defineConfig(() => {
   // Variant is independent of Vite's mode so renderer semantics stay production for both outputs.
-  const variant = process.env.PB_BUILD_VARIANT === "debug" ? "debug" : "prod";
+  const variant = process.env.OB_BUILD_VARIANT === "debug" ? "debug" : "prod";
   return {
     root: ".",
     base: "./",

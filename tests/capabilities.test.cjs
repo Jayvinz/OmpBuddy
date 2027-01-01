@@ -672,9 +672,9 @@ test("mcp-test real helper reports structured failure for unreachable server", a
     const line = (result.stdout || "")
       .split(/\r?\n/)
       .reverse()
-      .find((candidate) => candidate.includes("__PB_OMP_CAPABILITIES__"));
+      .find((candidate) => candidate.includes("__OB_OMP_CAPABILITIES__"));
     assert.ok(line, `helper produced no marker: ${result.stderr}`);
-    return JSON.parse(line.split("__PB_OMP_CAPABILITIES__")[1]);
+    return JSON.parse(line.split("__OB_OMP_CAPABILITIES__")[1]);
   };
 
   const listed = run({ action: "list", cwd: root, agentDir });

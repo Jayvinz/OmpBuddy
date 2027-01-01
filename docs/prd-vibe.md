@@ -76,12 +76,12 @@
 3. 无 vibe 记录的会话与普通 task 子代理列表/面板不回归。
 4. `parseVibeLifecycleEvents` 与 `vibeTierOf` 单测覆盖 spawn/turn/tombstone/revoked、损坏行、普通 description。
 5. PRD 明确记录 RPC 不可达证据与降级范围。
-6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 PB_HOME 实机验证并截图。
+6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 OB_HOME 实机验证并截图。
 
 ## 6. 实测计划
 
 - 单测：`tests/subagents.test.cjs` 增加 vibe lifecycle 解析与 `vibeTierOf` 断言。
-- 实机：隔离 PB_HOME + 构造父会话 JSONL（3 个 worker：fast 待命、good 运行中、fast 已停止，含 child transcript 输出）：
+- 实机：隔离 OB_HOME + 构造父会话 JSONL（3 个 worker：fast 待命、good 运行中、fast 已停止，含 child transcript 输出）：
   - 打开会话 → SubagentDock 显示只读说明、tier 徽标、状态；
   - 点击 fast worker → SubagentPanel 显示只读横幅、禁用按钮、worker 输出；
   - 截图确认视觉；普通会话/子代理不回归。

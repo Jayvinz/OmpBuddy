@@ -509,7 +509,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
   const env: Record<string, string> = {};
   if (src.env && typeof src.env === "object") {
     for (const [key, value] of Object.entries(src.env)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || RESERVED_KERNEL_ENV[key.toUpperCase()] || key.toUpperCase().startsWith("PB_")) continue;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || RESERVED_KERNEL_ENV[key.toUpperCase()] || key.toUpperCase().startsWith("OB_")) continue;
       if (typeof value === "string" && value.trim().length > 0) env[key] = value;
     }
   }
@@ -710,7 +710,7 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
     for (const [key, value] of Object.entries(src.env)) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
         errors.push(t("环境变量 {key}：名称不合法（仅字母、数字、下划线，不能以数字开头）", { key: key }));
-      } else if (RESERVED_KERNEL_ENV[key.toUpperCase()] || key.toUpperCase().startsWith("PB_")) {
+      } else if (RESERVED_KERNEL_ENV[key.toUpperCase()] || key.toUpperCase().startsWith("OB_")) {
         errors.push(t("环境变量 {key}：名称被 OmpBuddy / omp 保留，不能使用", { key: key }));
       } else if (typeof value !== "string" || value.trim().length === 0) {
         errors.push(t("环境变量 {key}：Value 不能为空", { key: key }));

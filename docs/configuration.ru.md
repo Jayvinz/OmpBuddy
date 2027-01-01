@@ -21,7 +21,7 @@
 1. `app.isPackaged === true` → `prod`;
 2. иначе читается `<bundleDir>/variant.json` (`out/<variant>/variant.json`); отсутствующий или недействительный файл приводит к аварийному завершению с ошибкой.
 
-Упакованные приложения игнорируют `PB_HOME`, `PB_DEFAULT_CWD`, `PB_BUN`, `PB_OMP_CLI` и `PB_DEV_URL` и всегда используют настоящий профиль prod.
+Упакованные приложения игнорируют `OB_HOME`, `OB_DEFAULT_CWD`, `OB_BUN`, `OB_OMP_CLI` и `OB_DEV_URL` и всегда используют настоящий профиль prod.
 
 ## 2. Структура каталогов (внутри каждого профиля)
 
@@ -65,29 +65,29 @@
 
 | Переменная | По умолчанию | Описание |
 | --- | --- | --- |
-| `PB_HOME` | — | Абсолютный путь. Переопределяет все каталоги среды выполнения: `<PB_HOME>` становится userData, а внутри него находятся `omp/`, `logs/`, `worktrees/` и `workspaces/`. Относительные пути игнорируются с предупреждением |
-| `PB_DEFAULT_CWD` | `<workspaceRoot>` | Абсолютный путь; переопределяет рабочую область по умолчанию. Относительные пути игнорируются с предупреждением |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe` (в Windows при отсутствии используется `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`) | Переопределяет исполняемый файл Bun для неупакованных сборок |
-| `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | Переопределяет точку входа omp CLI для неупакованных сборок |
-| `PB_DEV_URL` | — | URL сервера разработки; учитывается только когда `PB_DEV=1` и URL использует `http:` с loopback-хостом (`localhost`, `127.0.0.1` или `[::1]`) |
-| `PB_DEV` | — | Внедряется как `1` скриптом `scripts/dev.mjs`; без него `PB_DEV_URL` игнорируется |
+| `OB_HOME` | — | Абсолютный путь. Переопределяет все каталоги среды выполнения: `<OB_HOME>` становится userData, а внутри него находятся `omp/`, `logs/`, `worktrees/` и `workspaces/`. Относительные пути игнорируются с предупреждением |
+| `OB_DEFAULT_CWD` | `<workspaceRoot>` | Абсолютный путь; переопределяет рабочую область по умолчанию. Относительные пути игнорируются с предупреждением |
+| `OB_BUN` | `<repo>/vendor/runtime/bun/bun.exe` (в Windows при отсутствии используется `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`) | Переопределяет исполняемый файл Bun для неупакованных сборок |
+| `OB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | Переопределяет точку входа omp CLI для неупакованных сборок |
+| `OB_DEV_URL` | — | URL сервера разработки; учитывается только когда `OB_DEV=1` и URL использует `http:` с loopback-хостом (`localhost`, `127.0.0.1` или `[::1]`) |
+| `OB_DEV` | — | Внедряется как `1` скриптом `scripts/dev.mjs`; без него `OB_DEV_URL` игнорируется |
 
-Системное окружение, читаемое приложением: `APPDATA` (через `app.getPath("appData")`), `LOCALAPPDATA` (корень worktree; при отсутствии или относительном пути откатывается к `<profile>/worktrees`) и `USERPROFILE` (через `os.homedir()`). Переменные `PB_*` никогда не передаются дочерним процессам ядра.
+Системное окружение, читаемое приложением: `APPDATA` (через `app.getPath("appData")`), `LOCALAPPDATA` (корень worktree; при отсутствии или относительном пути откатывается к `<profile>/worktrees`) и `USERPROFILE` (через `os.homedir()`). Переменные `OB_*` никогда не передаются дочерним процессам ядра.
 
 ### 3.2 Окружение скриптов сборки
 
 | Переменная | Значение | Описание |
 | --- | --- | --- |
-| `PB_BUILD_VARIANT` | `debug` / `prod` | Передаётся `scripts/build.mjs` в Vite для выбора `out/<variant>/renderer`; не связан с Vite `mode` (всегда производственная семантика) |
+| `OB_BUILD_VARIANT` | `debug` / `prod` | Передаётся `scripts/build.mjs` в Vite для выбора `out/<variant>/renderer`; не связан с Vite `mode` (всегда производственная семантика) |
 | `ELECTRON_GET_USE_PROXY` | любое | Не настройка приложения; используется упаковщиком Electron для загрузки контрольных сумм в условиях ограниченной сети (вместе с `HTTPS_PROXY`) |
 
 ### 3.3 Окружение дочернего процесса ядра (`buildKernelEnv`)
 
 Порядок сборки:
 
-1. Копируется окружение процесса хоста и удаляются все `PB_*`, `PI_*`, `OMP_*`, а также `ELECTRON_RUN_AS_NODE` и `NODE_OPTIONS`;
+1. Копируется окружение процесса хоста и удаляются все `OB_*`, `PI_*`, `OMP_*`, а также `ELECTRON_RUN_AS_NODE` и `NODE_OPTIONS`;
 2. Устанавливаются `NO_COLOR=1` и `FORCE_COLOR=0`;
-3. Объединяется поле `env` из `settings.json` (допустимые ключи: `^[A-Za-z_][A-Za-z0-9_]*$`; `PB_*` и зарезервированные ключи отбрасываются; пустые значения не сохраняются; значения сохраняются дословно без обрезки);
+3. Объединяется поле `env` из `settings.json` (допустимые ключи: `^[A-Za-z_][A-Za-z0-9_]*$`; `OB_*` и зарезервированные ключи отбрасываются; пустые значения не сохраняются; значения сохраняются дословно без обрезки);
 4. Принудительно задаются переменные изоляции.
 
 Зарезервированные ключи (удаляются из окружения хоста, отклоняются при сохранении `settings.json` и в итоге перезаписываются для ядра):
@@ -133,7 +133,7 @@
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | По умолчанию `write`; недействительные значения откатываются к `write`; передаётся как `--approval-mode` |
 | `thinkingLevel` | `string?` | Допустимые значения: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `persistent`, `inherit`; `auto` трактуется как незаданное |
 | `providers` | `CustomProvider[]` | См. раздел 5.2 |
-| `env` | `Record<string,string>` | Пользовательские переменные окружения; зарезервированные ключи отклоняются при сохранении (раздел 3.3); `PB_*` отбрасываются при внедрении в ядро |
+| `env` | `Record<string,string>` | Пользовательские переменные окружения; зарезервированные ключи отклоняются при сохранении (раздел 3.3); `OB_*` отбрасываются при внедрении в ядро |
 
 ### 5.2 `providers[]` (`CustomProvider`)
 
@@ -303,7 +303,7 @@ providers:
 
 | Элемент | Правило |
 | --- | --- |
-| Рабочая область по умолчанию | `PB_DEFAULT_CWD` (неупакованная сборка и абсолютный путь), иначе `<workspaceRoot>` |
+| Рабочая область по умолчанию | `OB_DEFAULT_CWD` (неупакованная сборка и абсолютный путь), иначе `<workspaceRoot>` |
 | Новая группа | Создаёт `<workspaceRoot>/<name>` и добавляет её в `workspaces`; имена не могут содержать `\ / : * ? " < > |`, превышать 255 символов, быть `.`/`..` или использовать зарезервированные имена устройств Windows (`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`); результат должен оставаться внутри `<workspaceRoot>`; на Windows дубликаты определяются без учёта регистра, а существующие зарегистрированные пути переиспользуются |
 | Пути рабочих областей | Только обрезанные абсолютные пути при сохранении и загрузке; на Windows `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` и `workspaces` сопоставляются без учёта регистра |
 | Корень worktree | Windows: `%LOCALAPPDATA%\<profile>\worktrees` (`LOCALAPPDATA` отсутствует/не абсолютен → откат к `<profile>/worktrees`); macOS/Linux: `<userData>/worktrees` |
@@ -328,12 +328,12 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 | Команда | Поведение |
 | --- | --- |
-| `npm run dev` | Компилирует `out/debug/electron` → сервер разработки Vite (порт 5273) → `electron out/debug`, внедряя `PB_DEV_URL` + `PB_DEV=1` |
-| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc (debug с `--sourceMap`) + сборка Vite (`PB_BUILD_VARIANT`) |
+| `npm run dev` | Компилирует `out/debug/electron` → сервер разработки Vite (порт 5273) → `electron out/debug`, внедряя `OB_DEV_URL` + `OB_DEV=1` |
+| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc (debug с `--sourceMap`) + сборка Vite (`OB_BUILD_VARIANT`) |
 | `npm run build` | То же, что `build:prod` |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.electron.json --noEmit` |
 | `npm run start` | `electron out/debug` (вариант читается из `out/debug/variant.json`) |
-| `npm run start:prod` | Запускает `out/prod`; **требует, чтобы `PB_HOME` был абсолютным путём**, иначе отказывается запускаться |
+| `npm run start:prod` | Запускает `out/prod`; **требует, чтобы `OB_HOME` был абсолютным путём**, иначе отказывается запускаться |
 | `npm test` | Компилирует debug electron → `node --test tests/*.test.cjs` |
 | `npm run package` | `build:prod` → `@electron/packager` упаковывает `out/prod` для платформы/архитектуры хоста → копирует Bun хоста, нативный аддон и вендоренный omp → `release/` (macOS добавляет подпись ad-hoc) |
 | `npm run vendor:install` | Скачивает среду выполнения Bun хоста и нативный аддон `pi_natives` из npm, если они отсутствуют, затем запускает `install --frozen-lockfile` с встроенным Bun для установки `vendor/oh-my-pi/node_modules` |
@@ -388,8 +388,8 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 ## 10. Точки входа и приоритет
 
-1. **Приоритет разрешения каталогов**: неупакованная сборка с абсолютным `PB_HOME` → корень `PB_HOME`; иначе `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. Когда `LOCALAPPDATA` недоступна, worktrees откатываются к `<profile>/worktrees`.
-2. **Приоритет рабочей области по умолчанию**: неупакованная сборка с абсолютным `PB_DEFAULT_CWD` → этот путь; иначе `<workspaceRoot>`; после проверки при запуске главным является `settings.defaultWorkspace`.
-3. **Приоритет окружения ядра**: окружение процесса хоста (с удалёнными `PB_*`/`PI_*`/`OMP_*`) → `settings.json.env` (с удалёнными `PB_*` и зарезервированными ключами) → принудительные переменные изоляции.
+1. **Приоритет разрешения каталогов**: неупакованная сборка с абсолютным `OB_HOME` → корень `OB_HOME`; иначе `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. Когда `LOCALAPPDATA` недоступна, worktrees откатываются к `<profile>/worktrees`.
+2. **Приоритет рабочей области по умолчанию**: неупакованная сборка с абсолютным `OB_DEFAULT_CWD` → этот путь; иначе `<workspaceRoot>`; после проверки при запуске главным является `settings.defaultWorkspace`.
+3. **Приоритет окружения ядра**: окружение процесса хоста (с удалёнными `OB_*`/`PI_*`/`OMP_*`) → `settings.json.env` (с удалёнными `OB_*` и зарезервированными ключами) → принудительные переменные изоляции.
 4. **Точки входа интерфейса**: боковая панель → Центр возможностей (управление навыками/экспертами/коннекторами, импорт, создание/редактирование, проверка работоспособности, синхронизация каталогов и ядра); Настройки → Данные и каталоги (вариант/профиль среды выполнения, файлы конфигурации, `PI_CONFIG_ROOT`, `PI_CODING_AGENT_DIR`, userData, каталог worktrees, корень рабочей области по умолчанию); Настройки → Модели и ключи (провайдеры, env); Настройки → Разрешения (`approvalMode`); Настройки → Настройки omp (все ключи `config.yml`).
 5. **Сброс**: закройте приложение и удалите соответствующий каталог `<profile>`, чтобы сбросить этот вариант (другой вариант и host omp не затрагиваются); удалите `out/`, чтобы пересобрать артефакты.

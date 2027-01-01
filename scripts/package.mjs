@@ -17,16 +17,16 @@ import {
   removeBuildJunk,
 } from "./vendor-prune.mjs";
 
-// Host runtime is always required for vendor:install; PB_PACKAGE_TARGET overrides the
+// Host runtime is always required for vendor:install; OB_PACKAGE_TARGET overrides the
 // target platform/arch so a Linux runner can cross-package macOS .app + .dmg.
 const hostRuntime = assertVendorReady();
-const targetSpec = process.env.PB_PACKAGE_TARGET;
+const targetSpec = process.env.OB_PACKAGE_TARGET;
 let platform = process.platform;
 let arch = process.arch;
 if (targetSpec) {
   const [p, a] = targetSpec.split("-");
   if (!["win32", "darwin", "linux"].includes(p) || !["x64", "arm64"].includes(a)) {
-    throw new Error(`PB_PACKAGE_TARGET 格式应为 <platform>-<arch>：${targetSpec}`);
+    throw new Error(`OB_PACKAGE_TARGET 格式应为 <platform>-<arch>：${targetSpec}`);
   }
   platform = p;
   arch = a;

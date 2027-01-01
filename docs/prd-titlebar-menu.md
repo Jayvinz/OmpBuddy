@@ -98,12 +98,12 @@
 3. 编辑子菜单项触发原动作（如复制/粘贴/撤销经 `api.editCommand`，关闭窗口/打开日志/设置/关于/退出等）；点击后菜单关闭。
 4. 键盘：Alt+E 直接展开编辑子菜单；F10 聚焦菜单按钮；面板/子菜单方向键、Enter、Escape、ArrowLeft/ArrowRight、字母助记符行为符合 §3.3；编辑命令前焦点与选区恢复。
 5. 点击外部/Escape 关闭面板与子菜单；筛选弹层与菜单互斥；无控制台错误。
-6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 `PB_HOME` 启动 `out/debug` 实测并截图确认布局（面板、子菜单、悬停切换、图标入口保留）。
+6. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 `OB_HOME` 启动 `out/debug` 实测并截图确认布局（面板、子菜单、悬停切换、图标入口保留）。
 
 ## 6. 测试与实测计划
 
 - 静态：`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod`。
-- 实机（隔离 `PB_HOME` + `--remote-debugging-port` + CDP）：
+- 实机（隔离 `OB_HOME` + `--remote-debugging-port` + CDP）：
   1. 初始截图确认最左菜单图标 + 原图标入口；
   2. 点击菜单图标 → 面板出现（OmpBuddy + 4 行 + 箭头）；
   3. 悬停/点击「编辑」→ 子菜单出现（撤销/重做/剪切/复制/粘贴/全选 + 快捷键）；点击「复制」无错误；
@@ -133,7 +133,7 @@
 ## 9. 实施与验证记录
 
 - 实施：`src/components/TitleBar.tsx`（单菜单面板 + 子菜单两级键盘导航 + 焦点捕获/恢复保留）、`src/styles/app.css`（新增面板/一级项样式，复用 `.titlebar-dropdown*` 子菜单样式并改为面板右侧定位，删除 `.titlebar-menus` 系列）。
-- 实测（隔离 `PB_HOME` + `--remote-debugging-port=9224` + CDP 真实鼠标/键盘事件，29 项断言全部通过）：
+- 实测（隔离 `OB_HOME` + `--remote-debugging-port=9224` + CDP 真实鼠标/键盘事件，29 项断言全部通过）：
   1. 初始左上角：菜单图标在最左，原图标入口（收起侧边栏/搜索/筛选）不变，原 4 个文字菜单按钮已移除；
   2. 点击菜单图标：面板出现（标题 `OmpBuddy` + 编辑/窗口/帮助/关于 4 行 + 右箭头），鼠标打开时不预高亮首行；
   3. 悬停/点击一级项：右侧子菜单展开并随悬停切换（编辑 6 项含快捷键、帮助 6 项、关于 2 项、窗口 1 项）；点击「设置」打开设置弹窗且面板关闭；

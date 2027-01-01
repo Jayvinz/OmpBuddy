@@ -62,13 +62,13 @@ npm run package                   # build and package prod for the host platform
 | 领域 | 位置 | 说明 |
 | --- | --- | --- |
 | 宿主 omp | `~/.omp` | 从不读写 |
-| OmpBuddy 调试版 | Windows：`%APPDATA%\OmpBuddy-debug` 与 `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`；macOS：`~/Library/Application Support/OmpBuddy-debug`；Linux：`~/.config/OmpBuddy-debug` | `npm run dev`、`out/debug`、`npm start`；`PB_HOME` 仅对未打包构建生效 |
+| OmpBuddy 调试版 | Windows：`%APPDATA%\OmpBuddy-debug` 与 `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`；macOS：`~/Library/Application Support/OmpBuddy-debug`；Linux：`~/.config/OmpBuddy-debug` | `npm run dev`、`out/debug`、`npm start`；`OB_HOME` 仅对未打包构建生效 |
 | OmpBuddy 生产版 | Windows：`%APPDATA%\OmpBuddy` 与 `%LOCALAPPDATA%\OmpBuddy\worktrees`；macOS：`~/Library/Application Support/OmpBuddy`；Linux：`~/.config/OmpBuddy` | `out/prod` 及打包构建（始终为生产版） |
 
 - 每个档案包含 `settings.json`、`omp/`（`PI_CONFIG_ROOT`）、`omp/agent/`（`PI_CODING_AGENT_DIR`）和 `logs/`。
 - 默认工作区位于 `~/OmpBuddy/workspaces`（生产版）和 `~/OmpBuddy-debug/workspaces`（调试版）。
-- 内核始终接收 `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent` 和 `PI_NO_PTY=1`。宿主的 `PB_*`、`PI_*` 和 `OMP_*` 变量会被剥离，且 `settings.json` 无法覆盖保留键。
-- `PB_*` 变量（`PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI`、`PB_DEV_URL`）仅对未打包构建生效。`npm run start:prod` 要求 `PB_HOME` 为绝对路径，以免触碰到真正的生产档案。
+- 内核始终接收 `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent` 和 `PI_NO_PTY=1`。宿主的 `OB_*`、`PI_*` 和 `OMP_*` 变量会被剥离，且 `settings.json` 无法覆盖保留键。
+- `OB_*` 变量（`OB_HOME`、`OB_DEFAULT_CWD`、`OB_BUN`、`OB_OMP_CLI`、`OB_DEV_URL`）仅对未打包构建生效。`npm run start:prod` 要求 `OB_HOME` 为绝对路径，以免触碰到真正的生产档案。
 
 ## 架构
 

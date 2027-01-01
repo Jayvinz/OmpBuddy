@@ -220,12 +220,12 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
 7. `/autoresearch <目标>` 后活动面板出现；`/autoresearch clear --keep-tree` 关闭后隐藏；无实验时 DOM 无面板。
 8. 提示词中直接输入 `ultrathink` 等关键词仍由内核生效；`magicKeywords.enabled=false` 后不注入。
 9. 队列 chips、子代理 dock/面板、后台任务、Todo、TTSR、Review 卡片不受影响。
-10. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 `PB_HOME` 实机截图验证前后布局。
+10. `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 `OB_HOME` 实机截图验证前后布局。
 
 ## 9. 测试与实测计划
 
 - 单测：`isGoalCreateCommand` 纯函数用例（`goal-loop.test.cjs`）；更新 `context-queue.test.cjs`（删模式禁用原因用例）；`composer-polish.test.cjs` 保留关键词插入并补 `insertMagicKeywordAtCaret` 回退用例。
-- 实机（隔离 `PB_HOME` + mock 模型）：
+- 实机（隔离 `OB_HOME` + mock 模型）：
   - 无活动状态截图确认输入区零额外块；
   - `/goal` 创建（含 `goal.continuationModes` 原为 `["interactive"]`）→ 卡片出现、`/goal pause|resume|drop`、卡片按钮；
   - `/loop 2 <prompt>` → 卡片出现、`/loop off` 消失；
@@ -258,7 +258,7 @@ P1/P9/P10/P12 依次把 Goal/Loop、Autoresearch、magic keywords、上下文/�
 - 代码改动：`App.tsx`（条件/回调/事件清理、`/goal` 发送前 `ensureGoalRpcContinuation`、`command_output` toast）、`AutoresearchPanel`（活动判定早退、删空态）、`GoalLoopBar`（仅保留活动卡片）、`ContextQueueControls`（仅队列 chips）、`Composer`（删模式 props/关键词行/Mascot）、`PlusMenu`（「魔法词」子菜单）、`NewTaskView`（删 Mascot/免责声明、接入魔法词插入）、`ChatView`（删免责声明）、`lib/magicKeywords.ts`（`insertMagicKeywordAtCaret`）、`lib/goalLoop.ts`（`isGoalCreateCommand`）、`lib/contextQueue.ts` / `types.ts` / `app.css` 死代码清理、删除 `PiMascot.tsx`。
 - 单测：`goal-loop.test.cjs` 新增 `isGoalCreateCommand` 18 例；`composer-polish.test.cjs` 新增 `insertMagicKeywordAtCaret` 空元素回退；`context-queue.test.cjs` 删除模式禁用原因用例；`npm test` 140 pass / 0 fail。
 - 构建：`npm run typecheck`、`npm run build:debug`、`npm run build:prod` 通过。
-- 实机（隔离 `PB_HOME` + mock OpenAI 兼容模型 + 预置 autoresearch DB）：
+- 实机（隔离 `OB_HOME` + mock OpenAI 兼容模型 + 预置 autoresearch DB）：
   - 新建任务/chat 视图无 `PiMascot`、无免责声明、无 Autoresearch 空态/Goal-Loop 入口/模式压缩行/关键词行；底栏保留 `+`、权限、上下文环、模型、发送；
   - `+` 菜单出现「魔法词」子菜单（5 词 + 说明）；在词中插入自动补空格、菜单关闭并保持焦点，Ctrl+Z 可撤销（chat 与新建任务）；
   - 斜杠菜单命中 `/goal`、`/loop`、`/autoresearch`、`/fast`、`/slow`、`/compact`、`/extended-context`；`/extended-context status`、`/fast on` 输出以 toast 显示；

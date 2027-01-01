@@ -40,9 +40,9 @@ test("worktree root falls back under userData when LOCALAPPDATA is missing or re
   assert.equal(relative.warnings.length, 1);
 });
 
-test("PB_HOME overrides every runtime dir for unpackaged builds only", () => {
+test("OB_HOME overrides every runtime dir for unpackaged builds only", () => {
   const home = path.resolve("/tmp/pb-home");
-  const debug = resolveAppPaths({ ...baseOptions, variant: "debug", env: { PB_HOME: home } });
+  const debug = resolveAppPaths({ ...baseOptions, variant: "debug", env: { OB_HOME: home } });
   assert.equal(debug.userDataDir, home);
   assert.equal(debug.ompRoot, path.join(home, "omp"));
   assert.equal(debug.logsDir, path.join(home, "logs"));
@@ -53,27 +53,27 @@ test("PB_HOME overrides every runtime dir for unpackaged builds only", () => {
     ...baseOptions,
     variant: "prod",
     packaged: true,
-    env: { PB_HOME: home, PB_DEFAULT_CWD: path.resolve("/tmp/other") },
+    env: { OB_HOME: home, OB_DEFAULT_CWD: path.resolve("/tmp/other") },
   });
   assert.equal(packaged.userDataDir, path.join("/fake/appdata", "OmpBuddy"));
   assert.equal(packaged.defaultWorkspace, packaged.workspaceRoot);
   assert.equal(packaged.warnings.length, 0);
 });
 
-test("relative PB_HOME and PB_DEFAULT_CWD are ignored with a warning", () => {
+test("relative OB_HOME and OB_DEFAULT_CWD are ignored with a warning", () => {
   const paths = resolveAppPaths({
     ...baseOptions,
     variant: "debug",
-    env: { PB_HOME: "relative-home", PB_DEFAULT_CWD: "relative-cwd" },
+    env: { OB_HOME: "relative-home", OB_DEFAULT_CWD: "relative-cwd" },
   });
   assert.equal(paths.userDataDir, path.join("/fake/appdata", "OmpBuddy-debug"));
   assert.equal(paths.defaultWorkspace, paths.workspaceRoot);
   assert.equal(paths.warnings.length, 2);
 });
 
-test("PB_DEFAULT_CWD overrides default workspace in unpackaged builds", () => {
+test("OB_DEFAULT_CWD overrides default workspace in unpackaged builds", () => {
   const custom = path.resolve("/tmp/custom-ws");
-  const paths = resolveAppPaths({ ...baseOptions, variant: "debug", env: { PB_DEFAULT_CWD: custom } });
+  const paths = resolveAppPaths({ ...baseOptions, variant: "debug", env: { OB_DEFAULT_CWD: custom } });
   assert.equal(paths.defaultWorkspace, custom);
   assert.equal(paths.workspaceRoot, path.join("/fake/home", "OmpBuddy-debug", "workspaces"));
 });

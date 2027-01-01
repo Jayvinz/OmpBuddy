@@ -47,15 +47,15 @@ function buildIsolatedOmpEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
   for (const [key, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
     const upper = key.toUpperCase();
-    // Strip host PB_* (OmpBuddy control), PI_* and OMP_* (host omp profile) so none leak into the kernel.
-    if (upper.startsWith("PB_") || upper.startsWith("PI_") || upper.startsWith("OMP_")) continue;
+    // Strip host OB_* (OmpBuddy control), PI_* and OMP_* (host omp profile) so none leak into the kernel.
+    if (upper.startsWith("OB_") || upper.startsWith("PI_") || upper.startsWith("OMP_")) continue;
     if (upper === "ELECTRON_RUN_AS_NODE" || upper === "NODE_OPTIONS") continue;
     env[key] = value;
   }
   for (const [key, value] of Object.entries(config.env ?? {})) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
     const upper = key.toUpperCase();
-    if (upper.startsWith("PB_") || RESERVED_KERNEL_ENV[upper]) continue;
+    if (upper.startsWith("OB_") || RESERVED_KERNEL_ENV[upper]) continue;
     env[key] = value;
   }
   env.PI_CONFIG_ROOT = config.ompRoot;

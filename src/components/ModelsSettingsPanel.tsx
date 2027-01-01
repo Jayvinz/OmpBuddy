@@ -311,7 +311,7 @@ export function ModelsSettingsPanel({
         list.push(t("环境变量 #{value}：缺少名称", { value: index + 1 }));
       } else if (!ENV_KEY_PATTERN.test(key)) {
         list.push(t("环境变量 {key}：名称不合法（仅字母、数字、下划线，不能以数字开头）", { key: key }));
-      } else if (RESERVED_ENV_NAMES[key.toUpperCase()] || key.toUpperCase().startsWith("PB_")) {
+      } else if (RESERVED_ENV_NAMES[key.toUpperCase()] || key.toUpperCase().startsWith("OB_")) {
         list.push(t("环境变量 {key}：名称被 OmpBuddy / omp 保留，不能使用", { key: key }));
       } else {
         const lower = key.toLowerCase();
@@ -1185,7 +1185,7 @@ export function ModelsSettingsPanel({
           </div>
         )}
         <p className="mdl-hint mdl-hint-foot">
-          {t("变量名仅支持字母、数字、下划线且不能以数字开头；")}<code>PB_*</code> {t("与内核保留名不可用，名称重复会被拦截。")}</p>
+          {t("变量名仅支持字母、数字、下划线且不能以数字开头；")}<code>OB_*</code> {t("与内核保留名不可用，名称重复会被拦截。")}</p>
       </section>
 
       <p className="mdl-footnote">

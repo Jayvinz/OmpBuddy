@@ -62,13 +62,13 @@ npm run package                   # build and package prod for the host platform
 | المجال | الموقع | ملاحظات |
 | --- | --- | --- |
 | omp المضيف | `~/.omp` | لا يُقرأ ولا يُكتب أبدًا |
-| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` و`%LOCALAPPDATA%\OmpBuddy-debug\worktrees`؛ macOS: `~/Library/Application Support/OmpBuddy-debug`؛ Linux: `~/.config/OmpBuddy-debug` | `npm run dev` و`out/debug` و`npm start`؛ `PB_HOME` ينطبق فقط على البُنيات غير المحزّمة |
+| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` و`%LOCALAPPDATA%\OmpBuddy-debug\worktrees`؛ macOS: `~/Library/Application Support/OmpBuddy-debug`؛ Linux: `~/.config/OmpBuddy-debug` | `npm run dev` و`out/debug` و`npm start`؛ `OB_HOME` ينطبق فقط على البُنيات غير المحزّمة |
 | OmpBuddy prod | Windows: `%APPDATA%\OmpBuddy` و`%LOCALAPPDATA%\OmpBuddy\worktrees`؛ macOS: `~/Library/Application Support/OmpBuddy`؛ Linux: `~/.config/OmpBuddy` | `out/prod` والبُنيات المحزّمة (دائمًا prod) |
 
 - يحتوي كل ملف تعريف على `settings.json` و`omp/` (`PI_CONFIG_ROOT`) و`omp/agent/` (`PI_CODING_AGENT_DIR`) و`logs/`.
 - تقع مساحات العمل الافتراضية تحت `~/OmpBuddy/workspaces` (prod) و`~/OmpBuddy-debug/workspaces` (debug).
-- تتلقى النواة دائمًا `PI_CONFIG_ROOT=<profile>/omp` و`PI_CODING_AGENT_DIR=<profile>/omp/agent` و`PI_NO_PTY=1`. وتُزال متغيرات المضيف `PB_*` و`PI_*` و`OMP_*`، ولا يمكن لـ `settings.json` تجاوز المفاتيح المحجوزة.
-- متغيرات `PB_*` (`PB_HOME` و`PB_DEFAULT_CWD` و`PB_BUN` و`PB_OMP_CLI` و`PB_DEV_URL`) تنطبق فقط على البُنيات غير المحزّمة. يتطلب `npm run start:prod` أن يكون `PB_HOME` مسارًا مطلقًا حتى لا يمسّ ملف التعريف الحقيقي الخاص بـ prod.
+- تتلقى النواة دائمًا `PI_CONFIG_ROOT=<profile>/omp` و`PI_CODING_AGENT_DIR=<profile>/omp/agent` و`PI_NO_PTY=1`. وتُزال متغيرات المضيف `OB_*` و`PI_*` و`OMP_*`، ولا يمكن لـ `settings.json` تجاوز المفاتيح المحجوزة.
+- متغيرات `OB_*` (`OB_HOME` و`OB_DEFAULT_CWD` و`OB_BUN` و`OB_OMP_CLI` و`OB_DEV_URL`) تنطبق فقط على البُنيات غير المحزّمة. يتطلب `npm run start:prod` أن يكون `OB_HOME` مسارًا مطلقًا حتى لا يمسّ ملف التعريف الحقيقي الخاص بـ prod.
 
 ## البنية
 

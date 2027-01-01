@@ -103,7 +103,7 @@ function nsisQuote(value) {
 
 /** External releases (v* tags) minimize download size; other builds optimize for CI speed. */
 function externalRelease() {
-  return process.env.PB_EXTERNAL_RELEASE === "1";
+  return process.env.OB_EXTERNAL_RELEASE === "1";
 }
 
 function fourPartVersion(version) {

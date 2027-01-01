@@ -81,7 +81,7 @@ const args = [paths.cli, "--mode", "rpc-ui"];
 child = spawn(paths.bun, args, { cwd: workspace, env: buildKernelEnv(config), ... });
 ```
 
-`buildKernelEnv` 注入 `PI_CONFIG_ROOT=<userData>/omp` 与 `PI_CODING_AGENT_DIR=<userData>/omp/agent`，并清理宿主 `PB_*` / `PI_*` / `OMP_*` 环境。因此：
+`buildKernelEnv` 注入 `PI_CONFIG_ROOT=<userData>/omp` 与 `PI_CODING_AGENT_DIR=<userData>/omp/agent`，并清理宿主 `OB_*` / `PI_*` / `OMP_*` 环境。因此：
 
 - 该子进程不是交互 TTY，`--mode rpc-ui` 又显式关闭了交互模式 → `runInteractiveMode` 永不被调用 → `selectSetupScenes` / `runSetupWizard` / `markSetupWizardComplete` **永不执行**。
 - native CLI 在 `~/.omp` 下做过的 onboarding 与 GUI 的 `<userData>/omp` 完全隔离，无法复用其完成状态。
@@ -181,7 +181,7 @@ child = spawn(paths.bun, args, { cwd: workspace, env: buildKernelEnv(config), ..
 - **不打断老用户**：升级用户若已有可用默认模型/凭据，只按版本增量触发新增步骤，不重放第一步。
 - **跳过语义**：`跳过本次` 仅关闭当前会话；`暂不设置` 写入 `skippedVersion` 并关闭，之后仍可从设置/顶栏手动重开；**跳过绝不写入假配置**。
 - **手动重开**：设置页与顶栏菜单增加「重新运行初始化 / 设置向导」入口（等价 `omp setup`），支持重复执行且不覆盖已有配置。
-- **自动化/测试豁免**：支持 `PB_SKIP_SETUP=1`（unpackaged 与测试 profile），保证 `npm test`、CI 与脚本化启动不被弹窗阻塞。
+- **自动化/测试豁免**：支持 `OB_SKIP_SETUP=1`（unpackaged 与测试 profile），保证 `npm test`、CI 与脚本化启动不被弹窗阻塞。
 - **时机**：App bootstrap 完成、`getSettings` + `getDefaultModel` + `loginProviders` 状态就绪后展示；**不阻塞窗口创建与内核按需启动**。若引导中点击已有会话，应允许随时关闭。
 
 ### 4.2 推荐流程（3 步，≤3 次交互接上模型）
@@ -219,12 +219,12 @@ child = spawn(paths.bun, args, { cwd: workspace, env: buildKernelEnv(config), ..
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| AC-01 | 全新 profile，无 `settings.json`、无 `models.yml`、`PB_SKIP_SETUP` 未设 | 启动应用 | bootstrap 后出现首启引导，主界面仍可交互，无内核被强制拉起 |
+| AC-01 | 全新 profile，无 `settings.json`、无 `models.yml`、`OB_SKIP_SETUP` 未设 | 启动应用 | bootstrap 后出现首启引导，主界面仍可交互，无内核被强制拉起 |
 | AC-02 | 全新 profile | 选择 DeepSeek → 填 Key → 测试连接 → 选默认模型 → 完成 | ≤3 次主要交互后默认模型生效；`settings.json`/`models.yml`/`config.yml` 与设置页手工配置结果一致 |
 | AC-03 | 全新 profile | 点击「暂不设置」 | 向导关闭、`completedVersion` 不推进、无假配置写入；下次启动不重复弹出；设置页可手动重开 |
 | AC-04 | 已有可用默认模型与凭据的老 profile | 升级到带新 `CURRENT_GUI_SETUP_VERSION` 的版本 | 不重放接入步骤，仅展示增量内容（若有）；若无增量则完全不出现 |
 | AC-05 | 用户已在设置页手工配置完成，从未走过向导 | 下次启动 | 客观可用信号判定为已初始化，不弹出接入向导 |
-| AC-06 | 自动化/CI profile | 设置 `PB_SKIP_SETUP=1` 启动 | 不出现引导，现有测试全部通过 |
+| AC-06 | 自动化/CI profile | 设置 `OB_SKIP_SETUP=1` 启动 | 不出现引导，现有测试全部通过 |
 | AC-07 | 向导中任一保存失败 | 触发校验错误或磁盘写入失败 | 草稿保留、错误可定位、既有回滚机制生效，向导不崩溃 |
 | AC-08 | 任意向导步骤 | 切换界面语言 / 深浅色主题 | 文案与配色即时正确，无硬编码残留 |
 
@@ -232,12 +232,12 @@ child = spawn(paths.bun, args, { cwd: workspace, env: buildKernelEnv(config), ..
 
 ## 5. 风险
 
-1. **打扰回归**：首启弹窗若做成强模态，会激怒「只想打开已有会话」的用户 → 用可跳过 + 客观信号 + `PB_SKIP_SETUP` 缓解。
+1. **打扰回归**：首启弹窗若做成强模态，会激怒「只想打开已有会话」的用户 → 用可跳过 + 客观信号 + `OB_SKIP_SETUP` 缓解。
 2. **重复引导 / 状态不一致**：标记位与真实配置可能不同步 → 采用「版本标记 + 可用信号」双判据，且手动重开永不覆盖已有配置。
 3. **与保存管线耦合**：向导若直接改文件或绕过 `validate`，会破坏 v2 的备份/回滚不变量 → 强制复用既有 IPC。
 4. **内核竞态**：OAuth `login` 会触发 `currentKernel(workspace)` 启动内核，而 bootstrap 可能同时在读默认模型 → 需要明确串行/取消策略，避免两个内核请求交叉。
 5. **密钥安全**：向导更容易诱导用户把 Key 明文留在草稿或日志中 → 遵循脱敏与不回显规则；长期方案见 `docs/settings-optimization-plan.md` 的 `safeStorage` 待办。
-6. **测试污染**：单测/CI 使用真实 userData 时会弹窗 → 提供 `PB_SKIP_SETUP` 并在测试 harness 默认注入。
+6. **测试污染**：单测/CI 使用真实 userData 时会弹窗 → 提供 `OB_SKIP_SETUP` 并在测试 harness 默认注入。
 
 ---
 

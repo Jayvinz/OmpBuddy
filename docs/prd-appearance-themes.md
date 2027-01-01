@@ -260,7 +260,7 @@ resolveTheme(theme: ThemeId, prefersDark: boolean): { mode: "light" | "dark"; sk
 
 - `npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod`。
 - 新增测试覆盖：`resolveTheme` 对 7 个 ID × OS 亮/暗的解析；主/渲染主题表同步；`normalizeSettings` 对缺失/合法/非法 `theme` 的处理；外观页主题顺序与色板格式；`SettingsStore` 持久化。
-- 实机冒烟（隔离 `PB_HOME`、`npm run dev`）：
+- 实机冒烟（隔离 `OB_HOME`、`npm run dev`）：
   - 7 个主题逐一点选 → 截图 → 重启回显；
   - 「跟随系统」下切换 Windows 应用/系统明暗，观察即时变化与预览；
   - 深色 + 打开终端 + 打开设置弹层 → 切换皮肤 → 关闭弹层，检查终端与标题栏；

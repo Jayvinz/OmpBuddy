@@ -62,13 +62,13 @@ npm run package                   # build and package prod for the host platform
 | Domain | Location | Notes |
 | --- | --- | --- |
 | Host omp | `~/.omp` | Never read or written |
-| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` and `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`; macOS: `~/Library/Application Support/OmpBuddy-debug`; Linux: `~/.config/OmpBuddy-debug` | `npm run dev`, `out/debug`, `npm start`; `PB_HOME` applies only to unpackaged builds |
+| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` and `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`; macOS: `~/Library/Application Support/OmpBuddy-debug`; Linux: `~/.config/OmpBuddy-debug` | `npm run dev`, `out/debug`, `npm start`; `OB_HOME` applies only to unpackaged builds |
 | OmpBuddy prod | Windows: `%APPDATA%\OmpBuddy` and `%LOCALAPPDATA%\OmpBuddy\worktrees`; macOS: `~/Library/Application Support/OmpBuddy`; Linux: `~/.config/OmpBuddy` | `out/prod` and packaged builds (always prod) |
 
 - Each profile contains `settings.json`, `omp/` (`PI_CONFIG_ROOT`), `omp/agent/` (`PI_CODING_AGENT_DIR`), and `logs/`.
 - Default workspaces live under `~/OmpBuddy/workspaces` (prod) and `~/OmpBuddy-debug/workspaces` (debug).
-- The kernel always receives `PI_CONFIG_ROOT=<profile>/omp`, `PI_CODING_AGENT_DIR=<profile>/omp/agent`, and `PI_NO_PTY=1`. Host `PB_*`, `PI_*`, and `OMP_*` variables are stripped, and `settings.json` cannot override reserved keys.
-- `PB_*` variables (`PB_HOME`, `PB_DEFAULT_CWD`, `PB_BUN`, `PB_OMP_CLI`, `PB_DEV_URL`) apply only to unpackaged builds. `npm run start:prod` requires `PB_HOME` to be an absolute path so it cannot touch the real prod profile.
+- The kernel always receives `PI_CONFIG_ROOT=<profile>/omp`, `PI_CODING_AGENT_DIR=<profile>/omp/agent`, and `PI_NO_PTY=1`. Host `OB_*`, `PI_*`, and `OMP_*` variables are stripped, and `settings.json` cannot override reserved keys.
+- `OB_*` variables (`OB_HOME`, `OB_DEFAULT_CWD`, `OB_BUN`, `OB_OMP_CLI`, `OB_DEV_URL`) apply only to unpackaged builds. `npm run start:prod` requires `OB_HOME` to be an absolute path so it cannot touch the real prod profile.
 
 ## Architecture
 

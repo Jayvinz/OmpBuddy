@@ -52,7 +52,7 @@ export interface OmpSettingsOptions {
   paths: KernelPaths;
 }
 
-const MARKER = "__PB_OMP_SETTINGS__";
+const MARKER = "__OB_OMP_SETTINGS__";
 const HELPER = path.join(__dirname, "settings-helper.js");
 
 let queue: Promise<unknown> = Promise.resolve();

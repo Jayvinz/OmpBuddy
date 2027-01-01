@@ -61,7 +61,7 @@
 | 脱敏：`sanitizeModelText`（Bearer / `sk-*` / `api_key=` 等） | `electron/omp/models.ts:93-115` |
 | 角色矩阵 / Advisor / 备用链 / `default` 共用 draft | `ModelRolesPanel.tsx`；`SettingsModal.tsx:150-330`（`modelRoles` 合并 `defaultModelDraft`） |
 | 默认模型 = `config.yml.modelRoles.default`（已废弃 `settings.defaultModel` 写入） | `electron/main.ts:421-446`；`src/lib/modelConfig.ts`（`clearDanglingDefaultModel`） |
-| 环境变量注入：`settings.env` 覆盖宿主同名，剥离 `PB_*`/`PI_*`/`OMP_*` 与保留键 | `electron/omp/kernel.ts:34-64` |
+| 环境变量注入：`settings.env` 覆盖宿主同名，剥离 `OB_*`/`PI_*`/`OMP_*` 与保留键 | `electron/omp/kernel.ts:34-64` |
 
 ### 2.2 问题清单
 
@@ -566,8 +566,8 @@
 
 ### 9.7 环境变量规则（FR-44…FR-46）
 
-1. `settings.env` 仅接受合法变量名 `^[A-Za-z_][A-Za-z0-9_]*$`；拒绝保留键（`RESERVED_KERNEL_ENV`：`PI_CONFIG_ROOT`、`PI_CODING_AGENT_DIR`、`PI_CONFIG_DIR`、`PI_PROFILE`、`OMP_PROFILE`、`PI_NO_PTY`、`NODE_OPTIONS`、`ELECTRON_RUN_AS_NODE`）与 `PB_` 前缀；值必须非空（去首尾空白后）。
-2. 注入顺序（`buildIsolatedOmpEnv`）：先复制宿主 env（剔除 `PB_*`、`PI_*`、`OMP_*`、`ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`），再写入 `settings.env`，最后写入 `PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR`/`PI_NO_PTY`。**同名时 `settings.env` 覆盖宿主（Windows 不区分大小写）**。
+1. `settings.env` 仅接受合法变量名 `^[A-Za-z_][A-Za-z0-9_]*$`；拒绝保留键（`RESERVED_KERNEL_ENV`：`PI_CONFIG_ROOT`、`PI_CODING_AGENT_DIR`、`PI_CONFIG_DIR`、`PI_PROFILE`、`OMP_PROFILE`、`PI_NO_PTY`、`NODE_OPTIONS`、`ELECTRON_RUN_AS_NODE`）与 `OB_` 前缀；值必须非空（去首尾空白后）。
+2. 注入顺序（`buildIsolatedOmpEnv`）：先复制宿主 env（剔除 `OB_*`、`PI_*`、`OMP_*`、`ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`），再写入 `settings.env`，最后写入 `PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR`/`PI_NO_PTY`。**同名时 `settings.env` 覆盖宿主（Windows 不区分大小写）**。
 3. 内置 provider 凭据解析优先级由 omp 决定：`models.yml` 字面量/`apiKey` > 已存 OAuth 凭据 > 环境变量（catalog `env` 顺序）；OmpBuddy 只负责把 `settings.env` 注入进程，不自行判断「哪个生效」——状态中用「应用内环境变量 / 系统环境变量 / 已登录 / 配置内 Key」标注来源。
 4. 自定义 provider `apiKey` 值为环境变量名时：omp 按整串精确匹配进程 env；**匹配不到时按字面量发送**。OmpBuddy 必须在编辑器保存前与测试时给出 `ENV_MISSING`，并在提示中说明该后果。
 5. 宿主环境变量只读：主进程仅通过 `envExists`（布尔）参与状态与提示，绝不把宿主值回传渲染层或写入 `settings.env`。

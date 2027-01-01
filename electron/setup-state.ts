@@ -11,7 +11,7 @@ export interface SetupState {
   skippedVersion?: number;
   /** Set by `setup:reset` to force-show the wizard regardless of completion/skip/env. */
   forced: boolean;
-  /** True when `PB_SKIP_SETUP` suppresses automatic display (does not block manual reset). */
+  /** True when `OB_SKIP_SETUP` suppresses automatic display (does not block manual reset). */
   suppressed: boolean;
   updatedAt?: string;
 }
@@ -23,7 +23,7 @@ function setupSkipEnvEnabled(value: string | undefined): boolean {
 }
 
 export function isSetupSuppressed(env: NodeJS.ProcessEnv = process.env): boolean {
-  return setupSkipEnvEnabled(env.PB_SKIP_SETUP);
+  return setupSkipEnvEnabled(env.OB_SKIP_SETUP);
 }
 
 export function defaultSetupState(suppressed = isSetupSuppressed()): SetupState {

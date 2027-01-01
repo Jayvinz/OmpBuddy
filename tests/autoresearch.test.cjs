@@ -40,20 +40,20 @@ test("parseAutoresearchHelperOutput parses marker payload and rejects invalid ou
     session: { id: 1, name: "demo", goal: "reduce latency", primaryMetric: "ms", metricUnit: "ms", direction: "lower" },
     runs: [{ id: 1, metric: 12.5, status: "keep", flagged: false }],
   };
-  const snapshot = parseAutoresearchHelperOutput(`noise\n__PB_OMP_AUTORESEARCH__${JSON.stringify(payload)}\n`);
+  const snapshot = parseAutoresearchHelperOutput(`noise\n__OB_OMP_AUTORESEARCH__${JSON.stringify(payload)}\n`);
   assert.equal(snapshot.dbPath, "C:\\tmp\\proj.db");
   assert.equal(snapshot.controlMode, "on");
   assert.equal(snapshot.session.goal, "reduce latency");
   assert.equal(snapshot.runs.length, 1);
-  assert.deepEqual(parseAutoresearchHelperOutput("__PB_OMP_AUTORESEARCH__" + JSON.stringify({ dbPath: null, controlMode: "bogus", session: null, runs: [] })), {
+  assert.deepEqual(parseAutoresearchHelperOutput("__OB_OMP_AUTORESEARCH__" + JSON.stringify({ dbPath: null, controlMode: "bogus", session: null, runs: [] })), {
     dbPath: null,
     controlMode: null,
     session: null,
     runs: [],
   });
   assert.throws(() => parseAutoresearchHelperOutput(""), /未返回结果/);
-  assert.throws(() => parseAutoresearchHelperOutput("__PB_OMP_AUTORESEARCH__{bad"), /非法 JSON/);
-  assert.throws(() => parseAutoresearchHelperOutput('__PB_OMP_AUTORESEARCH__{"error":"db locked"}'), /db locked/);
+  assert.throws(() => parseAutoresearchHelperOutput("__OB_OMP_AUTORESEARCH__{bad"), /非法 JSON/);
+  assert.throws(() => parseAutoresearchHelperOutput('__OB_OMP_AUTORESEARCH__{"error":"db locked"}'), /db locked/);
 });
 
 test("autoresearch metric helpers exclude flagged/unlogged runs and honor direction", () => {

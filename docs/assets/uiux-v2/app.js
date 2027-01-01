@@ -1635,7 +1635,7 @@ function jsonErr(s) {
 function envNameFormatError(name) {
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return "变量名只能包含字母、数字与下划线，且不能以数字开头";
   if (RESERVED_ENV.indexOf(name) >= 0) return "「" + esc(name) + "」是保留变量，不能用作自定义环境变量";
-  if (/^PB_/i.test(name)) return "以「PB_」开头的变量名保留给 OmpBuddy 内部使用";
+  if (/^OB_/i.test(name)) return "以「OB_」开头的变量名保留给 OmpBuddy 内部使用";
   return null;
 }
 function envNameError(name) {
@@ -2027,7 +2027,7 @@ function renderEnvTab() {
   } else if (!ui.adding) {
     html += '<div class="env-empty">' + emptyState("key", "还没有应用内环境变量", "接入内置服务商时会自动写入；也可以手动添加，变量名与 catalog 中的环境变量一致时会被自动关联。", btn("添加变量", { action: "env-add", kind: "outline", size: "sm", icon: "plus" }), "is-sm") + "</div>";
   }
-  html += '<div class="env-card-foot">' + ic("info", 12) + "<span>变量名只接受字母、数字与下划线，且不能以数字开头；<code>PI_*</code>、<code>OMP_PROFILE</code>、<code>NODE_OPTIONS</code> 等保留键与 <code>PB_</code> 前缀会被拒绝。</span></div></div>";
+  html += '<div class="env-card-foot">' + ic("info", 12) + "<span>变量名只接受字母、数字与下划线，且不能以数字开头；<code>PI_*</code>、<code>OMP_PROFILE</code>、<code>NODE_OPTIONS</code> 等保留键与 <code>OB_</code> 前缀会被拒绝。</span></div></div>";
 
   /* system env card */
   const sysOnly = w.sysEnv.filter((n) => !envHas(w, n));
@@ -2569,7 +2569,7 @@ const SPECS = {
   "H-09": { title: "模型编辑抽屉", desc: "S-10：常用 / 能力 / 高级（P1）", rows: [["抽屉", "宽 440px · 圆角 16 · 18ms 滑入"], ["继承字段", "留空 = 继承；显式字段左侧 2px 品牌竖线"], ["「已设置」", "10.5px/600 · --wb-text-accent"], ["令牌 chips", "高 20px · 圆角 5px"], ["抽屉底部", "高 48px · 取消 / 应用"]], list: ["新建：ID 为空时「应用」禁用（不显示红色错误）", "cost：任一填写→四项写入，未填按 0 并即时提示", "thinking：开启后必须选择 efforts，否则报错并禁用应用", "kind 下拉不含 search；窄屏（760）抽屉全屏"] },
   "H-10": { title: "发现结果导入弹窗", desc: "S-11：只导入勾选项，未导入继续自动发现", rows: [["弹窗", "640×560 · 圆角 16px"], ["行高", "40px · 勾选 15px"], ["展开详情", "4 列只读格 + 将写入 / 不写入"], ["已存在行", "透明度 .62 + 勾选禁用 + 标签"], ["底部", "固定说明 + 计数按钮"]], list: ["副标题与底部按钮随勾选联动「已选 N 个」", "全选只作用于当前筛选结果（部分选中为 mixed）", "不复制 thinking / compat / pricingStatus / selector", "内置 provider 顶部提示优先用 modelOverrides"] },
   "H-11": { title: "模型目录标签页", desc: "S-12：只读目录 + 告警", rows: [["告警卡", "warning-soft + 圆角 10px；原文 pre 11px"], ["工具栏", "搜索 + 服务商 / 类型筛选 + 刷新"], ["表格", "行高 42px · 6 列"], ["定价标签", "按量 info / 订阅 accent / 免费 ok / 未标注 plain"], ["空态", "虚线框 + 圆角 12px"]], list: ["告警可展开脱敏原文、复制、转到服务商", "加载用骨架；刷新中表格降低透明度", "筛选无结果与空目录使用不同文案与操作", "760：表格改卡片行（模型+上下文 / 能力+操作）"] },
-  "H-12": { title: "环境变量标签页", desc: "S-14：掩码 / 引用 / 候选 / 只读", rows: [["表格", "行高 42px · 变量名等宽 12px/600"], ["掩码", "首 3 位 + •••••••• + 末 4 位；<8 位显示「已隐藏」"], ["明文", "10s 自动隐藏 + 行内倒计时标注"], ["候选下拉", "宽 264px · 最多 8 条"], ["非法 / 保留键", "红边 + 行下错误文案"]], list: ["变量名：^[A-Za-z_][A-Za-z0-9_]*$；拒绝保留键与 PB_ 前缀", "被引用列显示 catalog 映射与自定义 apiKey 引用", "删除被引用变量 → 确认弹窗列出引用方与 401 后果", "系统行只读：无显示 / 编辑 / 删除，仅可复制变量名"] },
+  "H-12": { title: "环境变量标签页", desc: "S-14：掩码 / 引用 / 候选 / 只读", rows: [["表格", "行高 42px · 变量名等宽 12px/600"], ["掩码", "首 3 位 + •••••••• + 末 4 位；<8 位显示「已隐藏」"], ["明文", "10s 自动隐藏 + 行内倒计时标注"], ["候选下拉", "宽 264px · 最多 8 条"], ["非法 / 保留键", "红边 + 行下错误文案"]], list: ["变量名：^[A-Za-z_][A-Za-z0-9_]*$；拒绝保留键与 OB_ 前缀", "被引用列显示 catalog 映射与自定义 apiKey 引用", "删除被引用变量 → 确认弹窗列出引用方与 401 后果", "系统行只读：无显示 / 编辑 / 删除，仅可复制变量名"] },
   "H-13": { title: "诊断与备份标签页", desc: "S-15：路径 / 校验 / YAML 预览 / P1 占位", rows: [["卡片", "圆角 14px · 内边距 11/13px"], ["路径", "等宽 11px · 省略中间"], ["版本标签", "已保存 ok / 草稿预览 warn"], ["代码块", "12px / 行高 1.68 / 行号 11px"], ["P1 占位", "虚线边框 + 透明度 .62 + pointer-events none"]], list: ["校验三态：未运行 / 校验中 / 通过 / 失败（诊断列表）", "草稿预览：由草稿生成时标注「草稿预览 · 尚未保存」", "显示明文：warning 提示 + 10s 后自动恢复遮罩", "空文件：说明不会写入 models.yml 的原因"] },
   "H-14": { title: "全局组件", desc: "S-17：错误条 / 结果卡 / 确认 / Toast / YAML", rows: [["错误条", "danger-soft + 圆角 11px；可定位条目带「定位 →」"], ["结果卡", "圆角 11px · 左 3px 色条 · ok/err/warn/muted"], ["Toast", "宽 322px · 圆角 12px · 图标语义色"], ["YAML 浮层", "720×600 · 圆角 16px"], ["确认", "448px · 危险按钮 --wb-danger-solid"]], list: ["错误条 role=alert aria-live=assertive", "结果卡 role=status aria-live=polite，过期只加胶囊不替换错误码", "Toast 四级别：success / info / warning / error", "YAML 默认遮罩，显示明文 10s 自动恢复"] },
   "H-15": { title: "新建服务商模板菜单", desc: "S-18：图标 + 名称 + 一句说明 + 预填芯片", rows: [["菜单", "宽 356px · 圆角 12px · 阴影 lg"], ["菜单项", "高约 44px · 图标底 28px 圆角 8px"], ["预填芯片", "等宽 10px · --wb-bg-subtle"], ["覆盖入口", "黄色系图标 + 二级列表"], ["底部说明", "11px · placeholder"]], list: ["模板只预填明确需要的字段；空白不写 api", "主点击打开菜单并高亮第一项（OpenAI 兼容网关）", "覆盖内置 → 二级列表选择内置服务商 → 进入覆盖模式", "菜单内「覆盖内置服务商…」使用 warning 色区分危险/特殊入口"] },

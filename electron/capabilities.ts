@@ -199,7 +199,7 @@ interface CapabilityMeta {
   >;
 }
 
-const HELPER_MARKER = "__PB_OMP_CAPABILITIES__";
+const HELPER_MARKER = "__OB_OMP_CAPABILITIES__";
 const HELPER_FILE = path.join(__dirname, "omp", "capabilities-helper.js");
 const META_FILE = "capabilities.json";
 const ASSETS_DIR = "capability-assets";

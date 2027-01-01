@@ -203,7 +203,7 @@ interface LoopState { state: "waiting" | "running" | "paused"; limit?: LoopItera
   - `continuationModesWithRpc`：已含 rpc 返回 null、合并保留其他值、global 缺失。
   - 文案/进度：`goalBudgetPercent` 边界（无预算、超预算、0 预算）、`loopLimitText` iterations/duration、`loopConditionText`、状态 meta。
 - 实测（Gate 4）：
-  - 隔离 `PB_HOME` + mock OpenAI 服务（可返回普通回复）；创建目标 → 断言 `config.yml` 中 `goal.continuationModes` 包含 `rpc`、`goal` 卡片出现、状态 active；暂停/继续/放弃逐一验证 `get_state.goal` 与 UI。
+  - 隔离 `OB_HOME` + mock OpenAI 服务（可返回普通回复）；创建目标 → 断言 `config.yml` 中 `goal.continuationModes` 包含 `rpc`、`goal` 卡片出现、状态 active；暂停/继续/放弃逐一验证 `get_state.goal` 与 UI。
   - 设置 `goal.enabled=false` → 创建失败提示。
   - `/loop 2 ...` 开启后检查循环卡片与 `loop_updated`；暂停/结束验证。
   - 无模型/内核未就绪状态检查按钮禁用。

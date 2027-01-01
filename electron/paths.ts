@@ -51,13 +51,13 @@ export function resolveAppPaths(options: ResolvePathsOptions): AppPaths {
   const warnings: string[] = [];
   const profileName = PROFILE_NAMES[options.variant];
 
-  // PB_HOME is a dev/smoke escape hatch only; packaged builds always use the real profile.
+  // OB_HOME is a dev/smoke escape hatch only; packaged builds always use the real profile.
   let homeOverride: string | null = null;
   if (!options.packaged) {
-    const rawHome = env.PB_HOME?.trim();
+    const rawHome = env.OB_HOME?.trim();
     if (rawHome) {
       if (path.isAbsolute(rawHome)) homeOverride = path.resolve(rawHome);
-      else warnings.push(t("PB_HOME 必须是绝对路径，已忽略"));
+      else warnings.push(t("OB_HOME 必须是绝对路径，已忽略"));
     }
   }
 
@@ -82,10 +82,10 @@ export function resolveAppPaths(options: ResolvePathsOptions): AppPaths {
 
   let defaultWorkspace = workspaceRoot;
   if (!options.packaged) {
-    const rawCwd = env.PB_DEFAULT_CWD?.trim();
+    const rawCwd = env.OB_DEFAULT_CWD?.trim();
     if (rawCwd) {
       if (path.isAbsolute(rawCwd)) defaultWorkspace = path.resolve(rawCwd);
-      else warnings.push(t("PB_DEFAULT_CWD 必须是绝对路径，已忽略"));
+      else warnings.push(t("OB_DEFAULT_CWD 必须是绝对路径，已忽略"));
     }
   }
 

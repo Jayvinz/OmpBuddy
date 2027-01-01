@@ -76,7 +76,7 @@
 ## 6. 测试与实测计划
 
 - 单测 `tests/edit-review.test.cjs`。
-- 实机：隔离 PB_HOME + mock 模型（脚本化返回 `ast_edit` 预览后停止 / 返回 resolve / 拒绝；读取冲突文件；写 `conflict://N`）验证：
+- 实机：隔离 OB_HOME + mock 模型（脚本化返回 `ast_edit` 预览后停止 / 返回 resolve / 拒绝；读取冲突文件；写 `conflict://N`）验证：
   - 预览卡待接受 + 按钮；点击接受/拒绝后的文件与 UI 状态；omp 软要求重试失败后仍可点击接受/拒绝；
   - 模型自动 resolve 后状态徽标；
   - 冲突读取卡三栏与 URI 复制；write 解决后已解决徽标；重载历史后 auto-resolve 状态保持；

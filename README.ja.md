@@ -62,13 +62,13 @@ npm run package                   # build and package prod for the host platform
 | 領域 | 場所 | 備考 |
 | --- | --- | --- |
 | ホスト omp | `~/.omp` | 読み書き一切なし |
-| OmpBuddy デバッグ | Windows: `%APPDATA%\OmpBuddy-debug` と `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`；macOS: `~/Library/Application Support/OmpBuddy-debug`；Linux: `~/.config/OmpBuddy-debug` | `npm run dev`、`out/debug`、`npm start`。`PB_HOME` はパッケージ化されていないビルドにのみ適用される |
+| OmpBuddy デバッグ | Windows: `%APPDATA%\OmpBuddy-debug` と `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`；macOS: `~/Library/Application Support/OmpBuddy-debug`；Linux: `~/.config/OmpBuddy-debug` | `npm run dev`、`out/debug`、`npm start`。`OB_HOME` はパッケージ化されていないビルドにのみ適用される |
 | OmpBuddy 本番 | Windows: `%APPDATA%\OmpBuddy` と `%LOCALAPPDATA%\OmpBuddy\worktrees`；macOS: `~/Library/Application Support/OmpBuddy`；Linux: `~/.config/OmpBuddy` | `out/prod` およびパッケージ化されたビルド（常に本番） |
 
 - 各プロファイルには `settings.json`、`omp/`（`PI_CONFIG_ROOT`）、`omp/agent/`（`PI_CODING_AGENT_DIR`）、`logs/` が含まれます。
 - デフォルトのワークスペースは `~/OmpBuddy/workspaces`（本番）と `~/OmpBuddy-debug/workspaces`（デバッグ）の下にあります。
-- カーネルは常に `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent`、`PI_NO_PTY=1` を受け取ります。ホストの `PB_*`、`PI_*`、`OMP_*` 変数は除去され、`settings.json` は予約キーを上書きできません。
-- `PB_*` 変数（`PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI`、`PB_DEV_URL`）はパッケージ化されていないビルドにのみ適用されます。`npm run start:prod` は `PB_HOME` が絶対パスであることを要求し、実際の本番プロファイルに触れないようにします。
+- カーネルは常に `PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent`、`PI_NO_PTY=1` を受け取ります。ホストの `OB_*`、`PI_*`、`OMP_*` 変数は除去され、`settings.json` は予約キーを上書きできません。
+- `OB_*` 変数（`OB_HOME`、`OB_DEFAULT_CWD`、`OB_BUN`、`OB_OMP_CLI`、`OB_DEV_URL`）はパッケージ化されていないビルドにのみ適用されます。`npm run start:prod` は `OB_HOME` が絶対パスであることを要求し、実際の本番プロファイルに触れないようにします。
 
 ## アーキテクチャ
 

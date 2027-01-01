@@ -61,12 +61,12 @@
 1. Composer 显示 5 个关键词 chip；点击在光标处插入，自动补空格、替换选区；Ctrl+Z 可撤销。
 2. 用户消息、assistant 普通文本/行内代码、工具卡参数/输出中的 7 类内部 URL 渲染为 chip；点击复制并 toast；skill/memory/agent 打开对应面板。
 3. 外部链接仍走 `api.openExternal`；无 URL 文本渲染不变。
-4. 纯函数单测覆盖插入逻辑与 URL 解析边界；`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 PB_HOME 实机验证并截图。
+4. 纯函数单测覆盖插入逻辑与 URL 解析边界；`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` 通过；隔离 OB_HOME 实机验证并截图。
 
 ## 5. 实测计划
 
 - 单测 `tests/composer-polish.test.cjs`。
-- 实机：隔离 PB_HOME + mock 会话（含用户消息中的 `pr://owner/repo/12`、assistant Markdown 普通文本 `agent://worker-1` 与行内代码 `memory://root/MEMORY.md`、工具卡输出 `conflict://2`/`skill://demo`）：
+- 实机：隔离 OB_HOME + mock 会话（含用户消息中的 `pr://owner/repo/12`、assistant Markdown 普通文本 `agent://worker-1` 与行内代码 `memory://root/MEMORY.md`、工具卡输出 `conflict://2`/`skill://demo`）：
   - 点击 Composer chip 插入关键词，Ctrl+Z 撤销；选中间文本点击 chip 替换并补空格；
   - 点击内部 URL chip 复制并 toast；点击 `skill://` chip 打开能力中心 skills；点击 `memory://` 打开设置记忆中心；`agent://` 无子代理时仅复制；
   - 点击外部 `https://example.com` 链接仍走 openExternal（可用外部浏览器/日志确认）；

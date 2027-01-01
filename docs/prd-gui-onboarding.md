@@ -16,7 +16,7 @@
 | ID | 决策点 | 决定 | 理由 |
 |---|---|---|---|
 | D1 | 呈现形态 | **非模态悬浮卡片**（主内容区居中，可随时关闭/跳过，不拦截侧栏与顶栏；打开设置弹窗时自动隐藏） | 不阻塞窗口创建、内核按需启动与老会话访问；避免全屏向导的强打断 |
-| D2 | 状态存储 | **独立 `<userData>/setup-state.json`**，专用 `pibuddy:setup:*` IPC；不写入 `settings.json` | 与模型配置保存/备份/回滚解耦，避免首启跳过污染设置模型；便于 `PB_HOME` 测试隔离 |
+| D2 | 状态存储 | **独立 `<userData>/setup-state.json`**，专用 `pibuddy:setup:*` IPC；不写入 `settings.json` | 与模型配置保存/备份/回滚解耦，避免首启跳过污染设置模型；便于 `OB_HOME` 测试隔离 |
 | D3 | 版本机制 | `CURRENT_GUI_SETUP_VERSION = 1`，`completedVersion` / `skippedVersion` 按版本幂等；`forced` 表示用户主动重开 | 与 CLI `setupVersion` 思路对齐，后续新增首启步骤只需递增版本并追加步骤 |
 | D4 | P0 范围 | **仅「接入服务商」+「选定默认模型」**；不含工作区、审批模式、外观、依赖探测、默认变更提示 | 只解决真实首启硬阻塞；偏好项已有成熟设置页 |
 | D5 | 手动重开 | 设置弹窗「数据」区按钮 + 标题栏「设置」菜单 ›「设置向导…」 + `pibuddy:setup:reset`（设置 `forced=true`） | 等价 `omp setup`，跨平台可用且能被测试与自动化调用；不依赖 Electron 原生应用菜单（非 macOS 为空） |
@@ -103,7 +103,7 @@
 
 ### 4.1 P0（本迭代，全部纳入实施）
 
-1. 首启状态持久化、版本机制、`PB_SKIP_SETUP` 豁免与专用 IPC（FR-01…FR-03、FR-22）。
+1. 首启状态持久化、版本机制、`OB_SKIP_SETUP` 豁免与专用 IPC（FR-01…FR-03、FR-22）。
 2. 非模态首启卡片与 3 步自适应向导（FR-04…FR-06、FR-12…FR-17）。
 3. 接入方式：内置 API Key 快捷接入、OAuth 登录（含应用内 PTY 回退）、本地引擎检测、自定义网关跳转（FR-07…FR-10）。
 4. 默认模型选定与验证（FR-11）。
@@ -138,7 +138,7 @@
 | ID | 优先级 | 功能描述 | 复用 / 落点 | AC |
 |---|---|---|---|---|
 | **FR-01** | P0 | 首启状态存于 `<userData>/setup-state.json`：`{ version: 1, completedVersion: number, skippedVersion?: number, forced?: boolean, updatedAt?: string }`；原子写入，损坏时按默认状态 `{ version: 1, completedVersion: 0 }` 恢复并保留 `.corrupt-*` 文件，记录告警 | 新增 `electron/setup-state.ts`，沿用 `writeFileAtomicSync` 风格 | AC-01/06/09 |
-| **FR-02** | P0 | `PB_SKIP_SETUP=1`（或 `true`/`yes`，与 CLI `OMP_SKIP_SETUP` 同语义）时 `getState()` 返回 `suppressed: true`，**自动展示**被抑制；显式手动重开（`setup:reset` 设 `forced: true`）不受抑制，供验收与主动配置 | `electron/setup-state.ts` | AC-06/12 |
+| **FR-02** | P0 | `OB_SKIP_SETUP=1`（或 `true`/`yes`，与 CLI `OMP_SKIP_SETUP` 同语义）时 `getState()` 返回 `suppressed: true`，**自动展示**被抑制；显式手动重开（`setup:reset` 设 `forced: true`）不受抑制，供验收与主动配置 | `electron/setup-state.ts` | AC-06/12 |
 | **FR-03** | P0 | 双判据自动触发：① `!suppressed && !forced && completedVersion < CURRENT && skippedVersion < CURRENT`；② 客观可用信号 =（存在已配置 provider 或非空 `settings.env` 或存在已登录账号）且 `defaultModel` 非空。版本落后且信号就绪时**静默写入 `completedVersion = CURRENT` 且不展示**；否则展示，并按客观信号自适应跳过已完成步骤 | `getSettings`、`getDefaultModel`、`ompAuthLoginProviders`、`ompProvidersCatalog` | AC-01/04/05 |
 | **FR-04** | P0 | 非模态悬浮卡片：位于主内容区，不覆盖侧栏/顶栏，无遮罩；`Escape` 或「稍后设置」/「关闭」可关闭；打开设置弹窗时隐藏，关闭设置后若仍未完成且未被跳过则恢复；`role="dialog"` + `aria-modal="false"` | 新增 `src/components/OnboardingWizard.tsx`、`src/styles/onboarding.css` | AC-01/03/07 |
 | **FR-05** | P0 | 步骤自适应：若已存在可用凭据，步骤 1/2 默认折叠为「已接入服务商（可更换）」；若仅缺默认模型，直接进入步骤 3；步骤条始终展示 3 步与当前进度，支持「上一步」返回 | 向导内部状态机 | AC-05 |
@@ -160,7 +160,7 @@
 | **FR-21** | P0 | 错误可跳转：步骤 2/3 的失败结果提供「打开设置排查」按钮，直达模型设置对应标签 | `SettingsModal` section 切换 | AC-09 |
 | **FR-22** | P0 | IPC 契约：`pibuddy:setup:get-state` → `SetupState`；`pibuddy:setup:mark-complete`（写 `completedVersion`，清 `forced`）；`pibuddy:setup:mark-skipped(skipAll: boolean)`（`true` 写 `skippedVersion` 并清 `forced`；`false` 仅关闭本次）；`pibuddy:setup:reset`（清 `skippedVersion`、置 `forced=true`）；全部返回 `IpcResult<T>`，同步更新 `preload.ts` / `bridge.ts` / `types.ts` | 新增 4 个 handler | AC-06/12 |
 | **FR-23** | P0 | 内核协同：展示与判定**不强制拉起内核**；OAuth `login` 与 `get_login_providers` 通过既有 `currentKernel(workspace)` 按需启动；引导中切换工作区时同步 `workspace` 并重查登录状态 | `electron/main.ts` 现有内核管理 | AC-01/10 |
-| **FR-24** | P0 | 可测试性：触发判定抽为纯函数（如 `lib/setupState.ts`）可单测；`PB_HOME` + `PB_SKIP_SETUP` 支持集成与 UI 验收 | `tests/setup-state.test.cjs` 等 | AC-06 |
+| **FR-24** | P0 | 可测试性：触发判定抽为纯函数（如 `lib/setupState.ts`）可单测；`OB_HOME` + `OB_SKIP_SETUP` 支持集成与 UI 验收 | `tests/setup-state.test.cjs` 等 | AC-06 |
 
 ---
 
@@ -175,7 +175,7 @@
 getSetupState()
         │
         ├─ forced === true（setup:reset 主动重开）──────────────────► [展示非模态首启卡片]
-        ├─ suppressed === true（PB_SKIP_SETUP）────────────────────► [不展示]
+        ├─ suppressed === true（OB_SKIP_SETUP）────────────────────► [不展示]
         ├─ completedVersion >= 1 或 skippedVersion >= 1 ───────────► [不展示]
         │
         └─ 版本落后 ──► 读取客观信号 (providers/env/loginProviders/defaultModel)
@@ -200,7 +200,7 @@ getSetupState()
 
 ### 7.2 触发判定表
 
-| `forced` | `completedVersion` | `skippedVersion` | `PB_SKIP_SETUP` | 客观信号就绪 | 行为 |
+| `forced` | `completedVersion` | `skippedVersion` | `OB_SKIP_SETUP` | 客观信号就绪 | 行为 |
 |---|---|---|---|---|---|
 | `true` | 任意 | 任意 | 任意 | 任意 | 展示卡片（手动重开优先于抑制与完成标记），不自动写完成 |
 | `false` | 任意 | 任意 | 已设 | 任意 | 不展示 |
@@ -220,7 +220,7 @@ getSetupState()
 | `pibuddy:setup:mark-skipped` | `skipAll: boolean` | `IpcResult<SetupState>` | `true` 写 `skippedVersion = CURRENT` 并清 `forced`；`false` 不改盘 |
 | `pibuddy:setup:reset` | 无 | `IpcResult<SetupState>` | 清 `skippedVersion`、置 `forced = true`；不改 `settings.json` / `models.yml` / `config.yml` |
 
-> 所有状态写入原子化；损坏文件保留为 `setup-state.json.corrupt-*` 并回退默认状态；`PB_SKIP_SETUP` 仅在 `getState()` 暴露 `suppressed`，不写盘。
+> 所有状态写入原子化；损坏文件保留为 `setup-state.json.corrupt-*` 并回退默认状态；`OB_SKIP_SETUP` 仅在 `getState()` 暴露 `suppressed`，不写盘。
 
 ### 7.4 与既有配置管线的边界
 
@@ -266,7 +266,7 @@ getSetupState()
 | NFR-05 | 性能 | 卡片展示不强制拉起内核；目录与模型查询复用既有缓存与防抖；首屏无额外阻塞请求 |
 | NFR-06 | 兼容性 | Windows / macOS / Linux；浅色/深色/跟随系统；760px 窄屏与 RTL 布局不溢出 |
 | NFR-07 | 可维护性 | 不新增状态库/CSS 框架/组件库；沿用 React hooks + plain CSS + `mdl-*` 语言；IPC 两侧类型同步 |
-| NFR-08 | 可测试性 | 纯判定函数 + setup-state 读写单测；`PB_HOME` / `PB_SKIP_SETUP` 便于集成验收 |
+| NFR-08 | 可测试性 | 纯判定函数 + setup-state 读写单测；`OB_HOME` / `OB_SKIP_SETUP` 便于集成验收 |
 
 ---
 
@@ -274,12 +274,12 @@ getSetupState()
 
 | ID | Given | When | Then |
 |---|---|---|---|
-| **AC-01** | 全新 profile（无 `settings.json` / `models.yml` / `setup-state.json`），未设 `PB_SKIP_SETUP` | 启动应用 | bootstrap 后出现非模态首启卡片；侧栏/顶栏仍可点击；未强制拉起内核 |
+| **AC-01** | 全新 profile（无 `settings.json` / `models.yml` / `setup-state.json`），未设 `OB_SKIP_SETUP` | 启动应用 | bootstrap 后出现非模态首启卡片；侧栏/顶栏仍可点击；未强制拉起内核 |
 | **AC-02** | 全新 profile，目录可用 | 选 DeepSeek → 填 Key → 测试连接 → 选默认模型 → 「开始使用」 | ≤3 次主要交互后默认模型生效；`settings.env` / `config.yml` 与设置页手工配置一致；`setup-state.json.completedVersion=1`；卡片关闭 |
 | **AC-03** | 全新 profile | 点击「稍后设置」 / 「暂不设置，不再提示」 | 前者关闭但不写标记、下次启动再提示；后者写 `skippedVersion=1` 且**不写任何 provider/env/模型配置** |
 | **AC-04** | 已有可用默认模型与凭据的老 profile | 升级到本版本首次启动 | 静默 `completedVersion=1`，不出现首启卡片；不重放接入步骤 |
 | **AC-05** | 用户已在设置页手工配置完成但从未走过向导 | 下次启动；随后在设置页点「重新运行设置向导」 | 启动时不弹窗；手动重开后卡片展示且自适应到「已接入 / 选默认模型」，不覆写已有配置 |
-| **AC-06** | 任意 profile | 设置 `PB_SKIP_SETUP=1` 启动；运行 `npm test` | 不出现引导；全部测试通过 |
+| **AC-06** | 任意 profile | 设置 `OB_SKIP_SETUP=1` 启动；运行 `npm test` | 不出现引导；全部测试通过 |
 | **AC-07** | 首启卡片显示中 | 切换 7 种语言、浅/深色、760px 窄窗、按 `Escape`、Tab 导航 | 文案与配色正确、无溢出、关闭与焦点语义正确；无硬编码中文 |
 | **AC-08** | 目录 helper 失败或 Ollama 未运行 | 进入步骤 1 / 步骤 2 本地引擎 | 显示静态回退目录 + 降级横幅 + 重试 / 三步引导；不阻塞其他步骤 |
 | **AC-09** | 步骤 2 输入错误 Key 或触发保存校验失败 | 点测试/保存 | 错误定位具体项、草稿保留、可重试；`setup-state.json` 不推进；无 Key 明文 |
@@ -293,7 +293,7 @@ getSetupState()
 
 | 风险 | 等级 | 缓解 |
 |---|---|---|
-| 首启弹窗打扰老用户 | 中 | 双判据 + `PB_SKIP_SETUP` + 非模态可关闭 |
+| 首启弹窗打扰老用户 | 中 | 双判据 + `OB_SKIP_SETUP` + 非模态可关闭 |
 | 状态标记与真实配置失真 | 中 | 客观就绪信号参与判定；自适应跳过已完成步骤；手动重开无副作用 |
 | OAuth 登录触发内核与 bootstrap 并发 | 中 | 仅在用户主动登录时经 `currentKernel(workspace)` 按需启动；切换工作区同步状态 |
 | 与设置页保存管线冲突 | 高 | 100% 复用既有 IPC 与保存/回滚语义，不新增配置写入通道 |

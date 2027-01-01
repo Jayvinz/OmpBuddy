@@ -62,13 +62,13 @@ npm run package                   # build and package prod for the host platform
 | Домен | Расположение | Примечания |
 | --- | --- | --- |
 | Host omp | `~/.omp` | Никогда не читается и не записывается |
-| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` и `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`; macOS: `~/Library/Application Support/OmpBuddy-debug`; Linux: `~/.config/OmpBuddy-debug` | `npm run dev`, `out/debug`, `npm start`; `PB_HOME` применяется только к неупакованным сборкам |
+| OmpBuddy debug | Windows: `%APPDATA%\OmpBuddy-debug` и `%LOCALAPPDATA%\OmpBuddy-debug\worktrees`; macOS: `~/Library/Application Support/OmpBuddy-debug`; Linux: `~/.config/OmpBuddy-debug` | `npm run dev`, `out/debug`, `npm start`; `OB_HOME` применяется только к неупакованным сборкам |
 | OmpBuddy prod | Windows: `%APPDATA%\OmpBuddy` и `%LOCALAPPDATA%\OmpBuddy\worktrees`; macOS: `~/Library/Application Support/OmpBuddy`; Linux: `~/.config/OmpBuddy` | `out/prod` и упакованные сборки (всегда prod) |
 
 - Каждый профиль содержит `settings.json`, `omp/` (`PI_CONFIG_ROOT`), `omp/agent/` (`PI_CODING_AGENT_DIR`) и `logs/`.
 - Рабочие области по умолчанию находятся в `~/OmpBuddy/workspaces` (prod) и `~/OmpBuddy-debug/workspaces` (debug).
-- Ядро всегда получает `PI_CONFIG_ROOT=<profile>/omp`, `PI_CODING_AGENT_DIR=<profile>/omp/agent` и `PI_NO_PTY=1`. Переменные хоста `PB_*`, `PI_*` и `OMP_*` удаляются, а `settings.json` не может переопределять зарезервированные ключи.
-- Переменные `PB_*` (`PB_HOME`, `PB_DEFAULT_CWD`, `PB_BUN`, `PB_OMP_CLI`, `PB_DEV_URL`) применяются только к неупакованным сборкам. `npm run start:prod` требует, чтобы `PB_HOME` был абсолютным путём, чтобы он не мог затронуть настоящий профиль prod.
+- Ядро всегда получает `PI_CONFIG_ROOT=<profile>/omp`, `PI_CODING_AGENT_DIR=<profile>/omp/agent` и `PI_NO_PTY=1`. Переменные хоста `OB_*`, `PI_*` и `OMP_*` удаляются, а `settings.json` не может переопределять зарезервированные ключи.
+- Переменные `OB_*` (`OB_HOME`, `OB_DEFAULT_CWD`, `OB_BUN`, `OB_OMP_CLI`, `OB_DEV_URL`) применяются только к неупакованным сборкам. `npm run start:prod` требует, чтобы `OB_HOME` был абсолютным путём, чтобы он не мог затронуть настоящий профиль prod.
 
 ## Архитектура
 

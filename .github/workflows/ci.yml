@@ -13,7 +13,7 @@ permissions:
 # External releases (v* tags) optimize for minimum download size;
 # regular CI builds optimize for speed.
 env:
-  PB_EXTERNAL_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
+  OB_EXTERNAL_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
   GZIP: ${{ startsWith(github.ref, 'refs/tags/v') && '-9' || '-1' }}
 
 concurrency:
@@ -70,7 +70,7 @@ jobs:
       - name: Prepare vendored omp runtime
         run: npm run vendor:install
       - name: Package win32-x64
-        run: PB_PACKAGE_TARGET=win32-x64 npm run package
+        run: OB_PACKAGE_TARGET=win32-x64 npm run package
       - name: Archive artifact
         run: tar --exclude='./OmpBuddy-Setup-*.exe' -czf "OmpBuddy-Windows-X64.tar.gz" -C release .
       - uses: actions/upload-artifact@v4
@@ -123,9 +123,9 @@ jobs:
       - name: Prepare vendored omp runtime
         run: npm run vendor:install
       - name: Package darwin-arm64
-        run: PB_PACKAGE_TARGET=darwin-arm64 npm run package
+        run: OB_PACKAGE_TARGET=darwin-arm64 npm run package
       - name: Package darwin-x64
-        run: PB_PACKAGE_TARGET=darwin-x64 npm run package
+        run: OB_PACKAGE_TARGET=darwin-x64 npm run package
       - uses: actions/upload-artifact@v4
         with:
           name: OmpBuddy-macos-cross

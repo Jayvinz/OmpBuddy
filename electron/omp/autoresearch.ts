@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 const HELPER_FILE = path.join(__dirname, "autoresearch-helper.js");
-const HELPER_MARKER = "__PB_OMP_AUTORESEARCH__";
+const HELPER_MARKER = "__OB_OMP_AUTORESEARCH__";
 const HELPER_TIMEOUT_MS = 30_000;
 
 export type AutoresearchDirection = "lower" | "higher";

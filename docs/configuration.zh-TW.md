@@ -21,7 +21,7 @@
 1. `app.isPackaged === true` → `prod`；
 2. 否則讀取 `<bundleDir>/variant.json`（`out/<variant>/variant.json`）；檔案缺少或無效時中止並回報錯誤。
 
-封裝後的應用程式會忽略 `PB_HOME`、`PB_DEFAULT_CWD`、`PB_BUN`、`PB_OMP_CLI` 與 `PB_DEV_URL`，且一律使用真正的 prod 設定檔。
+封裝後的應用程式會忽略 `OB_HOME`、`OB_DEFAULT_CWD`、`OB_BUN`、`OB_OMP_CLI` 與 `OB_DEV_URL`，且一律使用真正的 prod 設定檔。
 
 ## 2. 目錄配置（每個設定檔內）
 
@@ -65,29 +65,29 @@
 
 | 變數 | 預設值 | 說明 |
 | --- | --- | --- |
-| `PB_HOME` | — | 絕對路徑。覆寫每個執行階段目錄：`<PB_HOME>` 成為 userData，其下包含 `omp/`、`logs/`、`worktrees/` 與 `workspaces/`。相對路徑會被忽略並顯示警告 |
-| `PB_DEFAULT_CWD` | `<workspaceRoot>` | 絕對路徑；覆寫預設工作區。相對路徑會被忽略並顯示警告 |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`（缺少時 Windows 回退至 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`） | 覆寫未封裝建置所使用的 Bun 可執行檔 |
-| `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | 覆寫未封裝建置所使用的 omp CLI 進入點 |
-| `PB_DEV_URL` | — | 開發伺服器 URL；僅當 `PB_DEV=1` 且 URL 使用 `http:` 並指向迴送主機（`localhost`、`127.0.0.1` 或 `[::1]`）時才會採用 |
-| `PB_DEV` | — | 由 `scripts/dev.mjs` 注入為 `1`；若無此變數，`PB_DEV_URL` 會被忽略 |
+| `OB_HOME` | — | 絕對路徑。覆寫每個執行階段目錄：`<OB_HOME>` 成為 userData，其下包含 `omp/`、`logs/`、`worktrees/` 與 `workspaces/`。相對路徑會被忽略並顯示警告 |
+| `OB_DEFAULT_CWD` | `<workspaceRoot>` | 絕對路徑；覆寫預設工作區。相對路徑會被忽略並顯示警告 |
+| `OB_BUN` | `<repo>/vendor/runtime/bun/bun.exe`（缺少時 Windows 回退至 `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe`） | 覆寫未封裝建置所使用的 Bun 可執行檔 |
+| `OB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | 覆寫未封裝建置所使用的 omp CLI 進入點 |
+| `OB_DEV_URL` | — | 開發伺服器 URL；僅當 `OB_DEV=1` 且 URL 使用 `http:` 並指向迴送主機（`localhost`、`127.0.0.1` 或 `[::1]`）時才會採用 |
+| `OB_DEV` | — | 由 `scripts/dev.mjs` 注入為 `1`；若無此變數，`OB_DEV_URL` 會被忽略 |
 
-應用程式讀取的系統環境變數：`APPDATA`（透過 `app.getPath("appData")`）、`LOCALAPPDATA`（工作樹根目錄；缺少或為相對路徑時回退至 `<profile>/worktrees`），以及 `USERPROFILE`（透過 `os.homedir()`）。`PB_*` 變數永遠不會傳遞給核心子行程。
+應用程式讀取的系統環境變數：`APPDATA`（透過 `app.getPath("appData")`）、`LOCALAPPDATA`（工作樹根目錄；缺少或為相對路徑時回退至 `<profile>/worktrees`），以及 `USERPROFILE`（透過 `os.homedir()`）。`OB_*` 變數永遠不會傳遞給核心子行程。
 
 ### 3.2 建置指令碼環境變數
 
 | 變數 | 值 | 說明 |
 | --- | --- | --- |
-| `PB_BUILD_VARIANT` | `debug` / `prod` | 由 `scripts/build.mjs` 傳遞給 Vite，用於選取 `out/<variant>/renderer`；與 Vite 的 `mode` 脫鉤（一律採用正式環境語意） |
+| `OB_BUILD_VARIANT` | `debug` / `prod` | 由 `scripts/build.mjs` 傳遞給 Vite，用於選取 `out/<variant>/renderer`；與 Vite 的 `mode` 脫鉤（一律採用正式環境語意） |
 | `ELECTRON_GET_USE_PROXY` | 任意 | 非應用程式設定；當網路受限時，Electron 封裝用來擷取校驗碼（搭配 `HTTPS_PROXY`） |
 
 ### 3.3 核心子行程環境（`buildKernelEnv`）
 
 建構順序：
 
-1. 複製主機行程環境並移除所有 `PB_*`、`PI_*`、`OMP_*`，以及 `ELECTRON_RUN_AS_NODE` 與 `NODE_OPTIONS`；
+1. 複製主機行程環境並移除所有 `OB_*`、`PI_*`、`OMP_*`，以及 `ELECTRON_RUN_AS_NODE` 與 `NODE_OPTIONS`；
 2. 設定 `NO_COLOR=1` 與 `FORCE_COLOR=0`；
-3. 合併 `settings.json` 中的 `env` 欄位（有效鍵：`^[A-Za-z_][A-Za-z0-9_]*$`；`PB_*` 與保留鍵會被丟棄；空白值不會儲存；值會原樣保留，不進行修剪）；
+3. 合併 `settings.json` 中的 `env` 欄位（有效鍵：`^[A-Za-z_][A-Za-z0-9_]*$`；`OB_*` 與保留鍵會被丟棄；空白值不會儲存；值會原樣保留，不進行修剪）；
 4. 強制設定隔離變數。
 
 保留鍵（從主機環境移除、儲存 `settings.json` 時拒絕，最後對核心覆寫）：
@@ -133,7 +133,7 @@
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | 預設為 `write`；無效值回退為 `write`；以 `--approval-mode` 傳遞 |
 | `thinkingLevel` | `string?` | 可接受的值：`off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`、`persistent`、`inherit`；`auto` 視為未設定 |
 | `providers` | `CustomProvider[]` | 參閱第 5.2 節 |
-| `env` | `Record<string,string>` | 自訂環境變數；儲存時拒絕保留鍵（第 3.3 節）；注入核心時會丟棄 `PB_*` |
+| `env` | `Record<string,string>` | 自訂環境變數；儲存時拒絕保留鍵（第 3.3 節）；注入核心時會丟棄 `OB_*` |
 
 ### 5.2 `providers[]`（`CustomProvider`）
 
@@ -303,7 +303,7 @@ omp 設定位於 `<profile>/omp/agent`（絕非 `~/.omp`）。OmpBuddy 修補一
 
 | 項目 | 規則 |
 | --- | --- |
-| 預設工作區 | `PB_DEFAULT_CWD`（未封裝且為絕對路徑）否則 `<workspaceRoot>` |
+| 預設工作區 | `OB_DEFAULT_CWD`（未封裝且為絕對路徑）否則 `<workspaceRoot>` |
 | 新群組 | 建立 `<workspaceRoot>/<name>` 並加入 `workspaces`；名稱不得包含 `\ / : * ? " < > |`、超過 255 個字元、為 `.`／`..`，或使用 Windows 保留裝置名稱（`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`）；結果必須留在 `<workspaceRoot>` 內；在 Windows 上以不區分大小寫方式偵測重複，並重用既有的已登錄路徑 |
 | 工作區路徑 | 儲存與載入時僅限修剪後的絕對路徑；在 Windows 上 `defaultWorkspace`／`workspaceNames`／`groupOrder`／`pinnedItems` 與 `workspaces` 以不區分大小寫方式比對 |
 | 工作樹根目錄 | Windows：`%LOCALAPPDATA%\<profile>\worktrees`（`LOCALAPPDATA` 缺少／非絕對路徑時回退至 `<profile>/worktrees`）；macOS／Linux：`<userData>/worktrees` |
@@ -328,12 +328,12 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 | 命令 | 行為 |
 | --- | --- |
-| `npm run dev` | 編譯 `out/debug/electron` → Vite 開發伺服器（連接埠 5273）→ `electron out/debug`，並注入 `PB_DEV_URL` + `PB_DEV=1` |
-| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`：tsc（debug 使用 `--sourceMap`）+ Vite 建置（`PB_BUILD_VARIANT`） |
+| `npm run dev` | 編譯 `out/debug/electron` → Vite 開發伺服器（連接埠 5273）→ `electron out/debug`，並注入 `OB_DEV_URL` + `OB_DEV=1` |
+| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`：tsc（debug 使用 `--sourceMap`）+ Vite 建置（`OB_BUILD_VARIANT`） |
 | `npm run build` | 同 `build:prod` |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.electron.json --noEmit` |
 | `npm run start` | `electron out/debug`（變體讀自 `out/debug/variant.json`） |
-| `npm run start:prod` | 執行 `out/prod`；**要求 `PB_HOME` 為絕對路徑**，否則拒絕啟動 |
+| `npm run start:prod` | 執行 `out/prod`；**要求 `OB_HOME` 為絕對路徑**，否則拒絕啟動 |
 | `npm test` | 編譯 debug electron → `node --test tests/*.test.cjs` |
 | `npm run package` | `build:prod` → `@electron/packager` 為目前平台／架構封裝 `out/prod` → 複製主機 Bun、原生附加元件與隨附 omp → `release/`（macOS 會加上隨機簽署） |
 | `npm run vendor:install` | 缺少時從 npm 下載主機 Bun 執行階段與 `pi_natives` 原生附加元件，然後以內嵌的 Bun 執行 `install --frozen-lockfile` 以安裝 `vendor/oh-my-pi/node_modules` |
@@ -388,8 +388,8 @@ release/OmpBuddy-<platform>-<arch>/                                         # ho
 
 ## 10. 進入點與優先順序
 
-1. **目錄解析優先順序**：未封裝且 `PB_HOME` 為絕對路徑 → `PB_HOME` 根目錄；否則 `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`。當 `LOCALAPPDATA` 不可用時，工作樹回退至 `<profile>/worktrees`。
-2. **預設工作區優先順序**：未封裝且 `PB_DEFAULT_CWD` 為絕對路徑 → 該路徑；否則 `<workspaceRoot>`；啟動驗證後，以 `settings.defaultWorkspace` 為準。
-3. **核心環境優先順序**：主機行程環境（已移除 `PB_*`／`PI_*`／`OMP_*`）→ `settings.json.env`（已移除 `PB_*` 與保留鍵）→ 強制隔離變數。
+1. **目錄解析優先順序**：未封裝且 `OB_HOME` 為絕對路徑 → `OB_HOME` 根目錄；否則 `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`。當 `LOCALAPPDATA` 不可用時，工作樹回退至 `<profile>/worktrees`。
+2. **預設工作區優先順序**：未封裝且 `OB_DEFAULT_CWD` 為絕對路徑 → 該路徑；否則 `<workspaceRoot>`；啟動驗證後，以 `settings.defaultWorkspace` 為準。
+3. **核心環境優先順序**：主機行程環境（已移除 `OB_*`／`PI_*`／`OMP_*`）→ `settings.json.env`（已移除 `OB_*` 與保留鍵）→ 強制隔離變數。
 4. **UI 進入點**：側邊欄 → 能力中心（技能／專家／連接器管理、匯入、建立／編輯、健康檢查、目錄與核心同步）；設定 → 資料與目錄（執行階段變體／設定檔、設定檔、`PI_CONFIG_ROOT`、`PI_CODING_AGENT_DIR`、userData、工作樹目錄、預設工作區根目錄）；設定 → 模型與金鑰（供應商、env）；設定 → 權限（`approvalMode`）；設定 → omp 設定（所有 `config.yml` 鍵）。
 5. **重設**：結束應用程式並刪除對應的 `<profile>` 目錄以重設該變體（其他變體與主機 omp 不受影響）；刪除 `out/` 以重新建置產物。

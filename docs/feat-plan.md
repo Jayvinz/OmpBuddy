@@ -38,7 +38,7 @@
 | P12 | 上下文 / 队列小控制 | P1 | merged | `docs/prd-context-queue.md` | `e1111c6` | 队列 chip（移除/提升/运行中排队）+ 压缩 + Fast/Slow/长上下文/自动压缩状态切换 |
 | P13 | Chat 面板精简 | P1 | review | `docs/prd-chat-panel-simplify.md` | `29c52bdec6` | 移除常驻 Autoresearch 空态 / Goal-Loop 入口 / 模式压缩行 / 关键词行 / PiMascot / 免责声明；动作改斜杠命令、偏好复用 omp 设置、仅活动状态显示卡片、魔法词移入 `+` 菜单 |
 | P14 | 自动化（定时任务） | P1 | review | `docs/prd-automation.md` | `ed4df62c3e` | 主进程自建调度器 + 每次运行独立 `OmpKernel`；once/interval/cron（时区）+ prompt/shell 动作 + 预检/有效期/宽限/审批等待/通知/运行记录 |
-| P15 | CLI 会话面板优化（复刻 Orca 终端面板） | P1 | review | `docs/prd-cli-panel.md`（文档内编号 P14） | `bb34ff376d` | 终端基线/Unicode11、中文 IME、Shift/Ctrl+Enter 换行、Ctrl+Backspace、粘贴分块、搜索、链接、右键菜单、OSC 10/11/12 + DECRQM 2031 + XTVERSION 能力应答、深/浅色主题跟随（`--wb-terminal-*` token + COLORFGBG 兜底）、seq 回放屏障与 2 MiB 缓冲；typecheck/test(159 pass)/build 通过；隔离 PB_HOME + mock 模型 + 真实 omp TUI 实机验证通过；不含多窗格/远程/守护进程/xterm fork |
+| P15 | CLI 会话面板优化（复刻 Orca 终端面板） | P1 | review | `docs/prd-cli-panel.md`（文档内编号 P14） | `bb34ff376d` | 终端基线/Unicode11、中文 IME、Shift/Ctrl+Enter 换行、Ctrl+Backspace、粘贴分块、搜索、链接、右键菜单、OSC 10/11/12 + DECRQM 2031 + XTVERSION 能力应答、深/浅色主题跟随（`--wb-terminal-*` token + COLORFGBG 兜底）、seq 回放屏障与 2 MiB 缓冲；typecheck/test(159 pass)/build 通过；隔离 OB_HOME + mock 模型 + 真实 omp TUI 实机验证通过；不含多窗格/远程/守护进程/xterm fork |
 
 > 全部 P1–P12 已完成并合入 `main`（最新同步提交 `04c57f5`）。
 
@@ -69,7 +69,7 @@
 
 ### Gate 4：自主启动界面实测
 
-1. 使用隔离 `PB_HOME`（临时目录）启动 `out/debug` Electron，避免污染用户真实配置；必要时启动本地 mock OpenAI 兼容服务提供流式回复/工具调用。
+1. 使用隔离 `OB_HOME`（临时目录）启动 `out/debug` Electron，避免污染用户真实配置；必要时启动本地 mock OpenAI 兼容服务提供流式回复/工具调用。
 2. 通过 CDP 或 accessibility tree 驱动真实 UI，覆盖 PRD 验收标准：主流程、空状态、失败/禁用状态、内核未启动状态；截图确认视觉布局。
 3. 记录实测命令、关键观察、发现的问题；发现 bug 回到 Gate 3 修复，直到验收通过。状态改为 `review`。
 
@@ -183,68 +183,68 @@
 | 2026-12-31 | setup | — | 创建 feat-plan 与循环协议；基线 `7369638` | — |
 | 2026-12-31 | P1 | Gate 1-2 | PRD 已产出并审核落盘（`docs/prd-goal-loop.md`）；确认 goal/loop RPC 与事件契约，开始实施 | — |
 | 2026-12-31 | P1 | Gate 3 | 实现 GoalLoopBar + `lib/goalLoop.ts` + App 事件/回调 + 样式 + 5 组单测；typecheck/test/build 通过 | — |
-| 2026-12-31 | P1 | Gate 4 | 隔离 PB_HOME + mock 模型实机验证：目标创建（带预算）、自动补齐 `goal.continuationModes`、暂停/继续/放弃、`goal.enabled=false` 拒绝、规划模式禁用、Loop 状态/暂停/结束、`/loop ` 插入；修复配置 watcher 竞态（写后等待 1s） | — |
+| 2026-12-31 | P1 | Gate 4 | 隔离 OB_HOME + mock 模型实机验证：目标创建（带预算）、自动补齐 `goal.continuationModes`、暂停/继续/放弃、`goal.enabled=false` 拒绝、规划模式禁用、Loop 状态/暂停/结束、`/loop ` 插入；修复配置 watcher 竞态（写后等待 1s） | — |
 | 2026-12-31 | P1 | Gate 5 | 代码复审发现 3 项 must-fix + 6 项 should-fix，已全部修复并补测；最终 typecheck/test/build 通过；实机复测（显式空 continuationModes、焦点/幂等、折叠、创建/放弃）通过；提交 `dcacc53` 合入 main（merge `5c18dd5`） | `dcacc53` |
 | 2026-12-31 | P2 | Gate 1-2 | PRD 已产出并审核（`docs/prd-ttsr.md`）；确认 `ttsr_triggered` 规则字段与发现路径，开始实施 | — |
 | 2026-12-31 | P2 | Gate 3 | 实现 `lib/ttsr.ts`、`TtsrEventCard`、App 事件合并/会话过滤、ChatView 时间线插入、样式、2 组单测；typecheck/test/build 通过 | — |
-| 2026-12-31 | P2 | Gate 4 | 隔离 PB_HOME + mock + 两条规则实测：事件卡显示规则数/名称/路径、展开内容、规则设置跳转 `omp:context`、会话切换过滤；截图确认视觉 | — |
+| 2026-12-31 | P2 | Gate 4 | 隔离 OB_HOME + mock + 两条规则实测：事件卡显示规则数/名称/路径、展开内容、规则设置跳转 `omp:context`、会话切换过滤；截图确认视觉 | — |
 | 2026-12-31 | P2 | Gate 5 | 自审通过（事件不持久化、1.5s 合并、20 条上限、解析容错、无新增依赖）；提交 `7c1d26b` + 样式补提交合入 main | `7c1d26b` |
 | 2026-12-31 | P3 | Gate 1-2 | PRD 已产出并审核（`docs/prd-session-ops.md`）；确认 fork/export_html/`/share` + `command_output` 契约，开始实施 | — |
 | 2026-12-31 | P3 | Gate 3 | 实现 `sessionOps` 纯逻辑 + 单测；App 接入 fork/export/share/copySummary，`command_output` 收集，ChatView 会话信息弹层操作与结果框；修复 `GoalLoopBar` 与 `Composer` 重复兄弟 key | — |
-| 2026-12-31 | P3 | Gate 4 | 隔离 PB_HOME + mock 模型 + mock share server 实测：导出 HTML 文件生成且结果框显示路径、分叉新增会话并切换、分享链接捕获/剪贴板、复制摘要内容、运行中按钮禁用；截图确认按钮置顶与单 GoalLoopBar | — |
+| 2026-12-31 | P3 | Gate 4 | 隔离 OB_HOME + mock 模型 + mock share server 实测：导出 HTML 文件生成且结果框显示路径、分叉新增会话并切换、分享链接捕获/剪贴板、复制摘要内容、运行中按钮禁用；截图确认按钮置顶与单 GoalLoopBar | — |
 | 2026-12-31 | P3 | Gate 5 | 自审通过（busy 中文提示、结果框切换清空、无新依赖）；typecheck/116 tests/build debug+prod 通过；提交 `2ae5df5` 合入 main | `2ae5df5` |
 | 2026-12-31 | P4 | Gate 1-2 | PRD 已产出并审核（`docs/prd-reviewable-edits.md`）；确认 `ast_edit` pending/resolve 契约与 `conflict://` 格式；需 vendored 最小 `resolve_pending` RPC | — |
 | 2026-12-31 | P4 | Gate 3 | 实现 `editReview` 纯逻辑与单测；ToolCard 审阅条/冲突卡；ChatView 解析自动 resolve（含 bash toolCommands）；vendored `resolve_pending` RPC + wire 生成 | — |
-| 2026-12-31 | P4 | Gate 4 | 隔离 PB_HOME + 脚本化 mock 实测：待接受卡、手动接受落盘/拒绝不变、模型 auto-resolve（bash 命令）映射并历史重载保持、冲突读取卡 ours/theirs + URI 复制、write 后已解决；截图确认视觉 | — |
+| 2026-12-31 | P4 | Gate 4 | 隔离 OB_HOME + 脚本化 mock 实测：待接受卡、手动接受落盘/拒绝不变、模型 auto-resolve（bash 命令）映射并历史重载保持、冲突读取卡 ours/theirs + URI 复制、write 后已解决；截图确认视觉 | — |
 | 2026-12-31 | P4 | Gate 5 | 自审通过（busy/错误保持待接受、无 pending 报错、子代理只读）；typecheck/120 tests/build debug+prod、vendor generated test/类型检查通过；提交 `5094e26` 合入 main | `5094e26` |
 | 2026-12-31 | P5 | Gate 1-2 | PRD 已产出并审核（`docs/prd-prewalk-fallback.md`）；确认 `retry.fallbackChains` 与 `prewalk.*` 设置契约及默认值，开始实施 | — |
 | 2026-12-31 | P5 | Gate 3 | 实现 fallback chain 纯逻辑与单测；ModelRolesPanel 角色行展开编辑（增删/上下移/清空）与 Prewalk 卡片（开关/from/into/auto）；App 保存后刷新 | — |
-| 2026-12-31 | P5 | Gate 4 | 隔离 PB_HOME + 双模型 mock 实测：备用链添加/排序/保存、清空删除键且 `mockprov/*` 保留；Prewalk 开关/from/into/auto 写入 config.yml，恢复默认后 prewalk 键清除；截图确认视觉 | — |
+| 2026-12-31 | P5 | Gate 4 | 隔离 OB_HOME + 双模型 mock 实测：备用链添加/排序/保存、清空删除键且 `mockprov/*` 保留；Prewalk 开关/from/into/auto 写入 config.yml，恢复默认后 prewalk 键清除；截图确认视觉 | — |
 | 2026-12-31 | P5 | Gate 5 | 自审通过（未知/通配键保留、空链删除键、项目覆盖提示、默认 reset）；typecheck/121 tests/build debug+prod 通过；提交 `87e259a` 合入 main | `87e259a` |
 | 2026-12-31 | P6 | Gate 1-2 | PRD 已产出并审核（`docs/prd-memory-center.md`）；确认 `memory.backend` 枚举与 `/memory view/stats/queue/sync/clear` 经 `command_output` 桥接，开始实施 | — |
 | 2026-12-31 | P6 | Gate 3 | 实现 MemoryCenter 组件（后端选择、状态/内容/队列、整理、确认清空）与 App.runMemoryCommand 捕获 command_output；OmpSettingsPanel 支持排除已渲染键 | — |
-| 2026-12-31 | P6 | Gate 4 | 隔离 PB_HOME + local memory 实测：后端 off/local 保存写 config.yml；/memory view 显示 learned/Memory Guidance，stats/queue 返回不支持提示，sync 返回成功；清空取消不删、确认删除 memory root 并提示；截图确认视觉 | — |
+| 2026-12-31 | P6 | Gate 4 | 隔离 OB_HOME + local memory 实测：后端 off/local 保存写 config.yml；/memory view 显示 learned/Memory Guidance，stats/queue 返回不支持提示，sync 返回成功；清空取消不删、确认删除 memory root 并提示；截图确认视觉 | — |
 | 2026-12-31 | P6 | Gate 5 | 自审通过（无会话禁用、命令失败反馈、输出滚动、后端待保存提示、高级设置无重复键）；typecheck/121 tests/build debug+prod 通过；提交 `0d0e75e` 合入 main | `0d0e75e` |
 | 2026-12-31 | P7 | Gate 1-2 | PRD 已产出并审核（`docs/prd-extensions-marketplace.md`）；实测 `omp plugin list --json`/marketplace/discover/install/enable/disable/uninstall 输出格式与本地市场 fixture，开始实施 | — |
 | 2026-12-31 | P7 | Gate 3 | 实现 electron/omp/plugins.ts（CLI 桥接 + 解析/校验）、IPC/preload/bridge/types、CapabilitiesView 扩展 tab 与 ExtensionsPanel（已安装/市场/可用/命令提示）、4 组解析单测 | — |
-| 2026-12-31 | P7 | Gate 4 | 隔离 PB_HOME + 本地市场实测：添加市场→发现 2 插件→user 安装/禁用/启用（CLI 确认 enabled=false/true）→project 安装→卸载取消/确认→更新市场→无效来源错误提示→移除市场；搜索过滤与技能 tab 正常；截图确认视觉 | — |
+| 2026-12-31 | P7 | Gate 4 | 隔离 OB_HOME + 本地市场实测：添加市场→发现 2 插件→user 安装/禁用/启用（CLI 确认 enabled=false/true）→project 安装→卸载取消/确认→更新市场→无效来源错误提示→移除市场；搜索过滤与技能 tab 正常；截图确认视觉 | — |
 | 2026-12-31 | P7 | Gate 5 | 自审通过（参数以 - 拒绝、scope 校验、CLI 超时杀树、discover 失败不阻塞、卸载/移除确认、重启内核提示）；typecheck/125 tests/build debug+prod 通过；提交 `2708a16` 合入 main | `2708a16` |
 | 2026-12-31 | P8 | Gate 1-2 | 核实 `/vibe` 仅 TUI handler（acp-builtins 无 handle 返回 false）、RPC 状态/命令/事件无 vibe、工具仅模式激活时安装；按计划降级只读并记录阻塞证据（`docs/prd-vibe.md`） | — |
 | 2026-12-31 | P8 | Gate 3 | 实现 `parseVibeLifecycleEvents`、readSessionSubagents 关联/合成 vibe transcript、vibeTierOf/vibeStateText 与 SubagentDock/Panel 只读 UI（tier 徽标、只读横幅、禁用发送/终止） | — |
-| 2026-12-31 | P8 | Gate 4 | 隔离 PB_HOME + 构造父会话 lifecycle/child transcript 实测：Dock 显示 3 worker（fast 待命/good 运行中/fast 已停止）与只读说明；点击 worker 面板显示横幅、禁用按钮（title 说明）与输出；截图确认视觉 | — |
+| 2026-12-31 | P8 | Gate 4 | 隔离 OB_HOME + 构造父会话 lifecycle/child transcript 实测：Dock 显示 3 worker（fast 待命/good 运行中/fast 已停止）与只读说明；点击 worker 面板显示横幅、禁用按钮（title 说明）与输出；截图确认视觉 | — |
 | 2026-12-31 | P8 | Gate 5 | 自审通过（malformed 忽略、无 child 合成、普通 task 不误判、无 RPC 可点击控制）；typecheck/128 tests/build debug+prod 通过；提交 `ccc5aad` 合入 main | `ccc5aad` |
 | 2026-12-31 | P9 | Gate 1-2 | PRD 已产出并审核（`docs/prd-autoresearch.md`）；确认 `/autoresearch` extension command 可经 RPC prompt 执行、结果库为 bun:sqlite（`sessions`/`runs`）、control mode 在会话 `autoresearch-control` entry，采用 bun helper 读取，开始实施 | — |
 | 2026-12-31 | P9 | Gate 3 | 实现 `autoresearch-helper.ts`（`openAutoresearchStorageIfExists`、最新 session 回退、`autoresearch-control` mode）、`autoresearch.ts`（helper spawn/解析）、IPC/preload/bridge/types、`lib/autoresearch.ts` 指标纯函数、`AutoresearchPanel`（空状态/目标/统计/内联 SVG 折线/最近 5 条/停止继续清空）及 App 状态与命令桥接；新增 3 组单测 | — |
-| 2026-12-31 | P9 | Gate 4 | 隔离 PB_HOME + 预置 DB（4 logged + flagged + pending）实测：面板显示运行中/目标/120→80ms/baseline-best/折线/运行记录；停止→controlMode off+toast；继续→on+mock 回复；清空取消不发命令、确认→closedAt 设置/已关闭；无 DB 空状态+插入 `/autoresearch `；修正 SVG 全宽折线；截图确认 | — |
+| 2026-12-31 | P9 | Gate 4 | 隔离 OB_HOME + 预置 DB（4 logged + flagged + pending）实测：面板显示运行中/目标/120→80ms/baseline-best/折线/运行记录；停止→controlMode off+toast；继续→on+mock 回复；清空取消不发命令、确认→closedAt 设置/已关闭；无 DB 空状态+插入 `/autoresearch `；修正 SVG 全宽折线；截图确认 | — |
 | 2026-12-31 | P9 | Gate 5 | 自审通过（closed 时 modeOn 修正、flagged/pending 排除、--keep-tree 确认防误重置）；typecheck/131 tests/build debug+prod 通过；提交 `cb3a3c2` 合入 main | `cb3a3c2` |
 | 2026-12-31 | P10 | Gate 1-2 | PRD 已产出并审核（`docs/prd-composer-polish.md`）；确认 omp magic keywords 5 词（ultrathink/chillax/orchestrate/workflowz/jevify）仅需 GUI 插入；内部 URL 7 scheme 渲染点：用户纯文本、Markdown 文本/行内代码/链接、ToolCard 参数输出；采用纯函数 + chip 组件 + App 面板回调，开始实施 | — |
 | 2026-12-31 | P10 | Gate 3 | 实现 `magicKeywords.ts`（插入纯函数 + 5 词表）、`internalUrls.ts`（解析/边界/尾部标点）、`InternalUrl.tsx`（chip + 文本）、Composer 关键词行（execCommand insertText 保留原生 undo）、Markdown remark 插件 + `a`/`code` 芯片、ToolCard 参数/输出芯片、用户消息芯片、App `openInternalUrl`（skill/memory/agent）；新增 2 组单测 | — |
-| 2026-12-31 | P10 | Gate 4 | 隔离 PB_HOME + 构造会话实测：用户/assistant 普通文本/行内代码/工具卡参数输出 7 类 URL 渲染 chip（修正中文标点截断）；点击 pr 复制 toast、skill 打开能力中心、memory 打开设置记忆中心、agent 无子代理仅复制；外部链接保持 `<a href>`；Composer 词中插入/空输入/选区替换正确且 Ctrl+Z 撤销；截图确认 | — |
+| 2026-12-31 | P10 | Gate 4 | 隔离 OB_HOME + 构造会话实测：用户/assistant 普通文本/行内代码/工具卡参数输出 7 类 URL 渲染 chip（修正中文标点截断）；点击 pr 复制 toast、skill 打开能力中心、memory 打开设置记忆中心、agent 无子代理仅复制；外部链接保持 `<a href>`；Composer 词中插入/空输入/选区替换正确且 Ctrl+Z 撤销；截图确认 | — |
 | 2026-12-31 | P10 | Gate 5 | 自审通过（无 URL 文本原样、外部链接走 openExternal、CJK 标点边界、选区/undo）；typecheck/133 tests/build debug+prod 通过；提交 `75c5713` 合入 main | `75c5713` |
 | 2026-12-31 | P11 | Gate 1-2 | PRD 已产出并审核（`docs/prd-review-commit.md`）；确认 reviewer 产出在 task details `extractedToolData.yield`（findings/overall_correctness/explanation/confidence），`/annotate` 依赖 TUI overlay 无法在 RPC 伪造；`omp commit --dry-run --no-changelog` 输出单/拆分计划且可能 stage 空暂存区，采用临时 `GIT_INDEX_FILE` 隔离；开始实施 | — |
 | 2026-12-31 | P11 | Gate 3 | 实现 `reviewCommit.ts`（review yield 解析/多 result 合并/JSON 回退、commit dry-run 单/拆分解析）、`ReviewFindingsCard`（verdict/P0-P3/置信度/文件行号/Markdown 正文/长文折叠）、ToolCard 接入 task 结果、`electron/omp/commit.ts` + IPC/preload/bridge/types、ChangesTab 只读提交建议面板；新增 3 组单测 | — |
-| 2026-12-31 | P11 | Gate 4 | 隔离 PB_HOME + git 夹具实测：task details yield 渲染 Review 卡片（需修改/87%/P0+P2/文件行号/长文折叠展开）、无结构 task 原文显示；ChangesTab 生成提交建议显示 `style: formatted code` 且无新提交；发现 native VCS 忽略 `GIT_INDEX_FILE` 导致真实 index 被暂存，改为运行前后备份/恢复 index 并复测真实暂存区不变；截图确认 | — |
+| 2026-12-31 | P11 | Gate 4 | 隔离 OB_HOME + git 夹具实测：task details yield 渲染 Review 卡片（需修改/87%/P0+P2/文件行号/长文折叠展开）、无结构 task 原文显示；ChangesTab 生成提交建议显示 `style: formatted code` 且无新提交；发现 native VCS 忽略 `GIT_INDEX_FILE` 导致真实 index 被暂存，改为运行前后备份/恢复 index 并复测真实暂存区不变；截图确认 | — |
 | 2026-12-31 | P11 | Gate 5 | 自审通过（解析容错/长文折叠/非结构化降级/只读不提交/index 恢复与 shortcut 注释/workspace 切换清空建议）；typecheck/136 tests/build debug+prod 通过；提交 `96497ca` 合入 main | `96497ca` |
 | 2026-12-31 | P12 | Gate 1-2 | PRD 已产出并审核（`docs/prd-context-queue.md`）；确认 RPC `queue_update`/`remove_queued_message`/`promote_queued_message`/`compact`/`set_auto_compaction`/`set_fast_mode`/`set_slow_mode` 与 `/extended-context on|off`（session override）；队列文本需严格原样匹配；采用输入区队列 chip + 模式控制行 + 运行中 followUp 排队；开始实施 | — |
 | 2026-12-31 | P12 | Gate 3 | 实现 `contextQueue.ts`（队列快照/精确匹配/禁用原因/压缩结束文案）、`ContextQueueControls`（队列 chip 移除/提升、Fast/Slow/长上下文/自动压缩/压缩按钮）、Composer 运行中「排队」按钮、App 队列/压缩/模式回调与 `queue_update`/`manual_compaction_*`/`auto_compaction_end` 事件处理、`KernelState` 字段；新增 3 组单测 | — |
-| 2026-12-31 | P12 | Gate 4 | 隔离 PB_HOME + 慢 mock（20s）实测：`Fast（不支持）`/`Slow（不支持）` 禁用及 title 原因；长上下文/自动压缩切换后 `get_state` 字段变化；手动压缩触发 start/end toast（无重复错误）；运行中排队出现 followUp chip、提升为 steering、移除后队列清空且内核仍 streaming/running；发现 `streamingBehavior` 排队被移除会触发 `prompt_result` 误结束当前回合，改用 `follow_up` RPC 并复测通过；截图确认 | — |
+| 2026-12-31 | P12 | Gate 4 | 隔离 OB_HOME + 慢 mock（20s）实测：`Fast（不支持）`/`Slow（不支持）` 禁用及 title 原因；长上下文/自动压缩切换后 `get_state` 字段变化；手动压缩触发 start/end toast（无重复错误）；运行中排队出现 followUp chip、提升为 steering、移除后队列清空且内核仍 streaming/running；发现 `streamingBehavior` 排队被移除会触发 `prompt_result` 误结束当前回合，改用 `follow_up` RPC 并复测通过；截图确认 | — |
 | 2026-12-31 | P12 | Gate 5 | 自审通过（队列文本原样、禁用原因可见、运行中不误 finishTurn、压缩 toast 去重、状态刷新）；typecheck/139 tests/build debug+prod 通过；提交 `e1111c6` 合入 main | `e1111c6` |
 | 2026-12-31 | P13 | Gate 1 | PRD 已产出（`docs/prd-chat-panel-simplify.md`）：调研 4 组常驻 UI 与斜杠/设置替代入口，发现 `/goal` continuationModes 与 `command_output` 反馈缺口；待审核 | — |
 | 2026-12-31 | P13 | Gate 2 | 用户确认：保留活动状态卡、移除 PiMascot/免责声明、魔法词移入 `+` 菜单；对照 omp 源码复核 `/goal` 解析/续跑与 `command_output` 输出路径，PRD 已修订落盘；开始实施 | — |
 | 2026-12-31 | P13 | Gate 3 | 实现 App/组件/纯函数/样式清理与测试更新；删除 PiMascot；`+` 菜单「魔法词」子菜单；`/goal` 发送前补齐 `goal.continuationModes`；`command_output` 无 capture toast；typecheck/test（140 pass）/build debug+prod 通过 | — |
-| 2026-12-31 | P13 | Gate 4 | 隔离 PB_HOME + mock 模型 + 预置 autoresearch DB 实测：无 Mascot/免责声明/常驻块；魔法词插入+撤销；斜杠命令与 toast；`/goal ship it` 自动写 rpc 续跑并显示/放弃卡片；`/loop 20 ping` 卡片出现/结束消失；活动 Autoresearch 面板出现/清空后隐藏；截图确认 | — |
+| 2026-12-31 | P13 | Gate 4 | 隔离 OB_HOME + mock 模型 + 预置 autoresearch DB 实测：无 Mascot/免责声明/常驻块；魔法词插入+撤销；斜杠命令与 toast；`/goal ship it` 自动写 rpc 续跑并显示/放弃卡片；`/loop 20 ping` 卡片出现/结束消失；活动 Autoresearch 面板出现/清空后隐藏；截图确认 | — |
 | 2026-12-31 | P13 | Gate 5 | 自审通过（无新增依赖、死代码/样式清理完整、`/goal` 解析对齐 omp、`command_output` capture 路径保留）；修复魔法词行对齐 CSS 优先级；typecheck/test 140 pass/build debug+prod 通过；提交 `29c52bdec6`（分支 `Jayvinz/chat-ui-less`，待合并） | `29c52bdec6` |
-| 2026-12-31 | P13 | 复审修复 | 修复 ponytail-review 3 项：Autoresearch 读取失败保留错误面板+重试（无活动也显示）；`/compact` 仅 aborted 保留事件 toast（消除重复）；PRD 表格管道转义；typecheck/test 140 pass/build debug+prod 通过；隔离 PB_HOME 实机验证错误面板与 `/compact` toast 数；提交 `d920c140d4` | `d920c140d4` |
+| 2026-12-31 | P13 | 复审修复 | 修复 ponytail-review 3 项：Autoresearch 读取失败保留错误面板+重试（无活动也显示）；`/compact` 仅 aborted 保留事件 toast（消除重复）；PRD 表格管道转义；typecheck/test 140 pass/build debug+prod 通过；隔离 OB_HOME 实机验证错误面板与 `/compact` toast 数；提交 `d920c140d4` | `d920c140d4` |
 | 2026-12-31 | P13 | 布局修复 | `.chat-composer-area` 增加 `--composer-max-width` 与 `> *` 统一列宽约束，`.autoresearch-panel` 显式对齐 784px 居中；实机宽/窄视口验证 Autoresearch 面板、Goal 卡片、Composer 边界一致；typecheck/test 140 pass/build debug+prod 通过；提交 `8987f8c542` | `8987f8c542` |
 | 2026-12-31 | P14 | Gate 1-2 | PRD 产出并修订为完备版（`docs/prd-automation.md` v2：动作含 shell、预检、有效期、时区、复用会话、token 用量、运行记录页、通知、模板、重复运行）；调研 WorkBuddy/OpenCode/Orca；确认 omp `/schedule` 仅 TUI 不可复用 → 主进程自建调度；开始实施 | — |
 | 2026-12-31 | P14 | Gate 3 | 实现 `electron/automations/{schedule,store,runner,service,index}.ts`、main/preload/bridge/types 接线（`buildKernel` 共用、7 个 IPC、通知、生命周期）、`src/lib/{automations,uiRequest}.ts`、`AutomationsView`/`AutomationDialog`、Sidebar/App/CSS、`tests/automations.test.cjs`（17 组）；typecheck 通过 | — |
-| 2026-12-31 | P14 | Gate 4 | 隔离 PB_HOME + mock SSE（18081）实测：空态/模板/新建/编辑/删除（确认）/暂停恢复/立即运行（含暂停下运行）；prompt 运行生成会话（标题/输出/token 用量）并「打开会话」继续；shell 成功/退出码 2 失败/预检定时跳过+立即运行绕过；审批（`write` 模式 mock 返回 bash 调用 → 等待确认弹窗 → Approve 执行输出 `approved-ok` / Deny 不崩溃；切走页面仍保留请求，侧边栏徽标 + toast）；复用会话两次运行同 sessionId；时区 `America/New_York` 09:00 → nextRunAt 14:00Z；有效期过期置 done 且编辑清除后恢复 active；非法输入（空名称/坏 cron）错误展示；运行记录页筛选/搜索/再次运行；补跑（10 分钟内）与超宽限 skipped、预检 scheduled skipped、启动收敛中断 run 为 failed；停止 prompt 运行（内核进程退出）、运行中删除 shell 自动化（进程树被杀）；损坏 automations.json 备份 `.corrupt-*` + 警告条 + 空态 | — |
+| 2026-12-31 | P14 | Gate 4 | 隔离 OB_HOME + mock SSE（18081）实测：空态/模板/新建/编辑/删除（确认）/暂停恢复/立即运行（含暂停下运行）；prompt 运行生成会话（标题/输出/token 用量）并「打开会话」继续；shell 成功/退出码 2 失败/预检定时跳过+立即运行绕过；审批（`write` 模式 mock 返回 bash 调用 → 等待确认弹窗 → Approve 执行输出 `approved-ok` / Deny 不崩溃；切走页面仍保留请求，侧边栏徽标 + toast）；复用会话两次运行同 sessionId；时区 `America/New_York` 09:00 → nextRunAt 14:00Z；有效期过期置 done 且编辑清除后恢复 active；非法输入（空名称/坏 cron）错误展示；运行记录页筛选/搜索/再次运行；补跑（10 分钟内）与超宽限 skipped、预检 scheduled skipped、启动收敛中断 run 为 failed；停止 prompt 运行（内核进程退出）、运行中删除 shell 自动化（进程树被杀）；损坏 automations.json 备份 `.corrupt-*` + 警告条 + 空态 | — |
 | 2026-12-31 | P14 | Gate 5 | 自审清理：`index.ts` 仅导出服务、`tick` 处理 paused 过期、对话框开关 aria-label、上次运行相对时间修复；typecheck / 161 tests / build debug+prod 通过；PRD 状态更新；提交 `ed4df62c3e`（分支 `Jayvinz/automate`） | `ed4df62c3e` |
 | 2026-12-31 | P14 | 复审修复 | 修复 ponytail-review 10 项：过期自动化可编辑（对话框丢弃过期值 + 主进程允许保留原过期值）；写盘失败向 IPC 抛错并回滚内存状态；prompt 内核在 `prompt_result` 后退出不再等 30 分钟；reconcile/stop 同步自动化 lastOutcome；暂停改调度重算 nextRunAt；`runNow` 校验过期；删除主进程死代码 `formatScheduleLabel`（-66 行）；新增 prompt runner 假内核测试（完成/审批/settle 退出/中止）与服务测试（过期/写盘失败/收敛）；过期下次运行显示「即将运行」；`uiResponse` 先转发再清 pendingUi；typecheck / 167 tests / build debug+prod 通过；提交 `7f85d35ccf` | `7f85d35ccf` |
 | 2026-12-31 | P15 | Gate 1 | PRD 已产出（`docs/prd-cli-panel.md`，文档内编号 P14）：调研 Orca `main@6888c72` terminal-pane 实现与 vendored omp 探针（DECRQM 2031/OSC 11/16t/XTVERSION、Shift+Enter CSI-u）；确认 OmpBuddy CLI 现状 3 个根因（回放竞态、Shift+Enter 变提交、能力探测无应答）；待审核 | — |
 | 2026-12-31 | P15 | Gate 2 | 审核修订落盘（§12）：补深/浅色主题契约（`--wb-terminal-*` token、背景亮度判明暗、浅/深 ANSI 色板、MutationObserver+matchMedia、minimumContrastRatio 4.5/3、2031/OSC 联动）；明确 IME 仅延迟自定义发送；退出重启保留旧浮层；`TerminalTab` 适配新返回类型；确认依赖/字号/缩放/2MiB/CSI-u；开始实施 | — |
 | 2026-12-31 | P15 | Gate 3 | 实施：新增 `src/lib/cliTerminal.ts`、`CliTerminalSearch`、`CliTerminalContextMenu`；重写 `terminalTheme.ts`（浅/深主题快照+观察器）与 `CliSessionView.tsx`（xterm 基线/Unicode11/WebLinks/OSC8、回放屏障、写/输入队列、键盘策略、IME、能力应答、右键菜单/搜索/缩放）；`OmpCli` seq/2MiB/clearBuffer + IPC/类型/桥接；tokens/app.css；`tests/cli-terminal.test.cjs`(15) + core.test 更新；typecheck/test(158 pass)/build debug+prod 通过 | — |
-| 2026-12-31 | P15 | Gate 4 | 隔离 PB_HOME + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI 实机验证：Shift+Enter/Ctrl+Enter 换行不提交、普通 Enter 提交、搜索/非法正则、缩放 8–32+fit、右键菜单 8 项与剪贴板/清屏/重置、粘贴分块与 >16MiB 拦截、IME 延迟+200ms 兜底、WebLinks+OSC8 tooltip、退出浮层+重启不重放、对话↔CLI 切换；发现 omp 仅绑定 shift+enter/ctrl+j 为换行（`\x1b[13;5u` 会提交）→ Ctrl+Enter 改映射 `\x1b[13;2u`；发现 Windows ConPTY 截获 DA1/DECRQM/OSC 查询 → 新增 `CliStartRequest.theme` → `COLORFGBG` 注入，浅/深启动 omp 主题与 OmpBuddy 一致；probe CLI 验证 DECRQM 2031/XTVERSION/16t/OSC 应答；最终构建复测通过 | — |
+| 2026-12-31 | P15 | Gate 4 | 隔离 OB_HOME + mock OpenAI SSE 模型 + 真实 omp 19.8.16 TUI 实机验证：Shift+Enter/Ctrl+Enter 换行不提交、普通 Enter 提交、搜索/非法正则、缩放 8–32+fit、右键菜单 8 项与剪贴板/清屏/重置、粘贴分块与 >16MiB 拦截、IME 延迟+200ms 兜底、WebLinks+OSC8 tooltip、退出浮层+重启不重放、对话↔CLI 切换；发现 omp 仅绑定 shift+enter/ctrl+j 为换行（`\x1b[13;5u` 会提交）→ Ctrl+Enter 改映射 `\x1b[13;2u`；发现 Windows ConPTY 截获 DA1/DECRQM/OSC 查询 → 新增 `CliStartRequest.theme` → `COLORFGBG` 注入，浅/深启动 omp 主题与 OmpBuddy 一致；probe CLI 验证 DECRQM 2031/XTVERSION/16t/OSC 应答；最终构建复测通过 | — |
 | 2026-12-31 | P15 | Gate 5 | 自审与文档更新：PRD 补 §5.8.1 ConPTY 限制与 COLORFGBG 兜底、§13 实测记录；feat-plan 状态改 review；最终 typecheck/test(158)/build debug+prod 通过；提交当前分支 | `9511854d9f` |
 | 2026-12-31 | P15 | Gate 5 复审修复 | 修复 ponytail-review 7 项：重复一次性快捷键吞掉、body 级主题变量读取、tooltip 夹紧/上翻/滚动隐藏、parseColor 去重、回放过滤提取 pendingAfterSeq+单测、回放后实时块 seq 守卫；实机复测 tooltip；typecheck/test(159 pass)/build debug+prod 通过 | `bb34ff376d` |
 
@@ -260,7 +260,7 @@
 
 ## 8. 实测基座（可复用）
 
-- 隔离运行：`PB_HOME=<temp> ./node_modules/electron/dist/electron.exe --remote-debugging-port=9223 out/debug`
+- 隔离运行：`OB_HOME=<temp> ./node_modules/electron/dist/electron.exe --remote-debugging-port=9223 out/debug`
 - mock 模型：本地 `http://127.0.0.1:18080/v1` OpenAI 兼容服务（SSE 流式），配置到临时 `settings.json` 的 provider（`api: "openai-completions"`）。
 - 驱动 UI：CDP `/json/list` + `Runtime.evaluate`；关键交互用真实 DOM 点击/输入，截图确认布局。
 - 收尾：停掉测试 Electron 与 mock 进程，删除临时目录与截图。

@@ -21,7 +21,7 @@ Variant resolution (`resolveVariant`):
 1. `app.isPackaged === true` → `prod`;
 2. Otherwise read `<bundleDir>/variant.json` (`out/<variant>/variant.json`); a missing or invalid file aborts with an error.
 
-Packaged applications ignore `PB_HOME`, `PB_DEFAULT_CWD`, `PB_BUN`, `PB_OMP_CLI`, and `PB_DEV_URL`, and always use the real prod profile.
+Packaged applications ignore `OB_HOME`, `OB_DEFAULT_CWD`, `OB_BUN`, `OB_OMP_CLI`, and `OB_DEV_URL`, and always use the real prod profile.
 
 ## 2. Directory layout (inside each profile)
 
@@ -65,29 +65,29 @@ Default workspace: `<workspaceRoot>` (`~/OmpBuddy/workspaces` in prod, `~/OmpBud
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `PB_HOME` | — | Absolute path. Overrides every runtime directory: `<PB_HOME>` becomes userData, with `omp/`, `logs/`, `worktrees/`, and `workspaces/` under it. Relative paths are ignored with a warning |
-| `PB_DEFAULT_CWD` | `<workspaceRoot>` | Absolute path; overrides the default workspace. Relative paths are ignored with a warning |
-| `PB_BUN` | `<repo>/vendor/runtime/bun/bun.exe` (Windows falls back to `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe` when missing) | Overrides the Bun executable for unpackaged builds |
-| `PB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | Overrides the omp CLI entry for unpackaged builds |
-| `PB_DEV_URL` | — | Development server URL; honored only when `PB_DEV=1` and the URL uses `http:` with a loopback host (`localhost`, `127.0.0.1`, or `[::1]`) |
-| `PB_DEV` | — | Injected as `1` by `scripts/dev.mjs`; without it `PB_DEV_URL` is ignored |
+| `OB_HOME` | — | Absolute path. Overrides every runtime directory: `<OB_HOME>` becomes userData, with `omp/`, `logs/`, `worktrees/`, and `workspaces/` under it. Relative paths are ignored with a warning |
+| `OB_DEFAULT_CWD` | `<workspaceRoot>` | Absolute path; overrides the default workspace. Relative paths are ignored with a warning |
+| `OB_BUN` | `<repo>/vendor/runtime/bun/bun.exe` (Windows falls back to `vendor/runtime/bun/downloads/<platform>-<arch>/bun.exe` when missing) | Overrides the Bun executable for unpackaged builds |
+| `OB_OMP_CLI` | `<repo>/vendor/oh-my-pi/packages/coding-agent/src/cli.ts` | Overrides the omp CLI entry for unpackaged builds |
+| `OB_DEV_URL` | — | Development server URL; honored only when `OB_DEV=1` and the URL uses `http:` with a loopback host (`localhost`, `127.0.0.1`, or `[::1]`) |
+| `OB_DEV` | — | Injected as `1` by `scripts/dev.mjs`; without it `OB_DEV_URL` is ignored |
 
-System environment read by the app: `APPDATA` (via `app.getPath("appData")`), `LOCALAPPDATA` (worktree root; falls back to `<profile>/worktrees` when missing or relative), and `USERPROFILE` (via `os.homedir()`). `PB_*` variables are never passed to kernel child processes.
+System environment read by the app: `APPDATA` (via `app.getPath("appData")`), `LOCALAPPDATA` (worktree root; falls back to `<profile>/worktrees` when missing or relative), and `USERPROFILE` (via `os.homedir()`). `OB_*` variables are never passed to kernel child processes.
 
 ### 3.2 Build script environment
 
 | Variable | Value | Description |
 | --- | --- | --- |
-| `PB_BUILD_VARIANT` | `debug` / `prod` | Passed by `scripts/build.mjs` to Vite to select `out/<variant>/renderer`; decoupled from Vite `mode` (always production semantics) |
+| `OB_BUILD_VARIANT` | `debug` / `prod` | Passed by `scripts/build.mjs` to Vite to select `out/<variant>/renderer`; decoupled from Vite `mode` (always production semantics) |
 | `ELECTRON_GET_USE_PROXY` | any | Not an app setting; used by Electron packaging to fetch checksums when the network is restricted (with `HTTPS_PROXY`) |
 
 ### 3.3 Kernel child process environment (`buildKernelEnv`)
 
 Construction order:
 
-1. Copy the host process environment and remove every `PB_*`, `PI_*`, `OMP_*`, plus `ELECTRON_RUN_AS_NODE` and `NODE_OPTIONS`;
+1. Copy the host process environment and remove every `OB_*`, `PI_*`, `OMP_*`, plus `ELECTRON_RUN_AS_NODE` and `NODE_OPTIONS`;
 2. Set `NO_COLOR=1` and `FORCE_COLOR=0`;
-3. Merge the `env` field from `settings.json` (valid keys: `^[A-Za-z_][A-Za-z0-9_]*$`; `PB_*` and reserved keys are dropped; blank values are not saved; values are preserved verbatim without trimming);
+3. Merge the `env` field from `settings.json` (valid keys: `^[A-Za-z_][A-Za-z0-9_]*$`; `OB_*` and reserved keys are dropped; blank values are not saved; values are preserved verbatim without trimming);
 4. Force the isolation variables.
 
 Reserved keys (removed from the host environment, rejected when saving `settings.json`, and finally overwritten for the kernel):
@@ -133,7 +133,7 @@ All writes are atomic: write a unique temporary file, `fsync`, then rename; on f
 | `approvalMode` | `"yolo" \| "write" \| "always-ask" \| "always-ask-cached"` | Defaults to `write`; invalid values fall back to `write`; passed as `--approval-mode` |
 | `thinkingLevel` | `string?` | Accepted values: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `persistent`, `inherit`; `auto` is treated as unset |
 | `providers` | `CustomProvider[]` | See section 5.2 |
-| `env` | `Record<string,string>` | Custom environment variables; reserved keys are rejected when saving (section 3.3); `PB_*` is dropped when injecting into the kernel |
+| `env` | `Record<string,string>` | Custom environment variables; reserved keys are rejected when saving (section 3.3); `OB_*` is dropped when injecting into the kernel |
 
 ### 5.2 `providers[]` (`CustomProvider`)
 
@@ -303,7 +303,7 @@ omp session files under `<agentDir>/sessions`, depth ≤3. When scanning, OmpBud
 
 | Item | Rule |
 | --- | --- |
-| Default workspace | `PB_DEFAULT_CWD` (unpackaged and absolute) otherwise `<workspaceRoot>` |
+| Default workspace | `OB_DEFAULT_CWD` (unpackaged and absolute) otherwise `<workspaceRoot>` |
 | New group | Creates `<workspaceRoot>/<name>` and adds it to `workspaces`; names cannot contain `\ / : * ? " < > |`, exceed 255 characters, be `.`/`..`, or use Windows reserved device names (`con`/`prn`/`aux`/`nul`/`com1-9`/`lpt1-9`); the result must stay inside `<workspaceRoot>`; on Windows duplicates are detected case-insensitively and existing registered paths are reused |
 | Workspace paths | Trimmed and absolute-only on save and load; on Windows `defaultWorkspace`/`workspaceNames`/`groupOrder`/`pinnedItems` and `workspaces` match case-insensitively |
 | Worktree root | Windows: `%LOCALAPPDATA%\<profile>\worktrees` (`LOCALAPPDATA` missing/non-absolute falls back to `<profile>/worktrees`); macOS/Linux: `<userData>/worktrees` |
@@ -328,12 +328,12 @@ Variant `package.json`: `{ name: "ompbuddy", productName: "OmpBuddy", version, d
 
 | Command | Behavior |
 | --- | --- |
-| `npm run dev` | Compile `out/debug/electron` → Vite dev server (port 5273) → `electron out/debug`, injecting `PB_DEV_URL` + `PB_DEV=1` |
-| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc (debug with `--sourceMap`) + Vite build (`PB_BUILD_VARIANT`) |
+| `npm run dev` | Compile `out/debug/electron` → Vite dev server (port 5273) → `electron out/debug`, injecting `OB_DEV_URL` + `OB_DEV=1` |
+| `npm run build:debug` / `build:prod` | `scripts/build.mjs <variant>`: tsc (debug with `--sourceMap`) + Vite build (`OB_BUILD_VARIANT`) |
 | `npm run build` | Same as `build:prod` |
 | `npm run typecheck` | `tsc -p tsconfig.json --noEmit` + `tsc -p tsconfig.electron.json --noEmit` |
 | `npm run start` | `electron out/debug` (variant read from `out/debug/variant.json`) |
-| `npm run start:prod` | Run `out/prod`; **requires `PB_HOME` to be an absolute path**, otherwise refuses to start |
+| `npm run start:prod` | Run `out/prod`; **requires `OB_HOME` to be an absolute path**, otherwise refuses to start |
 | `npm test` | Compile debug electron → `node --test tests/*.test.cjs` |
 | `npm run package` | `build:prod` → `@electron/packager` packages `out/prod` for the host platform/arch → copies host Bun, native addon, and vendored omp → `release/` (macOS adds ad-hoc signing) |
 | `npm run vendor:install` | Downloads host Bun runtime and `pi_natives` native addon from npm when missing, then runs `install --frozen-lockfile` with the embedded Bun to install `vendor/oh-my-pi/node_modules` |
@@ -388,8 +388,8 @@ Packaged asset locations: kernel uses `resources/bun(.exe)` + `resources/oh-my-p
 
 ## 10. Entry points and precedence
 
-1. **Directory resolution precedence**: unpackaged with an absolute `PB_HOME` → the `PB_HOME` root; otherwise `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. When `LOCALAPPDATA` is unavailable, worktrees fall back to `<profile>/worktrees`.
-2. **Default workspace precedence**: unpackaged with an absolute `PB_DEFAULT_CWD` → that path; otherwise `<workspaceRoot>`; after startup validation `settings.defaultWorkspace` is authoritative.
-3. **Kernel environment precedence**: host process environment (with `PB_*`/`PI_*`/`OMP_*` stripped) → `settings.json.env` (with `PB_*` and reserved keys stripped) → forced isolation variables.
+1. **Directory resolution precedence**: unpackaged with an absolute `OB_HOME` → the `OB_HOME` root; otherwise `appData/<profile>` + `localAppData/<profile>/worktrees` + `homeDir/<profile>/workspaces`. When `LOCALAPPDATA` is unavailable, worktrees fall back to `<profile>/worktrees`.
+2. **Default workspace precedence**: unpackaged with an absolute `OB_DEFAULT_CWD` → that path; otherwise `<workspaceRoot>`; after startup validation `settings.defaultWorkspace` is authoritative.
+3. **Kernel environment precedence**: host process environment (with `OB_*`/`PI_*`/`OMP_*` stripped) → `settings.json.env` (with `OB_*` and reserved keys stripped) → forced isolation variables.
 4. **UI entry points**: sidebar → Capability Center (skills / experts / connectors management, import, create/edit, health check, directory and kernel sync); Settings → Data & directories (runtime variant/profile, config files, `PI_CONFIG_ROOT`, `PI_CODING_AGENT_DIR`, userData, worktree directory, default workspace root); Settings → Models & keys (providers, env); Settings → Permissions (`approvalMode`); Settings → omp settings (all `config.yml` keys).
 5. **Reset**: quit the app and delete the matching `<profile>` directory to reset that variant (the other variant and host omp are unaffected); delete `out/` to rebuild artifacts.
