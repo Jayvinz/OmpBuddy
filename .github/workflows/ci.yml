@@ -43,7 +43,7 @@ jobs:
           name: OmpBuddy-linux-${{ runner.arch }}
           path: |
             OmpBuddy-*.tar.gz
-            ompbuddy_*.deb
+            release/ompbuddy_*.deb
           if-no-files-found: error
           retention-days: 7
 
@@ -74,7 +74,7 @@ jobs:
           name: OmpBuddy-windows-${{ runner.arch }}
           path: |
             OmpBuddy-*.tar.gz
-            OmpBuddy-Setup-*.exe
+            release/OmpBuddy-Setup-*.exe
           if-no-files-found: error
           retention-days: 7
 
@@ -128,6 +128,9 @@ jobs:
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
             || gh release create "${GITHUB_REF_NAME}" --title "OmpBuddy ${GITHUB_REF_NAME}" --generate-notes
+          for file in release/OmpBuddy-Setup-*.exe release/ompbuddy_*.deb; do
+            if [ -f "$file" ]; then mv "$file" .; fi
+          done
           assets=()
           for pattern in 'OmpBuddy-*.tar.gz' 'OmpBuddy-Setup-*.exe' 'ompbuddy_*.deb'; do
             for file in $pattern; do
