@@ -18,11 +18,20 @@ const RCODESIGN_SHA256 = {
 };
 const DMG_COMMIT = "3d3581c3dfa304a59b0a91915229285805b43ff6";
 
-/** Fetch the pinned NSIS bundle once and cache it under node_modules/.cache. */
+/** Fetch the pinned NSIS bundle once and return { makensis, nsisDir } for the host OS. */
 function ensureMakensis() {
   const dir = cacheDir(`ompbuddy-nsis-${NSIS_BUNDLE_VERSION}`);
-  const makensis = path.join(dir, "nsis-bundle", "windows", "makensis.exe");
-  if (fs.existsSync(makensis)) return makensis;
+  const bundle = path.join(dir, "nsis-bundle");
+  // Include/ and Contrib/ live under windows/ for every platform's makensis binary.
+  const nsisDir = path.join(bundle, "windows");
+  const hostDir = process.platform === "win32" ? "windows"
+    : process.platform === "darwin" ? `mac/${process.arch}`
+      : `linux/${process.arch}`;
+  const makensis = path.join(bundle, hostDir, process.platform === "win32" ? "makensis.exe" : "makensis");
+  if (fs.existsSync(makensis)) {
+    if (process.platform !== "win32") fs.chmodSync(makensis, 0o755);
+    return { makensis, nsisDir };
+  }
 
   const archive = path.join(dir, `nsis-bundle-${NSIS_BUNDLE_VERSION}.tar.gz`);
   fs.mkdirSync(dir, { recursive: true });
@@ -37,7 +46,8 @@ function ensureMakensis() {
   const tar = tarTool();
   run(tar.command, [...tar.prefixArgs, "-xzf", archive, "-C", dir], "解压 NSIS 工具链");
   if (!fs.existsSync(makensis)) throw new Error(`解压后未找到 ${makensis}`);
-  return makensis;
+  if (process.platform !== "win32") fs.chmodSync(makensis, 0o755);
+  return { makensis, nsisDir };
 }
 
 /** Download pinned rcodesign (apple-codesign) for ad-hoc signing .app bundles off macOS. */
@@ -98,8 +108,7 @@ function fourPartVersion(version) {
 }
 
 function buildNsisInstaller({ releaseDir, version, arch, iconIco, outFile }) {
-  const makensis = ensureMakensis();
-  const nsisDir = path.dirname(makensis);
+  const { makensis, nsisDir } = ensureMakensis();
   const fileVersion = fourPartVersion(version);
   const uninstallKey = `Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP_NAME}`;
   const script = [

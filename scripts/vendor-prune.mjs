@@ -104,19 +104,19 @@ export function collectNodeModulesDirs(rootDir, out = [], depth = 8) {
   return out;
 }
 
-/** Delete non-host platform binaries of multi-platform packages (onnxruntime ships all platforms). */
-export function pruneForeignPlatformBins(nodeModulesDir) {
+/** Delete non-target platform binaries of multi-platform packages (onnxruntime ships all platforms). */
+export function pruneForeignPlatformBins(nodeModulesDir, targetPlatform = process.platform, targetArch = process.arch) {
   const onnxBin = path.join(nodeModulesDir, "onnxruntime-node", "bin", "napi-v3");
   if (!fs.existsSync(onnxBin)) return 0;
   let removed = 0;
   for (const plat of fs.readdirSync(onnxBin)) {
-    if (plat !== process.platform) {
+    if (plat !== targetPlatform) {
       fs.rmSync(path.join(onnxBin, plat), { recursive: true, force: true });
       removed += 1;
       continue;
     }
     for (const platArch of fs.readdirSync(path.join(onnxBin, plat))) {
-      if (platArch !== process.arch) {
+      if (platArch !== targetArch) {
         fs.rmSync(path.join(onnxBin, plat, platArch), { recursive: true, force: true });
         removed += 1;
       }

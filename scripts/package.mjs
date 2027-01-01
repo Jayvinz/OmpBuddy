@@ -181,6 +181,10 @@ function copyNodePty(source, target) {
 }
 
 function findStripTool() {
+  // PE/COFF stripping from Linux requires LLVM's multi-target llvm-strip, not GNU strip.
+  if (crossTarget && platform === "win32") {
+    return spawnSync("llvm-strip", ["--version"], { stdio: "ignore" }).status === 0 ? "llvm-strip" : null;
+  }
   const candidates = [];
   if (process.env.OMPBUDDY_STRIP) candidates.push(process.env.OMPBUDDY_STRIP);
   if (platform === "win32") {
@@ -299,8 +303,11 @@ if (platform !== "win32") fs.chmodSync(path.join(resources, bunBinaryName), 0o75
 console.log("copying omp native addon…");
 const addonResource = path.join(resources, `pi_natives.${targetTag}.node`);
 fs.copyFileSync(addonSource, addonResource);
-if (crossTarget) {
-  // Host strip cannot handle a foreign Mach-O/PE binary; cross-target addons stay unstripped.
+if (crossTarget && platform === "win32") {
+  // GNU strip cannot handle PE; llvm-strip (present on ubuntu-latest) can.
+  stripAddon(addonResource);
+} else if (crossTarget) {
+  // Host strip cannot handle a foreign Mach-O binary; cross-target addons stay unstripped.
   console.log("skipping symbol strip for cross-target native addon");
 } else {
   stripAddon(addonResource);
@@ -377,7 +384,7 @@ for (const nmDir of collectNodeModulesDirs(vendoredRoot)) {
   for (const pkg of PRUNE_VENDORED_PACKAGES) {
     fs.rmSync(path.join(nmDir, pkg), { recursive: true, force: true });
   }
-  foreignBins += pruneForeignPlatformBins(nmDir);
+  foreignBins += pruneForeignPlatformBins(nmDir, platform, arch);
 }
 console.log(
   `pruned ${pruned} workspace package copies, ${foreignBins} foreign onnx platform bins, and ${PRUNE_VENDORED_PACKAGES.length} dev-only packages (links are recreated at runtime)`,

@@ -47,10 +47,39 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Cross-package Windows on Linux: NSIS ships a Linux makensis binary and
+  # @electron/packager writes PE icon/metadata in pure JS (no Wine needed).
   windows:
-    name: Windows
-    runs-on: windows-latest
+    name: Windows installer (cross-built on Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Prepare vendored omp runtime
+        run: npm run vendor:install
+      - name: Package win32-x64
+        run: PB_PACKAGE_TARGET=win32-x64 npm run package
+      - name: Archive artifact
+        run: tar --exclude='./OmpBuddy-Setup-*.exe' -czf "OmpBuddy-Windows-X64.tar.gz" -C release .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmpBuddy-windows-X64
+          path: |
+            OmpBuddy-Windows-X64.tar.gz
+            release/OmpBuddy-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  windows-test:
+    name: Windows typecheck & test
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,18 +94,6 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test
-      - name: Package
-        run: npm run package
-      - name: Archive artifact
-        run: tar --exclude='./OmpBuddy-Setup-*.exe' -czf "OmpBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OmpBuddy-windows-${{ runner.arch }}
-          path: |
-            OmpBuddy-*.tar.gz
-            release/OmpBuddy-Setup-*.exe
-          if-no-files-found: error
-          retention-days: 7
 
   # Cross-package both macOS architectures on Linux: macOS runners queue too long,
   # and the dmg is built by pure-Go leaanthony/dmg (HFS+ / UDZO) + rcodesign ad-hoc signing.
