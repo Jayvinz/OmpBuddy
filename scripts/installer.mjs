@@ -101,6 +101,11 @@ function nsisQuote(value) {
   return `"${String(value).replace(/"/g, '$\\"')}"`;
 }
 
+/** External releases (v* tags) minimize download size; other builds optimize for CI speed. */
+function externalRelease() {
+  return process.env.PB_EXTERNAL_RELEASE === "1";
+}
+
 function fourPartVersion(version) {
   const parts = String(version).split(".").map((part) => parseInt(part, 10) || 0);
   while (parts.length < 4) parts.push(0);
@@ -111,6 +116,9 @@ function buildNsisInstaller({ releaseDir, version, arch, iconIco, outFile }) {
   const { makensis, nsisDir } = ensureMakensis();
   const fileVersion = fourPartVersion(version);
   const uninstallKey = `Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${APP_NAME}`;
+  const compression = externalRelease()
+    ? ["SetCompressor /SOLID lzma", "SetCompressorDictSize 64"]
+    : ["SetCompressor /SOLID zlib"];
   const script = [
     '!include "MUI2.nsh"',
     '!include "FileFunc.nsh"',
@@ -120,9 +128,7 @@ function buildNsisInstaller({ releaseDir, version, arch, iconIco, outFile }) {
     `InstallDir "$LOCALAPPDATA\\Programs\\${APP_NAME}"`,
     `InstallDirRegKey HKCU "${uninstallKey}" "InstallLocation"`,
     "RequestExecutionLevel user",
-    // zlib is ~5x faster than solid LZMA on CI (single-threaded makensis);
-    // the ~90 MB larger download is still smaller than the portable tar.gz.
-    "SetCompressor /SOLID zlib",
+    ...compression,
     `!define MUI_ICON ${nsisQuote(iconIco)}`,
     `!define MUI_UNICON ${nsisQuote(iconIco)}`,
     "",
@@ -250,7 +256,10 @@ function buildDebInstaller({ releaseDir, version, arch, iconPng, outFile }) {
     fs.copyFileSync(iconPng, path.join(iconDir, "ompbuddy.png"));
 
     console.log(`building deb package for linux-${arch}…`);
-    run(dpkgDeb, ["--build", "--root-owner-group", debRoot, outFile], "生成 deb 安装包");
+    // External releases keep dpkg's default xz compression for the smallest size;
+    // other builds use level 1 to cut CI packaging time.
+    const level = externalRelease() ? [] : ["-z1"];
+    run(dpkgDeb, ["--build", "--root-owner-group", ...level, debRoot, outFile], "生成 deb 安装包");
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }

@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# External releases (v* tags) optimize for minimum download size;
+# regular CI builds optimize for speed.
+env:
+  PB_EXTERNAL_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
+  GZIP: ${{ startsWith(github.ref, 'refs/tags/v') && '-9' || '-1' }}
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
