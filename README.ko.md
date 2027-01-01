@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package`는 `release/OmpBuddy-<platform>-<arch>/`에 호스트 플랫폼용 포터블 디렉터리(Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`)와 네이티브 설치 프로그램(Windows NSIS `.exe`, macOS `.dmg`, Linux `.deb`)을 생성합니다. CI는 Windows, Linux, macOS용 아카이브와 설치 프로그램도 게시합니다(macOS arm64 + x64 `.dmg`는 Linux runner에서 교차 빌드). [Releases](https://github.com/Jayvinz/OmpBuddy/releases)를 참고하세요.
+`npm run package`는 `release/OmpBuddy-<platform>-<arch>/`에 호스트 플랫폼용 포터블 디렉터리(Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`)와 네이티브 설치 프로그램(Windows NSIS `.exe`, macOS `.dmg`, Linux `.deb`)을 생성합니다. CI는 Windows, Linux, macOS용 아카이브와 설치 프로그램도 게시합니다(Windows NSIS `.exe`와 macOS arm64 + x64 `.dmg`는 Linux runner에서 교차 빌드). [Releases](https://github.com/Jayvinz/OmpBuddy/releases)를 참고하세요.
 
 ## 데이터 및 격리
 
