@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` produces a portable directory for the host platform in `release/OmpBuddy-<platform>-<arch>/` (Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`) along with a native installer (Windows NSIS `.exe`, macOS `.dmg`, Linux `.deb`). CI also publishes archives and installers for Windows, Linux, and macOS (macOS on `v*` tags or manual dispatch only); see [Releases](https://github.com/Jayvinz/OmpBuddy/releases).
+`npm run package` produces a portable directory for the host platform in `release/OmpBuddy-<platform>-<arch>/` (Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`) along with a native installer (Windows NSIS `.exe`, macOS `.dmg`, Linux `.deb`). CI currently publishes archives and installers for Windows and Linux only (the macOS job is temporarily disabled while macOS runners are unavailable); see [Releases](https://github.com/Jayvinz/OmpBuddy/releases).
 
 ## Data and isolation
 

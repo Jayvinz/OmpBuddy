@@ -78,43 +78,44 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  macos:
-    name: macOS (release/manual only)
-    # macOS runners are scarce and queue; only run them for tags or explicit manual dispatch.
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Prepare vendored omp runtime
-        run: npm run vendor:install
-      - name: Typecheck
-        run: npm run typecheck
-      - name: Test
-        run: npm test
-      - name: Package
-        run: npm run package
-      - name: Archive artifact
-        run: tar --exclude='./OmpBuddy-Setup-*.dmg' -czf "OmpBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OmpBuddy-macos-${{ runner.arch }}
-          path: |
-            OmpBuddy-*.tar.gz
-            release/OmpBuddy-Setup-*.dmg
-          if-no-files-found: error
-          retention-days: 7
+  # Temporarily disabled: macOS runners queue too long during release.
+  # macos:
+  #   name: macOS (release/manual only)
+  #   # macOS runners are scarce and queue; only run them for tags or explicit manual dispatch.
+  #   if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+  #   runs-on: macos-latest
+  #   timeout-minutes: 45
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with:
+  #         node-version: 22
+  #         cache: npm
+  #     - name: Install dependencies
+  #       run: npm ci
+  #     - name: Prepare vendored omp runtime
+  #       run: npm run vendor:install
+  #     - name: Typecheck
+  #       run: npm run typecheck
+  #     - name: Test
+  #       run: npm test
+  #     - name: Package
+  #       run: npm run package
+  #     - name: Archive artifact
+  #       run: tar --exclude='./OmpBuddy-Setup-*.dmg' -czf "OmpBuddy-${{ runner.os }}-${{ runner.arch }}.tar.gz" -C release .
+  #     - uses: actions/upload-artifact@v4
+  #       with:
+  #         name: OmpBuddy-macos-${{ runner.arch }}
+  #         path: |
+  #           OmpBuddy-*.tar.gz
+  #           release/OmpBuddy-Setup-*.dmg
+  #         if-no-files-found: error
+  #         retention-days: 7
 
   release:
     name: Attach release assets
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows, macos]
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,11 +132,12 @@ jobs:
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 \
             || gh release create "${GITHUB_REF_NAME}" --title "OmpBuddy ${GITHUB_REF_NAME}" --generate-notes
-          for file in release/OmpBuddy-Setup-*.exe release/OmpBuddy-Setup-*.dmg release/ompbuddy_*.deb; do
+          # macOS dmg upload stays disabled while the macos job is commented out.
+          for file in release/OmpBuddy-Setup-*.exe release/ompbuddy_*.deb; do
             if [ -f "$file" ]; then mv "$file" .; fi
           done
           assets=()
-          for pattern in 'OmpBuddy-*.tar.gz' 'OmpBuddy-Setup-*.exe' 'OmpBuddy-Setup-*.dmg' 'ompbuddy_*.deb'; do
+          for pattern in 'OmpBuddy-*.tar.gz' 'OmpBuddy-Setup-*.exe' 'ompbuddy_*.deb'; do
             for file in $pattern; do
               if [ -f "$file" ]; then assets+=("$file"); fi
             done

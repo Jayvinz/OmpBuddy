@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` はホストプラットフォーム向けのポータブルディレクトリを `release/OmpBuddy-<platform>-<arch>/` に生成し（Windows は `OmpBuddy.exe`、macOS は `OmpBuddy.app`、Linux は `OmpBuddy`）、ネイティブインストーラー（Windows NSIS `.exe`、macOS `.dmg`、Linux `.deb`）も作成します。CI は Windows、Linux、macOS 向けのアーカイブとインストーラーも公開しています（macOS は `v*` タグまたは手動実行のみ）。[リリース](https://github.com/Jayvinz/OmpBuddy/releases)を参照してください。
+`npm run package` はホストプラットフォーム向けのポータブルディレクトリを `release/OmpBuddy-<platform>-<arch>/` に生成し（Windows は `OmpBuddy.exe`、macOS は `OmpBuddy.app`、Linux は `OmpBuddy`）、ネイティブインストーラー（Windows NSIS `.exe`、macOS `.dmg`、Linux `.deb`）も作成します。CI は現在 Windows と Linux 向けのアーカイブとインストーラーのみを公開しています（macOS runner の待機が長いため macOS job は一時無効）。[リリース](https://github.com/Jayvinz/OmpBuddy/releases)を参照してください。
 
 ## データと分離
 
