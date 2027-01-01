@@ -3495,11 +3495,6 @@ code,
   justify-content: center;
 }
 
-/* Backdrop blur is reserved for large full-window surfaces; compact dialogs only dim. */
-.modal-overlay.is-blurred {
-  backdrop-filter: blur(2px);
-}
-
 /* Session interaction dialogs stay inside the active session area: sidebar and titlebar remain usable. */
 .extension-dialog-overlay {
   top: var(--wb-titlebar-height, 0px);

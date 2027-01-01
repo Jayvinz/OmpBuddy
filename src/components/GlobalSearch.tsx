@@ -608,7 +608,7 @@ export function GlobalSearch({
 
   return (
     <div
-      className="modal-overlay global-search-overlay is-blurred"
+      className="modal-overlay global-search-overlay"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
