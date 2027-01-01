@@ -32,11 +32,19 @@ import type {
   GitDirtyInfo,
   GitFileDiff,
   GitInfo,
+  LoginProviderInfo,
+  LogoutAccountInfo,
   OmpModelsRunRequest,
   OmpModelsRunResult,
   OmpSettingChange,
   OmpSettingsSnapshot,
   PickedFileItem,
+  ProviderCatalogResult,
+  ProviderHealthMap,
+  ImportedModelsYml,
+  ModelBackupItem,
+  ChatProbeResult,
+  CustomProvider,
   AutoresearchSnapshot,
   CommitSuggestionResult,
   PluginActionResult,
@@ -88,8 +96,37 @@ export interface OmpBuddyApi {
   downloadUpdate(url: string, name: string): Promise<IpcResult<UpdateDownloadResult>>;
   cancelUpdateDownload(): Promise<IpcResult<null>>;
   getSettings(): Promise<IpcResult<Settings>>;
+  validateSettings(patch?: Partial<Settings>): Promise<IpcResult<{ errors: string[]; warnings: string[] }>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
   runOmpModels(request: OmpModelsRunRequest): Promise<IpcResult<OmpModelsRunResult>>;
+  ompProvidersCatalog(refresh?: boolean): Promise<IpcResult<ProviderCatalogResult>>;
+  modelHealthGet(): Promise<IpcResult<ProviderHealthMap>>;
+  modelHealthClear(providerId: string): Promise<IpcResult<ProviderHealthMap>>;
+  modelsRender(payload: { providers?: unknown; providerIcons?: unknown; fallbackImageCountBudget?: unknown }): Promise<IpcResult<{ yaml: string }>>;
+  modelsImportYml(text: string): Promise<IpcResult<ImportedModelsYml>>;
+  modelsBackupsList(): Promise<IpcResult<ModelBackupItem[]>>;
+  modelsBackupsRestore(name: string): Promise<IpcResult<Settings>>;
+  modelsProbeChat(payload: {
+    providers?: CustomProvider[];
+    providerId?: string;
+    modelId?: string;
+    env?: Record<string, string>;
+    billingConfirmed?: boolean;
+    workspace?: string;
+  }): Promise<IpcResult<ChatProbeResult>>;
+  modelsExportFile(payload: { filename?: string; content?: string }): Promise<IpcResult<{ saved: boolean; filePath?: string }>>;
+  modelsSecurityInfo(): Promise<IpcResult<{ safeStorageAvailable: boolean; settingsFile: string; agentDir: string }>>;
+  runtimeBusy(): Promise<IpcResult<{ busy: boolean; count: number }>>;
+  ompAuthLoginProviders(workspace: string): Promise<IpcResult<{ providers: LoginProviderInfo[] }>>;
+  ompAuthLogin(workspace: string, providerId: string): Promise<IpcResult<{ providerId: string; refreshedKernels?: number; deferredKernels?: number }>>;
+  ompAuthLogoutAccounts(workspace: string, providerId: string): Promise<IpcResult<{ accounts: LogoutAccountInfo[] }>>;
+  ompAuthLogout(workspace: string, providerId: string, credentialId: number): Promise<IpcResult<{ refreshedKernels?: number; deferredKernels?: number }>>;
+  ompAuthTerminalLogin(workspace: string, providerId: string): Promise<IpcResult<null>>;
+  ompAuthTerminalInput(providerId: string, data: string): Promise<IpcResult<null>>;
+  ompAuthTerminalResize(providerId: string, cols: number, rows: number): Promise<IpcResult<null>>;
+  ompAuthTerminalClose(providerId: string): Promise<IpcResult<null>>;
+  onAuthTerminalData(callback: (payload: { providerId: string; chunk: string }) => void): () => void;
+  onAuthTerminalExit(callback: (payload: { providerId: string; exitCode: number }) => void): () => void;
   getDefaultModel(workspace?: string): Promise<IpcResult<{ defaultModel: string | null }>>;
   setDefaultModel(
     workspace: string | undefined,

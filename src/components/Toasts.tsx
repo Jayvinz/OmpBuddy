@@ -6,6 +6,16 @@ interface ToastsProps {
   onDismiss: (id: number) => void;
 }
 
+function ToastAction({ toast, onDismiss }: { toast: Toast; onDismiss: (id: number) => void }) {
+  if (!toast.action) return null;
+  return (
+    <button type="button" className="toast-action" onClick={() => {
+      toast.action!.onClick();
+      onDismiss(toast.id);
+    }}>{toast.action.label}</button>
+  );
+}
+
 export function Toasts({ toasts, onDismiss }: ToastsProps) {
   if (toasts.length === 0) return null;
   return (
@@ -26,6 +36,7 @@ export function Toasts({ toasts, onDismiss }: ToastsProps) {
           <div className="toast-body">
             {toast.title && <div className="toast-title">{toast.title}</div>}
             <div className="toast-message">{toast.message}</div>
+            <ToastAction toast={toast} onDismiss={onDismiss} />
           </div>
           <button type="button" className="toast-close" onClick={() => onDismiss(toast.id)}>
             <X size={13} />

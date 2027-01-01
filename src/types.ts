@@ -488,17 +488,49 @@ export interface NewTaskGitOptions {
   baseBranch?: string;
 }
 
+export interface ModelThinkingConfig {
+  mode: string;
+  efforts?: string[];
+  defaultLevel?: string;
+  effortMap?: Record<string, unknown>;
+  supportsDisplay?: boolean;
+  requiresEffort?: boolean;
+  minLevel?: string;
+  maxLevel?: string;
+  levels?: string[];
+  extra?: Record<string, unknown>;
+}
+
 export interface CustomModelConfig {
   id: string;
   name?: string;
-  reasoning?: boolean;
-  contextWindow?: number;
-  maxTokens?: number;
-  input?: string[];
-  cost?: Record<string, number>;
-  compat?: Record<string, unknown>;
-  imageCountBudget?: number;
+  api?: string;
   kind?: string;
+  baseUrl?: string;
+  reasoning?: boolean;
+  thinking?: ModelThinkingConfig;
+  input?: string[];
+  supportsTools?: boolean;
+  contextWindow?: number;
+  maxContextWindow?: number;
+  maxTokens?: number;
+  omitMaxOutputTokens?: boolean;
+  imageCountBudget?: number;
+  imageInputDecoder?: "stb";
+  cost?: Record<string, number>;
+  promptCache?: Record<string, unknown>;
+  premiumMultiplier?: number;
+  voice?: string;
+  speechFormats?: string[];
+  headers?: Record<string, string>;
+  compat?: Record<string, unknown>;
+  sideTurnCache?: string;
+  preferWebsockets?: boolean;
+  tokenizer?: string;
+  snapcompactShape?: Record<string, unknown>;
+  contextPromotionTarget?: string;
+  compactionModel?: string;
+  remoteCompaction?: Record<string, unknown>;
   extra?: Record<string, unknown>;
 }
 
@@ -522,10 +554,18 @@ export interface CustomProvider {
   baseUrl?: string;
   apiKey?: string;
   auth?: "apiKey" | "none" | "oauth";
+  authHeader?: boolean;
   headers?: Record<string, string>;
   discovery?: ProviderDiscovery;
   modelOverrides?: Record<string, unknown>;
   compat?: Record<string, unknown>;
+  remoteCompaction?: Record<string, unknown>;
+  disableStrictTools?: boolean;
+  guardrailIdentifier?: string;
+  guardrailVersion?: string;
+  guardrailTrace?: string;
+  requestMetadata?: Record<string, string>;
+  transport?: "pi-native";
   extra?: Record<string, unknown>;
   models: CustomModelConfig[];
 }
@@ -537,7 +577,10 @@ export interface OmpModelsRunRequest {
   kind?: "chat" | "all";
   providers?: CustomProvider[];
   targetProvider?: string;
+  targetModel?: string;
   targetCredentialMode?: "key" | "env" | "command" | "none" | "oauth";
+  probeMode?: "auto" | "config" | "endpoint" | "chat";
+  probeUrl?: string;
   timeoutMs?: number;
   workspace?: string;
   env?: Record<string, string>;
@@ -551,9 +594,24 @@ export interface OmpModelRow {
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
+  thinking?: string[];
+  pricingStatus?: string;
+  compat?: Record<string, unknown>;
   input?: string[];
   cost?: Record<string, number>;
   kind?: string;
+}
+
+export interface ModelDiagnostic {
+  severity: "error" | "warning" | "info";
+  provider?: string;
+  model?: string;
+  field?: string;
+  entryType?: "provider" | "model" | "modelOverride" | "discovery" | "config";
+  code: string;
+  message: string;
+  raw?: string;
+  suggestion?: string;
 }
 
 export interface OmpDiscoveryFailure {
@@ -590,11 +648,83 @@ export interface OmpModelsRunResult {
   models: OmpModelRow[];
   warnings: string[];
   discoveryFailures: OmpDiscoveryFailure[];
+  diagnostics: ModelDiagnostic[];
   configInvalid: boolean;
   stderr: string;
   probe?: EndpointProbeResult;
   errorKind?: OmpModelsErrorKind;
   message?: string;
+}
+
+export interface ProviderCatalogProvider {
+  id: string;
+  name: string;
+  connectedName?: string;
+  group: "recommended" | "api-key" | "oauth" | "local" | "gateway" | "cloud" | "other";
+  envVars: string[];
+  loginKinds: string[];
+  apiKeyFormat?: string;
+  available: boolean;
+  showInLoginList: boolean;
+  disabled?: string;
+  allowsMissingApiKey?: boolean;
+  allowUnauthenticated?: boolean;
+  local: boolean;
+  defaultModel?: string;
+  baseUrl?: string;
+  baseUrlEnv?: string;
+  logo?: string;
+  loginGroup?: { title: string; label: string; order: number };
+  authUrl?: string;
+  instructions?: string;
+  validateUrl?: string;
+}
+
+export interface ProviderCatalog {
+  generatedAt: string;
+  providers: ProviderCatalogProvider[];
+  endpointTypes: Array<{ id: string; kind: string; aliases: string[] }>;
+  providerApis: string[];
+  modelApis: string[];
+  discoveryTypes: Array<{ type: string; options: string[] }>;
+  modelKinds: string[];
+  thinkingModes: string[];
+  thinkingEfforts: string[];
+  modelTokenizers: string[];
+  compatKeys: string[];
+  degraded?: boolean;
+}
+
+export interface ProviderCatalogResult {
+  catalog: ProviderCatalog;
+  systemEnvVars: string[];
+}
+
+export interface ProviderHealthRecord {
+  status: "ok" | "failed" | "skipped";
+  code?: string;
+  message?: string;
+  latencyMs?: number;
+  testedAt: string;
+  configHash: string;
+}
+
+export type ProviderHealthMap = Record<string, ProviderHealthRecord>;
+
+export interface LoginProviderInfo {
+  id: string;
+  name: string;
+  available: boolean;
+  authenticated: boolean;
+}
+
+export interface LogoutAccountInfo {
+  credentialId: number;
+  provider: string;
+  label: string;
+  detail: string;
+  type: "api_key" | "oauth";
+  active: boolean;
 }
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
@@ -618,6 +748,36 @@ export interface Settings {
   loadingTips?: boolean;
   providers: CustomProvider[];
   env: Record<string, string>;
+  providerIcons?: Record<string, string>;
+  fallbackImageCountBudget?: number | "off";
+}
+
+export interface ImportedModelsYml {
+  ok: boolean;
+  error?: string;
+  providers?: Array<Record<string, unknown>>;
+  providerIcons?: Record<string, string>;
+  fallbackImageCountBudget?: number | "off";
+  unknownKeys: string[];
+}
+
+export interface ChatProbeResult {
+  ok: boolean;
+  status: "ok" | "failed" | "skipped" | "unsupported";
+  httpStatus?: number;
+  latencyMs: number;
+  errorKind?: OmpModelsErrorKind;
+  code?: string;
+  message: string;
+  fallback?: boolean;
+}
+
+export interface ModelBackupItem {
+  name: string;
+  savedAt: string;
+  providerCount: number;
+  defaultModel: string;
+  isLastGood: boolean;
 }
 
 export interface OmpSettingOption {
@@ -1235,6 +1395,7 @@ export interface Toast {
   kind: "info" | "success" | "warning" | "error";
   title?: string;
   message: string;
+  action?: { label: string; onClick: () => void };
 }
 
 export type SessionActionBusy = "fork" | "export" | "share";

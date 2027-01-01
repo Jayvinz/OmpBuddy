@@ -3,7 +3,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { buildKernelEnv, type KernelPaths } from "./kernel";
-import { renderModelsYml, type CustomProvider } from "../store";
+import { runProbeHelper } from "./probe-via-helper";
+import { renderModelsYml, type CustomModelConfig, type CustomProvider } from "../store";
 import { t } from "../i18n";
 import { detachedProcessOption, killProcessTree } from "../process-tree";
 
@@ -14,7 +15,11 @@ export interface OmpModelsRunRequest {
   kind?: "chat" | "all";
   providers?: CustomProvider[];
   targetProvider?: string;
+  targetModel?: string;
   targetCredentialMode?: "key" | "env" | "command" | "none" | "oauth";
+  probeMode?: "auto" | "config" | "endpoint" | "chat";
+  /** Explicit validation URL for built-in providers that declare one in the omp auth catalog. */
+  probeUrl?: string;
   timeoutMs?: number;
   workspace?: string;
   env?: Record<string, string>;
@@ -28,6 +33,9 @@ export interface OmpModelRow {
   contextWindow?: number;
   maxTokens?: number;
   reasoning?: boolean;
+  thinking?: string[];
+  pricingStatus?: string;
+  compat?: Record<string, unknown>;
   input?: string[];
   cost?: Record<string, number>;
   kind?: string;
@@ -37,6 +45,18 @@ export interface OmpDiscoveryFailure {
   provider: string;
   status: string;
   error: string;
+}
+
+export interface ModelDiagnostic {
+  severity: "error" | "warning" | "info";
+  provider?: string;
+  model?: string;
+  field?: string;
+  entryType?: "provider" | "model" | "modelOverride" | "discovery" | "config";
+  code: string;
+  message: string;
+  raw?: string;
+  suggestion?: string;
 }
 
 export type OmpModelsErrorKind =
@@ -67,11 +87,24 @@ export interface OmpModelsRunResult {
   models: OmpModelRow[];
   warnings: string[];
   discoveryFailures: OmpDiscoveryFailure[];
+  diagnostics: ModelDiagnostic[];
   configInvalid: boolean;
   stderr: string;
   probe?: EndpointProbeResult;
   errorKind?: OmpModelsErrorKind;
   message?: string;
+}
+
+function baseResult(overrides: Partial<OmpModelsRunResult> & Pick<OmpModelsRunResult, "ok" | "durationMs">): OmpModelsRunResult {
+  return {
+    models: [],
+    warnings: [],
+    discoveryFailures: [],
+    diagnostics: [],
+    configInvalid: false,
+    stderr: "",
+    ...overrides,
+  };
 }
 
 export interface OmpModelsOptions {
@@ -126,6 +159,11 @@ function toModelRow(raw: unknown): OmpModelRow | null {
     ...(typeof row.contextWindow === "number" ? { contextWindow: row.contextWindow } : {}),
     ...(typeof row.maxTokens === "number" ? { maxTokens: row.maxTokens } : {}),
     ...(typeof row.reasoning === "boolean" ? { reasoning: row.reasoning } : {}),
+    ...(Array.isArray(row.thinking) ? { thinking: row.thinking.filter((item): item is string => typeof item === "string") } : {}),
+    ...(typeof row.pricingStatus === "string" ? { pricingStatus: row.pricingStatus } : {}),
+    ...(row.compat && typeof row.compat === "object" && !Array.isArray(row.compat)
+      ? { compat: row.compat as Record<string, unknown> }
+      : {}),
     ...(Array.isArray(row.input) ? { input: row.input.filter((item): item is string => typeof item === "string") } : {}),
     ...(row.cost && typeof row.cost === "object" && !Array.isArray(row.cost)
       ? { cost: row.cost as Record<string, number> }
@@ -134,12 +172,74 @@ function toModelRow(raw: unknown): OmpModelRow | null {
   };
 }
 
-/** Parse `omp models --json` stdout + stderr into structured rows, warnings, and discovery failures. */
+function inferDiagnosticField(message: string): { field?: string; suggestion?: string } {
+  const match = /"(baseUrl|apiKey|api|type|discovery|contextWindow|maxContextWindow|maxTokens|cost|thinking|models|modelOverrides|headers|compat|auth|input)"/i.exec(message);
+  const field = match?.[1];
+  const suggestion = field === "baseUrl"
+    ? t("检查服务地址是否正确，OpenAI 兼容接口一般需要以 /v1 结尾")
+    : field === "apiKey"
+      ? t("填写 API Key，或设置 auth: none / oauth；若引用环境变量请确认变量已定义")
+      : field === "api"
+        ? t("在服务商或模型级指定受支持的 api 协议")
+        : field === "discovery"
+          ? t("检查 discovery.type 是否与 provider.type 冲突，并提供 api 或 type")
+          : undefined;
+  return { field, suggestion };
+}
+
+function parseDiagnostics(stderrLines: string[], discoveryFailures: OmpDiscoveryFailure[], configInvalid: boolean): ModelDiagnostic[] {
+  const diagnostics: ModelDiagnostic[] = [];
+  for (const failure of discoveryFailures) {
+    diagnostics.push({
+      severity: "warning",
+      provider: failure.provider,
+      entryType: "discovery",
+      code: "DISCOVERY_FAILED",
+      message: t("{provider} 模型发现失败（{status}）：{error}", { provider: failure.provider, status: failure.status, error: failure.error }),
+      raw: failure.error,
+      suggestion: t("检查服务是否运行、Base URL、认证凭据与发现类型是否匹配"),
+    });
+  }
+  for (const rawLine of stderrLines) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("Warning:") || /^Warning:\s+/.test(line)) continue;
+    if (/model discovery failed/i.test(line)) continue;
+    const entry = /^Provider\s+"?([^":,\s]+)"?(?:,\s*model\s+"([^"]+)")?(?:,\s*model override\s+"([^"]+)")?:\s*(.*)$/.exec(line);
+    if (entry) {
+      const [, provider, model, override, detail] = entry;
+      const { field, suggestion } = inferDiagnosticField(detail ?? "");
+      diagnostics.push({
+        severity: "error",
+        provider,
+        model: model ?? override,
+        field,
+        entryType: override ? "modelOverride" : model ? "model" : "provider",
+        code: "CONFIG_INVALID",
+        message: `${provider ?? ""}${model ? ` / ${model}` : override ? ` / ${override}` : ""}：${detail ?? ""}`,
+        raw: line,
+        suggestion,
+      });
+      continue;
+    }
+    if (configInvalid && /models\.yml|custom providers disabled/i.test(line)) {
+      diagnostics.push({
+        severity: "error",
+        entryType: "config",
+        code: "CONFIG_INVALID",
+        message: line,
+        raw: line,
+      });
+    }
+  }
+  return diagnostics;
+}
+
+/** Parse `omp models --json` stdout + stderr into structured rows, warnings, discovery failures, and diagnostics. */
 export function parseOmpModelsOutput(
   stdout: string,
   stderr: string,
   secrets: string[] = [],
-): Pick<OmpModelsRunResult, "models" | "warnings" | "discoveryFailures" | "configInvalid" | "stderr"> {
+): Pick<OmpModelsRunResult, "models" | "warnings" | "discoveryFailures" | "diagnostics" | "configInvalid" | "stderr"> {
   let models: OmpModelRow[] = [];
   const lines = stdout
     .replace(ANSI_PATTERN, "")
@@ -186,7 +286,8 @@ export function parseOmpModelsOutput(
   }
   const configInvalid = warnings.some((warning) => /models\.yml validation failed|custom providers disabled/i.test(warning));
   const safeStderr = sanitizeModelText(stderr, secrets).trim().slice(-4000);
-  return { models, warnings, discoveryFailures, configInvalid, stderr: safeStderr };
+  const diagnostics = parseDiagnostics(stderrLines, discoveryFailures, configInvalid);
+  return { models, warnings, discoveryFailures, diagnostics, configInvalid, stderr: safeStderr };
 }
 
 /** Startup errors that mean the freshly written models.yml/config.yml was rejected. */
@@ -275,19 +376,20 @@ export async function probeProviderEndpoint(
   timeoutMs = 12_000,
   fetchImpl: typeof fetch = fetch,
   credentialMode?: string,
+  probeUrl?: string,
 ): Promise<EndpointProbeResult> {
   const startedAt = Date.now();
   const baseUrl = provider.baseUrl?.trim() ?? "";
-  if (!baseUrl) {
+  if (!probeUrl && !baseUrl) {
     return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: t("连接测试需要 Base URL") };
   }
   const api = provider.api || "openai-completions";
   let url: URL;
   try {
-    url = probeUrlFor(baseUrl, api);
+    url = probeUrl ? new URL(probeUrl) : probeUrlFor(baseUrl, api);
     if (url.protocol !== "http:" && url.protocol !== "https:") throw new Error("unsupported protocol");
   } catch {
-    return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: t("Base URL 格式不正确：{baseUrl}", { baseUrl: baseUrl }) };
+    return { status: "failed", latencyMs: 0, errorKind: "bad-url", message: t("Base URL 格式不正确：{baseUrl}", { baseUrl: probeUrl || baseUrl }) };
   }
   const resolved = resolveProbeApiKey(provider.apiKey, provider.auth, env, credentialMode);
   if (resolved.skipped) {
@@ -441,15 +543,7 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
   const startedAt = Date.now();
   const mode = request.mode;
   if ((mode === "validate" || mode === "test") && request.providers && request.providers.length === 0) {
-    return {
-      ok: true,
-      durationMs: 0,
-      models: [],
-      warnings: [],
-      discoveryFailures: [],
-      configInvalid: false,
-      stderr: "",
-    };
+    return baseResult({ ok: true, durationMs: 0 });
   }
   const timeoutMs = request.timeoutMs && request.timeoutMs > 0 ? request.timeoutMs : DEFAULT_TIMEOUTS[mode];
   const secrets = collectSecrets(options.env, request.providers);
@@ -477,30 +571,22 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
     const run = await runCli(args, { cwd: options.cwd, env, bun: options.paths.bun, timeoutMs });
     const durationMs = Date.now() - startedAt;
     if (run.timedOut) {
-      return {
+      return baseResult({
         ok: false,
         durationMs,
-        models: [],
-        warnings: [],
-        discoveryFailures: [],
-        configInvalid: false,
-        stderr: "",
         errorKind: "timeout",
+        diagnostics: [{ severity: "error", code: "TIMEOUT", message: t("omp models {mode} 超时（{value}s）", { mode: mode, value: Math.round(timeoutMs / 1000) }) }],
         message: t("omp models {mode} 超时（{value}s）", { mode: mode, value: Math.round(timeoutMs / 1000) }),
-      };
+      });
     }
     if (run.spawnError) {
-      return {
+      return baseResult({
         ok: false,
         durationMs,
-        models: [],
-        warnings: [],
-        discoveryFailures: [],
-        configInvalid: false,
-        stderr: "",
         errorKind: "spawn",
+        diagnostics: [{ severity: "error", code: "UNREACHABLE", message: t("无法启动 omp models：{spawnError}", { spawnError: run.spawnError }) }],
         message: t("无法启动 omp models：{spawnError}", { spawnError: run.spawnError }),
-      };
+      });
     }
     const parsed = parseOmpModelsOutput(run.stdout, run.stderr, secrets);
     if (run.code !== 0 && parsed.models.length === 0) {
@@ -523,20 +609,44 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
     if (mode === "test" && request.targetProvider && request.providers) {
       const target = request.providers.find((provider) => provider.id === request.targetProvider);
       if (target && !target.discovery) {
-        const probe = await probeProviderEndpoint(
+        const probeTimeout = Math.min(timeoutMs, 12_000);
+        const probeEnv = env as Record<string, string | undefined>;
+        const probe = await runProbeHelper<EndpointProbeResult>(
+          {
+            kind: "endpoint",
+            provider: target,
+            env: probeEnv,
+            timeoutMs: probeTimeout,
+            credentialMode: request.targetCredentialMode,
+            probeUrl: request.probeUrl,
+          },
+          { bun: options.paths.bun, cli: options.paths.cli, env: probeEnv, timeoutMs: probeTimeout },
+        ) ?? await probeProviderEndpoint(
           target,
-          env as Record<string, string | undefined>,
-          Math.min(timeoutMs, 12_000),
+          probeEnv,
+          probeTimeout,
           fetch,
           request.targetCredentialMode,
+          request.probeUrl,
         );
         const warningText = probe.message ? sanitizeModelText(probe.message, secrets) : undefined;
-        if (probe.status === "failed") {
+        if (probe.status === "failed" || probe.status === "unsupported") {
+          const code = probe.status === "unsupported" ? "UNSUPPORTED_PROBE"
+            : probe.errorKind === "auth" ? "UNAUTHORIZED"
+            : probe.errorKind === "bad-url" ? "INVALID_CONFIG"
+              : probe.errorKind === "rate-limit" ? "RATE_LIMITED"
+                : probe.errorKind === "timeout" ? "TIMEOUT"
+                  : probe.errorKind === "network" || probe.errorKind === "dns" || probe.errorKind === "tls" ? "UNREACHABLE"
+                    : "REQUEST_REJECTED";
           return {
             ok: false,
             durationMs: Date.now() - startedAt,
             ...parsed,
             models,
+            diagnostics: [
+              ...parsed.diagnostics,
+              { severity: "error", provider: target.id, entryType: "provider", code, message: warningText || t("连接测试失败"), raw: warningText },
+            ],
             probe: { ...probe, message: warningText },
             errorKind: probe.errorKind ?? "unknown",
             message: warningText,
@@ -560,5 +670,123 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
         /* best-effort temp cleanup */
       }
     }
+  }
+}
+
+export interface ChatProbeResult {
+  ok: boolean;
+  status: "ok" | "failed" | "skipped" | "unsupported";
+  httpStatus?: number;
+  latencyMs: number;
+  errorKind?: OmpModelsErrorKind;
+  code?: string;
+  message: string;
+  fallback?: boolean;
+}
+
+const CHAT_PROBE_APIS = new Set([
+  "openai-completions",
+  "openai-responses",
+  "anthropic-messages",
+  "google-generative-ai",
+]);
+
+/**
+ * One minimal, possibly billable chat request. Only HTTP status and JSON response shape are
+ * inspected; the response body is never returned or stored.
+ */
+export async function probeChatModel(
+  provider: CustomProvider,
+  model: CustomModelConfig,
+  modelId: string,
+  env: Record<string, string | undefined>,
+  timeoutMs = 15_000,
+  fetchImpl: typeof fetch = fetch,
+): Promise<ChatProbeResult> {
+  const api = model.api || provider.api || "openai-completions";
+  if (!CHAT_PROBE_APIS.has(api)) {
+    return {
+      ok: false,
+      status: "unsupported",
+      latencyMs: 0,
+      code: "UNSUPPORTED_PROBE",
+      message: t("协议 {api} 不支持模型级请求，已回退端点探测", { api: api }),
+      fallback: true,
+    };
+  }
+  const baseUrl = (model.baseUrl || provider.baseUrl || "").trim().replace(/\/+$/, "");
+  if (!baseUrl) {
+    return { ok: false, status: "failed", latencyMs: 0, code: "INVALID_CONFIG", message: t("连接测试需要 Base URL") };
+  }
+  const resolved = resolveProbeApiKey(provider.apiKey, provider.auth, env);
+  if (resolved.skipped) {
+    return { ok: false, status: "skipped", latencyMs: 0, code: "SKIPPED", message: t("命令型凭据不会在测试连接中执行") };
+  }
+  if (resolved.missingEnv) {
+    return { ok: false, status: "failed", latencyMs: 0, errorKind: "auth", code: "ENV_MISSING", message: t("环境变量 {missingEnv} 未设置或为空", { missingEnv: resolved.missingEnv }) };
+  }
+  let url: string;
+  let body: Record<string, unknown>;
+  const headers: Record<string, string> = { "Content-Type": "application/json", ...(provider.headers ?? {}) };
+  if (api === "openai-completions") {
+    url = `${baseUrl}/chat/completions`;
+    body = { model: modelId, messages: [{ role: "user", content: "hi" }], max_tokens: 1, stream: false };
+    if (resolved.key) headers.Authorization = `Bearer ${resolved.key}`;
+  } else if (api === "openai-responses") {
+    url = `${baseUrl}/responses`;
+    body = { model: modelId, input: "hi", max_output_tokens: 1, stream: false };
+    if (resolved.key) headers.Authorization = `Bearer ${resolved.key}`;
+  } else if (api === "anthropic-messages") {
+    url = /\/v1$/.test(baseUrl) ? `${baseUrl}/messages` : `${baseUrl}/v1/messages`;
+    body = { model: modelId, max_tokens: 1, messages: [{ role: "user", content: "hi" }] };
+    if (resolved.key) headers["x-api-key"] = resolved.key;
+    headers["anthropic-version"] ??= "2023-06-01";
+  } else {
+    url = `${baseUrl}/v1beta/models/${encodeURIComponent(modelId)}:generateContent`;
+    body = { contents: [{ parts: [{ text: "hi" }] }], generationConfig: { maxOutputTokens: 1 } };
+    if (resolved.key) headers["x-goog-api-key"] = resolved.key;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(1000, timeoutMs));
+  const startedAt = Date.now();
+  try {
+    const response = await fetchImpl(url, { method: "POST", headers, body: JSON.stringify(body), signal: controller.signal });
+    const latencyMs = Date.now() - startedAt;
+    if (response.ok) {
+      const contentType = response.headers.get("content-type") ?? "";
+      const looksJson = contentType.includes("json") || typeof response.json === "function";
+      if (!looksJson) {
+        return { ok: false, status: "failed", httpStatus: response.status, latencyMs, code: "INVALID_RESPONSE", message: t("响应不是 JSON，可能不是聊天补全接口") };
+      }
+      return { ok: true, status: "ok", httpStatus: response.status, latencyMs, message: t("模型请求成功（HTTP {status}）", { status: response.status }) };
+    }
+    const errorKind: OmpModelsErrorKind =
+      response.status === 401 || response.status === 403 ? "auth"
+        : response.status === 429 ? "rate-limit"
+          : response.status >= 500 ? "server" : "unknown";
+    const code = errorKind === "auth" ? "UNAUTHORIZED" : errorKind === "rate-limit" ? "RATE_LIMITED" : errorKind === "server" ? "SERVER_ERROR" : "REQUEST_REJECTED";
+    return {
+      ok: false,
+      status: "failed",
+      httpStatus: response.status,
+      latencyMs,
+      errorKind,
+      code,
+      message: t("模型请求失败（HTTP {status}）", { status: response.status }),
+    };
+  } catch (err) {
+    const latencyMs = Date.now() - startedAt;
+    const networkError = err instanceof Error ? err.message : String(err);
+    const aborted = /abort|timeout/i.test(networkError);
+    return {
+      ok: false,
+      status: "failed",
+      latencyMs,
+      errorKind: aborted ? "timeout" : "network",
+      code: aborted ? "TIMEOUT" : "UNREACHABLE",
+      message: aborted ? t("模型请求超时") : t("无法连接模型服务：{error}", { error: sanitizeModelText(networkError, resolved.key ? [resolved.key] : []) }),
+    };
+  } finally {
+    clearTimeout(timer);
   }
 }

@@ -493,9 +493,9 @@ export default function App() {
     }
   }, []);
 
-  const pushToast = useCallback((kind: Toast["kind"], message: string, title?: string) => {
+  const pushToast = useCallback((kind: Toast["kind"], message: string, title?: string, action?: Toast["action"]) => {
     const id = ++toastSeqRef.current;
-    setToasts((prev) => [...prev.slice(-3), { id, kind, message, title }]);
+    setToasts((prev) => [...prev.slice(-3), { id, kind, message, title, action }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 6000);
@@ -1877,6 +1877,18 @@ export default function App() {
               "omp",
             );
           }
+          return;
+        }
+        if (method === "open_url") {
+          const url = typeof frame.url === "string" ? frame.url : "";
+          const launchUrl = typeof frame.launchUrl === "string" && frame.launchUrl ? frame.launchUrl : url;
+          const instructions = typeof frame.instructions === "string" ? frame.instructions : "";
+          if (launchUrl) {
+            void api.openExternal(launchUrl).catch((err: unknown) => {
+              pushToast("warning", err instanceof Error ? err.message : String(err), "omp");
+            });
+          }
+          if (instructions || url) pushToast("info", instructions || url, "omp");
           return;
         }
         if (method === "cancel") {
@@ -3303,7 +3315,7 @@ export default function App() {
     [ensureKernel, reopenCurrent, restartCliSession, saveDefaultModel],
   );
 
-  const queryModels = useCallback(async (): Promise<ModelPickerResult> => {
+  const queryModels = useCallback(async (query = ""): Promise<ModelPickerResult> => {
     const s = settingsRef.current;
     const ws =
       (isNewTaskViewRef.current ? newTaskWorkspaceRef.current : null) ||
@@ -3322,7 +3334,7 @@ export default function App() {
     }
     const ready = await ensureKernel(ws);
     if (!ready) return { rows: [], recent: 0, total: 0 };
-    const data = await cmd(ws, { type: "get_model_picker", query: "", limit: 60 });
+    const data = await cmd(ws, { type: "get_model_picker", query, limit: 200 });
     return parsePicker(data);
   }, [cmd, ensureKernel]);
 

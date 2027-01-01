@@ -43,14 +43,22 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
 }
 
+const rendererModuleCache = new Map();
 function loadRendererModule(rel) {
-  const source = fs.readFileSync(path.join(__dirname, "..", rel), "utf8");
+  const abs = path.join(__dirname, "..", rel);
+  if (rendererModuleCache.has(abs)) return rendererModuleCache.get(abs);
+  const source = fs.readFileSync(abs, "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const module = { exports: {} };
+  rendererModuleCache.set(abs, module.exports);
   new Function("exports", "module", "require", outputText)(module.exports, module, (id) => {
     if (id === "./i18n" || id === "../lib/i18n") return loadI18nStub();
+    if (id.startsWith(".")) {
+      const relPath = path.normalize(path.join(path.dirname(rel), `${id}.ts`)).replace(/\\/g, "/");
+      return loadRendererModule(relPath);
+    }
     throw new Error(`${rel} should not require runtime module ${id}`);
   });
   return module.exports;
@@ -189,11 +197,16 @@ test("normalizeProvider keeps native models.yml fields and renderModelsYml emits
   assert.deepEqual(gateway.models[0].input, ["text"]);
   assert.deepEqual(gateway.models[0].cost, { input: 0.1, output: 0.2 });
   assert.equal(gateway.models[0].imageCountBudget, 4);
-  // Defaults still applied for missing fields.
+  // Optional fields stay undefined so omp/catalog defaults remain inherited.
   const plain = normalizeSettings({
     providers: [{ id: "p", baseUrl: "https://x.test/v1", models: [{ id: "m" }] }],
   });
-  assert.deepEqual(plain.providers[0].models[0].input, ["text", "image"]);
+  assert.equal(plain.providers[0].models[0].input, undefined);
+  assert.equal(plain.providers[0].models[0].name, undefined);
+  assert.equal(plain.providers[0].models[0].reasoning, undefined);
+  assert.equal(plain.providers[0].models[0].contextWindow, undefined);
+  assert.equal(plain.providers[0].models[0].maxTokens, undefined);
+  assert.equal(plain.providers[0].api, undefined);
 
   const yml = renderModelsYml(settings);
   assert.match(yml, /^  "gateway":$/m);
@@ -222,7 +235,7 @@ test("parseOmpModelsOutput extracts models, warnings, discovery failures and red
     "some log",
     JSON.stringify({
       models: [
-        { provider: "gateway", id: "m1", name: "M1", contextWindow: 128000, maxTokens: 16384, reasoning: true, input: ["text"], selector: "gateway/m1" },
+        { provider: "gateway", id: "m1", name: "M1", contextWindow: 128000, maxTokens: 16384, reasoning: true, thinking: ["low", "high"], pricingStatus: "unknown", compat: { extraBody: { key: "[redacted]" } }, input: ["text"], selector: "gateway/m1" },
         { provider: "openai", id: "gpt-5" },
         { bad: true },
       ],
@@ -237,6 +250,9 @@ test("parseOmpModelsOutput extracts models, warnings, discovery failures and red
   const parsed = parseOmpModelsOutput(stdout, stderr, ["sk-secret123456"]);
   assert.equal(parsed.models.length, 2);
   assert.equal(parsed.models[0].selector, "gateway/m1");
+  assert.deepEqual(parsed.models[0].thinking, ["low", "high"]);
+  assert.equal(parsed.models[0].pricingStatus, "unknown");
+  assert.deepEqual(parsed.models[0].compat, { extraBody: { key: "[redacted]" } });
   assert.equal(parsed.configInvalid, true);
   assert.equal(parsed.warnings.length, 1);
   assert.match(parsed.warnings[0], /skipped/);
@@ -247,6 +263,8 @@ test("parseOmpModelsOutput extracts models, warnings, discovery failures and red
   assert.equal(parsed.discoveryFailures[0].status, "unauthenticated");
   assert.doesNotMatch(parsed.discoveryFailures[0].error, /sk-secret123456/);
   assert.doesNotMatch(parsed.stderr, /sk-secret123456/);
+  assert.equal(parsed.diagnostics.some((d) => d.code === "CONFIG_INVALID" && d.provider === "broken" && d.field === "baseUrl"), true);
+  assert.equal(parsed.diagnostics.some((d) => d.code === "DISCOVERY_FAILED" && d.provider === "gateway"), true);
   assert.equal(
     sanitizeModelText("Authorization: Bearer abc.def token=xyz sk-1234567890"),
     "Authorization: Bearer [REDACTED] token=[REDACTED] [REDACTED]",
@@ -558,12 +576,96 @@ test("validateSettingsInput rejects invalid providers, duplicate models, and uns
   assert.equal(errors.some((message) => message.includes("NODE_OPTIONS")), true);
   assert.deepEqual(
     validateSettingsInput({
-      providers: [{ id: "good", models: [{ id: "m1" }] }],
+      providers: [{ id: "good", api: "openai-completions", baseUrl: "https://x.test/v1", apiKey: "KEY", models: [{ id: "m1" }] }],
       thinkingLevel: "high",
       env: { GOOD_KEY: "v" },
     }),
     [],
   );
+});
+
+test("validateSettingsInput enforces native cost, thinking, api and discovery rules", () => {
+  const { validateSettingsInputDetailed } = require("../out/debug/electron/store.js");
+  const errors = validateSettingsInputDetailed({
+    providers: [
+      {
+        id: "lab",
+        baseUrl: "https://lab.test/v1",
+        apiKey: "KEY",
+        discovery: { type: "openai-models-list", injectV1: true },
+        models: [
+          { id: "m1", cost: { input: 0.1, output: 0.2 }, thinking: { mode: "effort" }, contextWindow: 1000, maxContextWindow: 500 },
+        ],
+      },
+      { id: "override", baseUrl: "https://override.test/v1", modelOverrides: { "gpt-5*": { contextWindow: 400000 } } },
+    ],
+  }).errors;
+  assert.equal(errors.some((m) => m.includes("需要 api 或 type")), true);
+  assert.equal(errors.some((m) => m.includes("未指定 api")), true);
+  assert.equal(errors.some((m) => m.includes("cost 必须包含完整")), true);
+  assert.equal(errors.some((m) => m.includes("thinking 必须至少选择 efforts")), true);
+  assert.equal(errors.some((m) => m.includes("maxContextWindow 不能小于")), true);
+  assert.equal(errors.some((m) => m.includes("至少需要填写")), false);
+  assert.deepEqual(
+    validateSettingsInput({
+      providers: [
+        {
+          id: "lab",
+          api: "openai-completions",
+          baseUrl: "https://lab.test/v1",
+          apiKey: "KEY",
+          discovery: { type: "openai-models-list", injectV1: false },
+          models: [
+            {
+              id: "m1",
+              reasoning: true,
+              supportsTools: true,
+              thinking: { mode: "effort", efforts: ["low", "high"], defaultLevel: "high" },
+              cost: { input: 0.1, output: 0.2, cacheRead: 0.01, cacheWrite: 0.02 },
+              contextWindow: 128000,
+              maxContextWindow: 256000,
+              maxTokens: 16384,
+            },
+          ],
+        },
+        { id: "openai", baseUrl: "https://proxy.test/v1", modelOverrides: { "gpt-5*": { contextWindow: 400000 } } },
+      ],
+    }),
+    [],
+  );
+});
+
+test("renderModelsYml emits only explicit fields and never infers api", () => {
+  const yml = renderModelsYml(normalizeSettings({
+    providers: [
+      {
+        id: "lab",
+        api: "openai-completions",
+        baseUrl: "https://lab.test/v1",
+        apiKey: "KEY",
+        models: [{ id: "m1", reasoning: false, thinking: { mode: "effort", efforts: ["low"] } }],
+      },
+      { id: "openai", baseUrl: "https://proxy.test/v1", headers: { "X-Team": "dev" } },
+    ],
+  }));
+  assert.match(yml, /^      - id: "m1"$/m);
+  assert.match(yml, /reasoning: false/);
+  assert.match(yml, /thinking: \{"mode":"effort","efforts":\["low"\]\}/);
+  assert.doesNotMatch(yml, /name:|input:|contextWindow:|maxTokens:/);
+  const overrideBlock = yml.slice(yml.indexOf('  "openai":'));
+  assert.doesNotMatch(overrideBlock, /api:/);
+  assert.doesNotMatch(overrideBlock, /models:/);
+});
+
+test("SettingsStore migrates legacy provider api once on read", () => {
+  const dir = tempDir("settings-legacy-api");
+  const file = path.join(dir, "settings.json");
+  fs.writeFileSync(file, JSON.stringify({
+    providers: [{ id: "lab", baseUrl: "https://lab.test/v1", apiKey: "KEY", models: [{ id: "m1" }] }],
+  }));
+  const store = new SettingsStore(dir, path.join(dir, "ws"));
+  assert.equal(store.get().providers[0].api, "openai-completions");
+  assert.equal(JSON.parse(fs.readFileSync(file, "utf8")).providers[0].api, "openai-completions");
 });
 
 test("SettingsStore rolls back settings.json when models.yml write fails and keeps previous backup", () => {
@@ -1187,4 +1289,395 @@ test("settings language normalization, validation and migration", () => {
     fs.rmSync(invalidDir, { recursive: true, force: true });
     fs.rmSync(freshDir, { recursive: true, force: true });
   }
+});
+
+test("ModelHealthStore persists provider health and fingerprints", () => {
+  const dir = tempDir("model-health");
+  try {
+    const { ModelHealthStore, computeProviderFingerprint } = require("../out/debug/electron/omp/model-health.js");
+    const store = new ModelHealthStore(dir);
+    const a = { id: "lab", baseUrl: "https://lab.test/v1" };
+    const hash = computeProviderFingerprint(a);
+    assert.equal(typeof hash, "string");
+    assert.equal(hash, computeProviderFingerprint({ id: "lab", baseUrl: "https://lab.test/v1" }));
+    assert.notEqual(hash, computeProviderFingerprint({ ...a, baseUrl: "https://other.test/v1" }));
+    store.set("lab", { status: "ok", latencyMs: 120, configHash: hash });
+    assert.equal(new ModelHealthStore(dir).get().lab.status, "ok");
+    store.clear("lab");
+    assert.equal(new ModelHealthStore(dir).get().lab, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("probeProviderEndpoint supports explicit probeUrl and env credential mode", async () => {
+  const { probeProviderEndpoint } = require("../out/debug/electron/omp/models.js");
+  let seen;
+  const fetchImpl = async (url, init) => {
+    seen = { url, headers: init.headers };
+    return { status: 401, ok: false };
+  };
+  const result = await probeProviderEndpoint(
+    { id: "deepseek", apiKey: "DEEPSEEK_API_KEY", models: [] },
+    { DEEPSEEK_API_KEY: "sk-live" },
+    3000,
+    fetchImpl,
+    "env",
+    "https://api.deepseek.com/v1/models",
+  );
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorKind, "auth");
+  assert.equal(seen.url, "https://api.deepseek.com/v1/models");
+  assert.equal(seen.headers.Authorization, "Bearer sk-live");
+});
+
+test("validateSettingsInputDetailed accepts key-only overrides and normalizeSettings drops PB_ env", () => {
+  const { normalizeSettings, validateSettingsInputDetailed } = require("../out/debug/electron/store.js");
+  const keyOnly = { providers: [{ id: "deepseek", apiKey: "DEEPSEEK_API_KEY", models: [] }] };
+  assert.deepEqual(validateSettingsInputDetailed(keyOnly).errors, []);
+  const badEnv = validateSettingsInputDetailed({ env: { PB_HOME: "/tmp/x" } });
+  assert.equal(badEnv.errors.some((m) => m.includes("PB_HOME")), true);
+  assert.equal(normalizeSettings({ env: { PB_HOME: "/tmp/x", GOOD_KEY: "v" } }).env.PB_HOME, undefined);
+  assert.equal(normalizeSettings({ env: { PB_HOME: "/tmp/x", GOOD_KEY: "v" } }).env.GOOD_KEY, "v");
+});
+
+test("getProviderCatalog does not cache a degraded fallback", async () => {
+  const root = path.join(__dirname, "..");
+  const { getProviderCatalog, clearProviderCatalogCache } = require("../out/debug/electron/omp/providers.js");
+  const options = {
+    cwd: root,
+    ompRoot: root,
+    agentDir: root,
+    paths: { bun: path.join(root, "missing-bun.exe"), cli: path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts") },
+  };
+  clearProviderCatalogCache();
+  const first = await getProviderCatalog(options);
+  assert.equal(first.degraded, true);
+  assert.ok(first.providers.length < 20);
+  const second = await getProviderCatalog({
+    ...options,
+    paths: { ...options.paths, bun: path.join(root, "vendor/runtime/bun/bun.exe") },
+  });
+  assert.notEqual(second.degraded, true);
+  assert.ok(second.providers.length > 100);
+  clearProviderCatalogCache();
+});
+
+test("providers-helper exports native catalog metadata", () => {
+  const { execFileSync } = require("node:child_process");
+  const root = path.join(__dirname, "..");
+  const bun = path.join(root, "vendor/runtime/bun/bun.exe");
+  const cli = path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts");
+  const helper = path.join(root, "out/debug/electron/omp/providers-helper.js");
+  const stdout = execFileSync(bun, [helper, cli], { cwd: root, encoding: "utf8", timeout: 30_000 });
+  const payload = JSON.parse(stdout);
+  assert.equal(payload.ok, true);
+  assert.ok(payload.catalog.providers.length > 100);
+  assert.ok(payload.catalog.providers.some((p) => p.id === "deepseek" && p.envVars.includes("DEEPSEEK_API_KEY") && p.validateUrl === "https://api.deepseek.com/v1/models"));
+  assert.ok(payload.catalog.endpointTypes.length > 0);
+  assert.ok(payload.catalog.providerApis.includes("openai-completions"));
+  assert.ok(payload.catalog.discoveryTypes.some((d) => d.type === "openai-models-list"));
+});
+
+test("top-level providerIcons and fallbackImageCountBudget render and pass native validation", () => {
+  const { normalizeSettings, renderModelsYml, validateSettingsInputDetailed } = require("../out/debug/electron/store.js");
+  const settings = normalizeSettings({
+    providers: [],
+    providerIcons: { "my-gw": "provider:deepseek" },
+    fallbackImageCountBudget: "off",
+  });
+  assert.deepEqual(validateSettingsInputDetailed(settings).errors, []);
+  const yml = renderModelsYml(settings);
+  assert.match(yml, /providerIcons: \{"my-gw":"provider:deepseek"\}/);
+  assert.match(yml, /fallbackImageCountBudget: "off"/);
+  const invalid = validateSettingsInputDetailed({ fallbackImageCountBudget: 0 });
+  assert.ok(invalid.errors.length > 0);
+
+  // Native omp fixture: top-level keys are accepted by the vendored schema.
+  const { execFileSync } = require("node:child_process");
+  const root = path.join(__dirname, "..");
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-top-"));
+  try {
+    fs.mkdirSync(path.join(fixture, "agent"), { recursive: true });
+    fs.writeFileSync(path.join(fixture, "agent", "models.yml"), yml, "utf8");
+    const stdout = execFileSync(
+      path.join(root, "vendor/runtime/bun/bun.exe"),
+      [path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts"), "models", "--json"],
+      {
+        cwd: root,
+        encoding: "utf8",
+        timeout: 30_000,
+        env: { ...process.env, PI_CONFIG_ROOT: fixture, PI_CODING_AGENT_DIR: path.join(fixture, "agent"), PI_NO_PTY: "1" },
+      },
+    );
+    assert.doesNotMatch(stdout, /models\.yml validation failed/);
+  } finally {
+    fs.rmSync(fixture, { recursive: true, force: true });
+  }
+});
+
+test("probeChatModel sends a minimal request and checks status without returning body", async () => {
+  const { probeChatModel } = require("../out/debug/electron/omp/models.js");
+  let captured;
+  const fetchImpl = async (url, init) => {
+    captured = { url, init };
+    return { ok: true, status: 200, headers: { get: () => "application/json" } };
+  };
+  const provider = { id: "lab", api: "openai-completions", baseUrl: "https://lab.test/v1", apiKey: "sk-test", models: [] };
+  const model = { id: "m1" };
+  const okRes = await probeChatModel(provider, model, "m1", {}, 3000, fetchImpl);
+  assert.equal(okRes.ok, true);
+  assert.equal(okRes.status, "ok");
+  assert.equal(okRes.message.includes("sk-test"), false);
+  assert.equal(JSON.parse(captured.init.body).max_tokens, 1);
+  assert.equal(captured.init.headers.Authorization, "Bearer sk-test");
+
+  const unsupported = await probeChatModel({ ...provider, api: "openai-embeddings" }, model, "m1", {}, 3000, fetchImpl);
+  assert.equal(unsupported.status, "unsupported");
+  assert.equal(unsupported.fallback, true);
+});
+
+test("SettingsStore backups list and restore path guard", () => {
+  const dir = tempDir("model-backups");
+  try {
+    const { SettingsStore } = require("../out/debug/electron/store.js");
+    const store = new SettingsStore(dir, dir);
+    store.save({ providers: [{ id: "gw", baseUrl: "https://gw.test/v1", api: "openai-completions", models: [] }] });
+    store.backupModelsConfig();
+    const items = store.listModelBackups();
+    assert.ok(items.some((i) => i.name.startsWith("models-")));
+    const full = store.readModelBackup(items.find((i) => !i.isLastGood).name);
+    assert.equal(full.providers[0].id, "gw");
+    assert.equal(store.readModelBackup("../settings.json"), null);
+    assert.equal(store.readModelBackup("evil\\x.json"), null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("modelTransfer parses .env, redacts exports and plans imports", () => {
+  const { parseEnvText, buildConfigExport, planConfigImport, mergeImportedProviders } = loadRendererModule("src/lib/modelTransfer.ts");
+  const envLines = parseEnvText(
+    ['# comment', 'export A="x y"', "B='z'", "PB_HOME=/bad", "BAD LINE", "C="].join("\n"),
+    { A: "old" },
+  );
+  assert.equal(envLines.length, 5);
+  assert.equal(envLines[0].kind, "overwrite");
+  assert.equal(envLines[0].value, "x y");
+  assert.equal(envLines[1].kind, "add");
+  assert.equal(envLines[1].value, "z");
+  assert.equal(envLines[2].kind, "invalid");
+  assert.equal(envLines[4].kind, "invalid");
+
+  const settings = {
+    providers: [{ id: "gw", apiKey: "sk-literal", headers: { Authorization: "Bearer sk-literal" }, models: [] }],
+    env: { DEEPSEEK_API_KEY: "sk-env" },
+  };
+  const masked = buildConfigExport(settings, "1.0.0", false);
+  assert.equal(masked.providers[0].apiKey, "[REDACTED]");
+  assert.equal(masked.providers[0].headers.Authorization, "[REDACTED]");
+  assert.equal(masked.env.DEEPSEEK_API_KEY, "[REDACTED]");
+  const plain = buildConfigExport(settings, "1.0.0", true);
+  assert.equal(plain.providers[0].apiKey, "sk-literal");
+
+  const plan = planConfigImport(masked, { ...settings, providers: [] }, ["deepseek"]);
+  assert.equal(plan.providers[0].action, "add");
+  assert.equal(plan.providers[0].apiKey, undefined);
+  assert.equal(plan.env[0].action, "invalid");
+  assert.equal(mergeImportedProviders(plan, [], "skip").length, 1);
+});
+
+test("models-io-helper parses models.yml with the vendored omp schema", () => {
+  const { execFileSync } = require("node:child_process");
+  const root = path.join(__dirname, "..");
+  const yml = [
+    'providerIcons:',
+    '  "my-gw": "provider:deepseek"',
+    'fallbackImageCountBudget: "off"',
+    'providers:',
+    '  "my-gw":',
+    '    api: "openai-completions"',
+    '    baseUrl: "https://gw.test/v1"',
+    '    unknownTopLevel: true',
+    '    models:',
+    '      - id: "m1"',
+    '',
+  ].join("\n");
+  const stdout = execFileSync(
+    path.join(root, "vendor/runtime/bun/bun.exe"),
+    [path.join(root, "out/debug/electron/omp/models-io-helper.js"), path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts")],
+    { cwd: root, encoding: "utf8", input: yml, timeout: 30_000 },
+  );
+  const payload = JSON.parse(stdout);
+  assert.equal(payload.ok, true);
+  assert.equal(payload.providers[0].id, "my-gw");
+  assert.equal(payload.fallbackImageCountBudget, "off");
+  assert.ok(payload.unknownKeys.includes("providers.my-gw.unknownTopLevel"));
+});
+
+test("modelReferences collects and clears role and fallback-chain references", () => {
+  const { collectModelReferences, clearModelReferences, effectiveReferences } = loadRendererModule("src/lib/modelReferences.ts");
+  const roles = { default: "gw/m1", advisor: "gw/m2", writer: "other/m3" };
+  const chains = { default: ["gw/m1:fast", "other/m2"], advisor: ["gw/*"] };
+  const providerHits = collectModelReferences({ provider: "gw" }, roles, chains);
+  assert.deepEqual(providerHits.map((h) => h.location), ["默认模型", "角色 advisor", "备用链 default", "备用链 advisor"]);
+  assert.equal(providerHits.some((h) => h.location === "角色 writer"), false);
+
+  const modelHits = collectModelReferences({ provider: "gw", model: "m1" }, roles, chains);
+  assert.deepEqual(modelHits.map((h) => h.location), ["默认模型", "备用链 default"]);
+  assert.equal(modelHits.some((h) => h.location === "角色 advisor"), false);
+
+  const cleared = clearModelReferences({ provider: "gw", model: "m1" }, roles, chains);
+  assert.deepEqual(cleared.modelRoles, { advisor: "gw/m2", writer: "other/m3" });
+  assert.deepEqual(cleared.fallbackChains, { default: ["other/m2"], advisor: ["gw/*"] });
+
+  const clearedProvider = clearModelReferences({ provider: "gw" }, roles, chains);
+  assert.deepEqual(clearedProvider.modelRoles, { writer: "other/m3" });
+  assert.deepEqual(clearedProvider.fallbackChains, { default: ["other/m2"] });
+
+  const snapshot = {
+    configPath: "",
+    tabs: [],
+    entries: [
+      { id: "modelRoles", value: { default: "gw/m1" }, globalValue: { default: "gw/m1" } },
+      { id: "retry.fallbackChains", value: { default: ["gw/m1"] }, globalValue: { default: ["gw/m1"] } },
+    ],
+  };
+  const effective = effectiveReferences(snapshot, { modelRoles: { key: "modelRoles", value: { default: "other/m1" } } });
+  assert.equal(effective.modelRoles.default, "other/m1");
+  assert.deepEqual(effective.fallbackChains.default, ["gw/m1"]);
+});
+
+test("v2 model settings copy is localized in all 7 renderer dictionaries", () => {
+  const keys = ["默认模型", "服务商", "显示更多（{shown} / {total}）", "请求头键和值均不能为空", "项目层停用服务商（只读）", "保存后将重启模型内核，进行中的生成会中断"];
+  for (const lang of ["zh-CN", "zh-TW", "en", "ja", "ko", "ru", "ar"]) {
+    const source = fs.readFileSync(path.join(__dirname, "..", "src/locales", `${lang}.ts`), "utf8");
+    const dict = loadRendererModule(`src/locales/${lang}.ts`).default;
+    for (const key of keys) {
+      assert.ok(typeof dict[key] === "string" && dict[key].trim().length > 0, `${lang} missing ${key}`);
+    }
+    assert.ok(source.includes(JSON.stringify(keys[2])), `${lang} source missing ${keys[2]}`);
+  }
+});
+test("probe-helper inherits omp PI_PROXY and returns structured probe results", () => {
+  const { execFileSync } = require("node:child_process");
+  const root = path.join(__dirname, "..");
+  const bun = path.join(root, "vendor/runtime/bun/bun.exe");
+  const cli = path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts");
+  const helper = path.join(root, "out/debug/electron/omp/probe-helper.js");
+  const payload = JSON.stringify({
+    kind: "endpoint",
+    provider: { id: "lab", api: "openai-completions", baseUrl: "https://api.deepseek.com/v1", models: [] },
+    env: {},
+    timeoutMs: 3000,
+    probeUrl: "https://api.deepseek.com/v1/chat/completions",
+  });
+  const proxied = JSON.parse(execFileSync(bun, [helper, cli], {
+    cwd: root, encoding: "utf8", input: payload, timeout: 20_000,
+    env: { ...process.env, PI_PROXY: "http://127.0.0.1:9" },
+  }));
+  assert.equal(proxied.status, "failed");
+  assert.equal(proxied.errorKind, "network");
+  assert.match(proxied.message, /ECONNREFUSED/);
+});
+
+test("OQ-01/03/05: authenticated means stored credential, busy confirmation and credential refresh IPC", () => {
+  const { deriveProviderStatus } = loadRendererModule("src/lib/modelProviders.ts");
+  const catalog = {
+    providers: [{
+      id: "deepseek", name: "DeepSeek", group: "cloud", envVars: ["DEEPSEEK_API_KEY"],
+      loginKinds: [], available: true, showInLoginList: false, allowsMissingApiKey: false,
+      allowUnauthenticated: false, local: false,
+    }],
+  };
+  const status = deriveProviderStatus({
+    id: "deepseek",
+    catalog,
+    providers: [],
+    env: {},
+    systemEnvVars: [],
+    loginProviders: [{ id: "deepseek", available: true, authenticated: true }],
+    disabledProviders: [],
+    modelRows: [],
+    health: null,
+    catalogReady: true,
+  });
+  assert.equal(status.credentialSource, "已有已存凭据");
+  assert.equal(status.badge, "已有已存凭据");
+  assert.equal(status.primary, "已配置 · 未发现模型");
+
+  const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
+  assert.match(read("electron/main.ts"), /pibuddy:runtime:busy/);
+  assert.equal((read("electron/main.ts").match(/refreshOtherKernels\(workspace\)/g) ?? []).length, 2);
+  assert.match(read("electron/preload.ts"), /runtimeBusy/);
+  assert.match(read("src/bridge.ts"), /runtimeBusy\(\)/);
+  assert.match(read("src/components/SettingsModal.tsx"), /setBusyConfirm\(true\)/);
+});
+
+test("review fixes: import trims provider ID and reference protection honors project-level value", () => {
+  const { planConfigImport } = loadRendererModule("src/lib/modelTransfer.ts");
+  const { effectiveReferences, collectModelReferences } = loadRendererModule("src/lib/modelReferences.ts");
+  const plan = planConfigImport(
+    { providers: [{ id: "  my-gw  ", models: [{ id: "m1" }] }] },
+    { providers: [], env: {} },
+    [],
+  );
+  assert.equal(plan.providers[0].action, "add");
+  assert.equal(plan.validProviders[0].id, "my-gw");
+
+  const snapshot = {
+    configPath: "",
+    tabs: [],
+    entries: [
+      {
+        id: "modelRoles",
+        value: { default: "gw/m1" },
+        globalValue: { default: "other/m1" },
+      },
+      {
+        id: "retry.fallbackChains",
+        value: { default: ["gw/m1:fast"] },
+        globalValue: { default: ["other/m1"] },
+      },
+    ],
+  };
+  const refs = effectiveReferences(snapshot, {});
+  assert.equal(refs.modelRoles.default, "gw/m1");
+  assert.deepEqual(refs.fallbackChains.default, ["gw/m1:fast"]);
+  const hits = collectModelReferences({ provider: "gw", model: "m1" }, refs.modelRoles, refs.fallbackChains);
+  assert.deepEqual(hits.map((h) => h.location), ["默认模型", "备用链 default"]);
+});
+
+test("review fixes: import trims provider ID and reference protection honors project-level value", () => {
+  const { planConfigImport } = loadRendererModule("src/lib/modelTransfer.ts");
+  const { effectiveReferences, collectModelReferences } = loadRendererModule("src/lib/modelReferences.ts");
+  const plan = planConfigImport(
+    { providers: [{ id: "  my-gw  ", models: [{ id: "m1" }] }] },
+    { providers: [], env: {} },
+    [],
+  );
+  assert.equal(plan.providers[0].action, "add");
+  assert.equal(plan.validProviders[0].id, "my-gw");
+
+  const snapshot = {
+    configPath: "",
+    tabs: [],
+    entries: [
+      {
+        id: "modelRoles",
+        value: { default: "gw/m1" },
+        globalValue: { default: "other/m1" },
+      },
+      {
+        id: "retry.fallbackChains",
+        value: { default: ["gw/m1:fast"] },
+        globalValue: { default: ["other/m1"] },
+      },
+    ],
+  };
+  const refs = effectiveReferences(snapshot, {});
+  assert.equal(refs.modelRoles.default, "gw/m1");
+  assert.deepEqual(refs.fallbackChains.default, ["gw/m1:fast"]);
+  const hits = collectModelReferences({ provider: "gw", model: "m1" }, refs.modelRoles, refs.fallbackChains);
+  assert.deepEqual(hits.map((h) => h.location), ["默认模型", "备用链 default"]);
 });

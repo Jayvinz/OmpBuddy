@@ -41,7 +41,7 @@ interface ComposerProps {
   onToggleAsk: (enabled: boolean) => void;
   contextUsage?: ContextUsage;
   onLoadContextUsage?: () => Promise<ContextUsageDetails | null>;
-  queryModels: () => Promise<ModelPickerResult>;
+  queryModels: (query?: string) => Promise<ModelPickerResult>;
   onSelectModel: (row: PickerRow) => Promise<void>;
   onOpenSettings: (section?: string) => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;

@@ -607,7 +607,7 @@ export function ModelsSettingsPanel({
                   );
                 })}
                 <p className="mdl-hint mdl-hint-sm">
-                  {t("内置服务商模型来自 omp catalog；OAuth 登录可在终端运行")}<code>omp login</code>{t("。")}</p>
+                  {t("内置服务商模型来自 omp catalog；OAuth 登录请在服务商页点击登录。")}</p>
               </>
             )}
           </aside>

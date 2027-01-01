@@ -37,7 +37,7 @@ import { AppearancePanel } from "./AppearancePanel";
 import { settingsDifferOutsideTheme, type ThemeMode } from "../lib/themes";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { MemoryCenter } from "./MemoryCenter";
-import { ModelsSettingsPanel } from "./ModelsSettingsPanel";
+import { ModelsSettingsPanelV2 } from "./models-v2/ModelsSettingsPanelV2";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
 import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
@@ -71,7 +71,7 @@ interface SettingsModalProps {
   kernelReady: boolean;
   kernelState: KernelState | null;
   loadRoleData: (workspace: string) => Promise<RoleMatrixData>;
-  onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+  onToast: (kind: Toast["kind"], message: string, title?: string, action?: Toast["action"]) => void;
   onOpenPath: (target: string) => void;
 }
 
@@ -147,6 +147,8 @@ export function SettingsModal({
   const [modelErrors, setModelErrors] = useState<string[]>([]);
   const [modelCatalogTick, setModelCatalogTick] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [busyConfirm, setBusyConfirm] = useState(false);
+  const [busyCount, setBusyCount] = useState(0);
   const [ompSnapshot, setOmpSnapshot] = useState<OmpSettingsSnapshot | null>(null);
   const [ompLoading, setOmpLoading] = useState(false);
   const [ompError, setOmpError] = useState("");
@@ -241,6 +243,37 @@ export function SettingsModal({
     "";
   const ompPendingCount = Object.keys(ompChanges).length + (disabledProvidersDraft !== null ? 1 : 0);
   const patchDraft = (patch: Partial<Settings>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+  const applyImportedSettings = async (patch: Partial<Settings>): Promise<boolean> => {
+    if (saving) return false;
+    if (section === "models") {
+      try {
+        const runtime = await unwrap(api.runtimeBusy());
+        if (runtime.busy) {
+          onToast("warning", t("当前有 {count} 个会话正在生成，请等待结束后再导入配置", { count: runtime.count }));
+          return false;
+        }
+      } catch {
+        /* If busy state cannot be read, fall through to validation and save. */
+      }
+    }
+    const base = draft ?? settings;
+    if (!base) return false;
+    const next = { ...base, ...patch };
+    setSaving(true);
+    try {
+      const validation = await unwrap(api.validateSettings(next));
+      if (validation.errors.length > 0) throw new Error(validation.errors.join("\n"));
+      if (validation.warnings.length > 0) onToast("warning", validation.warnings.join("\n"));
+      await onSave(next);
+      setDraft(next);
+      setEnvEntries(envRecordToEntries(next.env));
+      setProviderDrafts(JSON.parse(JSON.stringify(next.providers)) as CustomProvider[]);
+      setModelCatalogTick((tick) => tick + 1);
+      return true;
+    } finally {
+      setSaving(false);
+    }
+  };
   const pickDefaultWorkspace = async () => {
     try {
       const res = await unwrap(api.pickWorkspace());
@@ -269,7 +302,7 @@ export function SettingsModal({
       return next;
     });
 
-  const save = async () => {
+  const performSave = async () => {
     if (modelErrors.length > 0) {
       onToast("error", t("请先修正模型配置错误：{value}", { value: modelErrors[0] }));
       return;
@@ -314,6 +347,10 @@ export function SettingsModal({
       if (pendingChanges.length > 0) {
         await unwrap(api.validateOmpSettings(workspace || draft.defaultWorkspace || "", pendingChanges));
       }
+      const validation = await unwrap(api.validateSettings(next));
+      if (validation.warnings.length > 0) {
+        onToast("warning", validation.warnings.join("\n"));
+      }
       await onSave(next);
       if (clearedInvalidDefault || nextDefault !== beforeDefault) {
         await onSaveDefaultModel(nextDefault);
@@ -348,9 +385,25 @@ export function SettingsModal({
     }
   };
 
+  const save = async () => {
+    if (section === "models") {
+      try {
+        const runtime = await unwrap(api.runtimeBusy());
+        if (runtime.busy) {
+          setBusyCount(runtime.count);
+          setBusyConfirm(true);
+          return;
+        }
+      } catch {
+        /* If busy state cannot be read, proceed with the existing kernel restart flow. */
+      }
+    }
+    await performSave();
+  };
+
   return (
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
-      <div className="settings-modal">
+      <div className={`settings-modal ${section === "models" ? "settings-modal--models" : ""}`}>
         <aside className="settings-nav">
           <div className="settings-nav-title">
             <Logo size={22} /> {t("设置")}</div>
@@ -506,8 +559,9 @@ export function SettingsModal({
               </>
             )}
 
-            {section === "models" && (
-              <ModelsSettingsPanel
+            {section === "models" && !appInfo && <p className="settings-desc">{t("正在加载应用信息…")}</p>}
+            {section === "models" && appInfo && (
+              <ModelsSettingsPanelV2
                 workspace={workspace}
                 providers={providerDrafts}
                 onChangeProviders={setProviderDrafts}
@@ -517,8 +571,14 @@ export function SettingsModal({
                 defaultModel={defaultModelDraft}
                 refreshTick={modelCatalogTick}
                 onDefaultModelChange={setDefaultModelDraft}
-                onSelectSection={onSelectSection}
                 onDisabledProvidersChange={setDisabledProvidersDraft}
+                onSelectSection={(s) => onSelectSection(s as SettingsSection)}
+                topLevel={{
+                  providerIcons: draft?.providerIcons,
+                  fallbackImageCountBudget: draft?.fallbackImageCountBudget,
+                }}
+                onChangeTopLevel={(patch) => patchDraft(patch)}
+                onApplySettings={applyImportedSettings}
                 onToast={onToast}
                 onErrorsChange={setModelErrors}
                 ompSnapshot={ompSnapshot}
@@ -660,6 +720,9 @@ export function SettingsModal({
           {section !== "about" && section !== "appearance" && (
             <div className="settings-foot">
               {ompPendingCount > 0 && <span className="settings-foot-note">{t("omp 设置：{count} 项待保存", { count: ompPendingCount })}</span>}
+              {section === "models" && (dirty || ompPendingCount > 0) && (
+                <span className="settings-foot-note">{t("保存后将重启模型内核，进行中的生成会中断")}</span>
+              )}
               <button type="button" className="ghost-btn" onClick={requestClose}>
                 {t("取消")}</button>
               <button type="button" className="primary-btn" disabled={saving} onClick={() => void save()}>
@@ -669,6 +732,20 @@ export function SettingsModal({
           )}
         </div>
       </div>
+      {busyConfirm && (
+        <div className="dialog-overlay" onMouseDown={(e) => e.target === e.currentTarget && setBusyConfirm(false)}>
+          <div className="dialog-card" role="dialog" aria-modal="true" aria-label={t("进行中的生成会被中断")}>
+            <div className="dialog-head">
+              <div className="dialog-title">{t("进行中的生成会被中断")}</div>
+            </div>
+            <p className="dialog-hint">{t("当前有 {count} 个会话正在运行。保存模型配置将重启模型内核，中断这些生成。", { count: busyCount })}</p>
+            <div className="dialog-actions">
+              <button type="button" className="ghost-btn" onClick={() => setBusyConfirm(false)}>{t("取消")}</button>
+              <button type="button" className="danger-btn" onClick={() => { setBusyConfirm(false); void performSave(); }}>{t("仍然保存")}</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
