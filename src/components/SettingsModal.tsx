@@ -405,7 +405,7 @@ export function SettingsModal({
   };
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+    <div className="modal-overlay is-blurred" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
       <div className={`settings-modal ${section === "models" ? "settings-modal--models" : ""}`}>
         <aside className="settings-nav">
           <div className="settings-nav-title">

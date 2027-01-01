@@ -3493,6 +3493,10 @@ code,
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* Backdrop blur is reserved for large full-window surfaces; compact dialogs only dim. */
+.modal-overlay.is-blurred {
   backdrop-filter: blur(2px);
 }
 
@@ -6285,7 +6289,6 @@ code,
   align-items: center;
   justify-content: center;
   background: color-mix(in srgb, var(--wb-terminal-bg, var(--wb-bg-main)) 82%, transparent);
-  backdrop-filter: blur(1px);
 }
 .cli-state-card {
   min-width: 300px;

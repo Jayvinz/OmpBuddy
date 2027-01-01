@@ -252,7 +252,7 @@ export interface ExtensionPresentationState {
   - 审批/计划/ask：「选择任意非批准项或关闭均视为拒绝」「查看计划文件」「复制计划路径」「已复制计划路径」「待审批工具：{tool}」（P1 预留可后加）「预览」。
   - 链接：「授权链接」「已复制链接」（可将 `复制链接` 复用于按钮/action，已有）。
   - 自动化队列：「还有 {count} 个待处理请求」。
-- 视觉：只使用现有 `--wb-*` 变量与 `dialog-*`/`form-dock-*`/`mdl-*` 类体系；错误文字用现有 danger token；新增 `.form-dock-error`、`.form-dock-warning`、`.extension-*`、`.mdl-auth-link` 少量样式；不新增高保真装饰、不新增主题色。会话交互弹窗（select/confirm/input/editor/ask/表单）必须限制在当前会话区域：覆盖层避让左侧栏与标题栏，表单停靠卡从侧栏右侧起算，只阻塞当前会话操作；左侧栏始终可切换其他会话，切走后旧会话弹窗不显示于新会话。
+- 视觉：只使用现有 `--wb-*` 变量与 `dialog-*`/`form-dock-*`/`mdl-*` 类体系；错误文字用现有 danger token；新增 `.form-dock-error`、`.form-dock-warning`、`.extension-*`、`.mdl-auth-link` 少量样式；不新增高保真装饰、不新增主题色。会话交互弹窗（select/confirm/input/editor/ask/表单）必须限制在当前会话区域：覆盖层避让左侧栏与标题栏，表单停靠卡从侧栏右侧起算，只阻塞当前会话操作；左侧栏始终可切换其他会话，切走后旧会话弹窗不显示于新会话。背景模糊只保留给设置/全局搜索等大型全窗口遮罩（`.modal-overlay.is-blurred`）；会话交互弹窗与其他紧凑弹窗只用半透明变暗遮罩，不使用 `backdrop-filter`。
 - 无障碍：所有可点击行/按钮有可读名称；组有 `role`/`aria-labelledby`；错误 `aria-invalid`/`aria-describedby`；对话框 `role="dialog"`（overlay 加 `aria-modal="true"`）；Escape 取消；挂载聚焦首控件/`initialIndex`；`busy` 禁用；键盘可完成 select/表单/确认/输入/ask。
 - 组件状态：loading/submitting 禁用 + spinner/文案已有；错误保持对话框；空态（无选项/空问题）显示说明并提供取消。
 
