@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` はホストプラットフォーム向けのポータブルディレクトリを `release/OmpBuddy-<platform>-<arch>/` に生成します（Windows は `OmpBuddy.exe`、macOS は `OmpBuddy.app`、Linux は `OmpBuddy`）。CI は Windows、Linux、macOS 向けのアーカイブ済みビルドも公開しています。[リリース](https://github.com/Jayvinz/OmpBuddy/releases)を参照してください。
+`npm run package` はホストプラットフォーム向けのポータブルディレクトリを `release/OmpBuddy-<platform>-<arch>/` に生成し（Windows は `OmpBuddy.exe`、macOS は `OmpBuddy.app`、Linux は `OmpBuddy`）、ネイティブインストーラー（Windows NSIS `.exe`、macOS `.dmg`、Linux `.deb`）も作成します。CI は Windows、Linux、macOS 向けのアーカイブとインストーラーも公開しています（macOS は `v*` タグまたは手動実行のみ）。[リリース](https://github.com/Jayvinz/OmpBuddy/releases)を参照してください。
 
 ## データと分離
 
@@ -105,7 +105,7 @@ OmpBuddy (Electron 37 + React 18 + TypeScript + Vite 6)
 
 ## 既知の制限
 
-- パッケージは `@electron/packager` でホストプラットフォーム向けにビルドされたポータブルディレクトリであり、NSIS、dmg、deb インストーラーはありません。macOS ビルドはアドホック署名で、公証はされていません。
+- パッケージは `@electron/packager` でホストプラットフォーム向けにビルドされたポータブルディレクトリで、ネイティブインストーラー（ユーザーごとにインストールされる NSIS `.exe`、macOS `.dmg`、Linux `.deb`）にも梱包されます。macOS ビルドはアドホック署名で、公証はされていません。
 - Linux のパッケージングは `npm ci` 中にビルドされる `node-pty/build/Release/pty.node` に依存します。macOS／Linux のスクリーンショットはシステムの画面収録権限とデスクトップセッションに依存します（Wayland では Electron の `desktopCapturer` にフォールバックする場合があります）。
 - omp の `form` プロンプトはまだレンダリングされません。`ask` はサポートされています。音声入力（STT）は接続されていません。
 - WorkBuddy のクラウド機能（スキル／エキスパート／コネクターマーケットプレイス、クラウド同期と共有、エキスパートチーム、公開レビュー、クラウドセキュリティスキャン、サーバー側コネクター認証、クラウドスケジュール／タスク、WeCom／Feishu コネクター、computer-use プラグイン）は再現されていません。ケーパビリティセンターはローカルフォルダー／ZIP のインポートとカスタム定義をサポートしますが、リモートマーケットプレイスはありません。ローカル OAuth フローは提供されていません（headers／env トークンを使うか、コネクターパッケージのインポート後に認証情報を手動で入力してください）。エキスパートのインポートは単一エージェントのパッケージのみをサポートします（`members` チームは拒否されます）。パッケージの hooks／bin は保持されますが実行されません。「Ask only」は新規セッションでは `/plan on` にマッピングされます。

@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` produces a portable directory for the host platform in `release/OmpBuddy-<platform>-<arch>/` (Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`). CI also publishes archived builds for Windows, Linux, and macOS; see [Releases](https://github.com/Jayvinz/OmpBuddy/releases).
+`npm run package` produces a portable directory for the host platform in `release/OmpBuddy-<platform>-<arch>/` (Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`) along with a native installer (Windows NSIS `.exe`, macOS `.dmg`, Linux `.deb`). CI also publishes archives and installers for Windows, Linux, and macOS (macOS on `v*` tags or manual dispatch only); see [Releases](https://github.com/Jayvinz/OmpBuddy/releases).
 
 ## Data and isolation
 
@@ -105,7 +105,7 @@ Quick reference:
 
 ## Known limitations
 
-- Packages are portable directories built for the host platform with `@electron/packager`; there are no NSIS, dmg, or deb installers. macOS builds are ad-hoc signed, not notarized.
+- Packages are portable directories built for the host platform with `@electron/packager`, also wrapped as native installers (per-user NSIS `.exe`, `.dmg`, `.deb`). macOS builds are ad-hoc signed, not notarized.
 - Linux packaging depends on `node-pty/build/Release/pty.node` built during `npm ci`; macOS/Linux screenshots depend on system screen-recording permission and a desktop session (Wayland may fall back to Electron `desktopCapturer`).
 - omp `form` prompts are not rendered yet; `ask` is supported. Voice input (STT) is not connected.
 - WorkBuddy cloud features (skill/expert/connector marketplace, cloud sync and sharing, expert teams, publishing review, cloud security scanning, server-side connector authorization, cloud schedules/tasks, WeCom/Feishu connectors, computer-use plugins) are not reproduced. The capability center supports local folder/ZIP imports and custom definitions, not a remote marketplace; local OAuth flow is not provided (use headers/env tokens or complete credentials manually after importing a connector package); expert imports support single-agent packages only (`members` teams are rejected), package hooks/bin are preserved but not executed, and "Ask only" maps to `/plan on` for a new session.

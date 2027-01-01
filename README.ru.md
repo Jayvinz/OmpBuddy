@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` создаёт переносимый каталог для платформы хоста в `release/OmpBuddy-<platform>-<arch>/` (Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`). CI также публикует архивные сборки для Windows, Linux и macOS; см. [Релизы](https://github.com/Jayvinz/OmpBuddy/releases).
+`npm run package` создаёт переносимый каталог для платформы хоста в `release/OmpBuddy-<platform>-<arch>/` (Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`) и нативный установщик (NSIS `.exe` для Windows, `.dmg` для macOS, `.deb` для Linux). CI также публикует архивы и установщики для Windows, Linux и macOS (macOS — только по тегам `v*` или при ручном запуске); см. [Релизы](https://github.com/Jayvinz/OmpBuddy/releases).
 
 ## Данные и изоляция
 
@@ -105,7 +105,7 @@ OmpBuddy (Electron 37 + React 18 + TypeScript + Vite 6)
 
 ## Известные ограничения
 
-- Пакеты — это переносимые каталоги, собранные для платформы хоста с помощью `@electron/packager`; установщиков NSIS, dmg или deb нет. Сборки macOS подписаны ad-hoc, но не нотаризованы.
+- Пакеты — это переносимые каталоги, собранные для платформы хоста с помощью `@electron/packager`, также упаковываемые в нативные установщики (NSIS `.exe` для текущего пользователя, `.dmg` для macOS, `.deb` для Linux). Сборки macOS подписаны ad-hoc, но не нотаризованы.
 - Упаковка для Linux зависит от `node-pty/build/Release/pty.node`, собранного во время `npm ci`; скриншоты в macOS/Linux зависят от системного разрешения на запись экрана и наличия настольной сессии (Wayland может откатиться к Electron `desktopCapturer`).
 - Запросы omp `form` пока не отрисовываются; `ask` поддерживается. Голосовой ввод (STT) не подключён.
 - Облачные функции WorkBuddy (маркетплейс навыков/экспертов/коннекторов, облачная синхронизация и публикация, команды экспертов, проверка при публикации, облачное сканирование безопасности, серверная авторизация коннекторов, облачные расписания/задачи, коннекторы WeCom/Feishu, плагины computer-use) не воспроизводятся. Центр возможностей поддерживает локальные импорты папок/ZIP и пользовательские определения, но не удалённый маркетплейс; локальный OAuth-поток не предоставляется (используйте токены через headers/env или вручную завершайте ввод учётных данных после импорта пакета коннектора); импорт экспертов поддерживает только пакеты с одним агентом (`members`-команды отклоняются), хуки и bin из пакета сохраняются, но не выполняются, а «Ask only» сопоставляется с `/plan on` для новой сессии.

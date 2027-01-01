@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package`는 `release/OmpBuddy-<platform>-<arch>/`에 호스트 플랫폼용 포터블 디렉터리를 생성합니다(Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`). CI는 Windows, Linux, macOS용 아카이브 빌드도 게시합니다. [Releases](https://github.com/Jayvinz/OmpBuddy/releases)를 참고하세요.
+`npm run package`는 `release/OmpBuddy-<platform>-<arch>/`에 호스트 플랫폼용 포터블 디렉터리(Windows `OmpBuddy.exe`, macOS `OmpBuddy.app`, Linux `OmpBuddy`)와 네이티브 설치 프로그램(Windows NSIS `.exe`, macOS `.dmg`, Linux `.deb`)을 생성합니다. CI는 Windows, Linux, macOS용 아카이브와 설치 프로그램도 게시합니다(macOS는 `v*` 태그 또는 수동 실행 시에만). [Releases](https://github.com/Jayvinz/OmpBuddy/releases)를 참고하세요.
 
 ## 데이터 및 격리
 
@@ -105,7 +105,7 @@ OmpBuddy (Electron 37 + React 18 + TypeScript + Vite 6)
 
 ## 알려진 제한 사항
 
-- 패키지는 `@electron/packager`로 호스트 플랫폼용으로 빌드된 포터블 디렉터리이며, NSIS, dmg, deb 설치 프로그램은 없습니다. macOS 빌드는 애드혹 서명되며 공증(notarization)되지 않습니다.
+- 패키지는 `@electron/packager`로 호스트 플랫폼용으로 빌드된 포터블 디렉터리이며, 네이티브 설치 프로그램(사용자별 설치 NSIS `.exe`, macOS `.dmg`, Linux `.deb`)으로도 패키징됩니다. macOS 빌드는 애드혹 서명되며 공증(notarization)되지 않습니다.
 - Linux 패키징은 `npm ci` 중에 빌드된 `node-pty/build/Release/pty.node`에 의존합니다. macOS/Linux 스크린샷은 시스템 화면 기록 권한과 데스크톱 세션에 의존합니다(Wayland는 Electron `desktopCapturer`로 대체될 수 있습니다).
 - omp `form` 프롬프트는 아직 렌더링되지 않습니다. `ask`는 지원됩니다. 음성 입력(STT)은 연결되어 있지 않습니다.
 - WorkBuddy 클라우드 기능(스킬/전문가/커넥터 마켓플레이스, 클라우드 동기화 및 공유, 전문가 팀, 게시 검토, 클라우드 보안 스캔, 서버 측 커넥터 승인, 클라우드 스케줄/작업, WeCom/Feishu 커넥터, computer-use 플러그인)은 재현되지 않았습니다. 기능 센터는 로컬 폴더/ZIP 가져오기와 사용자 정의 정의를 지원하며 원격 마켓플레이스는 지원하지 않습니다. 로컬 OAuth 흐름은 제공되지 않습니다(헤더/env 토큰을 사용하거나 커넥터 패키지를 가져온 뒤 자격 증명을 수동으로 완료하세요). 전문가 가져오기는 단일 에이전트 패키지만 지원합니다(`members` 팀은 거부됨). 패키지 훅/바이너리는 보존되지만 실행되지 않으며, "Ask only"는 새 세션에 대해 `/plan on`으로 매핑됩니다.

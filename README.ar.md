@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-يُنتج `npm run package` مجلدًا محمولًا للمنصة المضيفة في `release/OmpBuddy-<platform>-<arch>/` (على Windows `OmpBuddy.exe`، وعلى macOS `OmpBuddy.app`، وعلى Linux `OmpBuddy`). كما تنشر CI إصدارات مؤرشفة لـ Windows وLinux وmacOS؛ راجع [الإصدارات](https://github.com/Jayvinz/OmpBuddy/releases).
+يُنتج `npm run package` مجلدًا محمولًا للمنصة المضيفة في `release/OmpBuddy-<platform>-<arch>/` (على Windows `OmpBuddy.exe`، وعلى macOS `OmpBuddy.app`، وعلى Linux `OmpBuddy`) مع مثبّت أصلي (NSIS `.exe` لـ Windows، و`.dmg` لـ macOS، و`.deb` لـ Linux). كما تنشر CI الأرشيفات والمثبّتات لـ Windows وLinux وmacOS (macOS فقط مع وسوم `v*` أو عند التشغيل اليدوي)؛ راجع [الإصدارات](https://github.com/Jayvinz/OmpBuddy/releases).
 
 ## البيانات والعزل
 
@@ -105,7 +105,7 @@ OmpBuddy (Electron 37 + React 18 + TypeScript + Vite 6)
 
 ## القيود المعروفة
 
-- الحزم هي مجلدات محمولة تُبنى للمنصة المضيفة باستخدام `@electron/packager`؛ لا توجد مثبتات NSIS أو dmg أو deb. بُنيات macOS موقّعة وقتيًا (ad-hoc) وليست موثّقة (notarized).
+- الحزم هي مجلدات محمولة تُبنى للمنصة المضيفة باستخدام `@electron/packager`، وتُغلّف أيضًا كمثبّتات أصلية (NSIS `.exe` لكل مستخدم، و`.dmg` لـ macOS، و`.deb` لـ Linux). بُنيات macOS موقّعة وقتيًا (ad-hoc) وليست موثّقة (notarized).
 - تعتمد حزم Linux على `node-pty/build/Release/pty.node` المبني أثناء `npm ci`؛ وتعتمد لقطات الشاشة على macOS/Linux على إذن تسجيل الشاشة في النظام وعلى جلسة سطح مكتب (قد تعود Wayland إلى `desktopCapturer` في Electron).
 - مطالبات `form` في omp غير معروضة بعد؛ بينما `ask` مدعومة. إدخال الصوت (STT) غير موصول.
 - مزايا WorkBuddy السحابية (سوق المهارات/الخبراء/الموصلات، والمزامنة والمشاركة السحابية، وفرق الخبراء، ومراجعة النشر، وفحص الأمان السحابي، وتفويض الموصلات من الخادم، والجداول/المهام السحابية، وموصلات WeCom/Feishu، وإضافات computer-use) غير مُعاد إنتاجها. يدعم مركز القدرات استيراد المجلدات/ملفات ZIP المحلية والتعريفات المخصصة، لا سوقًا بعيدًا؛ ولا يتوفر تدفق OAuth المحلي (استخدم رموز headers/env أو أكمل بيانات الاعتماد يدويًا بعد استيراد حزمة موصل)؛ وتدعم استيرادات الخبراء حزم الوكيل الواحد فقط (تُرفض فرق `members`)، وتُحفظ `hooks`/`bin` الخاصة بالحزمة دون تنفيذ، و"Ask only" تُطابق `/plan on` لجلسة جديدة.

@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` 会在 `release/OmpBuddy-<platform>-<arch>/` 下生成宿主平台的可移植目录（Windows 为 `OmpBuddy.exe`，macOS 为 `OmpBuddy.app`，Linux 为 `OmpBuddy`）。CI 还会发布 Windows、Linux 和 macOS 的归档构建；详见 [Releases](https://github.com/Jayvinz/OmpBuddy/releases)。
+`npm run package` 会在 `release/OmpBuddy-<platform>-<arch>/` 下生成宿主平台的可移植目录（Windows 为 `OmpBuddy.exe`，macOS 为 `OmpBuddy.app`，Linux 为 `OmpBuddy`），并封装原生安装包（Windows NSIS `.exe`、macOS `.dmg`、Linux `.deb`）。CI 还会发布 Windows、Linux 和 macOS 的归档与安装包（macOS 仅在 `v*` 标签或手动触发时构建）；详见 [Releases](https://github.com/Jayvinz/OmpBuddy/releases)。
 
 ## 数据与隔离
 
@@ -105,7 +105,7 @@ OmpBuddy (Electron 37 + React 18 + TypeScript + Vite 6)
 
 ## 已知限制
 
-- 打包产物是使用 `@electron/packager` 为宿主平台构建的可移植目录；没有 NSIS、dmg 或 deb 安装程序。macOS 构建为临时签名（ad-hoc），未经公证。
+- 打包产物是使用 `@electron/packager` 为宿主平台构建的可移植目录，并封装为原生安装包（Windows 当前用户的 NSIS `.exe`、macOS `.dmg`、Linux `.deb`）。macOS 构建为临时签名（ad-hoc），未经公证。
 - Linux 打包依赖 `npm ci` 期间构建的 `node-pty/build/Release/pty.node`；macOS/Linux 截图依赖系统屏幕录制权限与桌面会话（Wayland 可能回退到 Electron `desktopCapturer`）。
 - omp 的 `form` 提示目前尚未渲染；`ask` 已支持。语音输入（STT）尚未接入。
 - WorkBuddy 云端功能（技能/专家/连接器市场、云同步与分享、专家团队、发布审核、云端安全扫描、服务端连接器授权、云端计划任务、企业微信/飞书连接器、计算机使用插件）未予复刻。能力中心支持本地文件夹/ZIP 导入和自定义定义，而非远程市场；不提供本地 OAuth 流程（请使用 headers/env 令牌，或在导入连接器包后手动补全凭据）；专家导入仅支持单智能体包（`members` 团队会被拒绝），包内的 hooks/bin 会被保留但不执行，而“仅询问”在新会话中映射为 `/plan on`。

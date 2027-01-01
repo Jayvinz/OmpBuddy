@@ -211,10 +211,34 @@ function buildDebInstaller({ releaseDir, version, arch, iconPng, outFile }) {
   return outFile;
 }
 
+function buildDmgInstaller({ releaseDir, arch, outFile }) {
+  const hdiutil = spawnSync("hdiutil", ["version"], { stdio: "ignore" }).status === 0 ? "hdiutil" : null;
+  if (!hdiutil) throw new Error("macOS 打包需要 hdiutil");
+
+  const appBundle = path.join(releaseDir, `${APP_NAME}.app`);
+  if (!fs.existsSync(appBundle)) throw new Error(`未找到 ${appBundle}`);
+
+  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-dmg-"));
+  try {
+    fs.cpSync(appBundle, path.join(staging, `${APP_NAME}.app`), { recursive: true, force: true });
+    // Drag-and-drop target shown beside the app bundle when the .dmg is mounted.
+    fs.symlinkSync("/Applications", path.join(staging, "Applications"));
+    console.log(`building dmg image for darwin-${arch}…`);
+    run(hdiutil, ["create", "-volname", APP_NAME, "-srcfolder", staging, "-ov", "-format", "UDZO", outFile], "生成 dmg 安装包");
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+  return outFile;
+}
+
 /** Build a native installer for the current platform on top of the portable release directory. */
 export function createInstallers({ platform, arch, releaseDir, version }) {
   const installerDir = path.join(root, "release");
   fs.mkdirSync(installerDir, { recursive: true });
+  if (platform === "darwin") {
+    const outFile = path.join(installerDir, `OmpBuddy-Setup-${version}-darwin-${arch}.dmg`);
+    return [buildDmgInstaller({ releaseDir, arch, outFile })];
+  }
   if (platform === "win32") {
     const outFile = path.join(installerDir, `OmpBuddy-Setup-${version}-win32-${arch}.exe`);
     return [buildNsisInstaller({

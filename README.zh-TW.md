@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` 會在 `release/OmpBuddy-<platform>-<arch>/` 中為目前平台產生可攜式目錄（Windows 為 `OmpBuddy.exe`，macOS 為 `OmpBuddy.app`，Linux 為 `OmpBuddy`）。CI 也會發布 Windows、Linux 與 macOS 的封存建置；請參閱 [版本發布](https://github.com/Jayvinz/OmpBuddy/releases)。
+`npm run package` 會在 `release/OmpBuddy-<platform>-<arch>/` 中為目前平台產生可攜式目錄（Windows 為 `OmpBuddy.exe`，macOS 為 `OmpBuddy.app`，Linux 為 `OmpBuddy`），並封裝原生安裝程式（Windows NSIS `.exe`、macOS `.dmg`、Linux `.deb`）。CI 也會發布 Windows、Linux 與 macOS 的封存建置與安裝程式（macOS 僅在 `v*` 標籤或手動觸發時建置）；請參閱 [版本發布](https://github.com/Jayvinz/OmpBuddy/releases)。
 
 ## 資料與隔離
 
@@ -105,7 +105,7 @@ OmpBuddy (Electron 37 + React 18 + TypeScript + Vite 6)
 
 ## 已知限制
 
-- 套件是以 `@electron/packager` 為目前平台建置的可攜式目錄；沒有 NSIS、dmg 或 deb 安裝程式。macOS 建置採用隨機簽署，未經公證。
+- 套件是以 `@electron/packager` 為目前平台建置的可攜式目錄，並封裝為原生安裝程式（Windows 目前使用者的 NSIS `.exe`、macOS `.dmg`、Linux `.deb`）。macOS 建置採用隨機簽署，未經公證。
 - Linux 封裝依賴在 `npm ci` 期間建置的 `node-pty/build/Release/pty.node`；macOS／Linux 螢幕截圖依賴系統螢幕錄製權限與桌面工作階段（Wayland 可能會回退至 Electron `desktopCapturer`）。
 - omp 的 `form` 提示尚未呈現；`ask` 已支援。語音輸入（STT）尚未連接。
 - WorkBuddy 雲端功能（技能／專家／連接器市集、雲端同步與分享、專家團隊、發布審查、雲端安全掃描、伺服器端連接器授權、雲端排程／任務、WeCom／Feishu 連接器、電腦使用外掛）未重現。能力中心支援本機資料夾／ZIP 匯入與自訂定義，而非遠端市集；不提供本機 OAuth 流程（匯入連接器套件後，請使用 headers／env 權杖或手動完成憑證）；專家匯入僅支援單一代理套件（`members` 團隊會被拒絕），套件 hooks／bin 會保留但不會執行，而「僅詢問」會對新工作階段對應至 `/plan on`。
