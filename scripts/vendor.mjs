@@ -102,7 +102,7 @@ export function extractTgzFile(tgzBuffer, matcher) {
   return null;
 }
 
-function packFileFromRegistry(pkg, version, fileBaseName) {
+export function packFileFromRegistry(pkg, version, fileBaseName) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-pack-"));
   try {
     const npmArgs = ["pack", `${pkg}@${version}`, "--pack-destination", tmp, "--silent"];
