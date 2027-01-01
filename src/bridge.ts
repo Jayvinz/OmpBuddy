@@ -62,6 +62,7 @@ import type {
   SessionSubagentTranscript,
   SessionWorktreeMeta,
   Settings,
+  SetupState,
   ThemeId,
   ScreenshotCaptureResult,
   TerminalCreateResult,
@@ -98,6 +99,10 @@ export interface OmpBuddyApi {
   getSettings(): Promise<IpcResult<Settings>>;
   validateSettings(patch?: Partial<Settings>): Promise<IpcResult<{ errors: string[]; warnings: string[] }>>;
   saveSettings(patch: Partial<Settings>): Promise<IpcResult<Settings>>;
+  setupGetState(): Promise<IpcResult<SetupState>>;
+  setupMarkComplete(): Promise<IpcResult<SetupState>>;
+  setupMarkSkipped(skipAll?: boolean): Promise<IpcResult<SetupState>>;
+  setupReset(): Promise<IpcResult<SetupState>>;
   runOmpModels(request: OmpModelsRunRequest): Promise<IpcResult<OmpModelsRunResult>>;
   ompProvidersCatalog(refresh?: boolean): Promise<IpcResult<ProviderCatalogResult>>;
   modelHealthGet(): Promise<IpcResult<ProviderHealthMap>>;

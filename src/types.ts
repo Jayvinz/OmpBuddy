@@ -731,6 +731,15 @@ export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached"
 
 export type ThemeId = "light" | "dark" | "system" | "bamboo-mist" | "warm-paper" | "sea-salt" | "deep-sea";
 
+export interface SetupState {
+  version: 1;
+  completedVersion: number;
+  skippedVersion?: number;
+  forced: boolean;
+  suppressed: boolean;
+  updatedAt?: string;
+}
+
 export interface Settings {
   version: 1;
   language?: AppLanguage;

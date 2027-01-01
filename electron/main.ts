@@ -103,6 +103,11 @@ import {
   type OmpBuddySettings,
 } from "./store";
 import {
+  CURRENT_SETUP_VERSION,
+  readSetupState,
+  writeSetupState,
+} from "./setup-state";
+import {
   createCapabilitiesDeps,
   installCapability,
   invalidateCapabilitiesCache,
@@ -916,6 +921,33 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("pibuddy:settings:get", () => ok(store.get()));
+
+  ipcMain.handle("pibuddy:setup:get-state", () => ok(readSetupState(store.userDataDir)));
+  ipcMain.handle("pibuddy:setup:mark-complete", () => {
+    try {
+      return ok(writeSetupState(store.userDataDir, { completedVersion: CURRENT_SETUP_VERSION, forced: false }));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:setup:mark-skipped", (_event, skipAll?: boolean) => {
+    try {
+      if (skipAll !== true) return ok(readSetupState(store.userDataDir));
+      return ok(writeSetupState(store.userDataDir, {
+        skippedVersion: CURRENT_SETUP_VERSION,
+        forced: false,
+      }));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("pibuddy:setup:reset", () => {
+    try {
+      return ok(writeSetupState(store.userDataDir, { clearSkipped: true, forced: true }));
+    } catch (err) {
+      return fail(err);
+    }
+  });
 
   ipcMain.handle("pibuddy:settings:validate", (_event, patch?: Partial<OmpBuddySettings>) => {
     try {

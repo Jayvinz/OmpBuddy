@@ -909,7 +909,7 @@ export function renderModelsYml(settings: Pick<OmpBuddySettings, "providers" | "
   return `${lines.join("\n")}\n`;
 }
 
-function writeFileAtomicSync(file: string, content: string): void {
+export function writeFileAtomicSync(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   const fd = fs.openSync(temp, "w");
