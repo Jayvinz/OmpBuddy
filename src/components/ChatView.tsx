@@ -53,6 +53,7 @@ import {
 import { advisorStatusMeta, advisorSummary } from "../lib/modelRoles";
 import { BackgroundTaskPanel } from "./BackgroundTaskPanel";
 import { ChatSearch } from "./ChatSearch";
+import { LoadingTip } from "./LoadingTip";
 import { Logo } from "./Logo";
 import { Markdown } from "./Markdown";
 import { InternalUrlText } from "./InternalUrl";
@@ -63,6 +64,7 @@ import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 import { TtsrEventCard } from "./TtsrEventCard";
 import { getLanguage, t } from "../lib/i18n";
+import { getLoadingTips } from "../lib/loadingTips";
 import { formatNumber } from "../lib/locale";
 
 interface ChatViewProps {
@@ -108,6 +110,8 @@ interface ChatViewProps {
   onRetryKernel: () => void;
   onOpenSettings: (section?: string) => void;
   onSuggestion: (text: string) => void;
+  loadingTipsEnabled?: boolean;
+  onDisableLoadingTips?: () => void;
   chatSearchSeed?: { keyword: string; nonce: number } | null;
   subagentDock?: ReactNode;
   subagentPanel?: ReactNode;
@@ -691,6 +695,8 @@ export function ChatView({
   onRetryKernel,
   onOpenSettings,
   onSuggestion,
+  loadingTipsEnabled,
+  onDisableLoadingTips,
   chatSearchSeed,
   subagentDock,
   subagentPanel,
@@ -703,6 +709,9 @@ export function ChatView({
   const handleSearchNavigate = useCallback(() => {
     stickRef.current = false;
   }, []);
+
+  const loadingTips = useMemo(() => getLoadingTips(getLanguage()), []);
+  const showLoadingTips = loadingTipsEnabled !== false;
 
   const toolResults = useMemo(() => collectToolResults(messages), [messages]);
   const computedEditResolutions = useMemo(() => collectEditResolutions(messages), [messages]);
@@ -1140,6 +1149,9 @@ export function ChatView({
                         <>
                           <Loader2 size={12} className="spin" />
                           <span>{t("正在处理…")}{" "}{formatClock(elapsedMs)}</span>
+                          {showLoadingTips && (
+                            <LoadingTip tips={loadingTips} onDismiss={onDisableLoadingTips} />
+                          )}
                         </>
                       ) : running ? (
                         <>
@@ -1196,6 +1208,9 @@ export function ChatView({
                 </div>
                 <div className="assistant-typing">
                   <Loader2 size={14} className="spin" /> {" "}{t("正在思考…")}{" "}{formatClock(elapsedMs)}
+                  {showLoadingTips && (
+                    <LoadingTip tips={loadingTips} onDismiss={onDisableLoadingTips} />
+                  )}
                 </div>
               </div>
             )}
@@ -1213,7 +1228,13 @@ export function ChatView({
 
       <div className="chat-composer-area">
         {subagentDock}
-        <BackgroundTaskPanel jobs={backgroundJobs} onCancel={onCancelBackgroundJob} />
+        <BackgroundTaskPanel
+          jobs={backgroundJobs}
+          onCancel={onCancelBackgroundJob}
+          tips={loadingTips}
+          tipsEnabled={showLoadingTips}
+          onDismissTip={onDisableLoadingTips}
+        />
         {children}
       </div>
       </div>

@@ -94,6 +94,8 @@ export interface OmpBuddySettings {
   defaultModel?: string;
   approvalMode: ApprovalMode;
   thinkingLevel?: string;
+  /** Streaming status "欢迎语" tips; false hides them (user dismissed in chat or via settings). */
+  loadingTips?: boolean;
   providers: CustomProvider[];
   env: Record<string, string>;
 }
@@ -310,6 +312,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     defaultModel: src.defaultModel?.trim() || undefined,
     approvalMode,
     thinkingLevel,
+    loadingTips: typeof src.loadingTips === "boolean" ? src.loadingTips : true,
     providers,
     env,
   };

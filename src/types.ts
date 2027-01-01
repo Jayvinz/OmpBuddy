@@ -614,6 +614,8 @@ export interface Settings {
   defaultModel?: string;
   approvalMode: ApprovalMode;
   thinkingLevel?: string;
+  /** Streaming status "欢迎语" tips; false hides them (user dismissed in chat or via settings). */
+  loadingTips?: boolean;
   providers: CustomProvider[];
   env: Record<string, string>;
 }

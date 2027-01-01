@@ -1805,6 +1805,9 @@ const messages: Messages = {
   "下载失败：{message}": "下載失敗：{message}",
   "取消下载": "取消下載",
   "打开链接失败：{message}": "開啟連結失敗：{message}",
+  "欢迎语": "歡迎語",
+  "当对话加载较慢时，用一句问候陪你等待。": "當對話載入較慢時，用一句問候陪你等待。",
+  "不再显示": "不再顯示",
 };
 
 export default messages;

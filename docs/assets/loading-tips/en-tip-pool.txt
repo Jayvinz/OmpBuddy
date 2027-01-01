@@ -1,0 +1,111 @@
+Not sure how to phrase it? Just ask what info I need
+Back up important files before processing
+The more specific, the better the result
+Break complex tasks into small steps, one at a time
+First round is just the start, keep refining
+A reference example beats abstract descriptions
+State goal, input, and output format
+Unsure if it is worth going deep? Ask WorkBuddy for a quick take
+Turn on Memory in settings, WorkBuddy learns your style
+Sync other AI habits, check Memory settings
+Need info? Start with Ask mode
+Creating or editing files? Switch to Craft mode
+Multi-step or important tasks? Plan mode first
+Unclear scope? List a plan before continuing
+Complex tasks: plan first, execute second to save rework
+Use @ to reference files or rules, cleaner than pasting
+Before uploading, tell me what you need
+Add a note with screenshots so I do not miss the point
+Drag files into the input, instant context
+Multiple files? Share paths and names first
+List before executing, safer and smoother
+Only attach what is relevant, skip the whole folder
+Pick the right working directory for safer file ops
+Stick to one directory for stable reads and writes
+Do not re-upload the same file, just describe what changed
+Long-term projects deserve a group
+Same project, same place, easier to review
+Put project files in the group for clearer context
+Done but might need it later? Save to group
+Separate projects, separate groups, no tangled context
+Frequent projects need a group, files and tasks stay
+Quick questions use quick tasks, ongoing work uses groups
+Multi-phase work? Save it to a group first
+Use groups to manage outputs and task history
+Save important tasks to groups, not quick tasks
+One topic per task, keep conversations focused
+Chat too long? Summarize, then start fresh
+Going off track? A clean new task is often faster
+End with a summary, easier to continue
+Save preferences to Memory, no need to repeat
+Shorter and clearer context wastes less space
+Longer context means slower responses, tidy up sometimes
+Same goal? Keep asking in the same task
+Switching topics? Start a new task
+Keep only key context, goals and constraints matter
+Background too long? Ask which parts I need
+Reference files precisely, saves tokens
+For focused discussions, share only key snippets
+Define output format upfront, fewer rewrites
+Ask for tables or lists to save tokens
+Screenshots, files, and docs all count as context
+Solved topics need no re-explaining, keep the conclusion
+Long docs: let WorkBuddy outline first, then go section by section
+Large materials: summarize first, then dive in
+Summarize external sources first, then dive deeper
+Context too long? Clear irrelevant material for faster, cheaper replies
+Simple Q&A? Pick a fast, low-cost model
+Complex analysis? Switch to a stronger model
+Use Ask first, then Craft to execute and save credits
+Have WorkBuddy plan scope first to avoid rework
+Automate repeated tasks to save effort
+Unhappy with results? Point out specifics
+For batches, sample first, then run all
+For long tasks, checkpoint summaries keep work moving
+Long chat? Summarize and start a new task
+Large results: skim summary, then ask details
+Review high-cost tasks to find optimizations
+Docs, spreadsheets, PPTs: pick an office-ready model
+Screenshot analysis, image-to-doc: pick a vision model
+Chinese writing or meeting notes: pick a Chinese-strong model
+Model stuck in loops? Switch models for fresh ideas
+Long workflows? Pick a planning-friendly model
+Making PPTs, posters, or reports? Pick the matching skill
+Need external services? Check available connectors
+Use QQ Mail connector for easy email summaries and sorting
+Use Tencent Docs library to read, organize, and save online docs
+Turn off unused connectors, safer with less context noise
+WorkBuddy skills handle docs, reports, and posters in one click
+Bundle common capabilities, configure once and reuse
+Tencent Lexiang connector fits team KB search and organization
+Custom connectors connect internal systems or private data
+Enable connectors as needed, keep unrelated tools out
+Enable skills as needed, keep unrelated tools out
+Try typing "/" to quickly activate skills
+Type "/" in the input box to easily find the skill you need
+Activate connectors to make WorkBuddy even stronger
+Libraries can add online docs directly, no repeated downloads/uploads
+Authorize Tencent Docs so WorkBuddy can read, summarize, and edit docs
+After generation, check files, previews, and changes in the right panel
+Before sharing outputs, check scope and content
+Archive unused tasks, you can find them later
+Recurring tasks? Set up automation
+Automation results can push to the WorkBuddy mini-app
+Assistant supports WeChat, WeCom, QQ, DingTalk, and Feishu remote control
+Before remote control, test the same task on desktop
+Keep computer on so Assistant can run remote tasks
+For scheduled tasks, define execution rules for stable runs
+Start your first automation from a template
+Too many automations? Tell WorkBuddy, one sentence does it
+Test-run automation first, then save when it works
+Assign dedicated skills to automation tasks for better results
+Write your collaboration habits in Settings > Personalization, so later tasks need no repeating.
+Choose a reply style in Settings > Personalization so each conversation feels more in sync.
+Set how you want to be addressed in Settings > Personalization, so the chat feels natural from the first line.
+Give WorkBuddy a name in Settings > Personalization, and work together in a more familiar way.
+Before delete, move, or batch rename, output action list first
+High-value tasks: test small, confirm, then scale up
+AI-generated content aids decisions, verify key conclusions manually
+Before important files, have WorkBuddy plan first
+Before connecting services, confirm authorization scope
+For professional judgment, verify manually; my output is reference only

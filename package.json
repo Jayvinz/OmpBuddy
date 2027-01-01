@@ -53,6 +53,7 @@
     "@types/yauzl": "^2.10.3",
     "@vitejs/plugin-react": "^4.3.4",
     "electron": "37.10.3",
+    "jsdom": "^31.3.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.7"
   }

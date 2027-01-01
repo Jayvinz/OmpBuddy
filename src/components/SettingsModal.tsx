@@ -486,6 +486,22 @@ export function SettingsModal({
                       ))}
                     </select>
                   </div>
+                  <div className="settings-row">
+                    <div className="settings-row-label">
+                      <div className="settings-label">{t("欢迎语")}</div>
+                      <div className="settings-desc">{t("当对话加载较慢时，用一句问候陪你等待。")}</div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={draft.loadingTips !== false}
+                      aria-label={t("欢迎语")}
+                      className={`nt-switch ${draft.loadingTips !== false ? "is-on" : ""}`}
+                      onClick={() => patchDraft({ loadingTips: draft.loadingTips === false })}
+                    >
+                      <span className="nt-switch-knob" />
+                    </button>
+                  </div>
                 </div>
               </>
             )}
