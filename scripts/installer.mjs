@@ -177,7 +177,9 @@ function buildNsisInstaller({ releaseDir, version, arch, iconIco, outFile }) {
   fs.writeFileSync(scriptFile, `\uFEFF${script}`, "utf8");
   try {
     console.log(`building NSIS installer for win32-${arch}…`);
-    run(makensis, ["/NOCD", "/V2", scriptFile], "生成 NSIS 安装包", { NSISDIR: nsisDir });
+    // POSIX makensis uses '-' for switches; Windows accepts '/'.
+    const opt = process.platform === "win32" ? "/" : "-";
+    run(makensis, [`${opt}NOCD`, `${opt}V2`, scriptFile], "生成 NSIS 安装包", { NSISDIR: nsisDir });
   } finally {
     fs.rmSync(scriptFile, { force: true });
   }
