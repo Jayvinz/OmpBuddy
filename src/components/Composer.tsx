@@ -47,6 +47,7 @@ interface ComposerProps {
   onLoadContextUsage?: () => Promise<ContextUsageDetails | null>;
   queryModels: (query?: string) => Promise<ModelPickerResult>;
   onSelectModel: (row: PickerRow) => Promise<void>;
+  onSetThinkingLevel?: (level: string) => Promise<void>;
   onOpenSettings: (section?: string) => void;
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -91,6 +92,7 @@ export function Composer({
   onLoadContextUsage,
   queryModels,
   onSelectModel,
+  onSetThinkingLevel,
   onOpenSettings,
   onOpenCapabilities,
   onToast,
@@ -267,20 +269,6 @@ export function Composer({
 
   return (
     <div className="composer-wrap">
-      {modelPickerOpen && (
-        <ModelPicker
-          className="mp-chat"
-          currentModel={model}
-          customProviderIds={customProviderIds}
-          queryModels={queryModels}
-          onSelect={onSelectModel}
-          onOpenSettings={() => {
-            setModelPickerOpen(false);
-            onOpenSettings("models");
-          }}
-          onClose={() => setModelPickerOpen(false)}
-        />
-      )}
       <div className="composer">
         {slash.open && (
           <SlashMenu
@@ -392,22 +380,38 @@ export function Composer({
               />
             )}
             {(busy || running) && <Loader2 size={15} className="spin composer-spinner" />}
-            <button
-              type="button"
-              className={`model-chip ${modelPickerOpen ? "is-open" : ""}`}
-              onClick={() => setModelPickerOpen((v) => !v)}
-              title={t("切换模型")}
-            >
-              <ModelVendorIcon
-                provider={model?.provider}
-                id={model?.id}
-                name={model?.name}
-                custom={customModel}
-                size={16}
-              />
-              <span className="model-chip-label">{modelLabel}</span>
-              <ChevronDown size={13} />
-            </button>
+            <div className="model-chip-wrap">
+              <button
+                type="button"
+                className={`model-chip ${modelPickerOpen ? "is-open" : ""}`}
+                onClick={() => setModelPickerOpen((v) => !v)}
+                title={t("切换模型")}
+              >
+                <ModelVendorIcon
+                  provider={model?.provider}
+                  id={model?.id}
+                  name={model?.name}
+                  custom={customModel}
+                  size={16}
+                />
+                <span className="model-chip-label">{modelLabel}</span>
+                <ChevronDown size={13} />
+              </button>
+              {modelPickerOpen && (
+                <ModelPicker
+                  currentModel={model}
+                  customProviderIds={customProviderIds}
+                  queryModels={queryModels}
+                  onSelect={onSelectModel}
+                  onSetThinkingLevel={onSetThinkingLevel}
+                  onOpenSettings={() => {
+                    setModelPickerOpen(false);
+                    onOpenSettings("models");
+                  }}
+                  onClose={() => setModelPickerOpen(false)}
+                />
+              )}
+            </div>
             {running && value.trim().length > 0 && onQueue && (
               <button
                 type="button"

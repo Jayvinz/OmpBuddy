@@ -3496,6 +3496,32 @@ export default function App() {
     [cmd, ensureKernel, pushToast, refreshState, saveDefaultModel],
   );
 
+  const setModelThinkingLevel = useCallback(
+    async (level: string) => {
+      const ws =
+        currentRef.current.workspace ||
+        activeWorkspaceRef.current ||
+        settingsRef.current?.defaultWorkspace ||
+        "";
+      if (!ws || isNewTaskViewRef.current) return;
+      try {
+        const ready = await ensureKernel(ws);
+        if (!ready) return;
+        await cmd(ws, { type: "set_thinking_level", level });
+        const prev = kernelStateRef.current;
+        const st = parseState(await cmd(ws, { type: "get_state" }).catch(() => null));
+        if (prev && st) {
+          const updated = { ...prev, thinkingLevel: st.thinkingLevel, configuredThinkingLevel: st.configuredThinkingLevel };
+          kernelStateRef.current = updated;
+          setKernelState(updated);
+        }
+      } catch (err) {
+        pushToast("error", errorText(err), t("操作失败"));
+      }
+    },
+    [cmd, ensureKernel, pushToast],
+  );
+
   const saveSettings = useCallback(
     async (next: Settings) => {
       const prev = settingsRef.current;
@@ -4483,6 +4509,7 @@ export default function App() {
                   onLoadContextUsage={loadContextUsageDetails}
                   queryModels={queryModels}
                   onSelectModel={selectModel}
+                  onSetThinkingLevel={setModelThinkingLevel}
                   onOpenSettings={openSettings}
                   onOpenCapabilities={(tab) => {
                     setCapabilitiesTab(tab);

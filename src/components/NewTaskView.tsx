@@ -954,22 +954,35 @@ export function NewTaskView({
 
                         <div className="nt-toolbar-right">
                           {!cliMode && (
-                            <button
-                              type="button"
-                              className={`nt-model-chip ${modelOpen ? "is-open" : ""}`}
-                              title={t("切换模型")}
-                              onClick={() => setModelOpen((v) => !v)}
-                            >
-                              <ModelVendorIcon
-                                provider={currentModel?.provider}
-                                id={currentModel?.id}
-                                name={currentModel?.name}
-                                custom={customModel}
-                                size={16}
-                              />
-                              <span className="nt-model-label">{modelLabel}</span>
-                              <ChevronDown size={13} className="nt-model-chevron" />
-                            </button>
+                            <div className="model-chip-wrap">
+                              <button
+                                type="button"
+                                className={`nt-model-chip ${modelOpen ? "is-open" : ""}`}
+                                title={t("切换模型")}
+                                onClick={() => setModelOpen((v) => !v)}
+                              >
+                                <ModelVendorIcon
+                                  provider={currentModel?.provider}
+                                  id={currentModel?.id}
+                                  name={currentModel?.name}
+                                  custom={customModel}
+                                  size={16}
+                                />
+                                <span className="nt-model-label">{modelLabel}</span>
+                                <ChevronDown size={13} className="nt-model-chevron" />
+                              </button>
+                              {modelOpen && (
+                                <ModelPicker
+                                  currentModel={currentModel}
+                                  currentModelId={defaultModelId ?? undefined}
+                                  customProviderIds={settings?.providers.map((p) => p.id) ?? []}
+                                  queryModels={queryModels}
+                                  onSelect={onSelectModel}
+                                  onOpenSettings={() => onOpenSettings("models")}
+                                  onClose={() => setModelOpen(false)}
+                                />
+                              )}
+                            </div>
                           )}
                           <button
                             type="button"
@@ -1228,18 +1241,6 @@ export function NewTaskView({
                     </div>
                   </div>
 
-                  {!cliMode && modelOpen && (
-                    <ModelPicker
-                      className="mp-home"
-                      currentModel={currentModel}
-                      currentModelId={defaultModelId ?? undefined}
-                      customProviderIds={settings?.providers.map((p) => p.id) ?? []}
-                      queryModels={queryModels}
-                      onSelect={onSelectModel}
-                      onOpenSettings={() => onOpenSettings("models")}
-                      onClose={() => setModelOpen(false)}
-                    />
-                  )}
                 </div>
 
                 {!cliMode && (

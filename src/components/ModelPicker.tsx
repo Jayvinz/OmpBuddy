@@ -11,9 +11,9 @@ interface ModelPickerProps {
   customProviderIds: string[];
   queryModels: (query?: string) => Promise<ModelPickerResult>;
   onSelect: (row: PickerRow) => Promise<void>;
+  onSetThinkingLevel?: (level: string) => Promise<void>;
   onOpenSettings: () => void;
   onClose: () => void;
-  className?: string;
 }
 
 const COMMON_PROVIDERS = ["deepseek", "anthropic", "openai", "openai-codex", "google", "openrouter", "ollama", "lm-studio"];
@@ -24,9 +24,9 @@ export function ModelPicker({
   customProviderIds,
   queryModels,
   onSelect,
+  onSetThinkingLevel,
   onOpenSettings,
   onClose,
-  className,
 }: ModelPickerProps) {
   const [result, setResult] = useState<ModelPickerResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -36,9 +36,18 @@ export function ModelPicker({
   const [activeKey, setActiveKey] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [health, setHealth] = useState<ProviderHealthMap | null>(null);
+  const [detail, setDetail] = useState<{ key: string; top: number; right: boolean } | null>(null);
+  const [levelBusy, setLevelBusy] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const openDetailRef = useRef<number | null>(null);
+  const closeDetailRef = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const seqRef = useRef(0);
+  const queryRef = useRef(query);
+  const pointerTypeRef = useRef("");
+  const lastInputRef = useRef<"pointer" | "keyboard">("pointer");
+  queryRef.current = query;
 
   useEffect(() => {
     searchRef.current?.focus();
@@ -96,10 +105,11 @@ export function ModelPicker({
   const orderedRows = useMemo(() => [...recentRows, ...restRows], [recentRows, restRows]);
   const rowKey = (row: PickerRow) => `${row.provider}/${row.id}/${row.role ?? ""}`;
 
+  const kernelCurrent = rows.some((row) => row.current === true);
   const isCurrent = (row: PickerRow) => {
-    if (row.current) return true;
-    if (currentModel && row.provider === currentModel.provider && row.id === currentModel.id) return true;
-    return !!currentModelId && `${row.provider}/${row.id}` === currentModelId;
+    if (currentModelId) return `${row.provider}/${row.id}` === currentModelId;
+    if (kernelCurrent) return row.current === true;
+    return !!currentModel && row.provider === currentModel.provider && row.id === currentModel.id;
   };
 
   const pick = async (row: PickerRow) => {
@@ -109,6 +119,7 @@ export function ModelPicker({
       await onSelect(row);
       onClose();
     } catch (err) {
+      closeDetailNow();
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyKey(null);
@@ -117,9 +128,10 @@ export function ModelPicker({
 
   useEffect(() => {
     const onDown = (event: MouseEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) onClose();
+      if (!rootRef.current?.parentElement?.contains(event.target as Node)) onClose();
     };
     const onKey = (event: KeyboardEvent) => {
+      lastInputRef.current = "keyboard";
       if (event.key === "Escape") {
         event.preventDefault();
         onClose();
@@ -145,37 +157,132 @@ export function ModelPicker({
     };
   }, [activeKey, onClose, orderedRows, pick]);
 
+  const clearDetailTimers = () => {
+    if (openDetailRef.current !== null) {
+      window.clearTimeout(openDetailRef.current);
+      openDetailRef.current = null;
+    }
+    if (closeDetailRef.current !== null) {
+      window.clearTimeout(closeDetailRef.current);
+      closeDetailRef.current = null;
+    }
+  };
+
+  const closeDetailNow = () => {
+    clearDetailTimers();
+    setDetail(null);
+  };
+
+  const openDetail = (row: PickerRow, el: HTMLElement) => {
+    const root = rootRef.current;
+    if (!root || !el.isConnected) return;
+    const key = rowKey(row);
+    const rowRect = el.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
+    const cardHeight = Math.min(300, window.innerHeight - 16);
+    const top = Math.max(6, Math.min(rowRect.top, window.innerHeight - cardHeight - 8) - rootRect.top);
+    const leftSpace = rootRect.left;
+    const rightSpace = window.innerWidth - rootRect.right;
+    const right = leftSpace < 262 && rightSpace > leftSpace;
+    setDetail((prev) => (prev && prev.key === key && prev.top === top && prev.right === right ? prev : { key, top, right }));
+  };
+
+  const scheduleDetailOpen = (row: PickerRow, el: HTMLElement) => {
+    clearDetailTimers();
+    const key = rowKey(row);
+    if (detail?.key === key) return;
+    openDetailRef.current = window.setTimeout(() => {
+      openDetailRef.current = null;
+      openDetail(row, el);
+    }, 180);
+  };
+
+  const scheduleDetailClose = () => {
+    if (openDetailRef.current !== null) {
+      window.clearTimeout(openDetailRef.current);
+      openDetailRef.current = null;
+    }
+    if (closeDetailRef.current !== null) window.clearTimeout(closeDetailRef.current);
+    closeDetailRef.current = window.setTimeout(() => {
+      closeDetailRef.current = null;
+      if (lastInputRef.current === "keyboard" && detailRef.current?.contains(document.activeElement)) return;
+      setDetail(null);
+    }, 240);
+  };
+
+  const findRowEl = (key: string) => {
+    const nodes = rootRef.current?.querySelectorAll<HTMLElement>("[data-row-key]");
+    if (!nodes) return null;
+    for (const node of nodes) if (node.dataset.rowKey === key) return node;
+    return null;
+  };
+
+  useEffect(() => {
+    if (!activeKey) return;
+    const row = orderedRows.find((item) => rowKey(item) === activeKey);
+    const el = findRowEl(activeKey);
+    if (row && el) scheduleDetailOpen(row, el);
+  }, [activeKey, orderedRows]);
+
+  useEffect(() => () => clearDetailTimers(), []);
+
+  const changeThinking = async (row: PickerRow, level: string) => {
+    if (!onSetThinkingLevel || levelBusy || level === row.thinkingLevel) return;
+    setLevelBusy(true);
+    try {
+      await onSetThinkingLevel(level).catch(() => undefined);
+      const seq = seqRef.current;
+      const res = await queryModels(queryRef.current.trim()).catch(() => null);
+      if (res && seq === seqRef.current) {
+        setResult(res);
+        setError("");
+      }
+    } finally {
+      setLevelBusy(false);
+    }
+  };
+
   const renderRow = (row: PickerRow) => {
     const key = rowKey(row);
     const current = isCurrent(row);
     const name = row.name || row.id;
     const custom = customSet.has(row.provider.toLowerCase());
+    const failed = failedProviders.has(row.provider.toLowerCase());
     return (
       <button
         type="button"
         key={key}
+        data-row-key={key}
         className={`mp-row ${current ? "is-current" : ""} ${activeKey === key ? "is-active" : ""}`}
         title={`${row.provider}/${row.id}`}
-        onClick={() => void pick(row)}
+        onPointerDown={(event) => {
+          pointerTypeRef.current = event.pointerType;
+        }}
+        onClick={(event) => {
+          const pointerType = pointerTypeRef.current;
+          pointerTypeRef.current = "";
+          if (pointerType === "touch" && detail?.key !== key) {
+            clearDetailTimers();
+            openDetail(row, event.currentTarget);
+            return;
+          }
+          void pick(row);
+        }}
+        onFocus={(event) => scheduleDetailOpen(row, event.currentTarget)}
+        onMouseEnter={(event) => scheduleDetailOpen(row, event.currentTarget)}
+        onMouseLeave={scheduleDetailClose}
       >
         <span className="mp-row-icon">
           <ModelVendorIcon provider={row.provider} id={row.id} name={row.name} custom={custom} size={16} />
         </span>
-        <span className="mp-row-name">
-          {name}
-          <small>{row.provider}/{row.id}</small>
-        </span>
-        {row.roles?.length ? row.roles.map((chip) => (
-          <span className="mp-row-tag" key={chip.role}>{chip.label}</span>
-        )) : row.role ? <span className="mp-row-tag">@{row.role}</span> : null}
-        {row.thinking?.length ? <span className="mp-row-tag">{row.thinking.slice(0, 3).join("/")}</span> : null}
-        {row.thinkingLevel && <span className="mp-row-tag">{row.thinkingLevel}</span>}
-        {failedProviders.has(row.provider.toLowerCase()) && (
-          <span className="mp-row-tag is-warn" title={t("该服务商最近一次连接测试失败")}>
-            <AlertTriangle size={11} /> {t("测试失败")}
-          </span>
+        <span className="mp-row-name">{row.role ? `@${row.role} · ${name}` : name}</span>
+        {(failed || row.overContext) && (
+          <AlertTriangle
+            size={12}
+            className="mp-row-warn"
+            aria-label={failed ? t("连接测试失败") : t("超出上下文窗口")}
+          />
         )}
-        {row.overContext && <span className="mp-row-tag is-warn" title={t("超出上下文窗口")}><AlertTriangle size={11} /></span>}
         {busyKey === `${row.provider}/${row.id}` && <Loader2 size={14} className="spin" />}
         {current && !busyKey && (
           <span className="mp-row-check"><Check size={15} /></span>
@@ -184,7 +291,84 @@ export function ModelPicker({
     );
   };
 
+  const renderDetail = () => {
+    if (!detail) return null;
+    const row = orderedRows.find((item) => rowKey(item) === detail.key);
+    if (!row) return null;
+    const current = isCurrent(row);
+    const failed = failedProviders.has(row.provider.toLowerCase());
+    const levels = row.thinking ?? [];
+    const editable = current && !!onSetThinkingLevel;
+    return (
+      <div
+        ref={detailRef}
+        className={`mp-detail ${detail.right ? "is-right" : ""}`}
+        style={{ top: detail.top }}
+        onMouseEnter={clearDetailTimers}
+        onMouseLeave={scheduleDetailClose}
+        onFocus={clearDetailTimers}
+      >
+        <div className="mp-detail-head">
+          <span className="mp-row-icon">
+            <ModelVendorIcon
+              provider={row.provider}
+              id={row.id}
+              name={row.name}
+              custom={customSet.has(row.provider.toLowerCase())}
+              size={18}
+            />
+          </span>
+          <div className="mp-detail-heading">
+            <strong>{row.name || row.id}</strong>
+            <code>{row.provider}/{row.id}</code>
+          </div>
+        </div>
+        {(current || failed || row.overContext) && (
+          <div className="mp-detail-status">
+            {current && <span className="mp-detail-badge is-current">{t("正在使用中")}</span>}
+            {failed && <span className="mp-detail-badge is-warn"><AlertTriangle size={11} /> {t("连接测试失败")}</span>}
+            {row.overContext && <span className="mp-detail-badge is-warn"><AlertTriangle size={11} /> {t("超出上下文窗口")}</span>}
+          </div>
+        )}
+        {(row.roles?.length || row.role) && (
+          <div className="mp-detail-section">
+            <div className="mp-detail-label">{t("模型角色")}</div>
+            <div className="mp-detail-tags">
+              {row.roles?.length
+                ? row.roles.map((chip) => <span className="mp-detail-tag" key={chip.role}>{chip.label}</span>)
+                : <span className="mp-detail-tag">@{row.role}</span>}
+            </div>
+          </div>
+        )}
+        {levels.length > 0 && (
+          <div className="mp-detail-section">
+            <div className="mp-detail-label">{t("思考强度")}</div>
+            <div className="mp-detail-levels">
+              {levels.map((level) => {
+                const on = level === row.thinkingLevel;
+                return editable ? (
+                  <button
+                    type="button"
+                    key={level}
+                    className={`mp-detail-level ${on ? "is-on" : ""}`}
+                    disabled={levelBusy}
+                    onClick={() => void changeThinking(row, level)}
+                  >
+                    {level}
+                  </button>
+                ) : (
+                  <span key={level} className={`mp-detail-level ${on ? "is-on" : ""}`}>{level}</span>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const refresh = async () => {
+    closeDetailNow();
     setRefreshing(true);
     try {
       await unwrap(api.runOmpModels({ mode: "refresh", kind: "chat" }));
@@ -199,12 +383,30 @@ export function ModelPicker({
   };
 
   return (
-    <div className={`model-picker ${className ?? ""}`} ref={rootRef}>
+    <div
+      className="model-picker"
+      ref={rootRef}
+      onPointerDown={() => {
+        lastInputRef.current = "pointer";
+      }}
+      onBlur={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (next && !event.currentTarget.contains(next)) closeDetailNow();
+      }}
+    >
       <div className="mp-search">
         <Search size={13} />
-        <input ref={searchRef} value={query} placeholder={t("搜索模型…")} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          ref={searchRef}
+          value={query}
+          placeholder={t("搜索模型…")}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            closeDetailNow();
+          }}
+        />
       </div>
-      <div className="mp-list">
+      <div className="mp-list" onScroll={closeDetailNow}>
         {loading && (
           <div className="mp-state">
             <Loader2 size={15} className="spin" /> {t("正在加载模型…")}</div>
@@ -249,6 +451,7 @@ export function ModelPicker({
           <span>{t("配置自定义模型…")}</span>
         </button>
       </div>
+      {renderDetail()}
     </div>
   );
 }
