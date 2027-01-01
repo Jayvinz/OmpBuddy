@@ -1,0 +1,242 @@
+import type {
+  CustomModelConfig,
+  CustomProvider,
+  LoginProviderInfo,
+  OmpModelRow,
+  ProviderCatalog,
+  ProviderCatalogProvider,
+  ProviderHealthMap,
+} from "../types";
+import { effectiveHealth } from "./modelHealth";
+
+export type CredentialMode = "key" | "env" | "command" | "none" | "oauth";
+
+export function credentialModeOf(provider: Pick<CustomProvider, "apiKey" | "auth"> | undefined): CredentialMode {
+  if (provider?.auth === "none") return "none";
+  if (provider?.auth === "oauth") return "oauth";
+  const key = provider?.apiKey?.trim() ?? "";
+  if (key.startsWith("!")) return "command";
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return "env";
+  return "key";
+}
+
+export function applyCredentialMode(provider: CustomProvider, mode: CredentialMode): CustomProvider {
+  const current = credentialModeOf(provider);
+  if (current === mode) return provider;
+  const next: CustomProvider = { ...provider };
+  // Keep the raw value in memory by stashing previous value on the env/command mode when appropriate.
+  if (mode === "none") {
+    next.auth = "none";
+    delete next.apiKey;
+  } else if (mode === "oauth") {
+    next.auth = "oauth";
+    delete next.apiKey;
+  } else {
+    if (next.auth === "none" || next.auth === "oauth") delete next.auth;
+    const existing = provider.apiKey?.trim() ?? "";
+    if (mode === "env" && current === "key") {
+      next.apiKey = "";
+    } else if (mode === "key" && current === "env") {
+      next.apiKey = "";
+    } else if (mode === "command" && current !== "command") {
+      next.apiKey = "!";
+    } else if (mode === "env" && current === "command") {
+      next.apiKey = "";
+    } else {
+      next.apiKey = existing;
+    }
+  }
+  return next;
+}
+
+export function isEnvVarName(value: string | undefined): boolean {
+  return !!value && /^[A-Za-z_][A-Za-z0-9_]*$/.test(value.trim());
+}
+
+export function isCommandSecret(value: string | undefined): boolean {
+  return !!value?.trim().startsWith("!");
+}
+
+export interface ProviderStatus {
+  primary: string;
+  tone: "ok" | "warn" | "err" | "muted" | "accent";
+  badge?: string;
+  credentialSource?: string;
+}
+
+export interface ProviderStatusInput {
+  id: string;
+  catalog: ProviderCatalog | null;
+  providers: CustomProvider[];
+  env: Record<string, string>;
+  systemEnvVars: string[];
+  loginProviders: LoginProviderInfo[];
+  disabledProviders: string[];
+  modelRows: OmpModelRow[];
+  health: ProviderHealthMap | null;
+  catalogReady: boolean;
+}
+
+export function deriveProviderStatus(input: ProviderStatusInput): ProviderStatus {
+  const { id, catalog, providers, env, systemEnvVars, loginProviders, disabledProviders, modelRows, health } = input;
+  const meta = catalog?.providers.find((p) => p.id === id);
+  const override = providers.find((p) => p.id === id);
+  const isCustom = !meta && !!override;
+  const hasOverride = !!meta && !!override;
+  const disabled = disabledProviders.includes(id);
+  const login = loginProviders.find((p) => p.id === id);
+  const stored = login?.authenticated === true;
+  const loginable = !!login && login.available !== false;
+  const hasModels = modelRows.some((m) => m.provider === id);
+  const hp = effectiveHealth(health, override);
+  const failed = hp.record?.status === "failed" && !hp.stale;
+  const envApp = (meta?.envVars ?? []).filter((key) => env[key]?.trim());
+  const envSystem = (meta?.envVars ?? []).filter((key) => !env[key]?.trim() && systemEnvVars.includes(key));
+  const cfgMode = override ? credentialModeOf(override) : undefined;
+  const cfgResolved = cfgMode === "none" || cfgMode === "oauth" || (cfgMode === "key" && !!override?.apiKey?.trim())
+    || (cfgMode === "env" && override?.apiKey && (env[override.apiKey] || systemEnvVars.includes(override.apiKey)))
+    || (cfgMode === "command" && (override?.apiKey?.length ?? 0) > 1);
+  const missingEnv = cfgMode === "env" && !!override?.apiKey && !env[override.apiKey] && !systemEnvVars.includes(override.apiKey);
+  const credentialSource = cfgMode === "none" ? "无需认证"
+    : cfgMode === "command" ? "命令型凭据（!command）"
+      : cfgMode === "key" ? "配置内 Key（models.yml）"
+        : cfgMode === "env" ? (missingEnv ? "环境变量未设置" : "应用内环境变量")
+          : envApp.length ? "应用内环境变量"
+            : envSystem.length ? "系统环境变量"
+              : stored ? "已有已存凭据"
+                : undefined;
+  const hasCredential = !!(
+    cfgResolved || envApp.length || envSystem.length || stored || meta?.allowUnauthenticated || meta?.local
+  );
+  const sourceBadge = credentialSource;
+
+  if (disabled) return { primary: "已停用", tone: "muted", badge: hasOverride ? "覆盖中" : isCustom ? "自定义" : undefined, credentialSource };
+  if (hasOverride) return { primary: "覆盖中", tone: "accent", badge: failed ? "测试失败" : sourceBadge, credentialSource };
+  if (isCustom) return { primary: "自定义", tone: "accent", badge: failed ? "测试失败" : sourceBadge, credentialSource };
+  if (missingEnv) return { primary: "环境变量未设置", tone: "err", credentialSource };
+  if (hasCredential && hasModels) return { primary: "可用", tone: "ok", badge: sourceBadge, credentialSource };
+  if (hasCredential && !input.catalogReady) return { primary: "已配置 · 未验证", tone: "muted", badge: sourceBadge, credentialSource };
+  if (hasCredential) return { primary: "已配置 · 未发现模型", tone: "warn", badge: sourceBadge, credentialSource };
+  if (stored) return { primary: "已有已存凭据 · 未发现模型", tone: "warn", badge: "账号数", credentialSource };
+  return { primary: "未配置", tone: "muted", badge: loginable ? "可登录" : undefined, credentialSource };
+}
+
+export function newProviderDraft(id = "", overrides: Partial<CustomProvider> = {}): CustomProvider {
+  return { id, name: "", models: [], ...overrides };
+}
+
+export function newModelDraft(id = ""): CustomModelConfig {
+  return { id };
+}
+
+export function modelFromRow(row: OmpModelRow): CustomModelConfig {
+  // Per PRD §9.8: only write explicit fields; omit thinking/compat (row compat is redacted,
+  // and row thinking is only an effort list without mode) so catalog defaults stay inherited.
+  const out: CustomModelConfig = { id: row.id };
+  if (row.name && row.name !== row.id) out.name = row.name;
+  if (row.kind && row.kind !== "chat") out.kind = row.kind;
+  if (row.reasoning === false) out.reasoning = false;
+  if (row.contextWindow !== undefined) out.contextWindow = row.contextWindow;
+  if (row.maxTokens !== undefined) out.maxTokens = row.maxTokens;
+  if (row.input?.length && !(row.input.length === 2 && row.input.includes("text") && row.input.includes("image"))) {
+    out.input = row.input;
+  }
+  if (row.cost && ["input", "output", "cacheRead", "cacheWrite"].every((k) => typeof row.cost?.[k] === "number")) {
+    out.cost = {
+      input: row.cost.input!,
+      output: row.cost.output!,
+      cacheRead: row.cost.cacheRead!,
+      cacheWrite: row.cost.cacheWrite!,
+    };
+  }
+  return out;
+}
+
+export function referenceSummary(
+  selector: string,
+  modelRoles: Record<string, string>,
+  fallbackChains: Record<string, string[]>,
+): string[] {
+  const refs: string[] = [];
+  if (modelRoles.default === selector) refs.push("默认模型");
+  for (const [role, value] of Object.entries(modelRoles)) {
+    if (role !== "default" && value === selector) refs.push(`角色 ${role}`);
+  }
+  for (const [role, chain] of Object.entries(fallbackChains)) {
+    if (chain.some((item) => item === selector || item.split(":")[0] === selector)) refs.push(`备用链 ${role}`);
+  }
+  return refs;
+}
+
+function hasAnyProviderSetting(provider: CustomProvider): boolean {
+  const keys: Array<keyof CustomProvider> = [
+    "apiKey", "auth", "baseUrl", "api", "authHeader", "headers", "compat", "discovery", "modelOverrides",
+    "remoteCompaction", "disableStrictTools", "guardrailIdentifier", "guardrailVersion", "guardrailTrace",
+    "requestMetadata", "transport", "extra",
+  ];
+  return keys.some((key) => {
+    const value = provider[key];
+    return value !== undefined && value !== null && value !== "" && (!Array.isArray(value) || value.length > 0) &&
+      (!(typeof value === "object" && !Array.isArray(value)) || Object.keys(value).length > 0);
+  });
+}
+
+export function validateProvidersLocal(providers: CustomProvider[]): string[] {
+  const errors: string[] = [];
+  const seen = new Set<string>();
+  providers.forEach((provider, index) => {
+    const label = provider.name?.trim() || provider.id || `#${index + 1}`;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(provider.id)) {
+      errors.push(`${label}：服务 ID 只能包含字母、数字、点、下划线和连字符`);
+    }
+    const key = provider.id.toLowerCase();
+    if (seen.has(key)) errors.push(`${label}：服务 ID 重复`);
+    seen.add(key);
+    const models = provider.models ?? [];
+    const seenModels = new Set<string>();
+    models.forEach((model, i) => {
+      if (!model.id?.trim() || /\s/.test(model.id)) errors.push(`${label}：第 ${i + 1} 个模型 ID 无效`);
+      else if (seenModels.has(model.id)) errors.push(`${label}：模型 ID "${model.id}" 重复`);
+      else seenModels.add(model.id);
+      if (model.cost && ["input", "output", "cacheRead", "cacheWrite"].some((k) => typeof model.cost?.[k] !== "number")) {
+        errors.push(`${label} / ${model.id}：cost 必须包含完整且非负的 input / output / cacheRead / cacheWrite`);
+      }
+      if (model.thinking) {
+        const hasRange = !!model.thinking.efforts?.length || !!model.thinking.levels?.length
+          || (model.thinking.minLevel !== undefined && model.thinking.maxLevel !== undefined);
+        if (!hasRange) errors.push(`${label} / ${model.id}：thinking 必须至少选择 efforts`);
+      }
+      if (model.maxContextWindow && model.contextWindow && model.maxContextWindow < model.contextWindow) {
+        errors.push(`${label} / ${model.id}：maxContextWindow 不能小于 contextWindow`);
+      }
+      if (!provider.api && !provider.type && !model.api) {
+        errors.push(`${label} / ${model.id}：未指定 api（服务商或模型级至少设置一处）`);
+      }
+    });
+    if (models.length > 0) {
+      if (!provider.baseUrl?.trim()) errors.push(`${label}：定义自定义模型时需要 Base URL`);
+      const auth = provider.auth ?? "apiKey";
+      if (!provider.apiKey?.trim() && auth !== "none" && auth !== "oauth") {
+        errors.push(`${label}：定义自定义模型时需要 apiKey，或设置 auth 为 none / oauth`);
+      }
+    } else if (!hasAnyProviderSetting(provider)) {
+      errors.push(`${label}：至少需要填写 Base URL、凭据、请求头、discovery 等一项配置`);
+    }
+    if (provider.discovery && provider.discovery.type !== "proxy" && !provider.api && !provider.type) {
+      errors.push(`${label}：启用发现时 provider 需要 api 或 type（proxy 除外）`);
+    }
+  });
+  return errors;
+}
+
+export function catalogGroupLabel(group: ProviderCatalogProvider["group"]): string {
+  switch (group) {
+    case "recommended": return "优先推荐";
+    case "api-key": return "API Key";
+    case "oauth": return "订阅登录";
+    case "local": return "本地引擎";
+    case "gateway": return "网关与聚合";
+    case "cloud": return "云平台";
+    default: return "其他";
+  }
+}

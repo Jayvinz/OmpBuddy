@@ -3265,6 +3265,23 @@ code,
   background: var(--wb-bg-hover-accent);
 }
 
+.toast-action {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--wb-border-strong);
+  background: var(--wb-bg-subtle);
+  color: var(--wb-text-strong);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: var(--wb-bg-hover-accent);
+}
+
 /* Secondary views */
 .page-view {
   flex: 1;

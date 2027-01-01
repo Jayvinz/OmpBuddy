@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, safeStorage, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -52,7 +52,12 @@ import {
   type OmpSettingChange,
   type OmpSettingsOptions,
 } from "./omp/settings";
-import { isRollbackableModelConfigFailure, runOmpModels, type OmpModelsRunRequest } from "./omp/models";
+import { isRollbackableModelConfigFailure, probeChatModel, probeProviderEndpoint, runOmpModels, type ChatProbeResult, type EndpointProbeResult, type ModelDiagnostic, type OmpModelsRunRequest } from "./omp/models";
+import { runProbeHelper } from "./omp/probe-via-helper";
+import { clearProviderCatalogCache, getProviderCatalog, type ProviderCatalog } from "./omp/providers";
+import { computeProviderFingerprint, ModelHealthStore, type ProviderHealthMap } from "./omp/model-health";
+import { parseModelsYmlWithOmp } from "./omp/models-io";
+import { startTerminalLogin, type TerminalLoginSession } from "./omp/terminal-login";
 import { getPluginSnapshot, parsePluginAction, runPluginAction } from "./omp/plugins";
 import { getAutoresearchSnapshot } from "./omp/autoresearch";
 import { runCommitSuggestion } from "./omp/commit";
@@ -88,9 +93,10 @@ import { ScreenshotService } from "./screenshot/service";
 import { createTaskDir, discardTaskDir } from "./task-workspace";
 import {
   normalizeSettings,
+  renderModelsYml,
   sameWorkspacePath,
   SettingsStore,
-  validateSettingsInput,
+  validateSettingsInputDetailed,
   workspacePathKey,
   type ApprovalMode,
   type OmpBuddySettings,
@@ -175,6 +181,8 @@ function applyWindowAppearance(theme: ThemeId, options: { knownMode?: ThemeMode;
 }
 
 let store: SettingsStore;
+let modelHealth: ModelHealthStore;
+const terminalLogins = new Map<string, TerminalLoginSession>();
 let statusStore: SessionStatusStore;
 let searchService: SearchService | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -839,6 +847,28 @@ function disposeKernel(workspace?: string): Promise<void> {
   return Promise.all(all.map((kernel) => kernel.dispose().catch(() => undefined))).then(() => undefined);
 }
 
+/**
+ * OQ-03: after login/logout, release other workspace kernels so they reload fresh credentials on next use.
+ * Busy kernels are marked for disposal once their active turn finishes (same pattern as active-workspace sync).
+ */
+function refreshOtherKernels(activeWorkspace: string): { refreshedKernels: number; deferredKernels: number } {
+  const activeKey = kernelKey(activeWorkspace);
+  let refreshedKernels = 0;
+  let deferredKernels = 0;
+  for (const [key, kernel] of [...kernels.entries()]) {
+    if (key === activeKey) continue;
+    if (kernelBusyKeys.has(key)) {
+      kernelPendingSyncKeys.add(key);
+      deferredKernels += 1;
+      continue;
+    }
+    kernel.kill();
+    kernels.delete(key);
+    refreshedKernels += 1;
+  }
+  return { refreshedKernels, deferredKernels };
+}
+
 /** Synchronous force cleanup for app shutdown. */
 function killAllKernelsSync(): void {
   for (const kernel of kernels.values()) kernel.kill();
@@ -881,12 +911,21 @@ function registerIpc(): void {
 
   ipcMain.handle("pibuddy:settings:get", () => ok(store.get()));
 
+  ipcMain.handle("pibuddy:settings:validate", (_event, patch?: Partial<OmpBuddySettings>) => {
+    try {
+      const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
+      return ok(validateSettingsInputDetailed({ ...store.get(), ...rawPatch }));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("pibuddy:settings:save", async (_event, patch: Partial<OmpBuddySettings>) => {
     try {
       const before = store.get();
       const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
-      const errors = validateSettingsInput({ ...before, ...rawPatch });
-      if (errors.length > 0) return fail(t("设置校验失败：\n{value}", { value: errors.join("\n") }));
+      const validationInput = validateSettingsInputDetailed({ ...before, ...rawPatch });
+      if (validationInput.errors.length > 0) return fail(t("设置校验失败：\n{value}", { value: validationInput.errors.join("\n") }));
       const candidate = normalizeSettings({ ...before, ...rawPatch });
       const providersChanged = JSON.stringify(before.providers) !== JSON.stringify(candidate.providers);
       const envChanged = JSON.stringify(before.env) !== JSON.stringify(candidate.env);
@@ -895,8 +934,10 @@ function registerIpc(): void {
           mode: "validate",
           providers: candidate.providers,
         });
-        if (!validation.ok) {
-          return fail(t("模型配置校验失败：{value}", { value: validation.message || validation.warnings.join("; ") || t("无法运行 omp 校验") }));
+        const nativeErrors = validation.diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
+        if (!validation.ok || nativeErrors.length > 0) {
+          const detail = [...new Set([...nativeErrors, validation.message || "", validation.warnings.join("\n")].filter(Boolean))].join("\n");
+          return fail(t("模型配置校验失败：{value}", { value: detail || t("无法运行 omp 校验") }));
         }
         if (validation.configInvalid) {
           return fail(t("模型配置无效：\n{value}", { value: validation.warnings.join("\n") }));
@@ -968,7 +1009,234 @@ function registerIpc(): void {
           : undefined;
       const workspace = typeof raw.workspace === "string" ? raw.workspace : undefined;
       const result = await runOmpModels(ompSettingsOptions(workspace, envOverride), request);
+      if (request.mode === "test" && request.targetProvider) {
+        const target = request.providers?.find((p) => p.id === request.targetProvider);
+        const firstError = result.diagnostics.find((d) => d.severity === "error");
+        modelHealth.set(request.targetProvider, {
+          status: firstError ? "failed" : result.probe?.status === "skipped" ? "skipped" : "ok",
+          ...(firstError ? { code: firstError.code, message: firstError.message } : {}),
+          ...(result.probe?.message ? { message: result.probe.message } : {}),
+          latencyMs: result.durationMs,
+          configHash: target ? computeProviderFingerprint(target) : "",
+        });
+      }
       return ok(result);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-providers:catalog", async (_event, refresh?: boolean) => {
+    try {
+      if (refresh) clearProviderCatalogCache();
+      const catalog = await getProviderCatalog(ompSettingsOptions());
+      const catalogEnvVars = new Set(catalog.providers.flatMap((provider) => provider.envVars));
+      const systemEnvVars = [...catalogEnvVars].filter((key) => typeof process.env[key] === "string" && process.env[key]!.trim().length > 0);
+      return ok({ catalog, systemEnvVars });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:model-health:get", () => ok(modelHealth.get()));
+  ipcMain.handle("pibuddy:model-health:clear", (_event, providerId: string) => {
+    try {
+      return ok(modelHealth.clear(String(providerId ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:models:render", (_event, raw: { providers?: unknown; providerIcons?: unknown; fallbackImageCountBudget?: unknown }) => {
+    try {
+      const normalized = normalizeSettings({
+        providers: Array.isArray(raw?.providers) ? raw.providers : [],
+        providerIcons: raw?.providerIcons as OmpBuddySettings["providerIcons"],
+        fallbackImageCountBudget: raw?.fallbackImageCountBudget as OmpBuddySettings["fallbackImageCountBudget"],
+      });
+      return ok({ yaml: renderModelsYml(normalized) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-auth:terminal-login", async (event, workspace: string, providerId: string) => {
+    try {
+      const id = String(providerId ?? "").trim();
+      if (!id) return fail(t("无效的登录服务商"));
+      terminalLogins.get(id)?.stop();
+      const paths = kernelPaths();
+      const options = ompSettingsOptions(workspace);
+      const session = startTerminalLogin({
+        workspace: options.cwd,
+        providerId: id,
+        ompRoot: options.ompRoot,
+        agentDir: options.agentDir,
+        env: options.env,
+        paths,
+        onData: (chunk) => {
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          mainWindow.webContents.send("pibuddy:omp-auth:terminal-data", { providerId: id, chunk });
+        },
+        onExit: (exitCode) => {
+          terminalLogins.delete(id);
+          if (!mainWindow || mainWindow.isDestroyed()) return;
+          mainWindow.webContents.send("pibuddy:omp-auth:terminal-exit", { providerId: id, exitCode });
+        },
+      });
+      terminalLogins.set(id, session);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-auth:terminal-input", (_event, providerId: string, data: string) => {
+    terminalLogins.get(String(providerId ?? ""))?.write(String(data ?? ""));
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:omp-auth:terminal-resize", (_event, providerId: string, cols: number, rows: number) => {
+    terminalLogins.get(String(providerId ?? ""))?.resize(Number(cols) || 100, Number(rows) || 30);
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:omp-auth:terminal-close", (_event, providerId: string) => {
+    const id = String(providerId ?? "");
+    terminalLogins.get(id)?.stop();
+    terminalLogins.delete(id);
+    return ok(null);
+  });
+
+  ipcMain.handle("pibuddy:models:security-info", () => ok({
+    safeStorageAvailable: safeStorage.isEncryptionAvailable(),
+    settingsFile: store.file,
+    agentDir: store.agentDir,
+  }));
+
+  ipcMain.handle("pibuddy:models:export-file", async (_event, raw: { filename?: string; content?: string }) => {
+    try {
+      const result = mainWindow
+        ? await dialog.showSaveDialog(mainWindow, { defaultPath: String(raw?.filename ?? "ompbuddy-models.json") })
+        : await dialog.showSaveDialog({ defaultPath: String(raw?.filename ?? "ompbuddy-models.json") });
+      if (result.canceled || !result.filePath) return ok({ saved: false });
+      await fsp.writeFile(result.filePath, String(raw?.content ?? ""), "utf8");
+      return ok({ saved: true, filePath: result.filePath });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:models:probe-chat", async (_event, raw: {
+    providers?: unknown;
+    providerId?: string;
+    modelId?: string;
+    env?: Record<string, string>;
+    billingConfirmed?: boolean;
+    workspace?: string;
+  }) => {
+    try {
+      if (raw?.billingConfirmed !== true) return fail(t("模型级测试可能计费，请先确认"));
+      const providers = normalizeSettings({ providers: Array.isArray(raw?.providers) ? raw.providers : [] }).providers;
+      const provider = providers.find((p) => p.id === raw.providerId);
+      const model = provider?.models.find((m) => m.id === raw.modelId);
+      if (!provider || !model) return fail(t("未找到指定的模型配置"));
+      const env = raw.env && typeof raw.env === "object"
+        ? normalizeSettings({ env: raw.env }).env
+        : store.get().env;
+      const options = ompSettingsOptions(raw.workspace, env);
+      const probeEnv = (options.env ?? env) as Record<string, string | undefined>;
+      const paths = kernelPaths();
+      const result = await runProbeHelper<ChatProbeResult>(
+        { kind: "chat", provider, model, modelId: model.id, env: probeEnv, timeoutMs: 15_000 },
+        { bun: paths.bun, cli: paths.cli, env: probeEnv, timeoutMs: 15_000 },
+      ) ?? await probeChatModel(provider, model, model.id, probeEnv, 15_000);
+      if (result.status === "unsupported" && result.fallback) {
+        const endpoint = await runProbeHelper<EndpointProbeResult>(
+          { kind: "endpoint", provider, env: probeEnv, timeoutMs: 12_000 },
+          { bun: paths.bun, cli: paths.cli, env: probeEnv, timeoutMs: 12_000 },
+        ) ?? await probeProviderEndpoint(provider, probeEnv, 12_000, fetch);
+        return ok({ ...result, message: `${result.message}；${endpoint.message}` });
+      }
+      return ok(result);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:models:import-yml", async (_event, text: string) => {
+    try {
+      const paths = kernelPaths();
+      return ok(await parseModelsYmlWithOmp(String(text ?? ""), paths.cli, paths.bun));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:models:backups:list", () => ok(store.listModelBackups()));
+
+  ipcMain.handle("pibuddy:models:backups:restore", async (_event, name: string) => {
+    try {
+      const candidate = store.readModelBackup(name);
+      if (!candidate) return fail(t("备份文件不存在或无法解析"));
+      const validation = await runOmpModels(ompSettingsOptions(candidate.defaultWorkspace, candidate.env), {
+        mode: "validate",
+        providers: candidate.providers,
+      });
+      const nativeErrors = validation.diagnostics.filter((d) => d.severity === "error").map((d) => d.message);
+      if (!validation.ok || nativeErrors.length > 0 || validation.configInvalid) {
+        return fail(t("备份预检失败，当前配置未更改：{detail}", {
+          detail: [...nativeErrors, validation.message || "", validation.warnings.join("\n")].filter(Boolean).join("\n") || t("原生校验未通过"),
+        }));
+      }
+      store.backupModelsConfig();
+      const next = store.restoreSnapshot(candidate);
+      setMainLanguage(resolveLanguage(next.language, app.getLocale()));
+      await disposeKernel();
+      return ok(next);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:runtime:busy", () => ok({ busy: kernelBusyKeys.size > 0, count: kernelBusyKeys.size }));
+
+  ipcMain.handle("pibuddy:omp-auth:login-providers", async (_event, workspace: string) => {
+    try {
+      const data = await currentKernel(workspace).send({ type: "get_login_providers" }, 60_000);
+      return ok(data ?? { providers: [] });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-auth:login", async (_event, workspace: string, providerId: string) => {
+    try {
+      const id = String(providerId ?? "").trim();
+      if (!id) return fail(t("无效的登录服务商"));
+      const data = await currentKernel(workspace).send({ type: "login", providerId: id }, 600_000);
+      return ok({ ...(isRecordValue(data) ? data : { providerId: id }), ...refreshOtherKernels(workspace) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-auth:logout-accounts", async (_event, workspace: string, providerId: string) => {
+    try {
+      const data = await currentKernel(workspace).send({ type: "get_logout_accounts", providerId: String(providerId ?? "") }, 60_000);
+      return ok(data ?? { accounts: [] });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("pibuddy:omp-auth:logout", async (_event, workspace: string, providerId: string, credentialId: number) => {
+    try {
+      const data = await currentKernel(workspace).send(
+        { type: "logout", providerId: String(providerId ?? ""), credentialId: Number(credentialId) },
+        60_000,
+      );
+      return ok({ ...(isRecordValue(data) ? data : {}), ...refreshOtherKernels(workspace) });
     } catch (err) {
       return fail(err);
     }
@@ -2323,6 +2591,7 @@ if (!gotLock) {
       });
     }
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
+    modelHealth = new ModelHealthStore(APP_PATHS.userDataDir);
     const startupLanguage = resolveLanguage(store.get().language, app.getLocale());
     setMainLanguage(startupLanguage);
     if (!store.get().language) store.save({ language: startupLanguage });
@@ -2398,6 +2667,8 @@ if (!gotLock) {
   });
 
   app.on("before-quit", () => {
+    for (const session of terminalLogins.values()) session.stop();
+    terminalLogins.clear();
     screenshotService?.dispose();
     screenshotService = null;
     stopCapabilitiesWatcher?.();

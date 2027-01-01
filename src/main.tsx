@@ -11,6 +11,7 @@ import "./styles/appearance.css";
 import "./styles/global-search.css";
 import "./styles/right-panel.css";
 import "./styles/rtl.css";
+import "./styles/models-v2.css";
 
 const SCROLLBAR_VISIBLE_MS = 700;
 const scrollbarTimers = new WeakMap<Element, number>();

@@ -9,8 +9,45 @@ contextBridge.exposeInMainWorld("pibuddy", {
   downloadUpdate: (url: string, name: string) => ipcRenderer.invoke("pibuddy:update:download", url, name),
   cancelUpdateDownload: () => ipcRenderer.invoke("pibuddy:update:cancel"),
   getSettings: () => ipcRenderer.invoke("pibuddy:settings:get"),
+  validateSettings: (patch?: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:validate", patch),
   saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:save", patch),
   runOmpModels: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:omp-models:run", request),
+  ompProvidersCatalog: (refresh?: boolean) => ipcRenderer.invoke("pibuddy:omp-providers:catalog", refresh),
+  modelHealthGet: () => ipcRenderer.invoke("pibuddy:model-health:get"),
+  modelHealthClear: (providerId: string) => ipcRenderer.invoke("pibuddy:model-health:clear", providerId),
+  modelsRender: (payload: { providers?: unknown; providerIcons?: unknown; fallbackImageCountBudget?: unknown }) =>
+    ipcRenderer.invoke("pibuddy:models:render", payload),
+  modelsImportYml: (text: string) => ipcRenderer.invoke("pibuddy:models:import-yml", text),
+  modelsBackupsList: () => ipcRenderer.invoke("pibuddy:models:backups:list"),
+  modelsBackupsRestore: (name: string) => ipcRenderer.invoke("pibuddy:models:backups:restore", name),
+  modelsProbeChat: (payload: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:models:probe-chat", payload),
+  modelsExportFile: (payload: { filename?: string; content?: string }) =>
+    ipcRenderer.invoke("pibuddy:models:export-file", payload),
+  modelsSecurityInfo: () => ipcRenderer.invoke("pibuddy:models:security-info"),
+  runtimeBusy: () => ipcRenderer.invoke("pibuddy:runtime:busy"),
+  ompAuthLoginProviders: (workspace: string) => ipcRenderer.invoke("pibuddy:omp-auth:login-providers", workspace),
+  ompAuthLogin: (workspace: string, providerId: string) => ipcRenderer.invoke("pibuddy:omp-auth:login", workspace, providerId),
+  ompAuthLogoutAccounts: (workspace: string, providerId: string) =>
+    ipcRenderer.invoke("pibuddy:omp-auth:logout-accounts", workspace, providerId),
+  ompAuthLogout: (workspace: string, providerId: string, credentialId: number) =>
+    ipcRenderer.invoke("pibuddy:omp-auth:logout", workspace, providerId, credentialId),
+  ompAuthTerminalLogin: (workspace: string, providerId: string) =>
+    ipcRenderer.invoke("pibuddy:omp-auth:terminal-login", workspace, providerId),
+  ompAuthTerminalInput: (providerId: string, data: string) =>
+    ipcRenderer.invoke("pibuddy:omp-auth:terminal-input", providerId, data),
+  ompAuthTerminalResize: (providerId: string, cols: number, rows: number) =>
+    ipcRenderer.invoke("pibuddy:omp-auth:terminal-resize", providerId, cols, rows),
+  ompAuthTerminalClose: (providerId: string) => ipcRenderer.invoke("pibuddy:omp-auth:terminal-close", providerId),
+  onAuthTerminalData: (callback: (payload: { providerId: string; chunk: string }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { providerId: string; chunk: string }) => callback(payload);
+    ipcRenderer.on("pibuddy:omp-auth:terminal-data", listener);
+    return () => ipcRenderer.removeListener("pibuddy:omp-auth:terminal-data", listener);
+  },
+  onAuthTerminalExit: (callback: (payload: { providerId: string; exitCode: number }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { providerId: string; exitCode: number }) => callback(payload);
+    ipcRenderer.on("pibuddy:omp-auth:terminal-exit", listener);
+    return () => ipcRenderer.removeListener("pibuddy:omp-auth:terminal-exit", listener);
+  },
   getDefaultModel: (workspace?: string) => ipcRenderer.invoke("pibuddy:models:default:get", workspace),
   setDefaultModel: (workspace: string | undefined, selector: string | null) =>
     ipcRenderer.invoke("pibuddy:models:default:set", workspace, selector),

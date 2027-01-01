@@ -40,6 +40,10 @@ interface ModelRolesPanelProps {
   catalogLoading: boolean;
   catalogError: string;
   onRefreshCatalog: () => void;
+  disabledProviders?: string[];
+  env?: Record<string, string>;
+  systemEnvVars?: string[];
+  enabledModels?: string[];
 }
 
 function stringRecord(value: unknown): Record<string, string> {
@@ -51,9 +55,10 @@ function stringRecord(value: unknown): Record<string, string> {
   return out;
 }
 
-function optionLabel(model: KernelModel): string {
+function optionLabel(model: KernelModel, reason?: string): string {
   const selector = `${model.provider}/${model.id}`;
-  return model.name && model.name !== model.id ? `${selector} · ${model.name}` : selector;
+  const base = model.name && model.name !== model.id ? `${selector} · ${model.name}` : selector;
+  return reason ? `${base}（${reason}）` : base;
 }
 
 interface PrewalkStringSetting {
@@ -83,7 +88,12 @@ export function ModelRolesPanel({
   catalogLoading,
   catalogError,
   onRefreshCatalog,
+  disabledProviders = [],
+  env = {},
+  systemEnvVars = [],
+  enabledModels = [],
 }: ModelRolesPanelProps) {
+  const [roleQuery, setRoleQuery] = useState("");
   const [kernelData, setKernelData] = useState<RoleMatrixData>({ models: [], assignments: {}, source: "none" });
   const [kernelLoading, setKernelLoading] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
@@ -160,26 +170,54 @@ export function ModelRolesPanel({
 
   const dataLoading = kernelLoading || catalogLoading;
 
+  const unavailableReason = (model: KernelModel): string | undefined => {
+    if (disabledProviders.includes(model.provider)) return t("已停用");
+    if (enabledModels.length > 0 && !enabledModels.includes(`${model.provider}/${model.id}`) && !enabledModels.includes(model.provider)) {
+      return t("被 enabledModels 排除");
+    }
+    return undefined;
+  };
+
+  const visibleModels = useMemo(() => {
+    const q = roleQuery.trim().toLowerCase();
+    if (!q) return data.models;
+    return data.models.filter((model) => `${model.provider}/${model.id} ${model.name ?? ""}`.toLowerCase().includes(q));
+  }, [data.models, roleQuery]);
+
   const roleOptions = useMemo(() => {
     const groups: Record<string, { values: string[]; nodes: ReactNode[] }> = {};
     const byRole: Record<string, { values: string[]; nodes: ReactNode[] }> = {};
     for (const def of ROLE_DEFS) {
       const group = optionGroup(def.id);
       if (!groups[group]) {
-        const models = modelsForRole(def.id, data.models, { webSearchUnknown: data.source === "catalog" });
+        const models = modelsForRole(def.id, visibleModels, { webSearchUnknown: data.source === "catalog" });
+        const byProvider = new Map<string, KernelModel[]>();
+        for (const model of models) {
+          const list = byProvider.get(model.provider) ?? [];
+          list.push(model);
+          byProvider.set(model.provider, list);
+        }
         groups[group] = {
           values: models.map((model) => `${model.provider}/${model.id}`),
-          nodes: models.map((model) => (
-            <option key={`${model.provider}/${model.id}`} value={`${model.provider}/${model.id}`}>
-              {optionLabel(model)}
-            </option>
+          nodes: [...byProvider.entries()].map(([provider, list]) => (
+            <optgroup label={provider} key={provider}>
+              {list.map((model) => {
+                const selector = `${model.provider}/${model.id}`;
+                const reason = unavailableReason(model);
+                return (
+                  <option key={selector} value={selector} disabled={!!reason}>
+                    {optionLabel(model, reason)}
+                  </option>
+                );
+              })}
+            </optgroup>
           )),
         };
       }
       byRole[def.id] = groups[group];
     }
     return byRole;
-  }, [data.models, data.source]);
+  }, [visibleModels, data.source, disabledProviders, enabledModels]);
 
   const setRoleValue = (role: string, next: string | null) => {
     if (role === "default") {
@@ -203,13 +241,13 @@ export function ModelRolesPanel({
         @{id} · {ROLE_DEF_BY_ID[id].label}
       </option>
     ));
-    const modelNodes = modelsForRole("default", data.models).map((model) => (
-      <option key={`${model.provider}/${model.id}`} value={`${model.provider}/${model.id}`}>
-        {optionLabel(model)}
+    const modelNodes = modelsForRole("default", visibleModels).map((model) => (
+      <option key={`${model.provider}/${model.id}`} value={`${model.provider}/${model.id}`} disabled={!!unavailableReason(model)}>
+        {optionLabel(model, unavailableReason(model))}
       </option>
     ));
     return [...roleNodes, ...modelNodes];
-  }, [data.models]);
+  }, [visibleModels, disabledProviders, enabledModels]);
   const prewalkOptionValues = useMemo(
     () => [
       ...CHAT_ROLE_IDS.map((id) => `@${id}`),
@@ -622,6 +660,10 @@ export function ModelRolesPanel({
             >
               <RefreshCw size={13} className={dataLoading ? "mdl-spin" : ""} /> {t("刷新模型列表")}</button>
           </div>
+        </div>
+        <div className="mdl-search" style={{ margin: "0 16px 8px" }}>
+          <input className="mdl-input" value={roleQuery} placeholder={t("搜索角色候选模型（provider/id 或名称）")}
+            onChange={(e) => setRoleQuery(e.target.value)} />
         </div>
         {error && <div className="mdl-alert is-error">{error}</div>}
         {loading && !snapshot && <div className="mdl-hint">{t("正在读取 omp 设置…")}</div>}
