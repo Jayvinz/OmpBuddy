@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, RefreshCw, RotateCcw, Search, Undo2 } from "lucide-react";
 import type { OmpSettingChange, OmpSettingEntry, OmpSettingsSnapshot } from "../types";
 import { t } from "../lib/i18n";
+import { ompT } from "../lib/ompI18n";
 
 export const OMP_TABS = [
   "appearance",
@@ -14,7 +15,6 @@ export const OMP_TABS = [
   "tools",
   "tasks",
   "providers",
-  "advanced",
 ] as const;
 
 export type OmpTab = (typeof OMP_TABS)[number];
@@ -30,7 +30,6 @@ export const OMP_TAB_LABELS: Record<string, string> = {
   tools: t("工具"),
   tasks: t("任务"),
   providers: t("服务商"),
-  advanced: t("高级键"),
 };
 
 function jsonText(value: unknown): string {
@@ -52,6 +51,9 @@ interface OmpSettingRowProps {
 }
 
 function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
+  const label = ompT(entry.label);
+  const description = entry.description ? ompT(entry.description) : "";
+  const warning = entry.warning ? ompT(entry.warning) : "";
   const originalText = entry.secret ? "" : jsonText(entry.value);
   const defaultText = entry.secret ? "" : jsonText(entry.defaultValue);
   const text = change ? (change.reset ? defaultText : (change.text ?? originalText)) : originalText;
@@ -102,7 +104,7 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
           type="button"
           role="switch"
           aria-checked={on}
-          aria-label={entry.label}
+          aria-label={label}
           className={`omp-switch ${on ? "is-on" : ""}`}
           onClick={() => setValue(!on)}
         >
@@ -138,11 +140,15 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
             {!hasMatch && <option value={raw}>{raw === "" ? t("未设置") : t("{raw}（当前值）", { raw: raw })}</option>}
             {options.map((option) => (
               <option key={option.value} value={option.value}>
-                {option.label}
+                {option.dynamic ? option.label : ompT(option.label)}
               </option>
             ))}
           </select>
-          {selected?.description && <div className="omp-option-desc">{selected.description}</div>}
+          {selected?.description && (
+            <div className="omp-option-desc">
+              {selected.dynamic ? selected.description : ompT(selected.description)}
+            </div>
+          )}
         </>
       );
     }
@@ -212,7 +218,9 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
                 <label>
                   <input type="checkbox" checked={isChecked} onChange={() => toggle(option.value)} />
                   {entry.ordered && isChecked && <span className="omp-multi-pos">{position + 1}</span>}
-                  <span title={option.description}>{option.label}</span>
+                  <span title={option.description ? (option.dynamic ? option.description : ompT(option.description)) : undefined}>
+                    {option.dynamic ? option.label : ompT(option.label)}
+                  </span>
                 </label>
                 {entry.ordered && isChecked && (
                   <span className="omp-multi-move">
@@ -250,10 +258,10 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
       <div className="omp-setting-top">
         <div className="omp-setting-meta">
           <div className="omp-setting-title">
-            <span>{entry.label}</span>
+            <span>{label}</span>
             {entry.label !== entry.id && <code className="omp-setting-id">{entry.id}</code>}
           </div>
-          {entry.warning && <div className="omp-warning">{entry.warning}</div>}
+          {warning && <div className="omp-warning">{warning}</div>}
           {entry.provenance === "project" && (
             <div className="omp-warning">{t("当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。")}</div>
           )}
@@ -261,7 +269,7 @@ function OmpSettingRow({ entry, change, onDraft }: OmpSettingRowProps) {
             <div className="omp-warning">
               {t("当前生效值来自环境变量")}{entry.envName ? ` ${entry.envName}` : ""}{t("；此处保存全局值不会覆盖环境变量。")}</div>
           )}
-          {entry.description && <div className="settings-desc">{entry.description}</div>}
+          {description && <div className="settings-desc">{description}</div>}
           {effectiveDiffers && (
             <div className="settings-desc">
               {t("生效值：")}<code>{jsonText(entry.effective)}</code>
@@ -329,13 +337,15 @@ export function OmpSettingsPanel({
   excludeIds,
 }: OmpSettingsPanelProps) {
   const [query, setQuery] = useState("");
-  const entries = useMemo(() => snapshot?.entries ?? [], [snapshot]);
+  const entries = useMemo(() => (snapshot?.entries ?? []).filter((entry) => !entry.hidden), [snapshot]);
   const trimmed = query.trim().toLowerCase();
   const visible = useMemo(() => {
     const base = excludeIds ? entries.filter((entry) => !excludeIds.has(entry.id)) : entries;
     if (!trimmed) return base.filter((entry) => entry.tab === tab);
     return base.filter((entry) =>
-      `${entry.id} ${entry.label} ${entry.description} ${entry.group ?? ""} ${entry.tab}`.toLowerCase().includes(trimmed),
+      `${entry.id} ${entry.label} ${ompT(entry.label)} ${entry.description} ${ompT(entry.description)} ${entry.group ?? ""} ${entry.group ? ompT(entry.group) : ""} ${entry.tab}`
+        .toLowerCase()
+        .includes(trimmed),
     );
   }, [entries, excludeIds, tab, trimmed]);
 
@@ -376,11 +386,11 @@ export function OmpSettingsPanel({
       )}
       {visible.map((entry, index) => {
         const previous = visible[index - 1];
-        const heading = trimmed ? (OMP_TAB_LABELS[entry.tab] ?? entry.tab) : (entry.group ?? "");
+        const heading = trimmed ? (OMP_TAB_LABELS[entry.tab] ?? entry.tab) : ompT(entry.group ?? "");
         const previousHeading = previous
           ? trimmed
             ? (OMP_TAB_LABELS[previous.tab] ?? previous.tab)
-            : (previous.group ?? "")
+            : ompT(previous.group ?? "")
           : undefined;
         return (
           <div key={entry.id}>

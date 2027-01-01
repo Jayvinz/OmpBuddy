@@ -42,9 +42,10 @@ interface OmpUiMetadata {
   label?: string;
   description?: string;
   warning?: string;
-  options?: unknown;
-  editor?: string;
-  ordered?: boolean;
+	options?: unknown;
+	editor?: string;
+	ordered?: boolean;
+	condition?: string;
 }
 
 interface OmpSetting {
@@ -88,6 +89,8 @@ interface OmpSettingOption {
   value: string;
   label: string;
   description?: string;
+  /** Runtime value (theme name, audio device); excluded from the translated source manifest. */
+  dynamic?: boolean;
 }
 
 interface OmpSettingEntry {
@@ -110,6 +113,53 @@ interface OmpSettingEntry {
   globalValue: unknown;
   provenance: string;
   envName?: string;
+  /** Not shown in the settings panel: internal key without ui.tab, or its ui.condition is false. */
+  hidden?: boolean;
+}
+
+interface OmpThemeModule {
+  listThemes(): Promise<string[]>;
+}
+
+interface OmpComposerShape {
+  id: string;
+  label?: string;
+  description?: string;
+}
+
+interface OmpComposerShapesModule {
+  composerShapeIds(): string[];
+  composerShape(id: string): OmpComposerShape;
+}
+
+interface OmpLiveDeviceOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+interface OmpLiveDevicesModule {
+  liveDeviceSettingOptions(): Array<[string, OmpLiveDeviceOption[]]>;
+}
+
+interface OmpTuiHostModule {
+  nativeRendering(): boolean;
+}
+
+interface OmpTuiSessionModule {
+  terminalCapabilities(): { images: unknown };
+}
+
+interface OmpRuntime {
+  themes: string[];
+  shapes: OmpSettingOption[];
+  liveDevices: Map<string, OmpSettingOption[]>;
+  hasImageProtocol: boolean;
+  nativeRendering: boolean;
+}
+
+interface OmpLoaded extends OmpMeta, OmpSettingsModule {
+  runtime: OmpRuntime;
 }
 
 function result(payload: unknown): void {
@@ -139,9 +189,27 @@ function optionsOf(uiOptions: unknown): OmpSettingOption[] | undefined {
   return options.length > 0 ? options : undefined;
 }
 
-function controlOf(setting: OmpSetting): Pick<OmpSettingEntry, "control" | "options" | "ordered"> {
+/**
+ * Runtime option lists for settings whose ui.options is "runtime", mirroring the TUI settings panel.
+ * todo.backend stays free text: its other choices are extension-registered backends that only exist in a running session.
+ */
+function runtimeOptionsOf(settingId: string, runtime: OmpRuntime): OmpSettingOption[] | undefined {
+  if (settingId === "theme.dark" || settingId === "theme.light") {
+    return runtime.themes.length > 0
+      ? runtime.themes.map((name) => ({ value: name, label: name, dynamic: true }))
+      : undefined;
+  }
+  if (settingId === "composer.shape") return runtime.shapes.length > 0 ? runtime.shapes : undefined;
+  return runtime.liveDevices.get(settingId);
+}
+
+function controlOf(
+  setting: OmpSetting,
+  runtime: OmpRuntime,
+): Pick<OmpSettingEntry, "control" | "options" | "ordered"> {
   const ui = setting.ui;
-  const opts = optionsOf(ui?.options);
+  const opts =
+    optionsOf(ui?.options) ?? (ui?.options === "runtime" ? runtimeOptionsOf(setting.id, runtime) : undefined);
   switch (setting.type) {
     case "boolean":
       return { control: "boolean" };
@@ -179,11 +247,55 @@ function hasValue(value: unknown): boolean {
   return true;
 }
 
-function describe(instance: OmpSettingsInstance, meta: OmpMeta, agentDir: string) {
-  const { SETTING_TABS, TAB_GROUPS } = meta;
+/** Mirrors vendor config/settings-ui.ts CONDITIONS against this helper's settings instance. */
+function createConditionCheck(
+  byId: Map<string, OmpSetting>,
+  instance: OmpSettingsInstance,
+  runtime: OmpRuntime,
+): (name: string | undefined) => boolean {
+  const value = (id: string): unknown => byId.get(id)?.get(instance);
+  const provenance = (id: string): string | undefined => byId.get(id)?.provenance(instance);
+  const conditions: Record<string, () => boolean> = {
+    macOS: () => process.platform === "darwin",
+    hasImageProtocol: () => runtime.hasImageProtocol,
+    nativeRendering: () => runtime.nativeRendering,
+    advisorEnabled: () => value("advisor.enabled") === true,
+    vimModeEnabled: () => value("tui.vimMode") === true,
+    composerPredictionsEnabled: () => value("composer.predictions") === true,
+    usageLinesShown: () => value("display.usage.enabled") === true,
+    requestUsageShown: () => {
+      if (value("display.usage.enabled") !== true) return false;
+      const items = value("display.usage.items");
+      return Array.isArray(items) && items.some((item) => typeof item === "string" && item.startsWith("request."));
+    },
+    hindsightActive: () => value("memory.backend") === "hindsight",
+    mnemopiActive: () => value("memory.backend") === "mnemopi",
+    autolearnActive: () => value("autolearn.enabled") === true,
+    autoThinkingActive: () => value("defaultThinkingLevel") === "auto",
+    usageAwareFallbackEnabled: () => value("retry.usageAwareFallback") === true,
+    planModeEnabled: () => value("plan.enabled") === true,
+    planAutosaveEnabled: () => value("plan.enabled") === true && value("plan.autosave") === true,
+    contextFilesExtraNotProject: () => provenance("contextFiles.extra") !== "project",
+    restrictedFoldersNotProject: () => provenance("tools.restrictedFolders") !== "project",
+    perCallModelAllowNotProject: () => provenance("task.perCallModelAllow") !== "project",
+    unpausedProvidersNotProject: () => provenance("auth.unpausedProviders") !== "project",
+    textToolCallsNotProject: () => provenance("tools.textToolCalls") !== "project",
+    lspProjectConfigNotProject: () => provenance("lsp.projectConfig") !== "project",
+    lspLocalBinariesNotProject: () => provenance("lsp.localBinaries") !== "project",
+    lspWorkspaceDiagnosticsNotProject: () => provenance("lsp.workspaceDiagnostics") !== "project",
+    spotlightEnabled: () => value("spotlight.experiment.enabled") === true,
+  };
+  return (name) => (name ? (conditions[name]?.() ?? true) : true);
+}
+
+function describe(instance: OmpSettingsInstance, meta: OmpMeta & { runtime: OmpRuntime }, agentDir: string) {
+  const { SETTING_TABS, TAB_GROUPS, runtime } = meta;
   const globalLayer = typeof instance.getGlobalSettings === "function" ? instance.getGlobalSettings() : {};
   const knownTabs = new Set(SETTING_TABS);
-  const rows = meta.orderedSettings().map((setting, index) => {
+  const allSettings = meta.orderedSettings();
+  const byId = new Map(allSettings.map((setting) => [setting.id, setting]));
+  const conditionHolds = createConditionCheck(byId, instance, runtime);
+  const rows = allSettings.map((setting, index) => {
     const ui = setting.ui;
     const tab = ui?.tab && knownTabs.has(ui.tab) ? ui.tab : "advanced";
     const segments = setting.segments ?? setting.id.split(".");
@@ -191,7 +303,10 @@ function describe(instance: OmpSettingsInstance, meta: OmpMeta, agentDir: string
     const effective = setting.get(instance);
     const rawGlobal = walkRaw(globalLayer, segments);
     const secret = setting.isCredential === true;
-    const { control, options, ordered } = controlOf(setting);
+    const { control, options, ordered } = controlOf(setting, runtime);
+    // Internal keys stay in the snapshot for OmpBuddy panels that read them by id, and condition-gated rows
+    // stay so the translation manifest covers them; the settings panel hides both.
+    const hidden = tab === "advanced" || !conditionHolds(ui?.condition);
     const entry: OmpSettingEntry = {
       id: setting.id,
       tab,
@@ -212,6 +327,7 @@ function describe(instance: OmpSettingsInstance, meta: OmpMeta, agentDir: string
       globalValue: secret ? null : (rawGlobal ?? null),
       provenance: setting.provenance(instance),
       ...(setting.envName ? { envName: setting.envName } : {}),
+      ...(hidden ? { hidden: true } : {}),
     };
     return { index, entry };
   });
@@ -235,7 +351,6 @@ function describe(instance: OmpSettingsInstance, meta: OmpMeta, agentDir: string
   });
 
   const tabs = [...SETTING_TABS];
-  if (rows.some((row) => row.entry.tab === "advanced")) tabs.push("advanced");
   return {
     configPath: path.join(agentDir, "config.yml"),
     tabs,
@@ -243,14 +358,68 @@ function describe(instance: OmpSettingsInstance, meta: OmpMeta, agentDir: string
   };
 }
 
-async function loadOmp(cliPath: string): Promise<OmpMeta & OmpSettingsModule> {
+async function loadRuntime(load: (relative: string) => Promise<unknown>): Promise<OmpRuntime> {
+  try {
+    const [themesModule, shapesModule, devicesModule, tuiHostModule, tuiSessionModule] = (await Promise.all([
+      load("../../tui/src/theme/loader.ts"),
+      load("ui/styles/composer/shapes.ts"),
+      load("live/devices.ts"),
+      load("../../tui/src/host.ts"),
+      load("../../tui/src/driver/session.ts"),
+    ])) as [
+      OmpThemeModule,
+      OmpComposerShapesModule,
+      OmpLiveDevicesModule,
+      OmpTuiHostModule,
+      OmpTuiSessionModule,
+    ];
+    const shapes: OmpSettingOption[] = shapesModule.composerShapeIds().map((id) => {
+      const shape = shapesModule.composerShape(id);
+      return {
+        value: id,
+        label: shape.label ?? id,
+        ...(shape.description ? { description: shape.description } : {}),
+      };
+    });
+    const liveDevices = new Map<string, OmpSettingOption[]>(
+      devicesModule.liveDeviceSettingOptions().map(([id, options]) => [
+        id,
+        options.map((option) => ({
+          value: option.value,
+          label: option.label,
+          ...(option.description ? { description: option.description } : {}),
+          ...(option.value ? { dynamic: true } : {}),
+        })),
+      ]),
+    );
+    return {
+      themes: await themesModule.listThemes().catch(() => []),
+      shapes,
+      liveDevices,
+      hasImageProtocol: tuiSessionModule.terminalCapabilities().images !== null,
+      nativeRendering: tuiHostModule.nativeRendering(),
+    };
+  } catch {
+    // Runtime choices are optional: a bad themes dir or moved vendor module must not break settings actions.
+    return { themes: [], shapes: [], liveDevices: new Map(), hasImageProtocol: false, nativeRendering: false };
+  }
+}
+
+async function loadOmp(cliPath: string): Promise<OmpLoaded> {
   const srcDir = path.dirname(path.resolve(cliPath));
   // Bun resolves these .ts entry points and their workspace imports from the vendored tree.
   const load = async (relative: string): Promise<unknown> => import(pathToFileURL(path.join(srcDir, relative)).href);
-  const settingsModule = (await load("config/settings.ts")) as OmpSettingsModule;
-  const allSettingsModule = (await load("config/all-settings.ts")) as { orderedSettings: OmpMeta["orderedSettings"] };
-  const defsModule = (await load("config/settings-defs.ts")) as Pick<OmpMeta, "SETTING_TABS" | "TAB_GROUPS">;
-  return { ...settingsModule, ...allSettingsModule, ...defsModule };
+  const [settingsModule, allSettingsModule, defsModule] = (await Promise.all([
+    load("config/settings.ts"),
+    load("config/all-settings.ts"),
+    load("config/settings-defs.ts"),
+  ])) as [
+    OmpSettingsModule,
+    { orderedSettings: OmpMeta["orderedSettings"] },
+    Pick<OmpMeta, "SETTING_TABS" | "TAB_GROUPS">,
+  ];
+  const runtime = await loadRuntime(load);
+  return { ...settingsModule, ...allSettingsModule, ...defsModule, runtime };
 }
 
 async function main(): Promise<void> {

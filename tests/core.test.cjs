@@ -1529,6 +1529,78 @@ test("models-io-helper parses models.yml with the vendored omp schema", () => {
   assert.ok(payload.unknownKeys.includes("providers.my-gw.unknownTopLevel"));
 });
 
+test("omp settings helper hides internal/condition rows and resolves runtime options", () => {
+  const { execFileSync } = require("node:child_process");
+  const root = path.join(__dirname, "..");
+  const helper = path.join(root, "out/debug/electron/omp/settings-helper.js");
+  const cli = path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts");
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "ob-omp-settings-"));
+  const run = (agentDir, request) => {
+    const stdout = execFileSync(bunExecutable(root), [helper, cli], {
+      cwd: root,
+      encoding: "utf8",
+      input: JSON.stringify(request),
+      timeout: 30_000,
+      env: {
+        ...process.env,
+        PI_CONFIG_ROOT: path.join(work, "config"),
+        PI_CODING_AGENT_DIR: agentDir,
+        PI_NO_PTY: "1",
+        NO_COLOR: "1",
+      },
+    });
+    const line = stdout.split(/\r?\n/).reverse().find((candidate) => candidate.startsWith("__OB_OMP_SETTINGS__"));
+    assert.ok(line, "helper should print the snapshot marker");
+    return JSON.parse(line.slice("__OB_OMP_SETTINGS__".length));
+  };
+  try {
+    const cwd = path.join(work, "cwd");
+    const agentDir = path.join(work, "agent");
+    fs.mkdirSync(cwd, { recursive: true });
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.mkdirSync(path.join(work, "config"), { recursive: true });
+
+    const listed = run(agentDir, { action: "list", cwd, agentDir });
+    assert.equal(listed.ok, true);
+    const entries = listed.snapshot.entries;
+    const byId = (id) => entries.find((entry) => entry.id === id);
+    assert.equal(byId("modelRoles").hidden, true);
+    assert.equal(byId("advisor.reviewMode").hidden, true);
+    const themes = byId("theme.dark").options;
+    assert.ok(themes.length > 50);
+    assert.ok(themes.every((option) => option.dynamic === true && option.value === option.label));
+    assert.ok(byId("composer.shape").options.length >= 8);
+    assert.ok(byId("live.inputDevice").options.some((option) => option.label === "System default"));
+    assert.equal(byId("todo.backend").control, "text");
+
+    const applied = run(agentDir, {
+      action: "apply",
+      cwd,
+      agentDir,
+      changes: [{ key: "advisor.enabled", value: true }],
+    });
+    assert.equal(applied.ok, true);
+    assert.equal(applied.snapshot.entries.find((entry) => entry.id === "advisor.reviewMode").hidden, undefined);
+
+    // A file where the themes dir should be degrades runtime options without breaking saves.
+    const brokenAgent = path.join(work, "agent-broken");
+    fs.mkdirSync(brokenAgent, { recursive: true });
+    fs.writeFileSync(path.join(brokenAgent, "themes"), "not a directory");
+    const degraded = run(brokenAgent, {
+      action: "apply",
+      cwd,
+      agentDir: brokenAgent,
+      changes: [{ key: "theme.dark", value: "light" }],
+    });
+    assert.equal(degraded.ok, true);
+    const themeEntry = degraded.snapshot.entries.find((entry) => entry.id === "theme.dark");
+    assert.equal(themeEntry.control, "text");
+    assert.equal(themeEntry.value, "light");
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
+
 test("modelReferences collects and clears role and fallback-chain references", () => {
   const { collectModelReferences, clearModelReferences, effectiveReferences } = loadRendererModule("src/lib/modelReferences.ts");
   const roles = { default: "gw/m1", advisor: "gw/m2", writer: "other/m3" };
