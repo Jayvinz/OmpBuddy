@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
-import { ArrowUp, ChevronDown, Command, FileText, Loader2, Square, X } from "lucide-react";
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { ArrowUp, ChevronDown, FileText, Loader2, Square, X } from "lucide-react";
 import type {
   ApprovalMode,
   CapabilitySnapshot,
@@ -17,8 +17,11 @@ import type {
 import { ContextUsageControl } from "./ContextUsage";
 import { ModelPicker } from "./ModelPicker";
 import { ModelVendorIcon } from "./ModelVendorIcon";
+import { MentionMenu, useMentionCompletion } from "./MentionMenu";
 import { PermissionControl } from "./PermissionControl";
 import { PlusMenu } from "./PlusMenu";
+import { SlashMenu, useSlashCompletion } from "./SlashMenu";
+import { applyMention, type MentionSuggestion } from "../lib/fileMentions";
 import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { ContextQueueControls } from "./ContextQueueControls";
 import type { QueueKind, QueueSnapshot } from "../lib/contextQueue";
@@ -26,6 +29,7 @@ import { t } from "../lib/i18n";
 
 interface ComposerProps {
   value: string;
+  workspace: string | null;
   onChange: (value: string) => void;
   onSend: (text: string, images: ImageContentInput[]) => Promise<boolean> | boolean;
   onStop: () => void;
@@ -69,6 +73,7 @@ function readFileAsBase64(file: File): Promise<string> {
 
 export function Composer({
   value,
+  workspace,
   onChange,
   onSend,
   onStop,
@@ -96,7 +101,7 @@ export function Composer({
 }: ComposerProps) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
-  const [slashIndex, setSlashIndex] = useState(0);
+  const [mentionCaret, setMentionCaret] = useState(value.length);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachSeq = useRef(0);
   const sendingRef = useRef(false);
@@ -106,24 +111,8 @@ export function Composer({
     setAttachments((prev) => [...prev, { ...item, key }].slice(0, 6));
   };
 
-  const slashQuery = value.startsWith("/") && !value.includes(" ") ? value.slice(1).toLowerCase() : null;
-  const slashMatches = useMemo(() => {
-    if (slashQuery === null) return [];
-    return commands
-      .filter(
-        (c) =>
-          c.name.toLowerCase().startsWith(slashQuery) ||
-          (c.aliases ?? []).some((a) => a.toLowerCase().startsWith(slashQuery)) ||
-          c.name.toLowerCase().includes(slashQuery),
-      )
-      .slice(0, 12);
-  }, [commands, slashQuery]);
-  const slashOpen = slashQuery !== null && slashMatches.length > 0;
-
-  useEffect(() => setSlashIndex(0), [slashQuery]);
-  useEffect(() => {
-    setSlashIndex((index) => (index < slashMatches.length ? index : 0));
-  }, [slashMatches.length]);
+  const slash = useSlashCompletion(value, commands);
+  const mention = useMentionCompletion(value, mentionCaret, workspace, !slash.open, textareaRef);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -168,9 +157,28 @@ export function Composer({
 
   const chooseSlash = (cmd: SlashCommand | undefined) => {
     if (!cmd) return;
-    onChange(`/${cmd.name} `);
-    setSlashIndex(0);
-    requestAnimationFrame(() => textareaRef.current?.focus());
+    const next = `/${cmd.name} `;
+    onChange(next);
+    setMentionCaret(next.length);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.length, next.length);
+    });
+  };
+
+  const chooseMention = (item: MentionSuggestion | undefined) => {
+    if (!item || !mention.trigger) return;
+    const next = applyMention(value, mention.trigger.start, mentionCaret, item.relativePath);
+    onChange(next.value);
+    setMentionCaret(next.caret);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    });
   };
 
   const insertKeyword = (word: string) => {
@@ -179,20 +187,20 @@ export function Composer({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (slashOpen) {
+    if (slash.open) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
-        setSlashIndex((i) => (i + 1) % slashMatches.length);
+        slash.setActiveIndex((i) => (i + 1) % slash.items.length);
         return;
       }
       if (event.key === "ArrowUp") {
         event.preventDefault();
-        setSlashIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+        slash.setActiveIndex((i) => (i - 1 + slash.items.length) % slash.items.length);
         return;
       }
       if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
-        chooseSlash(slashMatches[slashIndex]);
+        chooseSlash(slash.items[slash.activeIndex]);
         return;
       }
       if (event.key === "Escape") {
@@ -201,10 +209,42 @@ export function Composer({
         return;
       }
     }
-      if (event.key === "Enter" && !event.shiftKey) {
+    if (mention.open) {
+      if (event.key === "Escape") {
         event.preventDefault();
-        void submit();
+        mention.handleEscape();
+        return;
       }
+      if (mention.loading && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter")) {
+        event.preventDefault();
+        return;
+      }
+      if (event.key === "Tab") {
+        mention.dismiss();
+        return;
+      }
+      if (mention.items.length > 0) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          mention.setActiveIndex((i) => (i < mention.items.length - 1 ? i + 1 : 0));
+          return;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          mention.setActiveIndex((i) => (i > 0 ? i - 1 : mention.items.length - 1));
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          chooseMention(mention.items[mention.activeIndex]);
+          return;
+        }
+      }
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void submit();
+    }
   };
 
   const handlePaste = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -242,24 +282,29 @@ export function Composer({
         />
       )}
       <div className="composer">
-        {slashOpen && (
-          <div className="slash-menu">
-            <div className="slash-head">
-              <Command size={13} /> {t("技能与指令")}</div>
-            {slashMatches.map((cmd, index) => (
-              <button
-                type="button"
-                key={cmd.name}
-                className={`slash-row ${index === slashIndex ? "is-active" : ""}`}
-                onMouseEnter={() => setSlashIndex(index)}
-                onClick={() => chooseSlash(cmd)}
-              >
-                <span className="slash-name">/{cmd.name}</span>
-                <span className="slash-desc">{cmd.description || cmd.input?.hint || ""}</span>
-                {cmd.source && <span className="slash-source">{cmd.source}</span>}
-              </button>
-            ))}
-          </div>
+        {slash.open && (
+          <SlashMenu
+            groups={slash.groups}
+            activeIndex={slash.activeIndex}
+            onHover={slash.setActiveIndex}
+            onPick={chooseSlash}
+          />
+        )}
+        {mention.open && (
+          <MentionMenu
+            menuRef={mention.menuRef}
+            groups={mention.groups}
+            expanded={mention.expanded}
+            drilldownTitle={mention.drilldownTitle}
+            query={mention.query}
+            loading={mention.loading}
+            incomplete={mention.incomplete}
+            emptyText={mention.emptyText}
+            activeIndex={mention.activeIndex}
+            onHover={mention.setActiveIndex}
+            onPick={chooseMention}
+            onTitleClick={mention.toggleDrilldown}
+          />
         )}
         {onRemoveQueued && onPromoteQueued && (
           <ContextQueueControls
@@ -304,7 +349,11 @@ export function Composer({
           value={value}
           rows={1}
           placeholder={t("今天帮你做些什么？/ 调用技能与指令")}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setMentionCaret(e.target.selectionStart ?? e.target.value.length);
+          }}
+          onSelect={(e) => setMentionCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
           onKeyDown={handleKeyDown}
           onPaste={(e) => void handlePaste(e)}
         />
@@ -318,7 +367,13 @@ export function Composer({
               onAddAttachment={addAttachment}
               onInsertText={(text) => {
                 onChange(text);
-                requestAnimationFrame(() => textareaRef.current?.focus());
+                setMentionCaret(text.length);
+                requestAnimationFrame(() => {
+                  const el = textareaRef.current;
+                  if (!el) return;
+                  el.focus();
+                  setMentionCaret(el.selectionStart ?? el.value.length);
+                });
               }}
               onInsertMagicKeyword={insertKeyword}
               onOpenCapabilities={onOpenCapabilities}

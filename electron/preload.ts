@@ -91,6 +91,8 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   gitCleanupWorktrees: (workspace: string, criteria: unknown, selectedPaths: string[]) =>
     ipcRenderer.invoke("ompbuddy:git:cleanup-worktrees", workspace, criteria, selectedPaths),
   fsList: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:list", workspace, relPath),
+  searchMentionFiles: (workspace: string, query: string, limit?: number) =>
+    ipcRenderer.invoke("ompbuddy:fs:search-mention", workspace, query, limit),
   fsRead: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:read", workspace, relPath),
   fsReveal: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:reveal", workspace, relPath),
   fsWatchStart: (workspace: string) => ipcRenderer.invoke("ompbuddy:fs:watch-start", workspace),

@@ -58,17 +58,27 @@ import type {
   Toast,
 } from "../types";
 import { api, unwrap } from "../bridge";
+import { applyMention, type MentionSuggestion } from "../lib/fileMentions";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { isRecord } from "../lib/messages";
-import { groupLabel, groupWorkspaces, isDefaultWorkspace, normalizePath } from "../lib/workspaces";
+import {
+  groupLabel,
+  groupWorkspaces,
+  isDefaultWorkspace,
+  mentionPathForTaskDir,
+  normalizePath,
+  shouldGenerateTaskDir,
+} from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
 import { ModelVendorIcon } from "./ModelVendorIcon";
 import { PermissionControl } from "./PermissionControl";
+import { MentionMenu, useMentionCompletion } from "./MentionMenu";
 import { PlusMenu } from "./PlusMenu";
 import { SessionInfoPopover } from "./SessionInfoPopover";
+import { SlashMenu, useSlashCompletion } from "./SlashMenu";
 import { SessionMenu } from "./SessionMenu";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 import { t } from "../lib/i18n";
@@ -183,6 +193,7 @@ export function NewTaskView({
   const cliMode = mode === "cli";
   const [categoryPage, setCategoryPage] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [mentionCaret, setMentionCaret] = useState(input.length);
   const [modelOpen, setModelOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupQuery, setGroupQuery] = useState("");
@@ -223,6 +234,14 @@ export function NewTaskView({
   const attachSeq = useRef(0);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+  const slash = useSlashCompletion(input, commands);
+  const mention = useMentionCompletion(
+    input,
+    mentionCaret,
+    workspace,
+    !cliMode && !slash.open,
+    textareaRef,
+  );
 
   const updateChipNav = useCallback(() => {
     const el = chipsRef.current;
@@ -436,6 +455,36 @@ export function NewTaskView({
     insertMagicKeywordAtCaret(textareaRef.current, input, word, onInputChange);
   };
 
+  const chooseSlash = (cmd: SlashCommand | undefined) => {
+    if (!cmd) return;
+    const next = `/${cmd.name} `;
+    onInputChange(next);
+    setMentionCaret(next.length);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.length, next.length);
+    });
+  };
+
+  const chooseMention = (item: MentionSuggestion | undefined) => {
+    if (!item || !mention.trigger) return;
+    const relativePath = mentionPathForTaskDir(
+      item.relativePath,
+      shouldGenerateTaskDir(settings, workspace, useWorktree),
+    );
+    const next = applyMention(input, mention.trigger.start, mentionCaret, relativePath);
+    onInputChange(next.value);
+    setMentionCaret(next.caret);
+    requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    });
+  };
+
   const addAttachment = (item: Omit<Attachment, "key">) => {
     const key = `att-${++attachSeq.current}`;
     setAttachments((prev) => [...prev, { ...item, key }].slice(0, 6));
@@ -491,6 +540,60 @@ export function NewTaskView({
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
+    if (!cliMode && slash.open) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        slash.setActiveIndex((i) => (i + 1) % slash.items.length);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        slash.setActiveIndex((i) => (i - 1 + slash.items.length) % slash.items.length);
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        chooseSlash(slash.items[slash.activeIndex]);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onInputChange("");
+        return;
+      }
+    }
+    if (!cliMode && mention.open) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        mention.handleEscape();
+        return;
+      }
+      if (mention.loading && (event.key === "ArrowDown" || event.key === "ArrowUp" || event.key === "Enter")) {
+        event.preventDefault();
+        return;
+      }
+      if (event.key === "Tab") {
+        mention.dismiss();
+        return;
+      }
+      if (mention.items.length > 0) {
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          mention.setActiveIndex((i) => (i < mention.items.length - 1 ? i + 1 : 0));
+          return;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          mention.setActiveIndex((i) => (i > 0 ? i - 1 : mention.items.length - 1));
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          chooseMention(mention.items[mention.activeIndex]);
+          return;
+        }
+      }
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       void submit();
@@ -499,6 +602,7 @@ export function NewTaskView({
 
   const chooseSuggestion = (prompt: string) => {
     onInputChange(prompt);
+    setMentionCaret(prompt.length);
     requestAnimationFrame(() => {
       textareaRef.current?.focus();
       textareaRef.current?.setSelectionRange(prompt.length, prompt.length);
@@ -752,6 +856,30 @@ export function NewTaskView({
                     <Loader2 size={14} className="spin" /> {t("正在创建独立工作区…")}</div>
                 )}
                 <div className="nt-input-wrap">
+                  {!cliMode && slash.open && (
+                    <SlashMenu
+                      groups={slash.groups}
+                      activeIndex={slash.activeIndex}
+                      onHover={slash.setActiveIndex}
+                      onPick={chooseSlash}
+                    />
+                  )}
+                  {!cliMode && mention.open && (
+                    <MentionMenu
+                      menuRef={mention.menuRef}
+                      groups={mention.groups}
+                      expanded={mention.expanded}
+                      drilldownTitle={mention.drilldownTitle}
+                      query={mention.query}
+                      loading={mention.loading}
+                      incomplete={mention.incomplete}
+                      emptyText={mention.emptyText}
+                      activeIndex={mention.activeIndex}
+                      onHover={mention.setActiveIndex}
+                      onPick={chooseMention}
+                      onTitleClick={mention.toggleDrilldown}
+                    />
+                  )}
                   <div className={`nt-input-card ${focused ? "is-focused" : ""}`}>
                     <div className="nt-input-main">
                       {!cliMode && attachments.length > 0 && (
@@ -786,7 +914,11 @@ export function NewTaskView({
                             ? t("可选：输入启动 CLI 后立即发送的初始指令，留空直接进入终端")
                             : t("今天帮你做些什么？/ 调用技能与指令")
                         }
-                        onChange={(e) => onInputChange(e.target.value)}
+                        onChange={(e) => {
+                          onInputChange(e.target.value);
+                          setMentionCaret(e.target.selectionStart ?? e.target.value.length);
+                        }}
+                        onSelect={(e) => setMentionCaret(e.currentTarget.selectionStart ?? e.currentTarget.value.length)}
                         onFocus={() => setFocused(true)}
                         onBlur={() => setFocused(false)}
                         onKeyDown={handleKeyDown}
@@ -803,7 +935,13 @@ export function NewTaskView({
                               onAddAttachment={addAttachment}
                               onInsertText={(text) => {
                                 onInputChange(text);
-                                requestAnimationFrame(() => textareaRef.current?.focus());
+                                setMentionCaret(text.length);
+                                requestAnimationFrame(() => {
+                                  const el = textareaRef.current;
+                                  if (!el) return;
+                                  el.focus();
+                                  setMentionCaret(el.selectionStart ?? el.value.length);
+                                });
                               }}
                               onInsertMagicKeyword={insertKeyword}
                               onOpenCapabilities={onOpenCapabilities}

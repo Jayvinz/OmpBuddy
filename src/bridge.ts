@@ -26,6 +26,7 @@ import type {
   CliStopResult,
   EditCommand,
   FsListResult,
+  FsMentionSearchResult,
   FsReadResult,
   GitChangesInfo,
   GitDirtyAction,
@@ -180,6 +181,7 @@ export interface OmpBuddyApi {
     selectedPaths: string[],
   ): Promise<IpcResult<WorktreeCleanupResult>>;
   fsList(workspace: string, relPath: string): Promise<IpcResult<FsListResult>>;
+  searchMentionFiles(workspace: string, query: string, limit?: number): Promise<IpcResult<FsMentionSearchResult>>;
   fsRead(workspace: string, relPath: string): Promise<IpcResult<FsReadResult>>;
   fsReveal(workspace: string, relPath: string): Promise<IpcResult<null>>;
   fsWatchStart(workspace: string): Promise<IpcResult<boolean>>;
