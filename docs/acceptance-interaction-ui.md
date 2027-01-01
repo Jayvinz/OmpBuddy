@@ -2,7 +2,8 @@
 
 - 验收日期：2027-01-01
 - 交互改动提交：`205f6c2 feat: close omp interaction UI gaps`
-- 采集时 main：`64f2692`（包含上述提交，另含后续无关的模型选择器改动）
+- 背景模糊收口提交：`408fef0d45 fix: limit backdrop blur to major modal surfaces`（A-01~A-09、A-13、A-16 截图已按该提交复采，并新增 A-18 对照）
+- 采集时 main：`64f2692`（首次采集）；复采基于 `408fef0d45`
 - 环境：Windows 10 x64 / Electron 37.10.3（`out/debug`，Vite dev）/ zh-CN / 窗口视口 1445×803
 - 范围：`docs/prd-interaction-gaps.md` P0 全部交互弹窗与关联交互面（FR-01 ~ FR-07）
 - 截图目录：`docs/acceptance/interaction-ui/`（全部为真实运行中 OmpBuddy 窗口的原始截图，非设计稿）
@@ -38,6 +39,7 @@
 | A-15 | open_url：授权链接 toast + 复制链接 action（关联交互面） | FR-05 | 通过 | [15-open-url-toast.png](acceptance/interaction-ui/15-open-url-toast.png) |
 | A-16 | 自动化挂起请求队列：审批弹窗 +「还有 1 个待处理请求」 | FR-06 | 通过 | [16-automation-pending.png](acceptance/interaction-ui/16-automation-pending.png) |
 | A-17 | 登录服务商弹窗：持久授权链接横幅 + 说明 + 复制链接 + toast | FR-05 | 通过 | [17-login-helper.png](acceptance/interaction-ui/17-login-helper.png) |
+| A-18 | 背景模糊边界：设置弹窗保留 `blur(2px)`，扩展/紧凑弹窗仅变暗 | 视觉规范 | 通过 | [18-settings-blur.png](acceptance/interaction-ui/18-settings-blur.png) |
 
 ## 3. 实测断言记录
 
@@ -98,6 +100,13 @@
 | 自动化挂起弹窗（A-16） | 196px | — | 196px | — | 否 |
 
 截图均可见左侧栏与标题栏保持原亮度；此前同环境实测在弹窗打开时点击左侧栏另一会话可成功切换，弹窗随会话切换取消/隐藏，不再遮挡其他会话。
+
+### 3.8 背景模糊（backdrop-filter）使用边界
+
+- 审计发现：原共享规则 `.modal-overlay, .dialog-overlay` 直接设置 `backdrop-filter: blur(2px)`，导致所有 `.dialog-overlay`（`ExtensionDialog` 5 个分支、自动化弹窗、分支切换、分组、模式切换、权限确认、侧栏确认、工作树清理、设置保存确认）以及 `.modal-overlay` 下的小型确认框（能力中心 confirmDelete/pendingTest/conflict、更新弹窗等）全部叠加模糊背景，属于滥用。
+- 收口：基础 `.modal-overlay, .dialog-overlay` 只保留半透明变暗；新增 `.modal-overlay.is-blurred` 仅用于设置弹窗（`SettingsModal`）与全局搜索（`GlobalSearch`）；移除 `.cli-state-overlay` 的 `blur(1px)`；`.mdl-overlay` 与 `.form-dock` 维持原有无模糊/变暗方式。
+- 运行实测（Computed Style）：`.extension-dialog-overlay` 为 `backdropFilter: "none"`、背景 `rgba(14, 35, 23, 0.34)`，左/上边界仍为 `196px/30px`；`.modal-overlay.is-blurred`（设置）与 `.modal-overlay.global-search-overlay.is-blurred`（全局搜索）为 `blur(2px)`。
+- 复采截图 A-01~A-09、A-13、A-16 的会话交互弹窗已无模糊；A-18 作为保留模糊的设置全窗口遮罩对照。
 
 ## 4. 截图验收
 
@@ -169,10 +178,14 @@
 
 ![login helper](acceptance/interaction-ui/17-login-helper.png)
 
+### A-18 设置弹窗（保留全窗口背景模糊的唯一对照场景）
+
+![settings blur](acceptance/interaction-ui/18-settings-blur.png)
+
 ## 5. 自动化检查与已知边界
 
-- 交互改动提交（`205f6c2`，与采集时 `64f2692` 的交互代码一致）的自动检查通过：`npm run typecheck`、`npm test`（286/286）、`npm run build:debug`、`npm run build:prod`。
-- 本验收文档与截图是在上述代码基线上通过真实 debug 运行窗口采集；临时扩展与自动化配置均未入库。
+- 交互改动提交（`205f6c2`）自动检查通过：`npm run typecheck`、`npm test`（286/286）、`npm run build:debug`、`npm run build:prod`；背景模糊收口提交（`408fef0d45`）复测通过：`npm run typecheck`、`npm test`（305/305）、`npm run build:debug`、`npm run build:prod`。
+- 本验收文档与截图通过真实 debug 运行窗口采集；模糊收口复采使用隔离 `OB_HOME` 配置；临时扩展与自动化配置均未入库。
 - 表单校验遵循 omp 19.8.16 实际语义：首次点击仅提示并切换「仍然提交」，二次点击才提交当前数据（不硬拦截）。
 - `open_url` 截图使用非 `http(s)` 测试链接避免拉起本机浏览器；`http(s)` 自动打开与打开失败 toast 由单测覆盖，未做本机浏览器实际打开操作。
 - `planFilePath` 与 `open_url` 帧通过测试扩展按 RPC 协议直接输出（公开扩展 API 不暴露这两个场景），`LoginHelperOverlay` 通过真实设置登录弹窗接收该帧；其余 select/confirm/input/editor/ask/form 均由真实扩展 API 调用触发。
