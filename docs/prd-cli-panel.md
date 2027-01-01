@@ -222,7 +222,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
   3. 全选（`Ctrl+Shift+A`）
   4. — 分隔线 —
   5. 搜索…（`Ctrl+F`）
-  6. 清除屏幕 — `term.clear()` + 新增 IPC `pibuddy:cli:clear-buffer` 清主进程缓冲（否则重进 CLI 时旧输出会被回放回来）
+  6. 清除屏幕 — `term.clear()` + 新增 IPC `ompbuddy:cli:clear-buffer` 清主进程缓冲（否则重进 CLI 时旧输出会被回放回来）
   7. 重置终端 — 向 xterm 解析器写入重置序列（Orca `terminal-mode-reset-profiles.ts` 子集）：`\x1b[<99u\x1b[=0u`（Kitty 键盘）、`\x1b[>4m`（modifyOtherKeys）、`\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1016l`（鼠标）、`\x1b[?1004l`（焦点上报）、`\x1b[?2004l`（括号粘贴）、`\x1b[0 q`（光标样式）、`\x1b[0m`、`\x1b[?25h`、`\x1b[?7h`；不重启进程、不清屏
   8. — 分隔线 —
   9. 复制会话 ID — `api.writeClipboard(sessionMeta.id)`
@@ -264,7 +264,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
   - `isDark` 决定 `mode2031SequenceFor(isDark)`（`?997;1n` 暗 / `?997;2n` 亮）与 DECRQM 2031 回复（与订阅态无关的明暗通知只在订阅后发）；
   - 应用切主题 → 更新 xterm 主题 →（若 omp 已订阅 2031）推 997 → omp 重查 OSC 11 → omp TUI 切换明暗主题，形成闭环。
 - **DOM 背景**：`.cli-main`、`.cli-terminal-wrap` 背景改为 `var(--wb-terminal-bg, #ffffff)`，避免终端主题与容器底色在深色下不一致；搜索条/菜单/tooltip 用现有 `--wb-*` token 并在缺失处给浅色兜底，深色主题落地后随 token 自动切换。
-- **Windows ConPTY 限制与 `COLORFGBG` 兜底（Gate 4 实测）**：node-pty 1.1 在 win32 仅提供 ConPTY 后端，ConPTY 作为终端模拟器会在子进程输出侧截获并自行处理 DA1 / DECRQM / OSC 10-12 查询（实测 omp 输出到 xterm 的字节流中无 `\x1b[?2031$p`、无 `\x1b]11;?\x07`、无 `\x1b[c`；`\x1b[>0q` 与 `\x1b[16t` 透传，我们的 XTVERSION/16t 应答经 Win32 input mode 到达 omp）。因此 ConPTY 下 omp 永远收不到 OSC 11 回复，启动时按 `COLORFGBG`（或默认 dark）决定初始主题，且 2031/997 链路不可达。兜底：`CliStartRequest.theme`（渲染层用 `readTerminalTheme().isDark` 传入）→ `pibuddy:cli:start` 在 `settings.env.COLORFGBG` 未显式设置时注入 `0;15`（浅）/`15;0`（深），omp `darkFromColorFgBg` 据此以与 OmpBuddy 一致的浅/深主题启动（实测浅色启动 omp 文本 `rgb(0,0,0)`/气泡 `rgb(241,241,241)`，深色启动 `rgb(229,229,231)`/`rgb(15,18,22)`）。OSC/DECRQM/XTVERSION/16t 应答处理器仍完整保留（单测 + probe 实测通过），在非 ConPTY 或未来透传环境下生效；OmpBuddy 侧 xterm 主题/色板/容器背景仍随 token 实时切换。
+- **Windows ConPTY 限制与 `COLORFGBG` 兜底（Gate 4 实测）**：node-pty 1.1 在 win32 仅提供 ConPTY 后端，ConPTY 作为终端模拟器会在子进程输出侧截获并自行处理 DA1 / DECRQM / OSC 10-12 查询（实测 omp 输出到 xterm 的字节流中无 `\x1b[?2031$p`、无 `\x1b]11;?\x07`、无 `\x1b[c`；`\x1b[>0q` 与 `\x1b[16t` 透传，我们的 XTVERSION/16t 应答经 Win32 input mode 到达 omp）。因此 ConPTY 下 omp 永远收不到 OSC 11 回复，启动时按 `COLORFGBG`（或默认 dark）决定初始主题，且 2031/997 链路不可达。兜底：`CliStartRequest.theme`（渲染层用 `readTerminalTheme().isDark` 传入）→ `ompbuddy:cli:start` 在 `settings.env.COLORFGBG` 未显式设置时注入 `0;15`（浅）/`15;0`（深），omp `darkFromColorFgBg` 据此以与 OmpBuddy 一致的浅/深主题启动（实测浅色启动 omp 文本 `rgb(0,0,0)`/气泡 `rgb(241,241,241)`，深色启动 `rgb(229,229,231)`/`rgb(15,18,22)`）。OSC/DECRQM/XTVERSION/16t 应答处理器仍完整保留（单测 + probe 实测通过），在非 ConPTY 或未来透传环境下生效；OmpBuddy 侧 xterm 主题/色板/容器背景仍随 token 实时切换。
 
 ### 5.9 回放一致性与输出/输入管道（P0-9）
 
@@ -276,9 +276,9 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 - 缓冲切片按 UTF-16 `slice(-limit)` 可能截断开头转义序列/代理对；xterm 解析器会自行恢复（可接受，PRD 记录）。
 
 **IPC/类型**
-- `pibuddy:cli:data` payload `{ id, data, seq }`（`CliDataEvent` 加 `seq: number`）。
-- `pibuddy:cli:buffer` 返回 `{ data, seq }`（`CliBufferResult`）。
-- 新增 `pibuddy:cli:clear-buffer`（`(id) => ok(null)`，仅当前 runtime）。
+- `ompbuddy:cli:data` payload `{ id, data, seq }`（`CliDataEvent` 加 `seq: number`）。
+- `ompbuddy:cli:buffer` 返回 `{ data, seq }`（`CliBufferResult`）。
+- 新增 `ompbuddy:cli:clear-buffer`（`(id) => ok(null)`，仅当前 runtime）。
 - `src/types.ts`、`electron/preload.ts`、`src/bridge.ts` 同步。
 
 **渲染层 `CliTerminal`**
@@ -312,7 +312,7 @@ Orca 的会话面板终端（`src/renderer/src/components/terminal-pane/` + `src
 | `src/components/CliTerminalSearch.tsx`（新） | 搜索条 |
 | `src/components/CliTerminalContextMenu.tsx`（新） | 右键菜单 |
 | `electron/omp/cli.ts` | `seq`、`getBuffer` 返回 `{data, seq}`、`BUFFER_LIMIT` 2 MiB、`clearBuffer()` |
-| `electron/main.ts` | `cli:data` 加 `seq`、`cli:buffer` 返回对象、新增 `pibuddy:cli:clear-buffer`；`cli:start` 按 `theme` 注入 `COLORFGBG`（未显式设置时） |
+| `electron/main.ts` | `cli:data` 加 `seq`、`cli:buffer` 返回对象、新增 `ompbuddy:cli:clear-buffer`；`cli:start` 按 `theme` 注入 `COLORFGBG`（未显式设置时） |
 | `src/types.ts` | `CliDataEvent.seq`、`CliBufferResult`、`CliStartRequest.theme?: "light" \| "dark"` |
 | `electron/preload.ts`、`src/bridge.ts`、`src/types.ts` | 同步类型/通道（`CliDataEvent.seq`、`CliBufferResult`、`cliClearBuffer`） |
 | `src/styles/app.css` | xterm 修正、搜索条、右键菜单、链接 tooltip 样式 |

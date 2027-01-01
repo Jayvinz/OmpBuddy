@@ -513,7 +513,7 @@ test("executeRun runs shell commands and maps exit codes", async () => {
   assert.match(fail.error ?? "", /命令退出码 3/);
 
   const missing = await executeRun(
-    runContext(shellAutomation({ workspace: path.join(os.tmpdir(), "pibuddy-no-such-ws-xyz") })).ctx,
+    runContext(shellAutomation({ workspace: path.join(os.tmpdir(), "ompbuddy-no-such-ws-xyz") })).ctx,
   );
   assert.equal(missing.status, "failed");
   assert.match(missing.error ?? "", /工作区不存在/);

@@ -47,7 +47,7 @@ test("formatTaskDirTimestamp uses local YYYY-MM-DD-HH-mm-ss names", () => {
 });
 
 test("createTaskDir creates the root and advances one second on collision", async () => {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-taskdir-"));
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-taskdir-"));
   const root = path.join(base, "nested", "workspaces");
   try {
     const now = new Date(2026, 11, 30, 12, 45, 26);
@@ -64,7 +64,7 @@ test("createTaskDir creates the root and advances one second on collision", asyn
 
 test("createTaskDir rejects relative roots and non-directory roots", async () => {
   await assert.rejects(() => createTaskDir("relative-root"), /绝对路径/);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-taskdir-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-taskdir-"));
   try {
     const blockingFile = path.join(dir, "blocking-file");
     fs.writeFileSync(blockingFile, "x");
@@ -75,7 +75,7 @@ test("createTaskDir rejects relative roots and non-directory roots", async () =>
 });
 
 test("discardTaskDir only removes empty timestamp folders inside the root", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-taskdir-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-taskdir-"));
   try {
     const empty = path.join(root, "2026-12-30-12-45-26");
     const nonEmpty = path.join(root, "2026-12-30-12-45-27");

@@ -13,7 +13,7 @@ function tempDir(prefix) {
 }
 
 function gitRepo() {
-  const dir = tempDir("pibuddy-git-");
+  const dir = tempDir("ompbuddy-git-");
   const run = (...args) => execFileSync("git", args, { cwd: dir, stdio: "ignore", windowsHide: true });
   run("init", "-q");
   run("config", "user.email", "test@example.com");
@@ -27,7 +27,7 @@ function gitRepo() {
 }
 
 test("workspace-fs-core lists directories lazily and hides only .git/node_modules", () => {
-  const dir = tempDir("pibuddy-fs-");
+  const dir = tempDir("ompbuddy-fs-");
   fs.mkdirSync(path.join(dir, "src"));
   fs.mkdirSync(path.join(dir, "node_modules"));
   fs.mkdirSync(path.join(dir, ".git"));
@@ -47,7 +47,7 @@ test("workspace-fs-core lists directories lazily and hides only .git/node_module
 });
 
 test("workspace-fs-core blocks escaping paths and handles text/binary/large/image", () => {
-  const dir = tempDir("pibuddy-fs-read-");
+  const dir = tempDir("ompbuddy-fs-read-");
   fs.mkdirSync(path.join(dir, "sub"));
   fs.writeFileSync(path.join(dir, "sub", "hello.txt"), "hello 世界\n");
   fs.writeFileSync(path.join(dir, "bin.dat"), Buffer.from([0, 1, 2, 3]));

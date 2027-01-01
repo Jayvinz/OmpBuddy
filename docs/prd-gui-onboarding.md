@@ -16,13 +16,13 @@
 | ID | 决策点 | 决定 | 理由 |
 |---|---|---|---|
 | D1 | 呈现形态 | **非模态悬浮卡片**（主内容区居中，可随时关闭/跳过，不拦截侧栏与顶栏；打开设置弹窗时自动隐藏） | 不阻塞窗口创建、内核按需启动与老会话访问；避免全屏向导的强打断 |
-| D2 | 状态存储 | **独立 `<userData>/setup-state.json`**，专用 `pibuddy:setup:*` IPC；不写入 `settings.json` | 与模型配置保存/备份/回滚解耦，避免首启跳过污染设置模型；便于 `OB_HOME` 测试隔离 |
+| D2 | 状态存储 | **独立 `<userData>/setup-state.json`**，专用 `ompbuddy:setup:*` IPC；不写入 `settings.json` | 与模型配置保存/备份/回滚解耦，避免首启跳过污染设置模型；便于 `OB_HOME` 测试隔离 |
 | D3 | 版本机制 | `CURRENT_GUI_SETUP_VERSION = 1`，`completedVersion` / `skippedVersion` 按版本幂等；`forced` 表示用户主动重开 | 与 CLI `setupVersion` 思路对齐，后续新增首启步骤只需递增版本并追加步骤 |
 | D4 | P0 范围 | **仅「接入服务商」+「选定默认模型」**；不含工作区、审批模式、外观、依赖探测、默认变更提示 | 只解决真实首启硬阻塞；偏好项已有成熟设置页 |
-| D5 | 手动重开 | 设置弹窗「数据」区按钮 + 标题栏「设置」菜单 ›「设置向导…」 + `pibuddy:setup:reset`（设置 `forced=true`） | 等价 `omp setup`，跨平台可用且能被测试与自动化调用；不依赖 Electron 原生应用菜单（非 macOS 为空） |
+| D5 | 手动重开 | 设置弹窗「数据」区按钮 + 标题栏「设置」菜单 ›「设置向导…」 + `ompbuddy:setup:reset`（设置 `forced=true`） | 等价 `omp setup`，跨平台可用且能被测试与自动化调用；不依赖 Electron 原生应用菜单（非 macOS 为空） |
 | D6 | 触发判据 | **版本标记 + 客观可用信号双判据**；已配置用户自适应跳过已完成步骤，全部就绪则静默标记完成 | 防止「已在设置页配好却仍弹窗」与「标记完成但实际不可用」两类失真 |
 | D7 | 多语言 | 新增文案覆盖全部 7 语言（zh-CN / zh-TW / en / ja / ko / ru / ar），全部走 `t()` | 与 `docs/prd-i18n.md` 一致 |
-| D8 | 复用边界 | 100% 复用模型服务商 v2 组件、`pibuddy:omp-auth:*`、`pibuddy:settings:save`、`pibuddy:omp-settings:*`、`pibuddy:omp-models:run`；**不新增配置写入通道**；受限登录仅提供应用内隔离 PTY 回退，绝不出现「在终端运行 `omp login`」 | 保证备份/回滚/校验不变量；对齐 PRD v2 FR-19 |
+| D8 | 复用边界 | 100% 复用模型服务商 v2 组件、`ompbuddy:omp-auth:*`、`ompbuddy:settings:save`、`ompbuddy:omp-settings:*`、`ompbuddy:omp-models:run`；**不新增配置写入通道**；受限登录仅提供应用内隔离 PTY 回退，绝不出现「在终端运行 `omp login`」 | 保证备份/回滚/校验不变量；对齐 PRD v2 FR-19 |
 
 ---
 
@@ -150,7 +150,7 @@
 | **FR-11** | P0 | 步骤 3「选定默认模型」：复用 App 侧 `queryModels`（内核 `get_model_picker`）列出接入后可用模型（支持搜索、展示服务商与能力徽标），调用 `api.setDefaultModel(workspace, selector)` 写入 `modelRoles.default`；展示「已接入 + 默认模型 = X」完成态，点击「开始使用」写 `completedVersion` 并关闭卡片 | 既有 `queryModels`、`api.setDefaultModel`，无新增 IPC | AC-02/11 |
 | **FR-12** | P0 | 完成语义：仅写 `setup-state.json` 的 `completedVersion`；不得覆写用户已有 provider/env/默认模型；完成态可在设置页重开 | `api.setupMarkComplete` | AC-02/05/11 |
 | **FR-13** | P0 | 跳过语义：「稍后设置」关闭本次但不写标记（下次启动仍提示）；「暂不设置，不再提示」写 `skippedVersion = CURRENT`，之后可从重开入口手动进入；**跳过绝不写假配置** | `api.setupMarkSkipped` | AC-03 |
-| **FR-14** | P0 | 手动重开：设置弹窗「数据」区「重新运行设置向导」按钮、标题栏「设置」菜单 ›「设置向导…」；调用 `pibuddy:setup:reset` 清除 `skippedVersion` 并置 `forced=true`，强制打开卡片，不修改任何已有配置 | `SettingsModal`、`TitleBar`、`pibuddy:setup:reset` | AC-05/12 |
+| **FR-14** | P0 | 手动重开：设置弹窗「数据」区「重新运行设置向导」按钮、标题栏「设置」菜单 ›「设置向导…」；调用 `ompbuddy:setup:reset` 清除 `skippedVersion` 并置 `forced=true`，强制打开卡片，不修改任何已有配置 | `SettingsModal`、`TitleBar`、`ompbuddy:setup:reset` | AC-05/12 |
 | **FR-15** | P0 | 降级：目录 helper 失败、内核不可用、网络不可达时分别显示降级横幅/提示与重试；不阻塞其他步骤，不进入死循环 | `catalogError`、`kernelState` | AC-08/09 |
 | **FR-16** | P0 | 保存/校验失败：沿用 `validateSettingsInput`、`omp-settings:validate`、备份与 `last-good.json` 回滚；错误定位到具体字段，草稿保留可重试，不显示 Key 明文 | 既有保存管线 | AC-09 |
 | **FR-17** | P0 | 步骤导航：展示 3 步步骤条、当前步骤标题与副标题、「上一步 / 下一步 / 完成」；仅当前步骤满足条件时主按钮可用 | 向导内部状态机 | AC-02/07 |
@@ -158,7 +158,7 @@
 | **FR-19** | P0 | 7 语言 i18n：所有文案使用 `t()`，新增键在 7 个 locale 文件严格对齐；占位符用 `{name}` 形式 | `src/lib/i18n.ts`、`src/locales/*` | AC-07 |
 | **FR-20** | P0 | 主题与响应式：跟随 `tokens.css` 的浅色/深色变量；760px 窄窗口下卡片可滚动、不溢出；RTL（ar）布局正确 | `src/styles/onboarding.css`、`rtl.css` | AC-07 |
 | **FR-21** | P0 | 错误可跳转：步骤 2/3 的失败结果提供「打开设置排查」按钮，直达模型设置对应标签 | `SettingsModal` section 切换 | AC-09 |
-| **FR-22** | P0 | IPC 契约：`pibuddy:setup:get-state` → `SetupState`；`pibuddy:setup:mark-complete`（写 `completedVersion`，清 `forced`）；`pibuddy:setup:mark-skipped(skipAll: boolean)`（`true` 写 `skippedVersion` 并清 `forced`；`false` 仅关闭本次）；`pibuddy:setup:reset`（清 `skippedVersion`、置 `forced=true`）；全部返回 `IpcResult<T>`，同步更新 `preload.ts` / `bridge.ts` / `types.ts` | 新增 4 个 handler | AC-06/12 |
+| **FR-22** | P0 | IPC 契约：`ompbuddy:setup:get-state` → `SetupState`；`ompbuddy:setup:mark-complete`（写 `completedVersion`，清 `forced`）；`ompbuddy:setup:mark-skipped(skipAll: boolean)`（`true` 写 `skippedVersion` 并清 `forced`；`false` 仅关闭本次）；`ompbuddy:setup:reset`（清 `skippedVersion`、置 `forced=true`）；全部返回 `IpcResult<T>`，同步更新 `preload.ts` / `bridge.ts` / `types.ts` | 新增 4 个 handler | AC-06/12 |
 | **FR-23** | P0 | 内核协同：展示与判定**不强制拉起内核**；OAuth `login` 与 `get_login_providers` 通过既有 `currentKernel(workspace)` 按需启动；引导中切换工作区时同步 `workspace` 并重查登录状态 | `electron/main.ts` 现有内核管理 | AC-01/10 |
 | **FR-24** | P0 | 可测试性：触发判定抽为纯函数（如 `lib/setupState.ts`）可单测；`OB_HOME` + `OB_SKIP_SETUP` 支持集成与 UI 验收 | `tests/setup-state.test.cjs` 等 | AC-06 |
 
@@ -215,10 +215,10 @@ getSetupState()
 
 | Channel | 请求 | 返回 | 说明 |
 |---|---|---|---|
-| `pibuddy:setup:get-state` | 无 | `IpcResult<SetupState>` | `SetupState = { version: 1; completedVersion: number; skippedVersion?: number; forced: boolean; suppressed: boolean; updatedAt?: string }` |
-| `pibuddy:setup:mark-complete` | 无 | `IpcResult<SetupState>` | 写 `completedVersion = CURRENT`，清 `forced`；幂等 |
-| `pibuddy:setup:mark-skipped` | `skipAll: boolean` | `IpcResult<SetupState>` | `true` 写 `skippedVersion = CURRENT` 并清 `forced`；`false` 不改盘 |
-| `pibuddy:setup:reset` | 无 | `IpcResult<SetupState>` | 清 `skippedVersion`、置 `forced = true`；不改 `settings.json` / `models.yml` / `config.yml` |
+| `ompbuddy:setup:get-state` | 无 | `IpcResult<SetupState>` | `SetupState = { version: 1; completedVersion: number; skippedVersion?: number; forced: boolean; suppressed: boolean; updatedAt?: string }` |
+| `ompbuddy:setup:mark-complete` | 无 | `IpcResult<SetupState>` | 写 `completedVersion = CURRENT`，清 `forced`；幂等 |
+| `ompbuddy:setup:mark-skipped` | `skipAll: boolean` | `IpcResult<SetupState>` | `true` 写 `skippedVersion = CURRENT` 并清 `forced`；`false` 不改盘 |
+| `ompbuddy:setup:reset` | 无 | `IpcResult<SetupState>` | 清 `skippedVersion`、置 `forced = true`；不改 `settings.json` / `models.yml` / `config.yml` |
 
 > 所有状态写入原子化；损坏文件保留为 `setup-state.json.corrupt-*` 并回退默认状态；`OB_SKIP_SETUP` 仅在 `getState()` 暴露 `suppressed`，不写盘。
 
@@ -228,13 +228,13 @@ getSetupState()
 [首启卡片] ──► ProviderQuickSetup / LoginHelperOverlay / 模型选择
                     │
                     ▼
-       既有 pibuddy:settings:save / omp-models:run / omp-auth:* / setDefaultModel
+       既有 ompbuddy:settings:save / omp-models:run / omp-auth:* / setDefaultModel
                     │
                     ▼
        settings.json + models.yml + config.yml（含 validate / .bak / last-good 回滚）
                     │
                     ▼
-       [首启卡片] ──► pibuddy:setup:mark-complete（仅写 setup-state.json）
+       [首启卡片] ──► ompbuddy:setup:mark-complete（仅写 setup-state.json）
 ```
 
 向导**不直接**写任何配置文件，也不绕过内核重启语义。
@@ -285,7 +285,7 @@ getSetupState()
 | **AC-09** | 步骤 2 输入错误 Key 或触发保存校验失败 | 点测试/保存 | 错误定位具体项、草稿保留、可重试；`setup-state.json` 不推进；无 Key 明文 |
 | **AC-10** | OAuth 服务商受限（需终端交互） | 在步骤 2 点登录 | 提供应用内隔离 PTY 或诚实说明；页面任何位置不出现「在终端运行 `omp login`」 |
 | **AC-11** | 步骤 3 选定默认模型 | 点「开始使用」 | `modelRoles.default` 生效，完成态展示「已接入 + 默认模型」，关闭卡片后新会话可用该模型 |
-| **AC-12** | 已完成或已跳过的 profile | 通过标题栏「设置」菜单 ›「设置向导…」或 `pibuddy:setup:reset` 重开 | 卡片展示且不修改任何既有配置；再次完成时版本幂等 |
+| **AC-12** | 已完成或已跳过的 profile | 通过标题栏「设置」菜单 ›「设置向导…」或 `ompbuddy:setup:reset` 重开 | 卡片展示且不修改任何既有配置；再次完成时版本幂等 |
 
 ---
 

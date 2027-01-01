@@ -275,11 +275,11 @@ export interface OmpBuddyApi {
 
 declare global {
   interface Window {
-    pibuddy: OmpBuddyApi;
+    ompbuddy: OmpBuddyApi;
   }
 }
 
-export const api: OmpBuddyApi = window.pibuddy;
+export const api: OmpBuddyApi = window.ompbuddy;
 
 export async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const result = await promise;

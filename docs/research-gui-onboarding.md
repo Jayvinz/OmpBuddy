@@ -124,10 +124,10 @@ child = spawn(paths.bun, args, { cwd: workspace, env: buildKernelEnv(config), ..
 | 能力 | 位置 | 可供向导复用点 |
 |---|---|---|
 | 服务商目录 / 快捷接入 | `src/components/models-v2/ModelsSettingsPanelV2.tsx`、`ProviderPanels.tsx:101` `ProviderQuickSetup` | API Key 输入、环境变量写入、测试连接、OAuth 入口 |
-| OAuth 登录 / 账号 | `pibuddy:omp-auth:login-providers` / `login` / `logout*`（`electron/main.ts:1210-1245`） | 登录状态探测与 GUI 内闭环 |
-| 隔离终端登录 | `pibuddy:omp-auth:terminal-login`（1069 行）、`electron/omp/terminal-login.ts` | 受限 provider 的诚实回退路径 |
-| 保存与回滚 | `pibuddy:settings:save`、`pibuddy:omp-settings:validate`、`last-good.json` 快照 | 向导每一步复用既有保存管线，失败可重试 |
-| 默认模型角色 | `setOmpModelRole`、`pibuddy:omp-settings:*`、`ModelPicker` | 接入后选定并验证默认模型 |
+| OAuth 登录 / 账号 | `ompbuddy:omp-auth:login-providers` / `login` / `logout*`（`electron/main.ts:1210-1245`） | 登录状态探测与 GUI 内闭环 |
+| 隔离终端登录 | `ompbuddy:omp-auth:terminal-login`（1069 行）、`electron/omp/terminal-login.ts` | 受限 provider 的诚实回退路径 |
+| 保存与回滚 | `ompbuddy:settings:save`、`ompbuddy:omp-settings:validate`、`last-good.json` 快照 | 向导每一步复用既有保存管线，失败可重试 |
+| 默认模型角色 | `setOmpModelRole`、`ompbuddy:omp-settings:*`、`ModelPicker` | 接入后选定并验证默认模型 |
 | 诊断 / 健康检查 | `electron/main.ts:702-713` 诊断项、`ModelDiagnostic` | 判断「是否真的已初始化」 |
 | i18n / 主题 | `src/lib/i18n.ts`、`electron/i18n.ts`、`AppearancePanel` | 7 语言文案、深浅色适配 |
 
@@ -200,7 +200,7 @@ child = spawn(paths.bun, args, { cwd: workspace, env: buildKernelEnv(config), ..
 
 ### 4.3 数据与 IPC 约束
 
-- 所有配置写入必须走既有管线：`pibuddy:settings:save`（含 `validateSettingsInput` / `omp-settings:validate` / 备份 / 回滚）、`pibuddy:omp-settings:*`（`modelRoles.default`）、`pibuddy:omp-auth:*`；**不新增独立的配置写入通道**。
+- 所有配置写入必须走既有管线：`ompbuddy:settings:save`（含 `validateSettingsInput` / `omp-settings:validate` / 备份 / 回滚）、`ompbuddy:omp-settings:*`（`modelRoles.default`）、`ompbuddy:omp-auth:*`；**不新增独立的配置写入通道**。
 - 凭据展示遵循既有脱敏规则；向导内任何位置不显示 Key 明文，错误 Toast 不回显 Key。
 - 7 语言全部走 `src/lib/i18n.ts` 的 `t()`，不在组件内写死中文文案；布局适配深色/浅色主题与窄窗口。
 - 新增/修改 IPC 时同步 `electron/preload.ts`、`src/bridge.ts`、`src/types.ts` 与 electron 侧类型（遵循 AGENTS.md 契约）。

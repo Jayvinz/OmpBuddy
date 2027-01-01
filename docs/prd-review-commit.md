@@ -49,7 +49,7 @@
   - 用 `git rev-parse --git-path index` 定位真实 index，复制到临时文件；
   - 实测 native VCS 忽略 `GIT_INDEX_FILE`，改为运行前把真实 index 备份到临时文件，启动 `bun <cli> commit --dry-run --no-changelog`（`buildKernelEnv` 隔离目录，超时 120s，杀进程树），结束/超时/错误时恢复真实 index 并清理备份/lock，返回 `{ raw, stderr, exitCode }`；
   - 真实工作区 index 不被修改；不创建 commit；非 git/启动失败抛错。
-- IPC `pibuddy:commit:suggestion`（workspace?）→ `ok(runCommitSuggestion(ompSettingsOptions(workspace)))`；preload/bridge/types 增加 `commitSuggestion`。
+- IPC `ompbuddy:commit:suggestion`（workspace?）→ `ok(runCommitSuggestion(ompSettingsOptions(workspace)))`；preload/bridge/types 增加 `commitSuggestion`。
 - ChangesTab（Git 变更页）：
   - 在提交栏上方增加「生成提交建议」按钮（有变更时可用；点击才执行；loading 态）；
   - 结果区域（只读，关闭按钮）：

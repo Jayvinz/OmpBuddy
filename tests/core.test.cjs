@@ -54,7 +54,7 @@ const { buildKernelEnv, buildTuiEnv } = require("../out/debug/electron/omp/kerne
 const { buildCliArgs, OmpCli } = require("../out/debug/electron/omp/cli.js");
 
 function tempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
+  return fs.mkdtempSync(path.join(os.tmpdir(), `ompbuddy-${prefix}-`));
 }
 
 const rendererModuleCache = new Map();
@@ -1621,7 +1621,7 @@ test("OQ-01/03/05: authenticated means stored credential, busy confirmation and 
   assert.equal(status.primary, "已配置 · 未发现模型");
 
   const read = (p) => fs.readFileSync(path.join(__dirname, "..", p), "utf8");
-  assert.match(read("electron/main.ts"), /pibuddy:runtime:busy/);
+  assert.match(read("electron/main.ts"), /ompbuddy:runtime:busy/);
   assert.equal((read("electron/main.ts").match(/refreshOtherKernels\(workspace\)/g) ?? []).length, 2);
   assert.match(read("electron/preload.ts"), /runtimeBusy/);
   assert.match(read("src/bridge.ts"), /runtimeBusy\(\)/);

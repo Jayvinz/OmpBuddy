@@ -56,13 +56,13 @@ OmpBuddy 已能把 `settings.json.providers[]` 渲染成 `<profile>/omp/agent/mo
 | 关注点 | omp 原生实现（真源） | GUI 做法 |
 |---|---|---|
 | 自定义服务商 / 覆盖内置服务商模型定义 | `<agentDir>/models.yml`（`ModelsConfigSchema`） | GUI 编辑结构化表单 → `settings.json.providers[]` → 现有 `renderModelsYml` 生成；字段名与原生 schema 一一对应，未覆盖字段进 `extra` 透传 |
-| 默认模型 / 角色 / 启动预设 | `config.yml`：`modelRoles`、`modelPreset`、`modelPresets`、`modelRoleStorage`、`enabledModels`、`modelProviderOrder` | 通过现有 `pibuddy:omp-settings:list/apply`（`electron/omp/settings.ts`）读写；**废弃 `settings.defaultModel` 与 `--model`**（一次性迁移，见 F6） |
+| 默认模型 / 角色 / 启动预设 | `config.yml`：`modelRoles`、`modelPreset`、`modelPresets`、`modelRoleStorage`、`enabledModels`、`modelProviderOrder` | 通过现有 `ompbuddy:omp-settings:list/apply`（`electron/omp/settings.ts`）读写；**废弃 `settings.defaultModel` 与 `--model`**（一次性迁移，见 F6） |
 | 服务商停用 / 启用 | `config.yml.disabledProviders`（对自定义与内置统一生效） | 服务商列表的启用开关写 `disabledProviders`（settings-helper）；模型定义层不再有 `enabled` 字段 |
 | 内置服务商凭据 | 环境变量（catalog `envVars`）+ OAuth 登录（`agent.db`） | 环境变量沿用现有「环境变量」编辑器（注入内核与 CLI 子进程）；OAuth 走内核 RPC `get_login_providers` / `login` / `logout` |
 | 自定义服务商凭据 | `models.yml` 的 `apiKey`（`resolveConfigValue`：字面量 / 环境变量名 / `!command`）或 `auth: none/oauth` | GUI 凭据模式选择映射到原生字段值（F5），**不新增 `apiKeyEnv`** |
 | 模型列表 / 发现缓存 | `omp models --json`（读 `models.db`，`online-if-uncached`）、`omp models refresh`（强制在线） | 主进程 spawn 原生 CLI（隔离 env 同内核），解析 JSON + stderr 告警 |
 | 保存前校验 / 测试连接 | `omp models` 加载路径：`normalizeModelsConfig` + schema 校验（stderr 告警）+ `ModelRegistry` 发现 | 候选 `models.yml` 写入临时 `PI_CODING_AGENT_DIR` 后 spawn `omp models --json`（`validate` 将 discovery 超时压到 1.5s 避免慢网拦保存；`test` 对无 discovery 的服务商追加一次主进程 `GET /models` 轻量探测），不 import 任何 omp 内部模块，不加新 helper 脚本 |
-| 会话内模型切换 / 列表 | RPC `get_model_picker`、`get_available_models`、`set_model`（`App.tsx:1810/1848` 已用） | 继续走现有 `pibuddy:kernel:command`；输入框模型选择器复用 `get_model_picker` |
+| 会话内模型切换 / 列表 | RPC `get_model_picker`、`get_available_models`、`set_model`（`App.tsx:1810/1848` 已用） | 继续走现有 `ompbuddy:kernel:command`；输入框模型选择器复用 `get_model_picker` |
 | OAuth 交互 | RPC `login` 通过 `extension_ui_request` 发 `open_url`/`input` | 复用 `App.tsx:963` 现有 `extension_ui_request` 处理链，无需新 UI 协议 |
 | 凭据库迁移/备份 | `omp auth export/import/key` | 不自行读写 `agent.db`；凭据导入导出列为 P2，直接调用原生 `omp auth` 并明确警告明文包含 refresh token |
 | 模型策略面板 | `omp config` 注册表（现有 omp 设置弹窗） | 模型页只做摘要与跳转（定位到对应键），不重复实现 `modelRoles`/`modelPresets` 编辑器 |
@@ -85,7 +85,7 @@ OmpBuddy 已能把 `settings.json.providers[]` 渲染成 `<profile>/omp/agent/mo
 - 模型条目字段：`id`、`name`、`reasoning`、`input[]`（`text | image | audio | video`）、`contextWindow`、`maxTokens`、`cost`、`compat`、`imageCountBudget`、`kind`、`maxContextWindow` 等；`input` 超集会被降级并告警。
 - `models` 可省略：依赖 `discovery`（本地引擎/`/models`）或内置 catalog + 凭据自动列出模型。
 
-`config.yml` 模型相关键（`model-settings.ts`）：`enabledModels`、`disabledProviders`、`modelRoles`、`modelPresets`、`modelPreset`、`modelTags`、`modelProviderOrder`、`modelRoleStorage`、`cycleOrder`、`models.offline/noJudge/noSpotlight` 等，全部由现有 omp 设置注册表读写（`pibuddy:omp-settings:*`）。
+`config.yml` 模型相关键（`model-settings.ts`）：`enabledModels`、`disabledProviders`、`modelRoles`、`modelPresets`、`modelPreset`、`modelTags`、`modelProviderOrder`、`modelRoleStorage`、`cycleOrder`、`models.offline/noJudge/noSpotlight` 等，全部由现有 omp 设置注册表读写（`ompbuddy:omp-settings:*`）。
 
 RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 - `get_available_models`（已应用 `disabledProviders`/`enabledModels`/角色解析）、`get_model_picker`、`set_model`（支持 `role`）。
@@ -246,7 +246,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 
 ### F6 默认模型与切换（P0，原生角色）
 
-- **真源切换**：默认模型 = `config.yml` 的 `modelRoles.default`（原生 `DEFAULT_MODEL_ROLE`）。GUI 顶部默认模型下拉读写该键（`pibuddy:omp-settings:apply`，change key `modelRoles`）；值格式 `provider/model`（可用 `provider/*` 等原生 selector，但 UI 只提供具体模型选择）。
+- **真源切换**：默认模型 = `config.yml` 的 `modelRoles.default`（原生 `DEFAULT_MODEL_ROLE`）。GUI 顶部默认模型下拉读写该键（`ompbuddy:omp-settings:apply`，change key `modelRoles`）；值格式 `provider/model`（可用 `provider/*` 等原生 selector，但 UI 只提供具体模型选择）。
 - **移除双真源**：
   - 启动迁移：若 `settings.json.defaultModel` 非空且 `config.yml.modelRoles.default` 为空 → 一次性写入 `modelRoles.default`（走 settings-helper），之后忽略/删除 `settings.defaultModel`。
   - 内核启动参数去掉 `--model`（`electron/omp/kernel.ts`），由 omp 自己解析默认角色与 `modelPreset`；OmpBuddy 仅通过 RPC `get_state`/`get_available_models` 获取当前会话模型。
@@ -259,7 +259,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 
 ### F7 保存、生效与回滚（P0）
 
-`pibuddy:settings:save`（仅模型/provider/env 变更路径）管线：
+`ompbuddy:settings:save`（仅模型/provider/env 变更路径）管线：
 
 1. 表单校验（§9），失败返回字段级错误，不写盘。
 2. **原生预检**：把候选 `providers` 渲染为临时 `models.yml`，调用 F3 `validate`（原生 CLI 临时目录）；`error`/跳过条目 → 阻止保存并展示 omp 原始告警；仅 closest-value 警告 → 确认后继续。
@@ -275,7 +275,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 
 ### F8 模型目录刷新与告警（P0）
 
-- 顶部「刷新模型目录」→ `pibuddy:omp-models:list { refresh: true }`：主进程先 spawn `omp models refresh`（120s 超时，可取消 kill），完成后跑 `omp models --json` 返回最新列表；显示最后刷新时间。
+- 顶部「刷新模型目录」→ `ompbuddy:omp-models:list { refresh: true }`：主进程先 spawn `omp models refresh`（120s 超时，可取消 kill），完成后跑 `omp models --json` 返回最新列表；显示最后刷新时间。
 - 目录状态条：
   - `models.yml` 加载告警（stderr `models.yml validation failed`）；
   - 发现失败（stderr `<provider> model discovery failed (<status>): <detail>`）；
@@ -353,13 +353,13 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 
 | 通道 | 入参 | 返回 | 说明 |
 |---|---|---|---|
-| `pibuddy:omp-models:run`（新增） | `{ mode: "list" \| "refresh" \| "validate" \| "test"; providers?: CustomProvider[]; targetProvider?: string; timeoutMs?: number }` | 见下 | 主进程 spawn 原生 CLI（`bun <omp-cli> models ...`），env 用 `buildKernelEnv`（`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` 指向真实或临时目录） |
-| `pibuddy:omp-settings:list` / `apply`（现有） | 现有结构 | 现有结构 | 写 `modelRoles`（默认模型）、`disabledProviders`、`enabledModels` 等 |
-| `pibuddy:kernel:command`（现有） | 现有 RPC 命令 | 现有 | `get_model_picker`、`get_available_models`、`set_model`、`get_login_providers`、`login`、`get_logout_accounts`、`logout` 直接透传；`extension_ui_request` 复用现有通道 |
-| `pibuddy:settings:save`（复用） | `Partial<OmpBuddySettings>`（`providers`/`env`） | 现有 `Settings`（失败走 `fail`；回滚后返回错误文案） | 扩展 F7 预检/备份/回滚；**返回结构不变**，避免破坏现有调用方 |
-| `pibuddy:models:export` / `import`（P1） | `{ filePath, includeSecrets?, format? }` / `{ filePath, format }` | `{ filePath }` / `{ providers, warnings, preserved }` | 导入后仍走 `settings:save` 原生校验 |
+| `ompbuddy:omp-models:run`（新增） | `{ mode: "list" \| "refresh" \| "validate" \| "test"; providers?: CustomProvider[]; targetProvider?: string; timeoutMs?: number }` | 见下 | 主进程 spawn 原生 CLI（`bun <omp-cli> models ...`），env 用 `buildKernelEnv`（`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` 指向真实或临时目录） |
+| `ompbuddy:omp-settings:list` / `apply`（现有） | 现有结构 | 现有结构 | 写 `modelRoles`（默认模型）、`disabledProviders`、`enabledModels` 等 |
+| `ompbuddy:kernel:command`（现有） | 现有 RPC 命令 | 现有 | `get_model_picker`、`get_available_models`、`set_model`、`get_login_providers`、`login`、`get_logout_accounts`、`logout` 直接透传；`extension_ui_request` 复用现有通道 |
+| `ompbuddy:settings:save`（复用） | `Partial<OmpBuddySettings>`（`providers`/`env`） | 现有 `Settings`（失败走 `fail`；回滚后返回错误文案） | 扩展 F7 预检/备份/回滚；**返回结构不变**，避免破坏现有调用方 |
+| `ompbuddy:models:export` / `import`（P1） | `{ filePath, includeSecrets?, format? }` / `{ filePath, format }` | `{ filePath }` / `{ providers, warnings, preserved }` | 导入后仍走 `settings:save` 原生校验 |
 
-`pibuddy:omp-models:run` 返回结构：
+`ompbuddy:omp-models:run` 返回结构：
 
 ```
 {
@@ -465,7 +465,7 @@ RPC（`rpc-mode.ts` / `wire/commands.ts`）：
 | 阶段 | 内容 | 依赖 | 预估 |
 |---|---|---|---|
 | M0 数据与生成层 | `CustomProvider`/`CustomModelConfig` 扩展（原生字段 + `extra`，删 `apiKeyEnv`/`enabled`）、`normalizeProvider`、`renderModelsYml`、`src/types.ts` 同步、单测；`settings.defaultModel` 迁移写到 `modelRoles.default` | — | 1 天 |
-| M1 原生 CLI 包装 | `pibuddy:omp-models:run`（spawn `omp models --json`/`refresh`；validate/test 用临时 agentDir；stderr 解析与脱敏、超时取消）；`pibuddy:omp-settings` 读写 `modelRoles`/`disabledProviders` 的桥接；去掉内核 `--model` 参数 | M0 | 1.5 天 |
+| M1 原生 CLI 包装 | `ompbuddy:omp-models:run`（spawn `omp models --json`/`refresh`；validate/test 用临时 agentDir；stderr 解析与脱敏、超时取消）；`ompbuddy:omp-settings` 读写 `modelRoles`/`disabledProviders` 的桥接；去掉内核 `--model` 参数 | M0 | 1.5 天 |
 | M2 模型页基础 | 主从布局、自定义服务商 CRUD（原生字段 + 高级折叠）、覆盖内置入口、模型表格 + discovery 模式、真实表单校验、删除确认、内置服务商只读分组（OAuth + 模型分组 + disabledProviders） | M0 | 1.5 天 |
 | M3 测试与告警 | 测试/校验按钮、发现结果多选导入、目录状态条、告警展开、诊断页模型项扩展 | M1, M2 | 1 天 |
 | M4 默认模型迁移 | 模型页默认模型下拉（`modelRoles`）、`ModelPicker`「设为默认」→ `modelRoles.default`、`App.tsx` 去 `settings.defaultModel`、启动迁移与测试 | M0, M1 | 1 天 |

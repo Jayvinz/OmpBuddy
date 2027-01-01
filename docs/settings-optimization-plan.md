@@ -58,7 +58,7 @@
 
 - `electron/omp/kernel.ts`：保留键新增 `NODE_OPTIONS`、`ELECTRON_RUN_AS_NODE`；`src/components/ModelsSettingsPanel.tsx` 同步拦截。
 - `src/lib/modelConfig.ts`：`envEntriesToRecord` 只 trim 变量名，值保留原样（空白值仍丢弃）。
-- `electron/main.ts`：`omp-settings:list` 移除读取时自动写 `config.yml` 的副作用；新增 `pibuddy:omp-settings:validate` IPC。
+- `electron/main.ts`：`omp-settings:list` 移除读取时自动写 `config.yml` 的副作用；新增 `ompbuddy:omp-settings:validate` IPC。
 - `src/components/OmpSettingsPanel.tsx`：显示 `effective` 与全局值差异；project/env 覆盖时给出明确提示。
 
 ### 3.5 设置体验（P1）
@@ -82,7 +82,7 @@
 ## 4. 后续待办（建议下一轮）
 
 1. **密钥保护**：`safeStorage` 加密 settings 中的 `apiKey`/secret env；备份脱敏；`models.yml` 改环境变量引用注入，避免明文 Key。
-2. **统一提交事务**：`pibuddy:settings:commit` 合并 settings + defaultModel + ompChanges，一次校验/备份/写入/内核重启，失败整体回滚。
+2. **统一提交事务**：`ompbuddy:settings:commit` 合并 settings + defaultModel + ompChanges，一次校验/备份/写入/内核重启，失败整体回滚。
 3. **设置页完整管理**：工作区增删改重命名集中管理、备份列表与恢复、导入/导出（默认不含 secret）、重置设置、全局设置搜索、保存前校验汇总。
 4. **omp 设置动态 tab 与缓存**：按 `snapshot.tabs` 生成侧栏；缓存 `listOmpSettings`（config.yml mtime 失效），减少 Bun 辅助进程启动。
 5. **并发控制**：主进程设置写入队列 + revision/字段级 patch，避免整对象覆盖 `savePreferences` 的置顶/排序等字段。

@@ -26,7 +26,7 @@
 ### 1.2 Electron main / IPC
 
 - `electron/omp/autoresearch.ts`：`getAutoresearchSnapshot(options, sessionFile?)` 启动 `bun [helper, cliPath]`，写入 stdin JSON，解析 marker；超时 30s，错误抛 Error。
-- IPC `pibuddy:autoresearch:snapshot`（workspace?: string, sessionFile?: string）→ `ok(await getAutoresearchSnapshot(ompSettingsOptions(workspace), sessionFile))`。
+- IPC `ompbuddy:autoresearch:snapshot`（workspace?: string, sessionFile?: string）→ `ok(await getAutoresearchSnapshot(ompSettingsOptions(workspace), sessionFile))`。
 - preload `autoresearchSnapshot(workspace?, sessionFile?)`；bridge `api.autoresearchSnapshot` 返回 `IpcResult<AutoresearchSnapshot>`。
 - 类型 `src/types.ts`：`AutoresearchSession`、`AutoresearchRun`、`AutoresearchSnapshot`（camelCase 字段）。
 

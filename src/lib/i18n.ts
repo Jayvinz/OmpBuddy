@@ -24,7 +24,7 @@ const DICTIONARIES: Record<AppLanguage, Record<string, MessageValue>> = {
 
 function readCachedLanguage(): AppLanguage {
   try {
-    const cached = typeof localStorage !== "undefined" ? localStorage.getItem("pibuddy.language") : null;
+    const cached = typeof localStorage !== "undefined" ? localStorage.getItem("ompbuddy.language") : null;
     return isAppLanguage(cached) ? cached : "zh-CN";
   } catch {
     return "zh-CN";
@@ -50,7 +50,7 @@ export function setLanguage(lang: AppLanguage): void {
   current = lang;
   applyDocumentLanguage(lang);
   try {
-    if (typeof localStorage !== "undefined") localStorage.setItem("pibuddy.language", lang);
+    if (typeof localStorage !== "undefined") localStorage.setItem("ompbuddy.language", lang);
   } catch {
     /* storage may be unavailable; language still applies for this session */
   }

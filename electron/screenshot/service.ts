@@ -36,7 +36,7 @@ import {
 import { enumerateWindows } from "./windows";
 
 const PROTOCOL_VERSION = 1;
-const OVERLAY_PUSH_CHANNEL = "pibuddy:screenshot:overlay-push";
+const OVERLAY_PUSH_CHANNEL = "ompbuddy:screenshot:overlay-push";
 const PREPARE_TIMEOUT_MS = 15000;
 const SELECTING_GUARD_MS = 8000;
 const CONFIRM_EXEMPTION_MS = 8000;

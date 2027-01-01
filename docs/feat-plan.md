@@ -16,7 +16,7 @@
 - 每个 Plan 一轮闭环：调研 → PRD 审核落盘 → 实施到可交付 → 启动真实界面实测 → 代码审查修复 → 提交并合入 `main`。
 - 一个 Plan 未达到验收标准，不进入下一个 Plan。
 - 每轮改动尽量小、可独立回滚；不顺手做 Plan 外功能。
-- 保持现有架构：`IpcResult<T>`、`window.pibuddy`、每 workspace 一个 `OmpKernel`、`App.tsx` 状态机、`mdl-*`/现有组件约定。
+- 保持现有架构：`IpcResult<T>`、`window.ompbuddy`、每 workspace 一个 `OmpKernel`、`App.tsx` 状态机、`mdl-*`/现有组件约定。
 
 ## 2. Plan 总览与进度
 

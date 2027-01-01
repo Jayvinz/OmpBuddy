@@ -325,7 +325,7 @@ export default function App() {
   const [newTaskAttachments, setNewTaskAttachments] = useState<DraftAttachment[]>([]);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const raw = window.localStorage.getItem("pibuddy:sidebarWidth");
+    const raw = window.localStorage.getItem("ompbuddy:sidebarWidth");
     if (!raw) return SIDEBAR_EXPANDED_WIDTH;
     const saved = Number(raw);
     return Number.isFinite(saved) ? clampSidebarWidth(saved) : SIDEBAR_EXPANDED_WIDTH;
@@ -347,9 +347,9 @@ export default function App() {
   const [topbarDialog, setTopbarDialog] = useState<"diagnostics" | "resources" | "feedback" | "update" | null>(null);
   const [sessionMenuOpen, setSessionMenuOpen] = useState(false);
   const [sessionInfoOpen, setSessionInfoOpen] = useState(false);
-  const [rightPanelOpen, setRightPanelOpen] = useState(() => window.localStorage.getItem("pibuddy:rightPanelOpen") === "1");
+  const [rightPanelOpen, setRightPanelOpen] = useState(() => window.localStorage.getItem("ompbuddy:rightPanelOpen") === "1");
   const [rightPanelWidth, setRightPanelWidth] = useState(() => {
-    const raw = window.localStorage.getItem("pibuddy:rightPanelWidth");
+    const raw = window.localStorage.getItem("ompbuddy:rightPanelWidth");
     return raw ? clampPanelWidth(Number(raw)) : RIGHT_PANEL_DEFAULT_WIDTH;
   });
   const [panelImageRequest, setPanelImageRequest] = useState<{
@@ -3889,7 +3889,7 @@ export default function App() {
         }
         setSidebarVisible(true);
         setSidebarWidth(latestWidth);
-        window.localStorage.setItem("pibuddy:sidebarWidth", String(latestWidth));
+        window.localStorage.setItem("ompbuddy:sidebarWidth", String(latestWidth));
       };
       const applyWidth = (clientX: number) => {
         const raw = startWidth + clientX - startX;
@@ -3976,7 +3976,7 @@ export default function App() {
   const toggleRightPanel = useCallback(() => {
     setRightPanelOpen((value) => {
       const next = !value;
-      window.localStorage.setItem("pibuddy:rightPanelOpen", next ? "1" : "0");
+      window.localStorage.setItem("ompbuddy:rightPanelOpen", next ? "1" : "0");
       return next;
     });
   }, []);
@@ -3998,12 +3998,12 @@ export default function App() {
   const updateRightPanelWidth = useCallback((width: number) => {
     const next = clampPanelWidth(width);
     setRightPanelWidth(next);
-    window.localStorage.setItem("pibuddy:rightPanelWidth", String(next));
+    window.localStorage.setItem("ompbuddy:rightPanelWidth", String(next));
   }, []);
 
   const closeRightPanel = useCallback(() => {
     setRightPanelOpen(false);
-    window.localStorage.setItem("pibuddy:rightPanelOpen", "0");
+    window.localStorage.setItem("ompbuddy:rightPanelOpen", "0");
   }, []);
 
   const openImageInPanel = useCallback((image: ImagePreviewInput) => {
@@ -4014,7 +4014,7 @@ export default function App() {
     setSessionInfoOpen(false);
     setPanelImageRequest({ id: panelImageSeqRef.current, workspace, image });
     setRightPanelOpen(true);
-    window.localStorage.setItem("pibuddy:rightPanelOpen", "1");
+    window.localStorage.setItem("ompbuddy:rightPanelOpen", "1");
   }, []);
 
   const openImagePathInPanel = useCallback(
@@ -4120,7 +4120,7 @@ export default function App() {
         }
         if (view !== "chat") setView("chat");
         setRightPanelOpen(true);
-        window.localStorage.setItem("pibuddy:rightPanelOpen", "1");
+        window.localStorage.setItem("ompbuddy:rightPanelOpen", "1");
         setRightPanelOpenFileRequest({ path: relPath, nonce: Date.now() });
         return;
       }
@@ -4197,7 +4197,7 @@ export default function App() {
             onPointerDown={handleSidebarResizeStart}
             onDoubleClick={() => {
               setSidebarWidth(SIDEBAR_EXPANDED_WIDTH);
-              window.localStorage.setItem("pibuddy:sidebarWidth", String(SIDEBAR_EXPANDED_WIDTH));
+              window.localStorage.setItem("ompbuddy:sidebarWidth", String(SIDEBAR_EXPANDED_WIDTH));
             }}
           />
         )}

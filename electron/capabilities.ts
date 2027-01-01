@@ -736,7 +736,7 @@ class CapabilityTransaction {
 
   constructor(deps: CapabilitiesDeps) {
     this.deps = deps;
-    this.root = path.join(deps.agentDir, ".pibuddy-tmp", `${Date.now()}-${crypto.randomUUID()}`);
+    this.root = path.join(deps.agentDir, ".ompbuddy-tmp", `${Date.now()}-${crypto.randomUUID()}`);
     this.journalFile = path.join(this.root, "journal.json");
   }
 
@@ -848,7 +848,7 @@ async function withTransaction<T>(deps: CapabilitiesDeps, run: (txn: CapabilityT
 
 /** Restore targets interrupted by a crash, then remove leftover transaction folders. */
 export async function recoverCapabilityTransactions(deps: CapabilitiesDeps): Promise<void> {
-  const tmpRoot = path.join(deps.agentDir, ".pibuddy-tmp");
+  const tmpRoot = path.join(deps.agentDir, ".ompbuddy-tmp");
   let entries: fs.Dirent[];
   try {
     entries = await fsp.readdir(tmpRoot, { withFileTypes: true });
@@ -2113,7 +2113,7 @@ export function startCapabilitiesWatcher(deps: CapabilitiesDeps, onChange: () =>
   const relevant = (filename: string | null): boolean => {
     if (!filename) return true;
     const normalized = filename.replace(/\\/g, "/");
-    if (normalized.startsWith(".pibuddy-tmp")) return false;
+    if (normalized.startsWith(".ompbuddy-tmp")) return false;
     return (
       normalized === "mcp.json" ||
       normalized.startsWith("skills/") ||

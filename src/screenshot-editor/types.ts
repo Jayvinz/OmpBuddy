@@ -80,6 +80,6 @@ export interface ScreenshotOverlayApi {
 
 declare global {
   interface Window {
-    pibuddyScreenshot?: ScreenshotOverlayApi;
+    ompbuddyScreenshot?: ScreenshotOverlayApi;
   }
 }

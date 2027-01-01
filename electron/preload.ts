@@ -1,196 +1,196 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
-const initialTheme = ipcRenderer.sendSync("pibuddy:initial-theme") as string;
+const initialTheme = ipcRenderer.sendSync("ompbuddy:initial-theme") as string;
 
-contextBridge.exposeInMainWorld("pibuddy", {
+contextBridge.exposeInMainWorld("ompbuddy", {
   initialTheme,
-  appInfo: () => ipcRenderer.invoke("pibuddy:app-info"),
-  checkForUpdates: () => ipcRenderer.invoke("pibuddy:update:check"),
-  downloadUpdate: (url: string, name: string) => ipcRenderer.invoke("pibuddy:update:download", url, name),
-  cancelUpdateDownload: () => ipcRenderer.invoke("pibuddy:update:cancel"),
-  getSettings: () => ipcRenderer.invoke("pibuddy:settings:get"),
-  validateSettings: (patch?: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:validate", patch),
-  saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:settings:save", patch),
-  setupGetState: () => ipcRenderer.invoke("pibuddy:setup:get-state"),
-  setupMarkComplete: () => ipcRenderer.invoke("pibuddy:setup:mark-complete"),
-  setupMarkSkipped: (skipAll?: boolean) => ipcRenderer.invoke("pibuddy:setup:mark-skipped", skipAll),
-  setupReset: () => ipcRenderer.invoke("pibuddy:setup:reset"),
-  runOmpModels: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:omp-models:run", request),
-  ompProvidersCatalog: (refresh?: boolean) => ipcRenderer.invoke("pibuddy:omp-providers:catalog", refresh),
-  modelHealthGet: () => ipcRenderer.invoke("pibuddy:model-health:get"),
-  modelHealthClear: (providerId: string) => ipcRenderer.invoke("pibuddy:model-health:clear", providerId),
+  appInfo: () => ipcRenderer.invoke("ompbuddy:app-info"),
+  checkForUpdates: () => ipcRenderer.invoke("ompbuddy:update:check"),
+  downloadUpdate: (url: string, name: string) => ipcRenderer.invoke("ompbuddy:update:download", url, name),
+  cancelUpdateDownload: () => ipcRenderer.invoke("ompbuddy:update:cancel"),
+  getSettings: () => ipcRenderer.invoke("ompbuddy:settings:get"),
+  validateSettings: (patch?: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:settings:validate", patch),
+  saveSettings: (patch: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:settings:save", patch),
+  setupGetState: () => ipcRenderer.invoke("ompbuddy:setup:get-state"),
+  setupMarkComplete: () => ipcRenderer.invoke("ompbuddy:setup:mark-complete"),
+  setupMarkSkipped: (skipAll?: boolean) => ipcRenderer.invoke("ompbuddy:setup:mark-skipped", skipAll),
+  setupReset: () => ipcRenderer.invoke("ompbuddy:setup:reset"),
+  runOmpModels: (request: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:omp-models:run", request),
+  ompProvidersCatalog: (refresh?: boolean) => ipcRenderer.invoke("ompbuddy:omp-providers:catalog", refresh),
+  modelHealthGet: () => ipcRenderer.invoke("ompbuddy:model-health:get"),
+  modelHealthClear: (providerId: string) => ipcRenderer.invoke("ompbuddy:model-health:clear", providerId),
   modelsRender: (payload: { providers?: unknown; providerIcons?: unknown; fallbackImageCountBudget?: unknown }) =>
-    ipcRenderer.invoke("pibuddy:models:render", payload),
-  modelsImportYml: (text: string) => ipcRenderer.invoke("pibuddy:models:import-yml", text),
-  modelsBackupsList: () => ipcRenderer.invoke("pibuddy:models:backups:list"),
-  modelsBackupsRestore: (name: string) => ipcRenderer.invoke("pibuddy:models:backups:restore", name),
-  modelsProbeChat: (payload: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:models:probe-chat", payload),
+    ipcRenderer.invoke("ompbuddy:models:render", payload),
+  modelsImportYml: (text: string) => ipcRenderer.invoke("ompbuddy:models:import-yml", text),
+  modelsBackupsList: () => ipcRenderer.invoke("ompbuddy:models:backups:list"),
+  modelsBackupsRestore: (name: string) => ipcRenderer.invoke("ompbuddy:models:backups:restore", name),
+  modelsProbeChat: (payload: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:models:probe-chat", payload),
   modelsExportFile: (payload: { filename?: string; content?: string }) =>
-    ipcRenderer.invoke("pibuddy:models:export-file", payload),
-  modelsSecurityInfo: () => ipcRenderer.invoke("pibuddy:models:security-info"),
-  runtimeBusy: () => ipcRenderer.invoke("pibuddy:runtime:busy"),
-  ompAuthLoginProviders: (workspace: string) => ipcRenderer.invoke("pibuddy:omp-auth:login-providers", workspace),
-  ompAuthLogin: (workspace: string, providerId: string) => ipcRenderer.invoke("pibuddy:omp-auth:login", workspace, providerId),
+    ipcRenderer.invoke("ompbuddy:models:export-file", payload),
+  modelsSecurityInfo: () => ipcRenderer.invoke("ompbuddy:models:security-info"),
+  runtimeBusy: () => ipcRenderer.invoke("ompbuddy:runtime:busy"),
+  ompAuthLoginProviders: (workspace: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login-providers", workspace),
+  ompAuthLogin: (workspace: string, providerId: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login", workspace, providerId),
   ompAuthLogoutAccounts: (workspace: string, providerId: string) =>
-    ipcRenderer.invoke("pibuddy:omp-auth:logout-accounts", workspace, providerId),
+    ipcRenderer.invoke("ompbuddy:omp-auth:logout-accounts", workspace, providerId),
   ompAuthLogout: (workspace: string, providerId: string, credentialId: number) =>
-    ipcRenderer.invoke("pibuddy:omp-auth:logout", workspace, providerId, credentialId),
+    ipcRenderer.invoke("ompbuddy:omp-auth:logout", workspace, providerId, credentialId),
   ompAuthTerminalLogin: (workspace: string, providerId: string) =>
-    ipcRenderer.invoke("pibuddy:omp-auth:terminal-login", workspace, providerId),
+    ipcRenderer.invoke("ompbuddy:omp-auth:terminal-login", workspace, providerId),
   ompAuthTerminalInput: (providerId: string, data: string) =>
-    ipcRenderer.invoke("pibuddy:omp-auth:terminal-input", providerId, data),
+    ipcRenderer.invoke("ompbuddy:omp-auth:terminal-input", providerId, data),
   ompAuthTerminalResize: (providerId: string, cols: number, rows: number) =>
-    ipcRenderer.invoke("pibuddy:omp-auth:terminal-resize", providerId, cols, rows),
-  ompAuthTerminalClose: (providerId: string) => ipcRenderer.invoke("pibuddy:omp-auth:terminal-close", providerId),
+    ipcRenderer.invoke("ompbuddy:omp-auth:terminal-resize", providerId, cols, rows),
+  ompAuthTerminalClose: (providerId: string) => ipcRenderer.invoke("ompbuddy:omp-auth:terminal-close", providerId),
   onAuthTerminalData: (callback: (payload: { providerId: string; chunk: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { providerId: string; chunk: string }) => callback(payload);
-    ipcRenderer.on("pibuddy:omp-auth:terminal-data", listener);
-    return () => ipcRenderer.removeListener("pibuddy:omp-auth:terminal-data", listener);
+    ipcRenderer.on("ompbuddy:omp-auth:terminal-data", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:omp-auth:terminal-data", listener);
   },
   onAuthTerminalExit: (callback: (payload: { providerId: string; exitCode: number }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { providerId: string; exitCode: number }) => callback(payload);
-    ipcRenderer.on("pibuddy:omp-auth:terminal-exit", listener);
-    return () => ipcRenderer.removeListener("pibuddy:omp-auth:terminal-exit", listener);
+    ipcRenderer.on("ompbuddy:omp-auth:terminal-exit", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:omp-auth:terminal-exit", listener);
   },
-  getDefaultModel: (workspace?: string) => ipcRenderer.invoke("pibuddy:models:default:get", workspace),
+  getDefaultModel: (workspace?: string) => ipcRenderer.invoke("ompbuddy:models:default:get", workspace),
   setDefaultModel: (workspace: string | undefined, selector: string | null) =>
-    ipcRenderer.invoke("pibuddy:models:default:set", workspace, selector),
-  listOmpSettings: (workspace: string) => ipcRenderer.invoke("pibuddy:omp-settings:list", workspace),
+    ipcRenderer.invoke("ompbuddy:models:default:set", workspace, selector),
+  listOmpSettings: (workspace: string) => ipcRenderer.invoke("ompbuddy:omp-settings:list", workspace),
   applyOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
-    ipcRenderer.invoke("pibuddy:omp-settings:apply", workspace, changes),
+    ipcRenderer.invoke("ompbuddy:omp-settings:apply", workspace, changes),
   validateOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
-    ipcRenderer.invoke("pibuddy:omp-settings:validate", workspace, changes),
-  listSessions: () => ipcRenderer.invoke("pibuddy:sessions:list"),
-  searchQuery: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:search:query", request),
-  searchRecent: () => ipcRenderer.invoke("pibuddy:search:recent"),
-  searchTrackVisit: (visit: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:search:track-visit", visit),
-  searchClearRecent: () => ipcRenderer.invoke("pibuddy:search:clear-recent"),
-  renameSession: (file: string, title: string) => ipcRenderer.invoke("pibuddy:sessions:rename", file, title),
+    ipcRenderer.invoke("ompbuddy:omp-settings:validate", workspace, changes),
+  listSessions: () => ipcRenderer.invoke("ompbuddy:sessions:list"),
+  searchQuery: (request: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:search:query", request),
+  searchRecent: () => ipcRenderer.invoke("ompbuddy:search:recent"),
+  searchTrackVisit: (visit: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:search:track-visit", visit),
+  searchClearRecent: () => ipcRenderer.invoke("ompbuddy:search:clear-recent"),
+  renameSession: (file: string, title: string) => ipcRenderer.invoke("ompbuddy:sessions:rename", file, title),
   updateSessionTitleSlot: (file: string, title: string) =>
-    ipcRenderer.invoke("pibuddy:sessions:set-title-slot", file, title),
-  deleteSession: (file: string) => ipcRenderer.invoke("pibuddy:sessions:delete", file),
-  getSessionSubagents: (file: string) => ipcRenderer.invoke("pibuddy:sessions:subagents", file),
-  getSessionSubagentMessages: (file: string) => ipcRenderer.invoke("pibuddy:sessions:subagent-messages", file),
+    ipcRenderer.invoke("ompbuddy:sessions:set-title-slot", file, title),
+  deleteSession: (file: string) => ipcRenderer.invoke("ompbuddy:sessions:delete", file),
+  getSessionSubagents: (file: string) => ipcRenderer.invoke("ompbuddy:sessions:subagents", file),
+  getSessionSubagentMessages: (file: string) => ipcRenderer.invoke("ompbuddy:sessions:subagent-messages", file),
   setSessionWorktree: (meta: Record<string, unknown>) =>
-    ipcRenderer.invoke("pibuddy:sessions:set-worktree", meta),
+    ipcRenderer.invoke("ompbuddy:sessions:set-worktree", meta),
   setSessionGroup: (sessionId: string, groupCwd: string | null) =>
-    ipcRenderer.invoke("pibuddy:sessions:set-group", sessionId, groupCwd),
+    ipcRenderer.invoke("ompbuddy:sessions:set-group", sessionId, groupCwd),
   setSessionMode: (sessionId: string, mode: string) =>
-    ipcRenderer.invoke("pibuddy:sessions:set-mode", sessionId, mode),
-  gitInfo: (workspace: string) => ipcRenderer.invoke("pibuddy:git:info", workspace),
-  gitFetchBranches: (workspace: string) => ipcRenderer.invoke("pibuddy:git:fetch", workspace),
-  gitDirtyInfo: (workspace: string) => ipcRenderer.invoke("pibuddy:git:dirty-info", workspace),
+    ipcRenderer.invoke("ompbuddy:sessions:set-mode", sessionId, mode),
+  gitInfo: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:info", workspace),
+  gitFetchBranches: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:fetch", workspace),
+  gitDirtyInfo: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:dirty-info", workspace),
   gitCheckout: (workspace: string, branchName: string, branchType: "local" | "remote", action?: unknown) =>
-    ipcRenderer.invoke("pibuddy:git:checkout", workspace, branchName, branchType, action),
+    ipcRenderer.invoke("ompbuddy:git:checkout", workspace, branchName, branchType, action),
   gitCreateWorktree: (workspace: string, baseRef: string) =>
-    ipcRenderer.invoke("pibuddy:git:create-worktree", workspace, baseRef),
+    ipcRenderer.invoke("ompbuddy:git:create-worktree", workspace, baseRef),
   gitRemoveWorktree: (workspace: string, worktreePath: string, branch: string) =>
-    ipcRenderer.invoke("pibuddy:git:remove-worktree", workspace, worktreePath, branch),
+    ipcRenderer.invoke("ompbuddy:git:remove-worktree", workspace, worktreePath, branch),
   gitPreviewWorktreeCleanup: (workspace: string, criteria: unknown) =>
-    ipcRenderer.invoke("pibuddy:git:preview-worktree-cleanup", workspace, criteria),
+    ipcRenderer.invoke("ompbuddy:git:preview-worktree-cleanup", workspace, criteria),
   gitCleanupWorktrees: (workspace: string, criteria: unknown, selectedPaths: string[]) =>
-    ipcRenderer.invoke("pibuddy:git:cleanup-worktrees", workspace, criteria, selectedPaths),
-  fsList: (workspace: string, relPath: string) => ipcRenderer.invoke("pibuddy:fs:list", workspace, relPath),
-  fsRead: (workspace: string, relPath: string) => ipcRenderer.invoke("pibuddy:fs:read", workspace, relPath),
-  fsReveal: (workspace: string, relPath: string) => ipcRenderer.invoke("pibuddy:fs:reveal", workspace, relPath),
-  fsWatchStart: (workspace: string) => ipcRenderer.invoke("pibuddy:fs:watch-start", workspace),
-  fsWatchStop: (workspace: string) => ipcRenderer.invoke("pibuddy:fs:watch-stop", workspace),
-  gitChanges: (workspace: string) => ipcRenderer.invoke("pibuddy:git:changes", workspace),
+    ipcRenderer.invoke("ompbuddy:git:cleanup-worktrees", workspace, criteria, selectedPaths),
+  fsList: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:list", workspace, relPath),
+  fsRead: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:read", workspace, relPath),
+  fsReveal: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:reveal", workspace, relPath),
+  fsWatchStart: (workspace: string) => ipcRenderer.invoke("ompbuddy:fs:watch-start", workspace),
+  fsWatchStop: (workspace: string) => ipcRenderer.invoke("ompbuddy:fs:watch-stop", workspace),
+  gitChanges: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:changes", workspace),
   gitFileDiff: (workspace: string, filePath: string, staged?: boolean) =>
-    ipcRenderer.invoke("pibuddy:git:file-diff", workspace, filePath, staged === true),
-  gitStage: (workspace: string, paths: string[]) => ipcRenderer.invoke("pibuddy:git:stage", workspace, paths),
-  gitUnstage: (workspace: string, paths: string[]) => ipcRenderer.invoke("pibuddy:git:unstage", workspace, paths),
-  gitDiscard: (workspace: string, filePath: string) => ipcRenderer.invoke("pibuddy:git:discard", workspace, filePath),
-  gitRestore: (workspace: string, filePath: string) => ipcRenderer.invoke("pibuddy:git:restore", workspace, filePath),
-  gitDelete: (workspace: string, filePath: string) => ipcRenderer.invoke("pibuddy:git:delete", workspace, filePath),
+    ipcRenderer.invoke("ompbuddy:git:file-diff", workspace, filePath, staged === true),
+  gitStage: (workspace: string, paths: string[]) => ipcRenderer.invoke("ompbuddy:git:stage", workspace, paths),
+  gitUnstage: (workspace: string, paths: string[]) => ipcRenderer.invoke("ompbuddy:git:unstage", workspace, paths),
+  gitDiscard: (workspace: string, filePath: string) => ipcRenderer.invoke("ompbuddy:git:discard", workspace, filePath),
+  gitRestore: (workspace: string, filePath: string) => ipcRenderer.invoke("ompbuddy:git:restore", workspace, filePath),
+  gitDelete: (workspace: string, filePath: string) => ipcRenderer.invoke("ompbuddy:git:delete", workspace, filePath),
   gitCommit: (workspace: string, paths: string[], message: string) =>
-    ipcRenderer.invoke("pibuddy:git:commit", workspace, paths, message),
-  gitPush: (workspace: string) => ipcRenderer.invoke("pibuddy:git:push", workspace),
+    ipcRenderer.invoke("ompbuddy:git:commit", workspace, paths, message),
+  gitPush: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:push", workspace),
   terminalCreate: (workspace: string, cols: number, rows: number) =>
-    ipcRenderer.invoke("pibuddy:terminal:create", workspace, cols, rows),
-  terminalWrite: (id: string, data: string) => ipcRenderer.invoke("pibuddy:terminal:write", id, data),
+    ipcRenderer.invoke("ompbuddy:terminal:create", workspace, cols, rows),
+  terminalWrite: (id: string, data: string) => ipcRenderer.invoke("ompbuddy:terminal:write", id, data),
   terminalResize: (id: string, cols: number, rows: number) =>
-    ipcRenderer.invoke("pibuddy:terminal:resize", id, cols, rows),
-  terminalBuffer: (id: string) => ipcRenderer.invoke("pibuddy:terminal:buffer", id),
-  terminalKill: (id: string) => ipcRenderer.invoke("pibuddy:terminal:kill", id),
-  cliStart: (request: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:cli:start", request),
-  cliWrite: (id: string, data: string) => ipcRenderer.invoke("pibuddy:cli:write", id, data),
+    ipcRenderer.invoke("ompbuddy:terminal:resize", id, cols, rows),
+  terminalBuffer: (id: string) => ipcRenderer.invoke("ompbuddy:terminal:buffer", id),
+  terminalKill: (id: string) => ipcRenderer.invoke("ompbuddy:terminal:kill", id),
+  cliStart: (request: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:cli:start", request),
+  cliWrite: (id: string, data: string) => ipcRenderer.invoke("ompbuddy:cli:write", id, data),
   cliResize: (id: string, cols: number, rows: number) =>
-    ipcRenderer.invoke("pibuddy:cli:resize", id, cols, rows),
-  cliBuffer: (id: string) => ipcRenderer.invoke("pibuddy:cli:buffer", id),
-  cliClearBuffer: (id: string) => ipcRenderer.invoke("pibuddy:cli:clear-buffer", id),
-  cliStop: (id: string) => ipcRenderer.invoke("pibuddy:cli:stop", id),
-  browserClearData: () => ipcRenderer.invoke("pibuddy:browser:clear-data"),
+    ipcRenderer.invoke("ompbuddy:cli:resize", id, cols, rows),
+  cliBuffer: (id: string) => ipcRenderer.invoke("ompbuddy:cli:buffer", id),
+  cliClearBuffer: (id: string) => ipcRenderer.invoke("ompbuddy:cli:clear-buffer", id),
+  cliStop: (id: string) => ipcRenderer.invoke("ompbuddy:cli:stop", id),
+  browserClearData: () => ipcRenderer.invoke("ompbuddy:browser:clear-data"),
   browserFind: (webContentsId: number, text: string, options?: unknown) =>
-    ipcRenderer.invoke("pibuddy:browser:find", webContentsId, text, options),
-  browserStopFind: (webContentsId: number) => ipcRenderer.invoke("pibuddy:browser:stop-find", webContentsId),
+    ipcRenderer.invoke("ompbuddy:browser:find", webContentsId, text, options),
+  browserStopFind: (webContentsId: number) => ipcRenderer.invoke("ompbuddy:browser:stop-find", webContentsId),
   browserZoom: (webContentsId: number, factor: number) =>
-    ipcRenderer.invoke("pibuddy:browser:zoom", webContentsId, factor),
-  browserCapture: (webContentsId: number) => ipcRenderer.invoke("pibuddy:browser:capture", webContentsId),
-  readClipboard: () => ipcRenderer.invoke("pibuddy:clipboard:read"),
+    ipcRenderer.invoke("ompbuddy:browser:zoom", webContentsId, factor),
+  browserCapture: (webContentsId: number) => ipcRenderer.invoke("ompbuddy:browser:capture", webContentsId),
+  readClipboard: () => ipcRenderer.invoke("ompbuddy:clipboard:read"),
   setSessionStatus: (sessionId: string, status: string, reason?: string) =>
-    ipcRenderer.invoke("pibuddy:session-status:set", sessionId, status, reason),
-  pickWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:pick"),
-  addWorkspace: () => ipcRenderer.invoke("pibuddy:workspaces:add"),
-  removeWorkspace: (folder: string) => ipcRenderer.invoke("pibuddy:workspaces:remove", folder),
-  createWorkspace: (name: string) => ipcRenderer.invoke("pibuddy:workspaces:create", name),
-  generateTaskDir: () => ipcRenderer.invoke("pibuddy:workspaces:generate-task-dir"),
-  discardTaskDir: (target: string) => ipcRenderer.invoke("pibuddy:workspaces:discard-task-dir", target),
-  pickFiles: () => ipcRenderer.invoke("pibuddy:files:pick"),
-  captureScreenshot: () => ipcRenderer.invoke("pibuddy:screenshot:capture"),
-  listCapabilities: (workspace: string) => ipcRenderer.invoke("pibuddy:capabilities:list", workspace),
+    ipcRenderer.invoke("ompbuddy:session-status:set", sessionId, status, reason),
+  pickWorkspace: () => ipcRenderer.invoke("ompbuddy:workspaces:pick"),
+  addWorkspace: () => ipcRenderer.invoke("ompbuddy:workspaces:add"),
+  removeWorkspace: (folder: string) => ipcRenderer.invoke("ompbuddy:workspaces:remove", folder),
+  createWorkspace: (name: string) => ipcRenderer.invoke("ompbuddy:workspaces:create", name),
+  generateTaskDir: () => ipcRenderer.invoke("ompbuddy:workspaces:generate-task-dir"),
+  discardTaskDir: (target: string) => ipcRenderer.invoke("ompbuddy:workspaces:discard-task-dir", target),
+  pickFiles: () => ipcRenderer.invoke("ompbuddy:files:pick"),
+  captureScreenshot: () => ipcRenderer.invoke("ompbuddy:screenshot:capture"),
+  listCapabilities: (workspace: string) => ipcRenderer.invoke("ompbuddy:capabilities:list", workspace),
   readCapabilityDetail: (workspace: string, kind: string, name: string) =>
-    ipcRenderer.invoke("pibuddy:capabilities:detail", workspace, kind, name),
-  pickCapabilitySource: (mode: "folder" | "zip") => ipcRenderer.invoke("pibuddy:capabilities:pick-source", mode),
-  installCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:install", input),
-  saveCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:save", input),
-  toggleCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:toggle", input),
-  removeCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:capabilities:remove", input),
-  testConnector: (workspace: string, name: string) => ipcRenderer.invoke("pibuddy:capabilities:test", workspace, name),
+    ipcRenderer.invoke("ompbuddy:capabilities:detail", workspace, kind, name),
+  pickCapabilitySource: (mode: "folder" | "zip") => ipcRenderer.invoke("ompbuddy:capabilities:pick-source", mode),
+  installCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:install", input),
+  saveCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:save", input),
+  toggleCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:toggle", input),
+  removeCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:remove", input),
+  testConnector: (workspace: string, name: string) => ipcRenderer.invoke("ompbuddy:capabilities:test", workspace, name),
   syncCapabilityKernels: (activeWorkspace: string, mode: "reload" | "restart") =>
-    ipcRenderer.invoke("pibuddy:capabilities:sync-kernels", activeWorkspace, mode),
-  commitSuggestion: (workspace?: string) => ipcRenderer.invoke("pibuddy:commit:suggestion", workspace),
+    ipcRenderer.invoke("ompbuddy:capabilities:sync-kernels", activeWorkspace, mode),
+  commitSuggestion: (workspace?: string) => ipcRenderer.invoke("ompbuddy:commit:suggestion", workspace),
   autoresearchSnapshot: (workspace?: string, sessionFile?: string) =>
-    ipcRenderer.invoke("pibuddy:autoresearch:snapshot", workspace, sessionFile),
-  pluginsSnapshot: (workspace?: string) => ipcRenderer.invoke("pibuddy:plugins:snapshot", workspace),
+    ipcRenderer.invoke("ompbuddy:autoresearch:snapshot", workspace, sessionFile),
+  pluginsSnapshot: (workspace?: string) => ipcRenderer.invoke("ompbuddy:plugins:snapshot", workspace),
   pluginAction: (workspace: string | undefined, action: Record<string, unknown>) =>
-    ipcRenderer.invoke("pibuddy:plugins:action", workspace, action),
-  ensureKernel: (workspace: string) => ipcRenderer.invoke("pibuddy:kernel:ensure", workspace),
+    ipcRenderer.invoke("ompbuddy:plugins:action", workspace, action),
+  ensureKernel: (workspace: string) => ipcRenderer.invoke("ompbuddy:kernel:ensure", workspace),
   kernelCommand: (workspace: string, command: Record<string, unknown>) =>
-    ipcRenderer.invoke("pibuddy:kernel:command", workspace, command),
+    ipcRenderer.invoke("ompbuddy:kernel:command", workspace, command),
   uiResponse: (workspace: string, response: Record<string, unknown>) =>
-    ipcRenderer.invoke("pibuddy:kernel:ui-response", workspace, response),
-  disposeKernel: (workspace?: string) => ipcRenderer.invoke("pibuddy:kernel:dispose", workspace),
-  openPath: (target: string) => ipcRenderer.invoke("pibuddy:open-path", target),
-  openExternal: (url: string) => ipcRenderer.invoke("pibuddy:open-external", url),
+    ipcRenderer.invoke("ompbuddy:kernel:ui-response", workspace, response),
+  disposeKernel: (workspace?: string) => ipcRenderer.invoke("ompbuddy:kernel:dispose", workspace),
+  openPath: (target: string) => ipcRenderer.invoke("ompbuddy:open-path", target),
+  openExternal: (url: string) => ipcRenderer.invoke("ompbuddy:open-external", url),
   windowControl: (action: "minimize" | "toggle-maximize" | "close" | "quit") =>
-    ipcRenderer.invoke("pibuddy:window-control", action),
-  setModalOpen: (open: boolean) => ipcRenderer.invoke("pibuddy:modal-open", open),
-  setAppearance: (theme: string) => ipcRenderer.invoke("pibuddy:appearance:set", { theme }),
-  editCommand: (command: string) => ipcRenderer.invoke("pibuddy:edit-command", command),
-  diagnostics: () => ipcRenderer.invoke("pibuddy:diagnostics"),
-  resourceMonitor: () => ipcRenderer.invoke("pibuddy:resource-monitor"),
-  writeClipboard: (text: string) => ipcRenderer.invoke("pibuddy:clipboard:write", text),
+    ipcRenderer.invoke("ompbuddy:window-control", action),
+  setModalOpen: (open: boolean) => ipcRenderer.invoke("ompbuddy:modal-open", open),
+  setAppearance: (theme: string) => ipcRenderer.invoke("ompbuddy:appearance:set", { theme }),
+  editCommand: (command: string) => ipcRenderer.invoke("ompbuddy:edit-command", command),
+  diagnostics: () => ipcRenderer.invoke("ompbuddy:diagnostics"),
+  resourceMonitor: () => ipcRenderer.invoke("ompbuddy:resource-monitor"),
+  writeClipboard: (text: string) => ipcRenderer.invoke("ompbuddy:clipboard:write", text),
   onFsChanged: (callback: (payload: { workspace: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { workspace: string }) => callback(payload);
-    ipcRenderer.on("pibuddy:fs:changed", listener);
-    return () => ipcRenderer.removeListener("pibuddy:fs:changed", listener);
+    ipcRenderer.on("ompbuddy:fs:changed", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:fs:changed", listener);
   },
   onTerminalData: (callback: (payload: { id: string; data: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { id: string; data: string }) => callback(payload);
-    ipcRenderer.on("pibuddy:terminal:data", listener);
-    return () => ipcRenderer.removeListener("pibuddy:terminal:data", listener);
+    ipcRenderer.on("ompbuddy:terminal:data", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:terminal:data", listener);
   },
   onTerminalExit: (callback: (payload: { id: string; exitCode: number; signal?: number }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { id: string; exitCode: number; signal?: number }) =>
       callback(payload);
-    ipcRenderer.on("pibuddy:terminal:exit", listener);
-    return () => ipcRenderer.removeListener("pibuddy:terminal:exit", listener);
+    ipcRenderer.on("ompbuddy:terminal:exit", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:terminal:exit", listener);
   },
   onCliData: (callback: (payload: { id: string; data: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { id: string; data: string }) => callback(payload);
-    ipcRenderer.on("pibuddy:cli:data", listener);
-    return () => ipcRenderer.removeListener("pibuddy:cli:data", listener);
+    ipcRenderer.on("ompbuddy:cli:data", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:cli:data", listener);
   },
   onCliExit: (
     callback: (payload: { id: string; workspace: string; sessionId: string; exitCode: number | null; signal?: number }) => void,
@@ -199,29 +199,29 @@ contextBridge.exposeInMainWorld("pibuddy", {
       _event: IpcRendererEvent,
       payload: { id: string; workspace: string; sessionId: string; exitCode: number | null; signal?: number },
     ) => callback(payload);
-    ipcRenderer.on("pibuddy:cli:exit", listener);
-    return () => ipcRenderer.removeListener("pibuddy:cli:exit", listener);
+    ipcRenderer.on("ompbuddy:cli:exit", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:cli:exit", listener);
   },
   onCliSessionFile: (callback: (payload: { id: string; workspace: string; sessionId: string; file: string }) => void) => {
     const listener = (
       _event: IpcRendererEvent,
       payload: { id: string; workspace: string; sessionId: string; file: string },
     ) => callback(payload);
-    ipcRenderer.on("pibuddy:cli:session", listener);
-    return () => ipcRenderer.removeListener("pibuddy:cli:session", listener);
+    ipcRenderer.on("ompbuddy:cli:session", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:cli:session", listener);
   },
   onCliFile: (callback: (payload: { id: string; workspace: string; sessionId: string; file: string }) => void) => {
     const listener = (
       _event: IpcRendererEvent,
       payload: { id: string; workspace: string; sessionId: string; file: string },
     ) => callback(payload);
-    ipcRenderer.on("pibuddy:cli:file", listener);
-    return () => ipcRenderer.removeListener("pibuddy:cli:file", listener);
+    ipcRenderer.on("ompbuddy:cli:file", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:cli:file", listener);
   },
   onBrowserOpenTab: (callback: (payload: { url: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { url: string }) => callback(payload);
-    ipcRenderer.on("pibuddy:browser:open-tab", listener);
-    return () => ipcRenderer.removeListener("pibuddy:browser:open-tab", listener);
+    ipcRenderer.on("ompbuddy:browser:open-tab", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:browser:open-tab", listener);
   },
   onBrowserFindResult: (
     callback: (payload: {
@@ -236,48 +236,48 @@ contextBridge.exposeInMainWorld("pibuddy", {
       _event: IpcRendererEvent,
       payload: { webContentsId: number; requestId: number; activeMatchOrdinal: number; matches: number; finalUpdate: boolean },
     ) => callback(payload);
-    ipcRenderer.on("pibuddy:browser:find-result", listener);
-    return () => ipcRenderer.removeListener("pibuddy:browser:find-result", listener);
+    ipcRenderer.on("ompbuddy:browser:find-result", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:browser:find-result", listener);
   },
   onBrowserNotice: (callback: (payload: { kind: "download-blocked" | "info"; message: string }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { kind: "download-blocked" | "info"; message: string }) =>
       callback(payload);
-    ipcRenderer.on("pibuddy:browser:notice", listener);
-    return () => ipcRenderer.removeListener("pibuddy:browser:notice", listener);
+    ipcRenderer.on("ompbuddy:browser:notice", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:browser:notice", listener);
   },
   onFrame: (callback: (payload: { workspace: string; frame: Record<string, unknown> }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { workspace: string; frame: Record<string, unknown> }) =>
       callback(payload);
-    ipcRenderer.on("pibuddy:frame", listener);
-    return () => ipcRenderer.removeListener("pibuddy:frame", listener);
+    ipcRenderer.on("ompbuddy:frame", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:frame", listener);
   },
   onCapabilitiesChanged: (callback: () => void) => {
     const listener = () => callback();
-    ipcRenderer.on("pibuddy:capabilities:changed", listener);
-    return () => ipcRenderer.removeListener("pibuddy:capabilities:changed", listener);
+    ipcRenderer.on("ompbuddy:capabilities:changed", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:capabilities:changed", listener);
   },
   onKernelExit: (callback: (payload: { workspace: string; code: number | null; signal: string | null }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { workspace: string; code: number | null; signal: string | null }) =>
       callback(payload);
-    ipcRenderer.on("pibuddy:kernel-exit", listener);
-    return () => ipcRenderer.removeListener("pibuddy:kernel-exit", listener);
+    ipcRenderer.on("ompbuddy:kernel-exit", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:kernel-exit", listener);
   },
-  listAutomations: () => ipcRenderer.invoke("pibuddy:automations:list"),
-  saveAutomation: (draft: Record<string, unknown>) => ipcRenderer.invoke("pibuddy:automations:save", draft),
-  deleteAutomation: (id: string) => ipcRenderer.invoke("pibuddy:automations:delete", id),
-  setAutomationStatus: (id: string, status: string) => ipcRenderer.invoke("pibuddy:automations:set-status", id, status),
-  runAutomationNow: (id: string) => ipcRenderer.invoke("pibuddy:automations:run-now", id),
-  cancelAutomationRun: (runId: string) => ipcRenderer.invoke("pibuddy:automations:cancel-run", runId),
+  listAutomations: () => ipcRenderer.invoke("ompbuddy:automations:list"),
+  saveAutomation: (draft: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:automations:save", draft),
+  deleteAutomation: (id: string) => ipcRenderer.invoke("ompbuddy:automations:delete", id),
+  setAutomationStatus: (id: string, status: string) => ipcRenderer.invoke("ompbuddy:automations:set-status", id, status),
+  runAutomationNow: (id: string) => ipcRenderer.invoke("ompbuddy:automations:run-now", id),
+  cancelAutomationRun: (runId: string) => ipcRenderer.invoke("ompbuddy:automations:cancel-run", runId),
   automationUiResponse: (runId: string, response: Record<string, unknown>) =>
-    ipcRenderer.invoke("pibuddy:automations:ui-response", runId, response),
+    ipcRenderer.invoke("ompbuddy:automations:ui-response", runId, response),
   onAutomationsChanged: (callback: () => void) => {
     const listener = () => callback();
-    ipcRenderer.on("pibuddy:automations:changed", listener);
-    return () => ipcRenderer.removeListener("pibuddy:automations:changed", listener);
+    ipcRenderer.on("ompbuddy:automations:changed", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:automations:changed", listener);
   },
   onUpdateDownloadProgress: (callback: (payload: { received: number; total: number }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { received: number; total: number }) => callback(payload);
-    ipcRenderer.on("pibuddy:update:download-progress", listener);
-    return () => ipcRenderer.removeListener("pibuddy:update:download-progress", listener);
+    ipcRenderer.on("ompbuddy:update:download-progress", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:update:download-progress", listener);
   },
 });

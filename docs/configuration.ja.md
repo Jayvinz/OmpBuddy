@@ -43,7 +43,7 @@ English がこのドキュメントのデフォルトかつ正規版です。翻
 | `<profile>/omp/agent/agents/*.md` | ユーザー／omp | 具現化されたサブエージェント／エキスパート定義。セクション 6.4 を参照 |
 | `<profile>/omp/agent/skills/` | ユーザー／omp | スキルディレクトリ。セクション 6.4 を参照 |
 | `<profile>/omp/agent/experts/<id>/` | OmpBuddy | 正規のエキスパートパッケージコピー（`plugin.json`、エージェント、アセット、スキル）。セクション 6.4 を参照 |
-| `<profile>/omp/agent/.pibuddy-tmp/` | OmpBuddy | ケーパビリティインストールのトランザクションディレクトリ：各リネーム前に `journal.json` を書き込み、成功時に `committed` マーカーを書き、その後クリーンアップ。起動時はジャーナルから未完了のトランザクションをロールバックし、残骸を削除 |
+| `<profile>/omp/agent/.ompbuddy-tmp/` | OmpBuddy | ケーパビリティインストールのトランザクションディレクトリ：各リネーム前に `journal.json` を書き込み、成功時に `committed` マーカーを書き、その後クリーンアップ。起動時はジャーナルから未完了のトランザクションをロールバックし、残骸を削除 |
 | `<profile>/capabilities.json` | OmpBuddy | ケーパビリティ表示メタデータ（エキスパート表示フィールド、`ownedSkills`、コネクターの説明／認証ヒント）。破損時は無視され再生成される |
 | `<profile>/capability-assets/` | OmpBuddy | エキスパートのアバター（≤512 KiB、IPC でデータ URL として返される） |
 | `<profile>/capability-packages/` | OmpBuddy | インポートされたコネクタープラグインパッケージのコピー（相対コマンドと `${PLUGIN_ROOT}` 解決のため） |
@@ -266,8 +266,8 @@ omp の設定レジストリで管理されるネイティブ omp 設定で、`o
 - エキスパートのインポートがサポートするもの：単一の `.md` ファイル、`.codebuddy-plugin/plugin.json`（または `plugin.json`）を含むフォルダー／ZIP、または `.md` ファイルをちょうど 1 つ含むフォルダー／ZIP。`members` エキスパートチームとマルチエージェントパッケージは `UNSUPPORTED:` で拒否されます。
 - 正規のエキスパートパッケージコピーは `<agentDir>/experts/<id>/` に保存されます。エージェント定義は `<agentDir>/agents/<name>.md` に具現化され、本文中の相対パスのうちパッケージに存在するもの（`assets/guide.md` など）は絶対インストールパスに書き換えられます（`${OMP_PLUGIN_ROOT}`／`${CLAUDE_PLUGIN_ROOT}`／`${PLUGIN_ROOT}`／`${PLUGIN_DATA}` も展開）。パッケージの `skills/` は `<agentDir>/skills/` にインストールされ、`capabilities.json` の `ownedSkills` に記録されます。エキスパートを削除すると、具現化されたファイル、パッケージコピー、および他のエキスパート／コネクターから参照されていない所有スキルが削除されます。
 - トグル：スキルを無効化すると `skill:<name>` が `disabledExtensions` に追加され（`enabledExtensions` からは削除され）、「手動呼び出しのみ」は `skills.manualSkills` を書き込み、エキスパートの無効化は `task.disabledAgents` を書き込みます。いずれも omp 設定ヘルパーを通じて `<agentDir>/config.yml` を読み書きします。カーネルの設定ウォッチャーが設定をリロードし、セッションは `/reload` でスキル／エージェントを更新します。
-- ケーパビリティセンターは `skills/`、`agents/`、`experts/`、`mcp.json`、`capabilities.json` を `fs.watch`（300 ms デバウンス）で監視し、外部変更後に `pibuddy:capabilities:changed` をプッシュしてリストを更新します。
-- すべてのディレクトリのインストール／削除は `<agentDir>/.pibuddy-tmp/` のトランザクションを通じて行われます：同一ボリュームのステージングで検証し、ターゲットをバックアップし、リネームでコミットし、失敗時は逆順にロールバックします。各リネームはターゲット／バックアップのマッピングをトランザクションの `journal.json` に追記し、成功時は `committed` マーカーを書き込みます。起動時の `recoverCapabilityTransactions` はマークのないトランザクションをロールバックし（部分出力を削除しバックアップを復元）、コミット済みの残骸を削除します。他のエキスパートが所有するエキスパートパッケージディレクトリ id は決して上書きされません。エージェント名を変更した同じ id の上書きを確認すると、古いエキスパート／所有スキルを移行して削除します。コネクタープラグインの上書きは、新しいパッケージで不要になった所有スキルと古いプラグインパッケージを削除します。ZIP のインポートは 2000 エントリ／ファイルあたり 20 MiB／合計 100 MiB に制限され、`..`、絶対パス、ドライブレター、シンボリックリンク、暗号化されたエントリを拒否します。ZIP 依存関係は `yauzl` として宣言されています。
+- ケーパビリティセンターは `skills/`、`agents/`、`experts/`、`mcp.json`、`capabilities.json` を `fs.watch`（300 ms デバウンス）で監視し、外部変更後に `ompbuddy:capabilities:changed` をプッシュしてリストを更新します。
+- すべてのディレクトリのインストール／削除は `<agentDir>/.ompbuddy-tmp/` のトランザクションを通じて行われます：同一ボリュームのステージングで検証し、ターゲットをバックアップし、リネームでコミットし、失敗時は逆順にロールバックします。各リネームはターゲット／バックアップのマッピングをトランザクションの `journal.json` に追記し、成功時は `committed` マーカーを書き込みます。起動時の `recoverCapabilityTransactions` はマークのないトランザクションをロールバックし（部分出力を削除しバックアップを復元）、コミット済みの残骸を削除します。他のエキスパートが所有するエキスパートパッケージディレクトリ id は決して上書きされません。エージェント名を変更した同じ id の上書きを確認すると、古いエキスパート／所有スキルを移行して削除します。コネクタープラグインの上書きは、新しいパッケージで不要になった所有スキルと古いプラグインパッケージを削除します。ZIP のインポートは 2000 エントリ／ファイルあたり 20 MiB／合計 100 MiB に制限され、`..`、絶対パス、ドライブレター、シンボリックリンク、暗号化されたエントリを拒否します。ZIP 依存関係は `yauzl` として宣言されています。
 
 ### 6.5 `<profile>/capabilities.json`
 

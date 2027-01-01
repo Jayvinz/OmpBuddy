@@ -20,7 +20,7 @@ const {
 } = require("../out/debug/electron/search.js");
 
 function tempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
+  return fs.mkdtempSync(path.join(os.tmpdir(), `ompbuddy-${prefix}-`));
 }
 
 function messageEntry(role, text, id = "m1") {

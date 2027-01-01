@@ -207,8 +207,8 @@ let automationService: AutomationService | null = null;
 function terminalManager(): PtyManager {
   if (!ptyManager) {
     ptyManager = new PtyManager(
-      (id, data) => mainWindow?.webContents.send("pibuddy:terminal:data", { id, data }),
-      (payload) => mainWindow?.webContents.send("pibuddy:terminal:exit", payload),
+      (id, data) => mainWindow?.webContents.send("ompbuddy:terminal:data", { id, data }),
+      (payload) => mainWindow?.webContents.send("ompbuddy:terminal:exit", payload),
     );
   }
   return ptyManager;
@@ -798,13 +798,13 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
         }
       }
     }
-    mainWindow?.webContents.send("pibuddy:frame", { workspace: resolved, frame });
+    mainWindow?.webContents.send("ompbuddy:frame", { workspace: resolved, frame });
   });
   kernel.on("exit", (code: number | null, signal: string | null) => {
     if (kernels.get(key) === kernel) kernels.delete(key);
     kernelBusyKeys.delete(key);
     kernelPendingSyncKeys.delete(key);
-    mainWindow?.webContents.send("pibuddy:kernel-exit", { workspace: resolved, code, signal });
+    mainWindow?.webContents.send("ompbuddy:kernel-exit", { workspace: resolved, code, signal });
   });
   kernels.set(key, kernel);
 
@@ -894,7 +894,7 @@ function currentKernel(workspace: string): OmpKernel {
 }
 
 function registerIpc(): void {
-  ipcMain.handle("pibuddy:app-info", () =>
+  ipcMain.handle("ompbuddy:app-info", () =>
     ok({
       name: APP_NAME,
       version: app.getVersion(),
@@ -916,21 +916,21 @@ function registerIpc(): void {
     }),
   );
 
-  ipcMain.on("pibuddy:initial-theme", (event) => {
+  ipcMain.on("ompbuddy:initial-theme", (event) => {
     event.returnValue = currentTheme;
   });
 
-  ipcMain.handle("pibuddy:settings:get", () => ok(store.get()));
+  ipcMain.handle("ompbuddy:settings:get", () => ok(store.get()));
 
-  ipcMain.handle("pibuddy:setup:get-state", () => ok(readSetupState(store.userDataDir)));
-  ipcMain.handle("pibuddy:setup:mark-complete", () => {
+  ipcMain.handle("ompbuddy:setup:get-state", () => ok(readSetupState(store.userDataDir)));
+  ipcMain.handle("ompbuddy:setup:mark-complete", () => {
     try {
       return ok(writeSetupState(store.userDataDir, { completedVersion: CURRENT_SETUP_VERSION, forced: false }));
     } catch (err) {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:setup:mark-skipped", (_event, skipAll?: boolean) => {
+  ipcMain.handle("ompbuddy:setup:mark-skipped", (_event, skipAll?: boolean) => {
     try {
       if (skipAll !== true) return ok(readSetupState(store.userDataDir));
       return ok(writeSetupState(store.userDataDir, {
@@ -941,7 +941,7 @@ function registerIpc(): void {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:setup:reset", () => {
+  ipcMain.handle("ompbuddy:setup:reset", () => {
     try {
       return ok(writeSetupState(store.userDataDir, { clearSkipped: true, forced: true }));
     } catch (err) {
@@ -949,7 +949,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:settings:validate", (_event, patch?: Partial<OmpBuddySettings>) => {
+  ipcMain.handle("ompbuddy:settings:validate", (_event, patch?: Partial<OmpBuddySettings>) => {
     try {
       const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
       return ok(validateSettingsInputDetailed({ ...store.get(), ...rawPatch }));
@@ -958,7 +958,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:settings:save", async (_event, patch: Partial<OmpBuddySettings>) => {
+  ipcMain.handle("ompbuddy:settings:save", async (_event, patch: Partial<OmpBuddySettings>) => {
     try {
       const before = store.get();
       const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
@@ -1012,7 +1012,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:models:default:get", async (_event, workspace?: string) => {
+  ipcMain.handle("ompbuddy:models:default:get", async (_event, workspace?: string) => {
     try {
       return ok({ defaultModel: await getNativeDefaultModel(workspace) });
     } catch (err) {
@@ -1020,7 +1020,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:models:default:set", async (_event, workspace: string | undefined, selector: string | null) => {
+  ipcMain.handle("ompbuddy:models:default:set", async (_event, workspace: string | undefined, selector: string | null) => {
     try {
       const defaultModel = await setNativeDefaultModel(workspace, selector);
       return ok({ defaultModel });
@@ -1029,7 +1029,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-models:run", async (_event, raw: OmpModelsRunRequest) => {
+  ipcMain.handle("ompbuddy:omp-models:run", async (_event, raw: OmpModelsRunRequest) => {
     try {
       if (!raw || typeof raw !== "object" || !["list", "refresh", "validate", "test"].includes(String(raw.mode))) {
         return fail(t("无效的模型命令"));
@@ -1064,7 +1064,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-providers:catalog", async (_event, refresh?: boolean) => {
+  ipcMain.handle("ompbuddy:omp-providers:catalog", async (_event, refresh?: boolean) => {
     try {
       if (refresh) clearProviderCatalogCache();
       const catalog = await getProviderCatalog(ompSettingsOptions());
@@ -1076,8 +1076,8 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:model-health:get", () => ok(modelHealth.get()));
-  ipcMain.handle("pibuddy:model-health:clear", (_event, providerId: string) => {
+  ipcMain.handle("ompbuddy:model-health:get", () => ok(modelHealth.get()));
+  ipcMain.handle("ompbuddy:model-health:clear", (_event, providerId: string) => {
     try {
       return ok(modelHealth.clear(String(providerId ?? "")));
     } catch (err) {
@@ -1085,7 +1085,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:models:render", (_event, raw: { providers?: unknown; providerIcons?: unknown; fallbackImageCountBudget?: unknown }) => {
+  ipcMain.handle("ompbuddy:models:render", (_event, raw: { providers?: unknown; providerIcons?: unknown; fallbackImageCountBudget?: unknown }) => {
     try {
       const normalized = normalizeSettings({
         providers: Array.isArray(raw?.providers) ? raw.providers : [],
@@ -1098,7 +1098,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-auth:terminal-login", async (event, workspace: string, providerId: string) => {
+  ipcMain.handle("ompbuddy:omp-auth:terminal-login", async (event, workspace: string, providerId: string) => {
     try {
       const id = String(providerId ?? "").trim();
       if (!id) return fail(t("无效的登录服务商"));
@@ -1114,12 +1114,12 @@ function registerIpc(): void {
         paths,
         onData: (chunk) => {
           if (!mainWindow || mainWindow.isDestroyed()) return;
-          mainWindow.webContents.send("pibuddy:omp-auth:terminal-data", { providerId: id, chunk });
+          mainWindow.webContents.send("ompbuddy:omp-auth:terminal-data", { providerId: id, chunk });
         },
         onExit: (exitCode) => {
           terminalLogins.delete(id);
           if (!mainWindow || mainWindow.isDestroyed()) return;
-          mainWindow.webContents.send("pibuddy:omp-auth:terminal-exit", { providerId: id, exitCode });
+          mainWindow.webContents.send("ompbuddy:omp-auth:terminal-exit", { providerId: id, exitCode });
         },
       });
       terminalLogins.set(id, session);
@@ -1129,30 +1129,30 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-auth:terminal-input", (_event, providerId: string, data: string) => {
+  ipcMain.handle("ompbuddy:omp-auth:terminal-input", (_event, providerId: string, data: string) => {
     terminalLogins.get(String(providerId ?? ""))?.write(String(data ?? ""));
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:omp-auth:terminal-resize", (_event, providerId: string, cols: number, rows: number) => {
+  ipcMain.handle("ompbuddy:omp-auth:terminal-resize", (_event, providerId: string, cols: number, rows: number) => {
     terminalLogins.get(String(providerId ?? ""))?.resize(Number(cols) || 100, Number(rows) || 30);
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:omp-auth:terminal-close", (_event, providerId: string) => {
+  ipcMain.handle("ompbuddy:omp-auth:terminal-close", (_event, providerId: string) => {
     const id = String(providerId ?? "");
     terminalLogins.get(id)?.stop();
     terminalLogins.delete(id);
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:models:security-info", () => ok({
+  ipcMain.handle("ompbuddy:models:security-info", () => ok({
     safeStorageAvailable: safeStorage.isEncryptionAvailable(),
     settingsFile: store.file,
     agentDir: store.agentDir,
   }));
 
-  ipcMain.handle("pibuddy:models:export-file", async (_event, raw: { filename?: string; content?: string }) => {
+  ipcMain.handle("ompbuddy:models:export-file", async (_event, raw: { filename?: string; content?: string }) => {
     try {
       const result = mainWindow
         ? await dialog.showSaveDialog(mainWindow, { defaultPath: String(raw?.filename ?? "ompbuddy-models.json") })
@@ -1165,7 +1165,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:models:probe-chat", async (_event, raw: {
+  ipcMain.handle("ompbuddy:models:probe-chat", async (_event, raw: {
     providers?: unknown;
     providerId?: string;
     modelId?: string;
@@ -1202,7 +1202,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:models:import-yml", async (_event, text: string) => {
+  ipcMain.handle("ompbuddy:models:import-yml", async (_event, text: string) => {
     try {
       const paths = kernelPaths();
       return ok(await parseModelsYmlWithOmp(String(text ?? ""), paths.cli, paths.bun));
@@ -1211,9 +1211,9 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:models:backups:list", () => ok(store.listModelBackups()));
+  ipcMain.handle("ompbuddy:models:backups:list", () => ok(store.listModelBackups()));
 
-  ipcMain.handle("pibuddy:models:backups:restore", async (_event, name: string) => {
+  ipcMain.handle("ompbuddy:models:backups:restore", async (_event, name: string) => {
     try {
       const candidate = store.readModelBackup(name);
       if (!candidate) return fail(t("备份文件不存在或无法解析"));
@@ -1237,9 +1237,9 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:runtime:busy", () => ok({ busy: kernelBusyKeys.size > 0, count: kernelBusyKeys.size }));
+  ipcMain.handle("ompbuddy:runtime:busy", () => ok({ busy: kernelBusyKeys.size > 0, count: kernelBusyKeys.size }));
 
-  ipcMain.handle("pibuddy:omp-auth:login-providers", async (_event, workspace: string) => {
+  ipcMain.handle("ompbuddy:omp-auth:login-providers", async (_event, workspace: string) => {
     try {
       const data = await currentKernel(workspace).send({ type: "get_login_providers" }, 60_000);
       return ok(data ?? { providers: [] });
@@ -1248,7 +1248,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-auth:login", async (_event, workspace: string, providerId: string) => {
+  ipcMain.handle("ompbuddy:omp-auth:login", async (_event, workspace: string, providerId: string) => {
     try {
       const id = String(providerId ?? "").trim();
       if (!id) return fail(t("无效的登录服务商"));
@@ -1259,7 +1259,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-auth:logout-accounts", async (_event, workspace: string, providerId: string) => {
+  ipcMain.handle("ompbuddy:omp-auth:logout-accounts", async (_event, workspace: string, providerId: string) => {
     try {
       const data = await currentKernel(workspace).send({ type: "get_logout_accounts", providerId: String(providerId ?? "") }, 60_000);
       return ok(data ?? { accounts: [] });
@@ -1268,7 +1268,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-auth:logout", async (_event, workspace: string, providerId: string, credentialId: number) => {
+  ipcMain.handle("ompbuddy:omp-auth:logout", async (_event, workspace: string, providerId: string, credentialId: number) => {
     try {
       const data = await currentKernel(workspace).send(
         { type: "logout", providerId: String(providerId ?? ""), credentialId: Number(credentialId) },
@@ -1280,7 +1280,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-settings:list", async (_event, workspace?: string) => {
+  ipcMain.handle("ompbuddy:omp-settings:list", async (_event, workspace?: string) => {
     try {
       return ok(await listOmpSettings(ompSettingsOptions(workspace)));
     } catch (err) {
@@ -1288,7 +1288,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-settings:validate", async (_event, workspace: string, changes: OmpSettingChange[]) => {
+  ipcMain.handle("ompbuddy:omp-settings:validate", async (_event, workspace: string, changes: OmpSettingChange[]) => {
     try {
       if (!Array.isArray(changes) || changes.length === 0) return fail(t("没有需要校验的 omp 设置"));
       await validateOmpSettings(ompSettingsOptions(workspace), changes);
@@ -1298,7 +1298,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:omp-settings:apply", async (_event, workspace: string, changes: OmpSettingChange[]) => {
+  ipcMain.handle("ompbuddy:omp-settings:apply", async (_event, workspace: string, changes: OmpSettingChange[]) => {
     try {
       if (!Array.isArray(changes) || changes.length === 0) return fail(t("没有需要保存的 omp 设置"));
       const opts = ompSettingsOptions(workspace);
@@ -1320,7 +1320,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:search:query", async (_event, raw: unknown) => {
+  ipcMain.handle("ompbuddy:search:query", async (_event, raw: unknown) => {
     try {
       return ok(await getSearchService().query(raw));
     } catch (err) {
@@ -1328,7 +1328,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:search:recent", async () => {
+  ipcMain.handle("ompbuddy:search:recent", async () => {
     try {
       return ok(await getSearchService().recent());
     } catch (err) {
@@ -1336,7 +1336,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:search:track-visit", async (_event, raw: unknown) => {
+  ipcMain.handle("ompbuddy:search:track-visit", async (_event, raw: unknown) => {
     try {
       await getSearchService().trackVisit(raw);
       return ok(null);
@@ -1345,7 +1345,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:search:clear-recent", async () => {
+  ipcMain.handle("ompbuddy:search:clear-recent", async () => {
     try {
       await getSearchService().clearRecent();
       return ok(null);
@@ -1354,7 +1354,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:list", async () => {
+  ipcMain.handle("ompbuddy:sessions:list", async () => {
     try {
       const sessions = await listSessions(
         store.agentDir,
@@ -1368,7 +1368,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(
-    "pibuddy:session-status:set",
+    "ompbuddy:session-status:set",
     (_event, sessionId: unknown, status: unknown, reason?: unknown) => {
       try {
         if (typeof sessionId !== "string" || !sessionId.trim()) return fail("invalid session id");
@@ -1382,7 +1382,7 @@ function registerIpc(): void {
     },
   );
 
-  ipcMain.handle("pibuddy:sessions:rename", async (_event, file: string, title: string) => {
+  ipcMain.handle("ompbuddy:sessions:rename", async (_event, file: string, title: string) => {
     try {
       const result = await renameSession(store.agentDir, file, title);
       searchService?.invalidate();
@@ -1392,7 +1392,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:set-title-slot", async (_event, file: string, title: string) => {
+  ipcMain.handle("ompbuddy:sessions:set-title-slot", async (_event, file: string, title: string) => {
     try {
       const result = await updateSessionTitleSlot(store.agentDir, file, title);
       searchService?.invalidate();
@@ -1402,7 +1402,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:delete", async (_event, file: string) => {
+  ipcMain.handle("ompbuddy:sessions:delete", async (_event, file: string) => {
     try {
       const result = await deleteSession(store.agentDir, file, store.userDataDir);
       searchService?.invalidate();
@@ -1412,7 +1412,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:subagents", async (_event, file: string) => {
+  ipcMain.handle("ompbuddy:sessions:subagents", async (_event, file: string) => {
     try {
       return ok(await readSessionSubagents(store.agentDir, file));
     } catch (err) {
@@ -1420,7 +1420,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:subagent-messages", async (_event, file: string) => {
+  ipcMain.handle("ompbuddy:sessions:subagent-messages", async (_event, file: string) => {
     try {
       return ok(await readSessionSubagentMessages(store.agentDir, file));
     } catch (err) {
@@ -1428,7 +1428,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:set-worktree", async (_event, raw: SessionWorktreeMeta) => {
+  ipcMain.handle("ompbuddy:sessions:set-worktree", async (_event, raw: SessionWorktreeMeta) => {
     try {
       if (!raw || typeof raw !== "object") return fail(t("无效的 Worktree 会话信息"));
       const meta: SessionWorktreeMeta = {
@@ -1451,7 +1451,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:set-group", async (_event, sessionId: string, groupCwd: string | null) => {
+  ipcMain.handle("ompbuddy:sessions:set-group", async (_event, sessionId: string, groupCwd: string | null) => {
     try {
       await setSessionGroup(store.userDataDir, String(sessionId ?? ""), groupCwd ? path.resolve(groupCwd) : null);
       searchService?.invalidate();
@@ -1461,7 +1461,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:sessions:set-mode", async (_event, sessionId: string, mode: unknown) => {
+  ipcMain.handle("ompbuddy:sessions:set-mode", async (_event, sessionId: string, mode: unknown) => {
     try {
       if (!isSessionMode(mode)) return fail(t("无效的会话模式"));
       await setSessionMode(store.userDataDir, String(sessionId ?? "").trim(), mode);
@@ -1471,7 +1471,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:info", async (_event, workspace: string) => {
+  ipcMain.handle("ompbuddy:git:info", async (_event, workspace: string) => {
     try {
       if (!workspace) return ok({ isGit: false, branches: [] });
       return ok(await getGitInfo(workspace, worktreeRootDir()));
@@ -1480,7 +1480,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:fetch", async (_event, workspace: string) => {
+  ipcMain.handle("ompbuddy:git:fetch", async (_event, workspace: string) => {
     try {
       return ok(await fetchGitInfo(workspace, worktreeRootDir()));
     } catch (err) {
@@ -1488,7 +1488,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:dirty-info", async (_event, workspace: string) => {
+  ipcMain.handle("ompbuddy:git:dirty-info", async (_event, workspace: string) => {
     try {
       if (!workspace) return ok({ isGit: false, files: [] });
       return ok(await getGitDirtyInfo(workspace));
@@ -1498,7 +1498,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(
-    "pibuddy:git:checkout",
+    "ompbuddy:git:checkout",
     async (
       _event,
       workspace: string,
@@ -1515,7 +1515,7 @@ function registerIpc(): void {
     },
   );
 
-  ipcMain.handle("pibuddy:git:create-worktree", async (_event, workspace: string, baseRef: string) => {
+  ipcMain.handle("ompbuddy:git:create-worktree", async (_event, workspace: string, baseRef: string) => {
     try {
       store.ensureDirs();
       return ok(await createWorktree(workspace, baseRef, worktreeRootDir()));
@@ -1524,7 +1524,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:remove-worktree", async (_event, workspace: string, worktreePath: string, branch: string) => {
+  ipcMain.handle("ompbuddy:git:remove-worktree", async (_event, workspace: string, worktreePath: string, branch: string) => {
     try {
       const key = kernelKey(worktreePath);
       kernels.get(key)?.kill();
@@ -1537,7 +1537,7 @@ function registerIpc(): void {
   });
 
   ipcMain.handle(
-    "pibuddy:git:preview-worktree-cleanup",
+    "ompbuddy:git:preview-worktree-cleanup",
     async (_event, workspace: string, criteria: WorktreeCleanupCriteria) => {
       try {
         return ok(
@@ -1556,7 +1556,7 @@ function registerIpc(): void {
   );
 
   ipcMain.handle(
-    "pibuddy:git:cleanup-worktrees",
+    "ompbuddy:git:cleanup-worktrees",
     async (_event, workspace: string, criteria: WorktreeCleanupCriteria, selectedPaths: string[]) => {
       try {
         const result = await cleanupWorktrees(
@@ -1583,7 +1583,7 @@ function registerIpc(): void {
     },
   );
 
-  ipcMain.handle("pibuddy:workspaces:pick", async () => {
+  ipcMain.handle("ompbuddy:workspaces:pick", async () => {
     try {
       const options: Electron.OpenDialogOptions = {
         title: t("选择默认工作区文件夹"),
@@ -1597,7 +1597,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:workspaces:add", async () => {
+  ipcMain.handle("ompbuddy:workspaces:add", async () => {
     try {
       const options: Electron.OpenDialogOptions = {
         title: t("选择本地文件夹"),
@@ -1618,7 +1618,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:workspaces:remove", (_event, folder: string) => {
+  ipcMain.handle("ompbuddy:workspaces:remove", (_event, folder: string) => {
     try {
       const settings = store.get();
       const next = store.save({ workspaces: settings.workspaces.filter((w) => !sameWorkspacePath(w, folder)) });
@@ -1628,7 +1628,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:workspaces:create", (_event, rawName: string) => {
+  ipcMain.handle("ompbuddy:workspaces:create", (_event, rawName: string) => {
     try {
       const name = String(rawName ?? "").trim();
       if (!name) return fail(t("分组名称不能为空"));
@@ -1653,7 +1653,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:workspaces:generate-task-dir", async (event) => {
+  ipcMain.handle("ompbuddy:workspaces:generate-task-dir", async (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const root = store.get().defaultWorkspace;
@@ -1664,7 +1664,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:workspaces:discard-task-dir", async (event, target: string) => {
+  ipcMain.handle("ompbuddy:workspaces:discard-task-dir", async (event, target: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const root = store.get().defaultWorkspace;
@@ -1677,7 +1677,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:list", async (_event, workspace?: string) => {
+  ipcMain.handle("ompbuddy:capabilities:list", async (_event, workspace?: string) => {
     try {
       return ok(await listCapabilities(capabilityDeps(typeof workspace === "string" ? workspace : undefined)));
     } catch (err) {
@@ -1685,7 +1685,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:detail", async (_event, workspace: string, kind: string, name: string) => {
+  ipcMain.handle("ompbuddy:capabilities:detail", async (_event, workspace: string, kind: string, name: string) => {
     try {
       const parsedKind = capabilityKindOf(kind);
       if (!parsedKind || typeof name !== "string" || !name.trim()) return fail(t("无效的能力参数"));
@@ -1695,7 +1695,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:pick-source", async (_event, mode: "folder" | "zip") => {
+  ipcMain.handle("ompbuddy:capabilities:pick-source", async (_event, mode: "folder" | "zip") => {
     try {
       const options: Electron.OpenDialogOptions =
         mode === "zip"
@@ -1713,7 +1713,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:install", async (_event, raw: unknown) => {
+  ipcMain.handle("ompbuddy:capabilities:install", async (_event, raw: unknown) => {
     try {
       if (!isRecordValue(raw)) return fail(t("无效的安装参数"));
       const kind = capabilityKindOf(raw.kind);
@@ -1727,7 +1727,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:save", async (_event, raw: unknown) => {
+  ipcMain.handle("ompbuddy:capabilities:save", async (_event, raw: unknown) => {
     try {
       if (!isRecordValue(raw)) return fail(t("无效的保存参数"));
       const kind = capabilityKindOf(raw.kind);
@@ -1747,7 +1747,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:toggle", async (_event, raw: unknown) => {
+  ipcMain.handle("ompbuddy:capabilities:toggle", async (_event, raw: unknown) => {
     try {
       if (!isRecordValue(raw)) return fail(t("无效的切换参数"));
       const kind = capabilityKindOf(raw.kind);
@@ -1766,7 +1766,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:remove", async (_event, raw: unknown) => {
+  ipcMain.handle("ompbuddy:capabilities:remove", async (_event, raw: unknown) => {
     try {
       if (!isRecordValue(raw)) return fail(t("无效的删除参数"));
       const kind = capabilityKindOf(raw.kind);
@@ -1780,7 +1780,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:test", async (_event, workspace: string, name: string) => {
+  ipcMain.handle("ompbuddy:capabilities:test", async (_event, workspace: string, name: string) => {
     try {
       if (typeof name !== "string" || !name.trim()) return fail(t("无效的连接器名称"));
       return ok(await testConnector(capabilityDeps(workspace), name.trim()));
@@ -1789,7 +1789,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:commit:suggestion", async (_event, workspace?: string) => {
+  ipcMain.handle("ompbuddy:commit:suggestion", async (_event, workspace?: string) => {
     try {
       return ok(await runCommitSuggestion(ompSettingsOptions(typeof workspace === "string" ? workspace : undefined)));
     } catch (err) {
@@ -1797,7 +1797,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:autoresearch:snapshot", async (_event, workspace?: string, sessionFile?: string) => {
+  ipcMain.handle("ompbuddy:autoresearch:snapshot", async (_event, workspace?: string, sessionFile?: string) => {
     try {
       return ok(
         await getAutoresearchSnapshot(
@@ -1810,7 +1810,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:plugins:snapshot", async (_event, workspace?: string) => {
+  ipcMain.handle("ompbuddy:plugins:snapshot", async (_event, workspace?: string) => {
     try {
       return ok(await getPluginSnapshot(ompSettingsOptions(typeof workspace === "string" ? workspace : undefined)));
     } catch (err) {
@@ -1818,7 +1818,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:plugins:action", async (_event, workspace: string | undefined, raw: unknown) => {
+  ipcMain.handle("ompbuddy:plugins:action", async (_event, workspace: string | undefined, raw: unknown) => {
     try {
       const action = parsePluginAction(raw);
       return ok(await runPluginAction(ompSettingsOptions(typeof workspace === "string" ? workspace : undefined), action));
@@ -1827,7 +1827,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:capabilities:sync-kernels", async (_event, activeWorkspace: string, mode: "reload" | "restart") => {
+  ipcMain.handle("ompbuddy:capabilities:sync-kernels", async (_event, activeWorkspace: string, mode: "reload" | "restart") => {
     try {
       const activeKey = activeWorkspace ? kernelKey(activeWorkspace) : "";
       for (const [key, kernel] of [...kernels.entries()]) {
@@ -1845,7 +1845,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:screenshot:capture", async (event) => {
+  ipcMain.handle("ompbuddy:screenshot:capture", async (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       if (!screenshotService) return fail(t("截图服务未初始化"));
@@ -1855,16 +1855,16 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:screenshot:overlay-ready", (event, displayId: unknown, protocolVersion: unknown) => {
+  ipcMain.handle("ompbuddy:screenshot:overlay-ready", (event, displayId: unknown, protocolVersion: unknown) => {
     screenshotService?.handleOverlayReady(event.sender, event.senderFrame?.url ?? "", displayId, protocolVersion);
     return ok(null);
   });
 
-  ipcMain.on("pibuddy:screenshot:overlay-input", (event, payload: unknown) => {
+  ipcMain.on("ompbuddy:screenshot:overlay-input", (event, payload: unknown) => {
     screenshotService?.handleOverlayInput(event.sender, event.senderFrame?.url ?? "", payload);
   });
 
-  ipcMain.handle("pibuddy:files:pick", async () => {
+  ipcMain.handle("ompbuddy:files:pick", async () => {
     try {
       const options: Electron.OpenDialogOptions = {
         title: t("添加文件"),
@@ -1894,7 +1894,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:kernel:ensure", async (_event, workspace: string) => {
+  ipcMain.handle("ompbuddy:kernel:ensure", async (_event, workspace: string) => {
     try {
       await ensureKernel(workspace);
       return ok({ workspace: path.resolve(workspace) });
@@ -1903,7 +1903,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:kernel:command", async (_event, workspace: string, command: Record<string, unknown>) => {
+  ipcMain.handle("ompbuddy:kernel:command", async (_event, workspace: string, command: Record<string, unknown>) => {
     try {
       const kernel = currentKernel(workspace);
       const timeoutMs = command.type === "get_available_models" ? 120_000 : 90_000;
@@ -1914,7 +1914,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:kernel:ui-response", (_event, workspace: string, response: Record<string, unknown>) => {
+  ipcMain.handle("ompbuddy:kernel:ui-response", (_event, workspace: string, response: Record<string, unknown>) => {
     try {
       currentKernel(workspace).respondUi(response);
       return ok(null);
@@ -1923,7 +1923,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:kernel:dispose", async (_event, workspace?: string) => {
+  ipcMain.handle("ompbuddy:kernel:dispose", async (_event, workspace?: string) => {
     try {
       await disposeKernel(workspace);
       return ok(null);
@@ -1932,7 +1932,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:fs:list", (event, workspace: string, relPath: string) => {
+  ipcMain.handle("ompbuddy:fs:list", (event, workspace: string, relPath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(listWorkspaceDir(String(workspace ?? ""), String(relPath ?? "")));
@@ -1941,7 +1941,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:fs:read", (event, workspace: string, relPath: string) => {
+  ipcMain.handle("ompbuddy:fs:read", (event, workspace: string, relPath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(readWorkspaceFile(String(workspace ?? ""), String(relPath ?? "")));
@@ -1950,7 +1950,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:fs:reveal", async (event, workspace: string, relPath: string) => {
+  ipcMain.handle("ompbuddy:fs:reveal", async (event, workspace: string, relPath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       await revealWorkspaceItem(String(workspace ?? ""), String(relPath ?? ""));
@@ -1960,11 +1960,11 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:fs:watch-start", (event, workspace: string) => {
+  ipcMain.handle("ompbuddy:fs:watch-start", (event, workspace: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const started = startWorkspaceWatch(String(workspace ?? ""), (ws) => {
-        mainWindow?.webContents.send("pibuddy:fs:changed", { workspace: ws });
+        mainWindow?.webContents.send("ompbuddy:fs:changed", { workspace: ws });
       });
       return ok(started);
     } catch (err) {
@@ -1972,7 +1972,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:fs:watch-stop", (event, workspace: string) => {
+  ipcMain.handle("ompbuddy:fs:watch-stop", (event, workspace: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       stopWorkspaceWatch(String(workspace ?? ""));
@@ -1982,7 +1982,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:changes", async (event, workspace: string) => {
+  ipcMain.handle("ompbuddy:git:changes", async (event, workspace: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(await getGitChanges(String(workspace ?? "")));
@@ -1991,7 +1991,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:file-diff", async (event, workspace: string, filePath: string, staged?: boolean) => {
+  ipcMain.handle("ompbuddy:git:file-diff", async (event, workspace: string, filePath: string, staged?: boolean) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(await getGitFileDiff(String(workspace ?? ""), String(filePath ?? ""), staged === true));
@@ -2000,7 +2000,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:stage", async (event, workspace: string, paths: string[]) => {
+  ipcMain.handle("ompbuddy:git:stage", async (event, workspace: string, paths: string[]) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(await stageGitFiles(String(workspace ?? ""), Array.isArray(paths) ? paths.map(String) : []));
@@ -2009,7 +2009,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:unstage", async (event, workspace: string, paths: string[]) => {
+  ipcMain.handle("ompbuddy:git:unstage", async (event, workspace: string, paths: string[]) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(await unstageGitFiles(String(workspace ?? ""), Array.isArray(paths) ? paths.map(String) : []));
@@ -2018,7 +2018,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:discard", async (event, workspace: string, filePath: string) => {
+  ipcMain.handle("ompbuddy:git:discard", async (event, workspace: string, filePath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(await discardGitFile(String(workspace ?? ""), String(filePath ?? "")));
@@ -2027,7 +2027,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:restore", async (event, workspace: string, filePath: string) => {
+  ipcMain.handle("ompbuddy:git:restore", async (event, workspace: string, filePath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(await restoreGitFile(String(workspace ?? ""), String(filePath ?? "")));
@@ -2036,7 +2036,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:delete", async (event, workspace: string, filePath: string) => {
+  ipcMain.handle("ompbuddy:git:delete", async (event, workspace: string, filePath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const absPath = await resolveUntrackedForTrash(String(workspace ?? ""), String(filePath ?? ""));
@@ -2047,7 +2047,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:commit", async (event, workspace: string, paths: string[], message: string) => {
+  ipcMain.handle("ompbuddy:git:commit", async (event, workspace: string, paths: string[], message: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(
@@ -2062,7 +2062,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:git:push", async (event, workspace: string) => {
+  ipcMain.handle("ompbuddy:git:push", async (event, workspace: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(await pushGitChanges(String(workspace ?? "")));
@@ -2071,7 +2071,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:terminal:create", (event, workspace: string, cols: number, rows: number) => {
+  ipcMain.handle("ompbuddy:terminal:create", (event, workspace: string, cols: number, rows: number) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(terminalManager().create(String(workspace ?? ""), Number(cols) || 80, Number(rows) || 24));
@@ -2080,7 +2080,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:terminal:write", (event, id: string, data: string) => {
+  ipcMain.handle("ompbuddy:terminal:write", (event, id: string, data: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       terminalManager().write(String(id ?? ""), String(data ?? ""));
@@ -2090,7 +2090,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:terminal:resize", (event, id: string, cols: number, rows: number) => {
+  ipcMain.handle("ompbuddy:terminal:resize", (event, id: string, cols: number, rows: number) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       terminalManager().resize(String(id ?? ""), Number(cols) || 80, Number(rows) || 24);
@@ -2100,12 +2100,12 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:terminal:buffer", (event, id: string) => {
+  ipcMain.handle("ompbuddy:terminal:buffer", (event, id: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     return ok(terminalManager().getBuffer(String(id ?? "")));
   });
 
-  ipcMain.handle("pibuddy:terminal:kill", (event, id: string) => {
+  ipcMain.handle("ompbuddy:terminal:kill", (event, id: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       terminalManager().kill(String(id ?? ""));
@@ -2115,7 +2115,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:cli:start", async (event, raw: unknown) => {
+  ipcMain.handle("ompbuddy:cli:start", async (event, raw: unknown) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       if (!isRecordValue(raw)) return fail(t("无效的 CLI 会话参数"));
@@ -2170,11 +2170,11 @@ function registerIpc(): void {
         mainWindow?.webContents.send(channel, payload);
       };
       cli.on("data", (chunk: { data: string; seq: number }) =>
-        send("pibuddy:cli:data", { id: cli.id, data: chunk.data, seq: chunk.seq }),
+        send("ompbuddy:cli:data", { id: cli.id, data: chunk.data, seq: chunk.seq }),
       );
-      cli.on("session", (file: string) => send("pibuddy:cli:session", { id: cli.id, workspace, sessionId, file }));
-      cli.on("file", (file: string) => send("pibuddy:cli:file", { id: cli.id, workspace, sessionId, file }));
-      cli.on("exit", (payload: unknown) => send("pibuddy:cli:exit", payload));
+      cli.on("session", (file: string) => send("ompbuddy:cli:session", { id: cli.id, workspace, sessionId, file }));
+      cli.on("file", (file: string) => send("ompbuddy:cli:file", { id: cli.id, workspace, sessionId, file }));
+      cli.on("exit", (payload: unknown) => send("ompbuddy:cli:exit", payload));
       activeCli = cli;
       try {
         cli.start();
@@ -2193,34 +2193,34 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:cli:write", (event, id: string, data: string) => {
+  ipcMain.handle("ompbuddy:cli:write", (event, id: string, data: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     const cli = activeCli;
     if (cli && cli.id === String(id) && !cli.isExited) cli.write(String(data ?? ""));
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:cli:resize", (event, id: string, cols: number, rows: number) => {
+  ipcMain.handle("ompbuddy:cli:resize", (event, id: string, cols: number, rows: number) => {
     if (!isMainSender(event)) return fail("unauthorized");
     const cli = activeCli;
     if (cli && cli.id === String(id) && !cli.isExited) cli.resize(Number(cols) || 120, Number(rows) || 36);
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:cli:buffer", (event, id: string) => {
+  ipcMain.handle("ompbuddy:cli:buffer", (event, id: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     const cli = activeCli;
     return ok(cli && cli.id === String(id) ? cli.getBuffer() : { data: "", seq: 0 });
   });
 
-  ipcMain.handle("pibuddy:cli:clear-buffer", (event, id: string) => {
+  ipcMain.handle("ompbuddy:cli:clear-buffer", (event, id: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     const cli = activeCli;
     if (cli && cli.id === String(id)) cli.clearBuffer();
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:cli:stop", async (event, id: string) => {
+  ipcMain.handle("ompbuddy:cli:stop", async (event, id: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const cli = activeCli;
@@ -2233,7 +2233,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:browser:clear-data", async (event) => {
+  ipcMain.handle("ompbuddy:browser:clear-data", async (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       await clearBrowserData();
@@ -2243,7 +2243,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:browser:find", (event, webContentsId: number, text: string, options?: unknown) => {
+  ipcMain.handle("ompbuddy:browser:find", (event, webContentsId: number, text: string, options?: unknown) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       const opts = options && typeof options === "object" ? (options as Record<string, unknown>) : {};
@@ -2259,7 +2259,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:browser:stop-find", (event, webContentsId: number) => {
+  ipcMain.handle("ompbuddy:browser:stop-find", (event, webContentsId: number) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       stopBrowserFind(Number(webContentsId));
@@ -2269,7 +2269,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:browser:zoom", (event, webContentsId: number, factor: number) => {
+  ipcMain.handle("ompbuddy:browser:zoom", (event, webContentsId: number, factor: number) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       setBrowserZoom(Number(webContentsId), Number(factor));
@@ -2279,7 +2279,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:browser:capture", async (event, webContentsId: number) => {
+  ipcMain.handle("ompbuddy:browser:capture", async (event, webContentsId: number) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       await captureBrowser(Number(webContentsId));
@@ -2289,12 +2289,12 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:clipboard:read", (event) => {
+  ipcMain.handle("ompbuddy:clipboard:read", (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     return ok(clipboard.readText());
   });
 
-  ipcMain.handle("pibuddy:open-path", async (_event, target: string) => {
+  ipcMain.handle("ompbuddy:open-path", async (_event, target: string) => {
     try {
       const resolved = path.resolve(String(target ?? ""));
       let stat: fs.Stats;
@@ -2316,7 +2316,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:window-control", (event, action: "minimize" | "toggle-maximize" | "close" | "quit") => {
+  ipcMain.handle("ompbuddy:window-control", (event, action: "minimize" | "toggle-maximize" | "close" | "quit") => {
     if (action === "quit") {
       app.quit();
       return ok(null);
@@ -2334,7 +2334,7 @@ function registerIpc(): void {
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:modal-open", (event, open: boolean) => {
+  ipcMain.handle("ompbuddy:modal-open", (event, open: boolean) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return fail("window not found");
     titlebarOverlayHidden = !!open;
@@ -2344,14 +2344,14 @@ function registerIpc(): void {
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:appearance:set", (_event, raw: { theme?: unknown }) => {
+  ipcMain.handle("ompbuddy:appearance:set", (_event, raw: { theme?: unknown }) => {
     const theme = raw && typeof raw === "object" ? raw.theme : undefined;
     if (!isThemeId(theme)) return fail("unsupported theme");
     applyWindowAppearance(theme, { fromRenderer: true });
     return ok({ theme });
   });
 
-  ipcMain.handle("pibuddy:edit-command", (event, action: EditCommand) => {
+  ipcMain.handle("ompbuddy:edit-command", (event, action: EditCommand) => {
     const contents = event.sender;
     switch (action) {
       case "undo":
@@ -2378,7 +2378,7 @@ function registerIpc(): void {
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:diagnostics", async () => {
+  ipcMain.handle("ompbuddy:diagnostics", async () => {
     try {
       return ok(await collectDiagnostics());
     } catch (err) {
@@ -2386,14 +2386,14 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:resource-monitor", () => ok(collectResourceSnapshot()));
+  ipcMain.handle("ompbuddy:resource-monitor", () => ok(collectResourceSnapshot()));
 
-  ipcMain.handle("pibuddy:clipboard:write", (_event, text: string) => {
+  ipcMain.handle("ompbuddy:clipboard:write", (_event, text: string) => {
     clipboard.writeText(String(text ?? ""));
     return ok(null);
   });
 
-  ipcMain.handle("pibuddy:open-external", async (_event, url: string) => {
+  ipcMain.handle("ompbuddy:open-external", async (_event, url: string) => {
     try {
       if (!/^https?:\/\//.test(url)) return fail("only http(s) links are allowed");
       await shell.openExternal(url);
@@ -2403,7 +2403,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:update:check", async () => {
+  ipcMain.handle("ompbuddy:update:check", async () => {
     try {
       return ok(await checkForUpdates(app.getVersion(), { platform: process.platform, arch: process.arch }));
     } catch (err) {
@@ -2411,7 +2411,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:update:download", async (event, rawUrl: unknown, rawName: unknown) => {
+  ipcMain.handle("ompbuddy:update:download", async (event, rawUrl: unknown, rawName: unknown) => {
     if (!isMainSender(event)) return fail("unauthorized");
     const controller = new AbortController();
     try {
@@ -2429,7 +2429,7 @@ function registerIpc(): void {
           fetchImpl: (input, init) => net.fetch(input, init),
           onProgress: (received, total) => {
             if (!event.sender.isDestroyed()) {
-              event.sender.send("pibuddy:update:download-progress", { received, total });
+              event.sender.send("ompbuddy:update:download-progress", { received, total });
             }
           },
         });
@@ -2444,7 +2444,7 @@ function registerIpc(): void {
     }
   });
 
-  ipcMain.handle("pibuddy:update:cancel", (event) => {
+  ipcMain.handle("ompbuddy:update:cancel", (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     updateDownloads.get(event.sender.id)?.abort();
     return ok(null);
@@ -2456,21 +2456,21 @@ function registerAutomationIpc(): void {
     if (!automationService) throw new Error(t("自动化服务尚未就绪"));
     return automationService;
   };
-  ipcMain.handle("pibuddy:automations:list", () => {
+  ipcMain.handle("ompbuddy:automations:list", () => {
     try {
       return ok(service().snapshot());
     } catch (err) {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:automations:save", (_event, draft: unknown) => {
+  ipcMain.handle("ompbuddy:automations:save", (_event, draft: unknown) => {
     try {
       return ok({ automation: service().save(draft) });
     } catch (err) {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:automations:delete", async (_event, id: string) => {
+  ipcMain.handle("ompbuddy:automations:delete", async (_event, id: string) => {
     try {
       await service().delete(String(id ?? ""));
       return ok({ ok: true });
@@ -2478,28 +2478,28 @@ function registerAutomationIpc(): void {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:automations:set-status", (_event, id: string, status: unknown) => {
+  ipcMain.handle("ompbuddy:automations:set-status", (_event, id: string, status: unknown) => {
     try {
       return ok({ automation: service().setStatus(String(id ?? ""), status) });
     } catch (err) {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:automations:run-now", (_event, id: string) => {
+  ipcMain.handle("ompbuddy:automations:run-now", (_event, id: string) => {
     try {
       return ok({ run: service().runNow(String(id ?? "")) });
     } catch (err) {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:automations:cancel-run", async (_event, runId: string) => {
+  ipcMain.handle("ompbuddy:automations:cancel-run", async (_event, runId: string) => {
     try {
       return ok({ run: await service().cancelRun(String(runId ?? "")) });
     } catch (err) {
       return fail(err);
     }
   });
-  ipcMain.handle("pibuddy:automations:ui-response", (_event, runId: string, response: unknown) => {
+  ipcMain.handle("ompbuddy:automations:ui-response", (_event, runId: string, response: unknown) => {
     try {
       service().uiResponse(String(runId ?? ""), response);
       return ok({ ok: true });
@@ -2661,7 +2661,7 @@ if (!gotLock) {
       kernelFactory: (workspace) => buildKernel(workspace),
       getDefaultModel: (workspace) => getNativeDefaultModel(workspace),
       statusStore: { set: (sessionId, status, reason) => statusStore.set(sessionId, status, reason) },
-      onChange: () => mainWindow?.webContents.send("pibuddy:automations:changed"),
+      onChange: () => mainWindow?.webContents.send("ompbuddy:automations:changed"),
       notify: (notification) => {
         if (!Notification.isSupported()) return;
         if (mainWindow && mainWindow.isFocused()) return;
@@ -2678,7 +2678,7 @@ if (!gotLock) {
     registerAutomationIpc();
     await recoverCapabilityTransactions(capabilityDeps());
     setupBrowserSession((notice: BrowserNotice) => {
-      mainWindow?.webContents.send("pibuddy:browser:notice", notice);
+      mainWindow?.webContents.send("ompbuddy:browser:notice", notice);
     });
     screenshotService = new ScreenshotService({
       bundleRoot: BUNDLE_ROOT,
@@ -2691,7 +2691,7 @@ if (!gotLock) {
     automationService?.start();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
       invalidateCapabilitiesCache();
-      mainWindow?.webContents.send("pibuddy:capabilities:changed");
+      mainWindow?.webContents.send("ompbuddy:capabilities:changed");
     });
 
     app.on("activate", () => {

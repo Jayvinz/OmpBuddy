@@ -36,7 +36,7 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
     const indexLock = `${indexFile}.lock`;
     const backupFile = path.join(
       os.tmpdir(),
-      `pibuddy-commit-index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      `ompbuddy-commit-index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`,
     );
     const hadIndex = fs.existsSync(indexFile);
     try {

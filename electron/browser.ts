@@ -1,7 +1,7 @@
 import { clipboard, session, webContents } from "electron";
 import { t } from "./i18n";
 
-export const BROWSER_PARTITION = "persist:pibuddy-browser";
+export const BROWSER_PARTITION = "persist:ompbuddy-browser";
 
 export function isAllowedBrowserUrl(raw: string): boolean {
   const value = String(raw ?? "").trim();
@@ -52,7 +52,7 @@ export function setupBrowserSession(sendNotice: (notice: BrowserNotice) => void)
 export function attachBrowserGuest(guest: Electron.WebContents, send: (channel: string, payload: unknown) => void): void {
   guest.setWindowOpenHandler(({ url }) => {
     if (isAllowedBrowserUrl(url) && url !== "about:blank") {
-      send("pibuddy:browser:open-tab", { url });
+      send("ompbuddy:browser:open-tab", { url });
     }
     return { action: "deny" };
   });
@@ -66,7 +66,7 @@ export function attachBrowserGuest(guest: Electron.WebContents, send: (channel: 
     event.preventDefault();
   });
   guest.on("found-in-page", (_event, result) => {
-    send("pibuddy:browser:find-result", {
+    send("ompbuddy:browser:find-result", {
       webContentsId: guest.id,
       requestId: result.requestId,
       activeMatchOrdinal: result.activeMatchOrdinal,

@@ -59,7 +59,7 @@
 
 - Electron 37 主进程 + React 渲染层；每工作区一个交互内核 `OmpKernel`（`electron/omp/kernel.ts`，`bun <cli> --mode rpc-ui [--approval-mode <mode>]`，cwd = 工作区）。
 - 内核环境严格隔离：`PI_CONFIG_ROOT=<profile>/omp`、`PI_CODING_AGENT_DIR=<profile>/omp/agent`，过滤宿主 `OB_*`/`PI_*`/`OMP_*`（`buildKernelEnv`）。
-- 渲染层通过 `window.pibuddy`（`electron/preload.ts`）→ `ipcRenderer.invoke("pibuddy:*")` → `electron/main.ts` 的 `ipcMain.handle` 交互，返回 `IpcResult<T>`，`src/bridge.ts` 的 `unwrap()` 抛错。
+- 渲染层通过 `window.ompbuddy`（`electron/preload.ts`）→ `ipcRenderer.invoke("ompbuddy:*")` → `electron/main.ts` 的 `ipcMain.handle` 交互，返回 `IpcResult<T>`，`src/bridge.ts` 的 `unwrap()` 抛错。
 - 会话是 omp JSONL 文件（`<profile>/omp/agent/sessions/**/*.jsonl`），`electron/sessions.ts` 扫描为 `SessionInfo[]` 显示在侧边栏；`session-status.json`（`SessionStatusStore`）记录 `working/completed/failed/pending/planning`。
 - 设置存 `<profile>/settings.json`（`SettingsStore`，`normalizeSettings` 手写校验 + 原子写 + `.bak` 回退）；审批模式 `settings.approvalMode` 为 `yolo | write | always-ask | always-ask-cached`，启动时同步到 omp `tools.approvalMode`，并作为 `--approval-mode` 传给内核。
 - 渲染层状态机在 `src/App.tsx`（`view: "chat" | "skills"`，`CapabilitiesView` 为全宽视图，`openSession(session)` 打开会话，`openSettings(section)` 打开设置页）。
@@ -119,7 +119,7 @@ RPC 模式下确认请求就是 `extension_ui_request`（`method: "select"` + `a
 6. **通知与提醒**：窗口未聚焦时系统通知（完成/失败/等待确认，点击聚焦窗口）；应用内 toast（等待确认）；侧边栏「自动化」导航项等待确认数量徽标。
 7. **持久化**：`<profile>/automations.json`（定义 + 运行记录；原子写；损坏保留 `.corrupt-*` 并从空配置恢复 + 警告；规范化校验；保留上限）。
 8. **IPC/preload/bridge/类型**：快照、保存、删除、启停、立即运行、取消、UI 响应、变更事件。
-9. **安全**：继承全局审批模式（不自动批准工具）；工作区/路径/长度/枚举校验；自动化内核独立于交互内核，不进入 `pibuddy:frame`。
+9. **安全**：继承全局审批模式（不自动批准工具）；工作区/路径/长度/枚举校验；自动化内核独立于交互内核，不进入 `ompbuddy:frame`。
 10. **测试**：调度/存储/校验单测 + 隔离 `OB_HOME` + mock 模型实机验证（含审批、补跑、跳过、中断恢复、shell 动作、复用会话）。
 
 ### 3.2 非目标（明确不做）
@@ -127,7 +127,7 @@ RPC 模式下确认请求就是 `extension_ui_request`（`method: "select"` + `a
 - 不提供事件触发（MCP/webhook/IM）、Code Mode 脚本动作、云端执行。
 - 不做「从对话创建」/agent 工具/CLI；不做模板市场（仅内置 4 个本地模板）。
 - 不做托盘常驻/开机自启；不改变「关窗即退出」。
-- 不改交互内核 `kernels` 映射与 `pibuddy:frame` 转发路径（自动化内核独立，帧不进入渲染层通用帧流）。
+- 不改交互内核 `kernels` 映射与 `ompbuddy:frame` 转发路径（自动化内核独立，帧不进入渲染层通用帧流）。
 - 不做每自动化独立审批模式；不自动批准工具。
 - 不做每运行新建 worktree；不做多主机/SSH；不做导入/导出。
 - 不改 `settings.json` schema（自动化数据独立文件）。
@@ -261,7 +261,7 @@ export interface AutomationRun {
 ### 5.1 `AutomationService`（`electron/automations/service.ts`）
 
 - 生命周期：`app.whenReady()` 内、`store`/`statusStore` 初始化后创建并 `start()`；`before-quit` 调 `stop()`。单实例锁已存在，无需 leader 选举。
-- 状态：内存中的 `automations`、`runs`、`pendingUi`、`queue`、`activeRunId`、`tickTimer`；所有变更经串行写队列落盘并推送 `pibuddy:automations:changed`（无 payload）。
+- 状态：内存中的 `automations`、`runs`、`pendingUi`、`queue`、`activeRunId`、`tickTimer`；所有变更经串行写队列落盘并推送 `ompbuddy:automations:changed`（无 payload）。
 - `start()`：
   1. 读取存储；**启动收敛**：所有 `pending|running|waiting` 的遗留 run → `status: "failed"`、`error: "应用退出，运行中断"`、`finishedAt: now`；若其自动化 `lastRunAt` 落后则更新 `lastRunAt/lastOutcome="failed"`（单次任务在认领时已是 `done`，保持不变）；清空 `pendingUi`。
   2. `tick()` 一次（处理启动补偿）。
@@ -313,7 +313,7 @@ export interface AutomationRun {
 
 ### 5.2 运行执行器（`electron/automations/runner.ts`）
 
-每次 run 独立执行；内核**按 run 创建、结束即释放**（不进入 `kernels` 映射，不向 `pibuddy:frame` 转发帧；运行中出现的 `extension_ui_request` 只进入自动化快照的 `pendingUi`）：
+每次 run 独立执行；内核**按 run 创建、结束即释放**（不进入 `kernels` 映射，不向 `ompbuddy:frame` 转发帧；运行中出现的 `extension_ui_request` 只进入自动化快照的 `pendingUi`）：
 
 1. 运行前检查：`fs.existsSync(workspace)` 且为目录，否则 `failed`（「工作区不存在：<path>」）。
 2. 预检（仅 `trigger === "scheduled"` 且配置了 `precheck`；「立即运行」跳过）：在工作区用系统 shell 执行 `precheck.command`，超时 `timeoutSeconds`（默认 60）；记录 `precheck: { command, exitCode, durationMs, timedOut, output, error }`；exit 0 继续，否则 run → `skipped`（`error: "预检未通过（退出码 N）"` / `"预检超时"` / `"预检执行失败：…"`），不启动内核。
@@ -347,7 +347,7 @@ export interface AutomationRun {
 - 自动化会话是普通 omp 会话，位于 `<agentDir>/sessions/` 下，运行完成后出现在 OmpBuddy 会话列表（`listSessions` 扫描），可正常打开、继续追问、删除。
 - 复用会话模式：同一自动化跨运行复用同一 omp 会话（`automation.sessionId` 持久化；会话文件被删时下一次运行以同一 id 新建）；不与其他自动化共享会话。
 - 自动化内核在 run 结束时 `dispose` 释放会话租约；运行期间用户若在 ChatView 打开同一会话，交互内核 `switch_session` 可能因租约失败——UI 会显示现有错误提示，用户可在运行结束后再打开（运行记录卡片标注「运行中」）。
-- 渲染层 `pibuddy:frame` 不接收自动化内核的任何帧，`kernelState`/`pendingUi`/活跃 turn 状态不受影响。
+- 渲染层 `ompbuddy:frame` 不接收自动化内核的任何帧，`kernelState`/`pendingUi`/活跃 turn 状态不受影响。
 - 会话状态：`sessionStatusStore.set(sessionId, "working")` → `completed|failed`，侧边栏会话状态与运行记录一致。
 
 ---
@@ -358,17 +358,17 @@ export interface AutomationRun {
 
 | 通道 | 入参 | 返回 `data` |
 |---|---|---|
-| `pibuddy:automations:list` | — | `AutomationSnapshot`：`{ automations: Automation[]; runs: AutomationRun[]; pendingUi: AutomationPendingUi[]; recoveryWarning?: string }`（runs 按 `createdAt` 倒序，保留上限内全部） |
-| `pibuddy:automations:save` | `draft: AutomationDraft` | `{ automation: Automation }` |
-| `pibuddy:automations:delete` | `id: string` | `{ ok: true }` |
-| `pibuddy:automations:set-status` | `id: string, status: "active" \| "paused"` | `{ automation: Automation }` |
-| `pibuddy:automations:run-now` | `id: string` | `{ run: AutomationRun }` |
-| `pibuddy:automations:cancel-run` | `runId: string` | `{ run: AutomationRun }` |
-| `pibuddy:automations:ui-response` | `runId: string, response: Record<string, unknown>` | `{ ok: true }` |
+| `ompbuddy:automations:list` | — | `AutomationSnapshot`：`{ automations: Automation[]; runs: AutomationRun[]; pendingUi: AutomationPendingUi[]; recoveryWarning?: string }`（runs 按 `createdAt` 倒序，保留上限内全部） |
+| `ompbuddy:automations:save` | `draft: AutomationDraft` | `{ automation: Automation }` |
+| `ompbuddy:automations:delete` | `id: string` | `{ ok: true }` |
+| `ompbuddy:automations:set-status` | `id: string, status: "active" \| "paused"` | `{ automation: Automation }` |
+| `ompbuddy:automations:run-now` | `id: string` | `{ run: AutomationRun }` |
+| `ompbuddy:automations:cancel-run` | `runId: string` | `{ run: AutomationRun }` |
+| `ompbuddy:automations:ui-response` | `runId: string, response: Record<string, unknown>` | `{ ok: true }` |
 
 事件（主进程 → 渲染层）：
 
-- `pibuddy:automations:changed`（无 payload）：任何自动化/运行/挂起请求变化后推送；渲染层 200ms 去抖后重新 `list` 并 `scheduleSessionsRefresh()`。
+- `ompbuddy:automations:changed`（无 payload）：任何自动化/运行/挂起请求变化后推送；渲染层 200ms 去抖后重新 `list` 并 `scheduleSessionsRefresh()`。
 
 `electron/preload.ts` 新增：`listAutomations`、`saveAutomation`、`deleteAutomation`、`setAutomationStatus`、`runAutomationNow`、`cancelAutomationRun`、`automationUiResponse`、`onAutomationsChanged(cb)`（返回取消订阅函数，模式同 `onFsChanged`）。
 
@@ -385,7 +385,7 @@ export interface AutomationRun {
 ### 7.1 入口与路由
 
 - `Sidebar.tsx`：`ViewMode = "chat" | "skills" | "automations"`；`navItems` 增加 `{ id: "automations", label: "自动化", icon: <Clock size={16} /> }`（位于「能力中心」之后）；等待确认数量 > 0 时在导航项右侧显示 badge（数字，来自 App 级快照）。
-- `App.tsx`：`view === "automations"` 渲染 `<AutomationsView … />`（与 `CapabilitiesView` 同级，占满 `main-area`）；进入视图时刷新快照；启动时也加载一次快照（用于侧边栏 badge 与等待提示）；监听 `pibuddy:automations:changed`。
+- `App.tsx`：`view === "automations"` 渲染 `<AutomationsView … />`（与 `CapabilitiesView` 同级，占满 `main-area`）；进入视图时刷新快照；启动时也加载一次快照（用于侧边栏 badge 与等待提示）；监听 `ompbuddy:automations:changed`。
 - 等待审批时：若当前不在自动化页，`pushToast("info", "有自动化任务等待确认", "自动化")`（同一 run 只提示一次，避免重复）。
 
 ### 7.2 自动化列表（`AutomationsView`）
@@ -588,7 +588,7 @@ export interface AutomationRun {
 | `electron/automations/service.ts`（新） | `AutomationService`：tick、全局队列、状态推进、启动收敛、快照、pendingUi、通知、事件推送 |
 | `electron/automations/index.ts`（新） | 导出服务与纯函数（便于单测） |
 | `electron/main.ts` | 创建/启动/停止服务；抽出 `buildKernel(workspace)` 供交互与自动化共用；注册 §6 IPC；系统通知；`window-all-closed`/`before-quit` 调 `stop()` |
-| `electron/preload.ts` | 新增 `pibuddy:automations:*` 与 `onAutomationsChanged` |
+| `electron/preload.ts` | 新增 `ompbuddy:automations:*` 与 `onAutomationsChanged` |
 | `src/bridge.ts`、`src/types.ts` | IPC 包装与类型镜像 |
 | `src/lib/automations.ts`（新） | 渲染层纯函数：状态/结果文案与色调、相对时间、耗时/token 格式化、调度表单 ↔ `AutomationSchedule` 转换（每天/每周/间隔/单次 → 模型；cron 原样提交）、内置模板、轻量必填/范围校验（cron/时区合法性以主进程保存校验为准） |
 | `src/lib/uiRequest.ts`（新） | 从 `App.tsx` 提取 `parseUiRequest` |

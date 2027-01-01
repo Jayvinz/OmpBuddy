@@ -45,7 +45,7 @@ function loadTsModule(rel, cache = new Map()) {
 }
 
 function tempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
+  return fs.mkdtempSync(path.join(os.tmpdir(), `ompbuddy-${prefix}-`));
 }
 
 test("subagent frame parsers normalize lifecycle, progress, and snapshot payloads", () => {

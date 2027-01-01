@@ -10,7 +10,7 @@ const test = require("node:test");
 const caps = require("../out/debug/electron/capabilities.js");
 
 function tempDir(prefix) {
-  return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-cap-${prefix}-`));
+  return fs.mkdtempSync(path.join(os.tmpdir(), `ompbuddy-cap-${prefix}-`));
 }
 
 function crc32(buffer) {
@@ -568,7 +568,7 @@ test("overwriting a connector plugin removes skills dropped by the new package",
 
 test("recoverCapabilityTransactions restores interrupted backups and clears committed leftovers", async () => {
   const { deps, agentDir } = setup("recover");
-  const tmpRoot = path.join(agentDir, ".pibuddy-tmp");
+  const tmpRoot = path.join(agentDir, ".ompbuddy-tmp");
   const txnDir = path.join(tmpRoot, "crashed");
   fs.mkdirSync(path.join(txnDir, "backup"), { recursive: true });
   const restoreTarget = path.join(agentDir, "skills", "revive", "SKILL.md");

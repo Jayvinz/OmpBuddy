@@ -125,7 +125,7 @@ test("t() translates, pluralizes, falls back and updates document direction", ()
 
   i18n.setLanguage("en");
   assert.equal(i18n.getLanguage(), "en");
-  assert.equal(storage.get("pibuddy.language"), "en");
+  assert.equal(storage.get("ompbuddy.language"), "en");
   assert.equal(document.documentElement.lang, "en");
   assert.equal(document.documentElement.dir, "ltr");
   assert.equal(i18n.t("取消"), "Cancel");

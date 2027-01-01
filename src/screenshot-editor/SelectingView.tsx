@@ -21,7 +21,7 @@ const MAGNIFIER_SIZE = 135;
 const MAGNIFIER_LABEL_HEIGHT = 22;
 
 function sendInput(message: OverlayInputMessage): void {
-  window.pibuddyScreenshot?.input(message);
+  window.ompbuddyScreenshot?.input(message);
 }
 
 function localStyle(rect: Rect, displayBounds: Rect): CSSProperties {

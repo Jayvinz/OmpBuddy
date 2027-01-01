@@ -15,7 +15,7 @@ export type RightTab =
 export const RIGHT_PANEL_DEFAULT_WIDTH = 480;
 export const RIGHT_PANEL_MIN_WIDTH = 340;
 export const RIGHT_PANEL_MAX_WIDTH = 900;
-const STORAGE_PREFIX = "pibuddy:rightPanel:v1:";
+const STORAGE_PREFIX = "ompbuddy:rightPanel:v1:";
 
 export function clampPanelWidth(width: number): number {
   if (!Number.isFinite(width)) return RIGHT_PANEL_DEFAULT_WIDTH;

@@ -2,13 +2,13 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 
 type PushListener = (payload: unknown) => void;
 
-contextBridge.exposeInMainWorld("pibuddyScreenshot", {
+contextBridge.exposeInMainWorld("ompbuddyScreenshot", {
   ready: (displayId: number, protocolVersion: number) =>
-    ipcRenderer.invoke("pibuddy:screenshot:overlay-ready", displayId, protocolVersion),
-  input: (payload: unknown) => ipcRenderer.send("pibuddy:screenshot:overlay-input", payload),
+    ipcRenderer.invoke("ompbuddy:screenshot:overlay-ready", displayId, protocolVersion),
+  input: (payload: unknown) => ipcRenderer.send("ompbuddy:screenshot:overlay-input", payload),
   onPush: (callback: PushListener) => {
     const listener = (_event: IpcRendererEvent, payload: unknown) => callback(payload);
-    ipcRenderer.on("pibuddy:screenshot:overlay-push", listener);
-    return () => ipcRenderer.removeListener("pibuddy:screenshot:overlay-push", listener);
+    ipcRenderer.on("ompbuddy:screenshot:overlay-push", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:screenshot:overlay-push", listener);
   },
 });

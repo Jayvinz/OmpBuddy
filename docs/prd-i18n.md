@@ -57,7 +57,7 @@
 | 标题栏菜单 | `src/components/TitleBar.tsx:194-251` | 菜单/子菜单标签硬编码中文，带 `&&X` 助记符；`MENU_MNEMONICS`（54-59）固定 e/w/h/a；`formatMenuLabel`（77-88）、`mnemonicOf`（89-92）解析 `&&`；`STATUS_OPTIONS`/`DATE_OPTIONS`（61-75）为模块级常量，语言切换依赖整页重载重算 |
 | 原生对话框标题 | `electron/main.ts:1221,1235,1335,1339,1502` | 5 处硬编码中文 `title` |
 | 主进程错误消息 | `electron/main.ts:186-189`、各 `electron/**/*.ts` | `fail(err)` 把 `Error.message` 原样返回渲染层；约 180 处 `new Error("中文")` |
-| 窗口标题/通知 | `electron/main.ts:2092,2189`、`electron/automations/service.ts:598-647` | 窗口标题 `OmpBuddy`（品牌，不译）；自动化通知 title/body 由主进程拼装后经 `pibuddy:notify` 发送，归 `electron/i18n.ts` 词典覆盖 |
+| 窗口标题/通知 | `electron/main.ts:2092,2189`、`electron/automations/service.ts:598-647` | 窗口标题 `OmpBuddy`（品牌，不译）；自动化通知 title/body 由主进程拼装后经 `ompbuddy:notify` 发送，归 `electron/i18n.ts` 词典覆盖 |
 | HTML 语言 | `index.html:2` | `lang="zh-CN"` 固定 |
 | 硬编码日期格式 | `src/components/WorktreeCleanupDialog.tsx:33`、`src/lib/goalLoop.ts:69` | `toLocaleString("zh-CN")` / `toLocaleTimeString("zh-CN")` |
 | 相对时间中文 | `src/lib/messages.ts:106-112`、`src/lib/globalSearch.ts:90-95`、`src/lib/automations.ts:72` | 「刚刚 / N 分钟前 / N 小时前 / N 天前 / 即将运行」 |
@@ -66,7 +66,7 @@
 | 物理方向 CSS | `src/styles/*.css`、`src/screenshot-editor/editor.css` | `left/right/margin-left/margin-right/padding-left/padding-right/border-left/border-right/text-align` 共约 186 处 |
 | 测试加载方式 | `tests/*.cjs` | `ts.transpileModule` + `new Function`，`src/lib/*` 被加载时其 `require` 为抛错桩（`tests/core.test.cjs:31-40` 无 require 参数）→ 新增 `./i18n` import 需同步给测试桩补 `t` 直通 |
 | 无 i18n 基建 | `src/`、`electron/` | 无 locale/翻译表/语言状态；`magicKeywords.ts` 关键词为协议词不译，仅 `description` 译 |
-| 截图编辑器独立窗口 | `electron/screenshot/service.ts:429` | `screenshot-editor.html?display=<id>`；预加载仅暴露 `pibuddyScreenshot`，需通过查询参数传语言 |
+| 截图编辑器独立窗口 | `electron/screenshot/service.ts:429` | `screenshot-editor.html?display=<id>`；预加载仅暴露 `ompbuddyScreenshot`，需通过查询参数传语言 |
 
 ## 4. 方案
 
@@ -79,9 +79,9 @@
   2. 否则 `detectLanguage(systemTag)`（表见 §2）。
 - 迁移（`SettingsStore.read()`）：**已存在的** `settings.json`（含 `.bak` 恢复）**缺少 `language` 键** → 置为 `"zh-CN"`（升级用户不跳变）；**键存在但值非法** → 保持 `undefined`，按系统语言解析；**不存在**的设置文件（全新安装）保持 `undefined`，由 `main.ts` 启动时解析系统语言并立即 `store.save({ language })` 落盘（避免首次保存后下次启动被误迁移为 `zh-CN`）。
 - 设置 UI（`SettingsModal.tsx` 通用页第一行）：标签「界面语言」，原生 `<select class="settings-select">`，7 个选项值用 `AppLanguage`，显示名用 §2「名称」列（各语言自身写法，不随界面语言变化）。草稿值 = `draft.language ?? resolveLanguage(undefined, navigator.language)`。
-- 生效：保存设置 → `saveSettings` 落盘 → 若解析语言与当前语言不同：`setLanguage(target)`（写 `localStorage["pibuddy.language"]` + 更新 `<html lang/dir>`）→ `window.location.reload()` 整页重载；`willRestart` 判断不含 `language`，不重启内核。整页重载使模块级 `t()` 常量（`STATUS_OPTIONS`、`OMP_TAB_LABELS`、`newTaskData` 模板等 40 处）按新语言重新求值，避免逐个改惰性 getter。
+- 生效：保存设置 → `saveSettings` 落盘 → 若解析语言与当前语言不同：`setLanguage(target)`（写 `localStorage["ompbuddy.language"]` + 更新 `<html lang/dir>`）→ `window.location.reload()` 整页重载；`willRestart` 判断不含 `language`，不重启内核。整页重载使模块级 `t()` 常量（`STATUS_OPTIONS`、`OMP_TAB_LABELS`、`newTaskData` 模板等 40 处）按新语言重新求值，避免逐个改惰性 getter。
 - 初始渲染：`i18n.ts` 模块初始化时从 `localStorage` 读取缓存语言（默认 `zh-CN`）并立即同步 `<html lang/dir>`；`App` 加载设置后若 `resolveLanguage(settings.language, navigator.language)` 与当前语言不同，`setLanguage` 后重载一次（升级用户已是 `zh-CN` 无闪烁；全新非中文系统仅首帧闪一次）。
-- 主进程：`electron/i18n.ts` 持有 `currentLanguage`（`main.ts` 启动与每次 `pibuddy:settings:save` 成功后调 `setMainLanguage(resolveLanguage(...))`），`t()` 读取当前值，不读盘、不缓存词典外状态。
+- 主进程：`electron/i18n.ts` 持有 `currentLanguage`（`main.ts` 启动与每次 `ompbuddy:settings:save` 成功后调 `setMainLanguage(resolveLanguage(...))`），`t()` 读取当前值，不读盘、不缓存词典外状态。
 
 ### 4.2 渲染层 i18n 模块
 
@@ -97,7 +97,7 @@
 
 **`src/lib/i18n.ts`（状态 + 取词）**
 
-- 模块级 `current: AppLanguage` 从 `localStorage["pibuddy.language"]` 初始化（默认 `zh-CN`）并立即应用 `document.documentElement.lang/dir`；`setLanguage(lang)` 更新 `current`、写 localStorage、同步 `<html lang/dir>`；`getLanguage()`。无 React 依赖（便于测试桩替换）。
+- 模块级 `current: AppLanguage` 从 `localStorage["ompbuddy.language"]` 初始化（默认 `zh-CN`）并立即应用 `document.documentElement.lang/dir`；`setLanguage(lang)` 更新 `current`、写 localStorage、同步 `<html lang/dir>`；`getLanguage()`。无 React 依赖（便于测试桩替换）。
 - `t(key: MessageKey, params?: Record<string, string | number>): string`：
   1. 取 `DICTIONARIES[current][key]`；`current === "zh-CN"` 直接取 `key`（源文，仍需插值）；
   2. 值为 `string` → `formatMessage`；值为复数对象 `{ zero?, one?, two?, few?, many?, other }` → 用 `params.count`（或任一数值参数）经 `selectPlural` 选形式再 `formatMessage`；
@@ -142,7 +142,7 @@
 
 - 新增 `electron/i18n.ts`：`setMainLanguage(lang)`、`t(key, params?)`（逻辑与渲染层一致，词典来自 `electron/locales/*`）；`detectLanguage` 内联约 15 行副本（`tsconfig.electron.json` 的 `rootDir: "electron"` 不能 import `src/`，不为此改构建配置）。
 - 范围：`electron/**/*.ts` 中除 `console.*` 外的全部中文文案（对话框标题、`new Error` 消息、`fail(...)` 消息、`store.ts` 的恢复警告、`automations/service.ts` 的完成/失败/等待确认通知等）→ `t("原文")`；`electron/locales/*` 7 份词典（key = 中文源文）。
-- 主进程初始化：`main.ts` 创建 `store` 后调 `setMainLanguage(resolveLanguage(store.get().language, app.getLocale()))`，全新安装（无 `language`）立即 `store.save({ language: startupLanguage })`；`pibuddy:settings:save` 成功 `store.save()` 后同步 `setMainLanguage`。
+- 主进程初始化：`main.ts` 创建 `store` 后调 `setMainLanguage(resolveLanguage(store.get().language, app.getLocale()))`，全新安装（无 `language`）立即 `store.save({ language: startupLanguage })`；`ompbuddy:settings:save` 成功 `store.save()` 后同步 `setMainLanguage`。
 - 逻辑值修复：`electron/git.ts` 用 `GitNotFoundError` 类型判断替代 `err.message.startsWith("未检测到 Git")`（文案本地化后不能再按消息文本判断）。
 - 窗口标题 `OmpBuddy` 为品牌名，不译；渲染层负责的 toast 标题/正文由渲染层 `t()` 生成。
 

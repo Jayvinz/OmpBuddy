@@ -154,7 +154,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
     webview.addEventListener("did-fail-load", onFail);
     webview.addEventListener("dom-ready", onAttach);
     webview.setAttribute("allowpopups", "");
-    webview.setAttribute("partition", "persist:pibuddy-browser");
+    webview.setAttribute("partition", "persist:ompbuddy-browser");
     webview.src = initialUrlRef.current || "about:blank";
     return () => {
       webview.removeEventListener("did-start-loading", onStart);
@@ -403,7 +403,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
         <webview
           ref={webviewRef}
           className="rp-webview"
-          partition="persist:pibuddy-browser"
+          partition="persist:ompbuddy-browser"
           allowpopups={true}
         />
         {startPage && !error && (

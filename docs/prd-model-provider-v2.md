@@ -260,7 +260,7 @@
 
 | ID | 阶段 | 需求 | 关联 US | 验收 |
 |---|---|---|---|---|
-| FR-09 | P0 | 新增 `electron/omp/providers-helper.ts`（Bun，沿用 `settings-helper` 的 `import(fileURL)` 加载方式，从 `@oh-my-pi/pi-catalog/compat/*`、`coding-agent/config/*` 读取）与 `electron/omp/providers.ts` 包装；IPC `pibuddy:omp-providers:catalog` 返回 `ProviderCatalog`（字段见 §9.12），不写 `settings.json`、不落盘缓存 | US-01 | AC-P0-01 |
+| FR-09 | P0 | 新增 `electron/omp/providers-helper.ts`（Bun，沿用 `settings-helper` 的 `import(fileURL)` 加载方式，从 `@oh-my-pi/pi-catalog/compat/*`、`coding-agent/config/*` 读取）与 `electron/omp/providers.ts` 包装；IPC `ompbuddy:omp-providers:catalog` 返回 `ProviderCatalog`（字段见 §9.12），不写 `settings.json`、不落盘缓存 | US-01 | AC-P0-01 |
 | FR-10 | P0 | catalog 进程内缓存（首次打开模型设置或应用就绪后拉取一次）；helper 超时 8s；失败时回退到内置最小静态目录（常用 provider id/名称/env 名 + 现有枚举）并在目录顶部显示「服务商目录读取失败，部分条目可能缺失」+ 重试 | US-01 | AC-P0-01 |
 | FR-11 | P0 | 服务商页采用主从布局：左列表含「已配置（含自定义与覆盖项）」「本地引擎」「全部服务商（按类别分组）」三段与搜索框（匹配名称、id、环境变量名，不区分大小写）；搜索无结果显示空态；左侧列表可键盘上下选择 | US-01、US-05 | AC-P0-01 |
 | FR-12 | P0 | 按 §9.5 规则为每个 provider 计算「来源 × 凭据来源 × 停用 × 可用性 × 健康」并派生**唯一主状态** + 最多 1 个副徽标；不得同时出现互相矛盾的状态（如「已登录」与「未配置」）；目录无数据时显示「未验证」而非「未配置」 | US-02 | AC-P0-03 |
@@ -272,11 +272,11 @@
 |---|---|---|---|---|
 | FR-14 | P0 | 未配置的内置 provider 详情显示「快捷接入」面板：显示名称、简介（来自 catalog `instructions`/`loginHint`，无则不显示）、该 provider 的 `envVars`（多个时按顺序展示且可都填）、获取 Key 的链接（catalog `authUrl` 或文档链接，系统浏览器打开）；Key 输入为密码框 + 显示/隐藏（显示 10s 自动隐藏）+ 去首尾空白 + 可见 ASCII 校验（`^[\x21-\x7E]+$`）；保存目标默认「写入环境变量 `<ENV>`（推荐）」，写入 `settings.env[ENV]` | US-01 | AC-P0-02 |
 | FR-15 | P0 | 接入面板提供 `测试`（用草稿 env 覆盖跑 `omp-models:run test`，不写盘）与 `保存并启用`（走 `settings:save`）；保存成功 toast 提供「设为默认」动作（写 `modelRoles.default`，需要至少一个可用模型）；若 `settings.env` 或宿主环境已存在同名变量，保存前提示「将覆盖系统环境变量 / 应用内已有值」；若宿主环境存在但 `settings.env` 未设，显示「已检测到系统环境变量 `<ENV>`」并允许直接保存为应用内值或跳过 | US-01 | AC-P0-02 |
-| FR-16 | P0 | OAuth 登录只对 `get_login_providers` 返回且 `available !== false` 的 provider 提供「登录」入口（权威集合）；新增专用 IPC `pibuddy:omp-auth:providers` / `pibuddy:omp-auth:login` / `pibuddy:omp-auth:accounts` / `pibuddy:omp-auth:logout`：调用前 `ensureKernel(workspace)`；`login` 的等待超时 660s（不得复用 90s 的 `pibuddy:kernel:command`），失败返回结构化错误 | US-03 | AC-P0-05 |
+| FR-16 | P0 | OAuth 登录只对 `get_login_providers` 返回且 `available !== false` 的 provider 提供「登录」入口（权威集合）；新增专用 IPC `ompbuddy:omp-auth:providers` / `ompbuddy:omp-auth:login` / `ompbuddy:omp-auth:accounts` / `ompbuddy:omp-auth:logout`：调用前 `ensureKernel(workspace)`；`login` 的等待超时 660s（不得复用 90s 的 `ompbuddy:kernel:command`），失败返回结构化错误 | US-03 | AC-P0-05 |
 | FR-17 | P0 | 登录交互：`open_url` → 系统浏览器打开 `url`（优先 `launchUrl`/`url`），同时把链接与 `instructions` 显示为可复制；`input` → 现有输入弹窗（标题/提示来自 omp）；`riskAcknowledgement`（提示中出现要求输入 `yes`）→ 输入弹窗展示风险全文并要求输入 `yes`；`notify` → 进度 toast；登录成功后刷新登录状态、账号与模型目录，并清除该 provider 的健康记录 | US-03 | AC-P0-05 |
 | FR-18 | P0 | 服务商详情显示账号列表（来自 `get_logout_accounts`：`label`、`detail`、`active`），可退出单个账号（`logout {providerId, credentialId}`）；退出前确认；若该 provider 被 `modelRoles.default` 或其它角色引用，确认文案列出引用；退出后刷新状态与目录并清除健康记录 | US-03 | AC-P0-07 |
 | FR-19 | P0 | 受限登录说明：当 `login` 返回错误包含 `requires secret input` 或 `requires interactive prompts` 时，显示「该服务商需要终端交互才能登录，当前版本暂不支持在应用内完成」并**不**提示运行本机 `omp login`；当内核不可用/未启动失败时显示「无法启动对话内核，请先打开一个工作区会话后重试」；页面上任何位置不得再出现「在终端运行 `omp login`」类无效引导 | US-04 | AC-P0-06 |
-| FR-20 | P1 | 应用内隔离终端登录：新增 `pibuddy:omp-auth:terminal-login`，用 `node-pty` 启动独立短生命周期进程 `<bun> <cli> login <providerId>`（env 走 `buildKernelEnv`，`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` 指向隔离目录），在弹窗内渲染终端；退出码 0 → 刷新状态并提示；弹窗关闭时终止进程；**不复用** `OmpCli` 会话终端 | US-04 | AC-P1-02 |
+| FR-20 | P1 | 应用内隔离终端登录：新增 `ompbuddy:omp-auth:terminal-login`，用 `node-pty` 启动独立短生命周期进程 `<bun> <cli> login <providerId>`（env 走 `buildKernelEnv`，`PI_CONFIG_ROOT`/`PI_CODING_AGENT_DIR` 指向隔离目录），在弹窗内渲染终端；退出码 0 → 刷新状态并提示；弹窗关闭时终止进程；**不复用** `OmpCli` 会话终端 | US-04 | AC-P1-02 |
 
 ### 8.4 自定义服务商、覆盖与高级设置
 
@@ -536,7 +536,7 @@
 用户点击保存（SettingsModal.save）
   │
   ├─ 0. 前端：modelErrors（FR-06 errors）非空 → 阻断并定位
-  ├─ 1. IPC pibuddy:settings:save(patch)
+  ├─ 1. IPC ompbuddy:settings:save(patch)
   │      a. validateSettingsInput(合并后的设置) → errors 非空 ⇒ 失败（不写盘）
   │      b. providers 有变化？
   │           ├─ 是：runOmpModels(validate, providers=候选, 临时 agentDir, timeout 20s)
@@ -709,8 +709,8 @@ interface ModelDiagnostic {
 1. **权威集合**：`get_login_providers`（`rpc-mode.ts:3406-3418`）返回 `{ id, name, available, authenticated }[]`，其中 `authenticated = keys.source(storeCredentialsAs ?? id) !== undefined`（存在已存凭据，不区分 OAuth 或 API key）。只有该列表中的 provider 才显示「登录」按钮；catalog `authProviders()` 的 `loginKinds`（`oauth-code | device-code | api-key`）只用于：① 未启动内核时的静态说明（「此服务商在 omp 中支持浏览器登录 / 设备码登录」）；② 选择环境变量名与 `authUrl`。**不得**把 catalog 的 `loginKinds` 当作「可 RPC 登录」的依据。
 2. **不使用 `login` 的情况**：`available === false`（`login` 会报 `Unknown OAuth provider`）；仅通过环境变量/Key 接入的 provider（目录不显示登录按钮，详情只显示 Key 接入）；用户已通过 Key 接入（仍可登录，登录后凭据优先级按 omp 规则更高，见 §9.7-3）。
 3. **前置条件**：需要目标 workspace 的内核就绪。主进程在 `omp-auth:login` 内部先 `ensureKernel(workspace)`；取 `workspace = 当前设置所属 workspace || settings.defaultWorkspace`。失败返回 `{ code: "KERNEL_UNAVAILABLE" }`，UI 显示 FR-19 文案。
-4. **超时**：`login` 的 RPC 等待超时 660s（内部 input 等待 600s + 余量）。不得使用 `pibuddy:kernel:command`（90s 硬编码超时，`electron/main.ts:1603`）。
-5. **交互映射**（全部经 `pibuddy:frame` 的 `extension_ui_request`）：
+4. **超时**：`login` 的 RPC 等待超时 660s（内部 input 等待 600s + 余量）。不得使用 `ompbuddy:kernel:command`（90s 硬编码超时，`electron/main.ts:1603`）。
+5. **交互映射**（全部经 `ompbuddy:frame` 的 `extension_ui_request`）：
 
 | omp 方法 | 场景 | OmpBuddy 行为 | 已有/新增 |
 |---|---|---|---|
@@ -1000,7 +1000,7 @@ interface CatalogProvider {
 | R-08 | 模型 ID 空白字符从硬错误降为警告 | **不采纳** | omp 虽接受（schema 只要求非空），但 selector `provider/model id` 与角色值难以区分，且现有 `validateSettingsInput` 已阻断（`electron/store.ts:352`）；保留阻断最稳 | FR-06 |
 | R-09 | 旧配置「保留旧值、不迁移」 | **调整（追加一次性迁移）** | 旧 UI 创建的 provider 都带 `api`（`ModelsSettingsPanel.tsx:63`），但手工删掉 `api` 且含 models 的配置在旧 render 下会补 `openai-completions`（`store.ts:455`），新 render 不补会使模型被跳过；加载时一次性补写等价 `api` 并幂等 | FR-05、§9.4 |
 | R-10 | 内置状态判定：`configured` 含系统 env、`authenticated` 取自 RPC，四项布尔并列 | **调整** | ① 字段名是 `authenticated`（非旧 PRD 的 `loggedIn`），语义为「存在已存凭据」（`rpc-mode.ts:3413-3415`），不等于 OAuth 已登录；② 「可 RPC 登录」只认 `get_login_providers`（`getOAuthProviders()`，`registry/oauth/index.ts:25-36,276-290`），不是 catalog `authProviders()` 的 `loginKinds`（catalog `auth.ts:17-20` 是 /login 列表，含 api-key 型）；③ 状态改为「来源枚举 × 派生主状态」，`hasModels` 为一等事实；④ 内核/catalog 不可用时显示「未验证」而非「未配置」 | §9.5、FR-12、FR-16 |
-| R-11 | OAuth 登录「复用 `pibuddy:kernel:command` 或封装新 bridge 方法」、600s 超时 | **调整（强制新 IPC）** | `kernel:command` 超时硬编码 90s（`electron/main.ts:1603`），RPC 内 input 等待 600s（`rpc-mode.ts:3465`），长流程必然客户端超时；必须新增专用 `omp-auth:login`（≥660s）。另 `open_url` 当前**未处理**（`App.tsx:1845-1872` 无该分支），要新增而非「复用」 | §9.11、FR-16、FR-17 |
+| R-11 | OAuth 登录「复用 `ompbuddy:kernel:command` 或封装新 bridge 方法」、600s 超时 | **调整（强制新 IPC）** | `kernel:command` 超时硬编码 90s（`electron/main.ts:1603`），RPC 内 input 等待 600s（`rpc-mode.ts:3465`），长流程必然客户端超时；必须新增专用 `omp-auth:login`（≥660s）。另 `open_url` 当前**未处理**（`App.tsx:1845-1872` 无该分支），要新增而非「复用」 | §9.11、FR-16、FR-17 |
 | R-12 | 风险确认「用 confirm 弹窗」 | **调整** | `riskAcknowledgement` 走 `onPrompt`（`ai/src/auth/oauth.ts:81-98`），RPC 下由 `uiCtx.input` 呈现（`rpc-mode.ts:3455-3465`），要求输入 `yes`；用 `input` 弹窗展示风险全文 | FR-17 |
 | R-13 | 受限 provider「打开终端登录」，复用 `CliTerminal` 运行 `login <provider>` | **延后 P1 + 不能复用 `OmpCli`** | `OmpCli` 单实例（`activeCli`）且 `cli:start` 要求工作区无活跃内核、必须带 sessionId 启动 TUI（`electron/main.ts:1812-1862`）；登录需要独立的短生命周期 PTY。P0 只做诚实提示，P1 新增 `terminal-login` | FR-19、FR-20、R-19 |
 | R-14 | 登录成功后 `refreshAfterLogin` + 刷新目录 | **采纳，但限定范围** | `refreshAfterLogin` 只作用于发起登录的 session（`rpc-mode.ts:3468`）；跨 workspace 凭据热更新列为 OQ-03 | §9.11-7/8 |

@@ -43,7 +43,7 @@
 | `<profile>/omp/agent/agents/*.md` | 用户/omp | 物化的子智能体/专家定义，见 6.4 节 |
 | `<profile>/omp/agent/skills/` | 用户/omp | 技能目录，见 6.4 节 |
 | `<profile>/omp/agent/experts/<id>/` | OmpBuddy | 规范专家包副本（`plugin.json`、智能体、素材、技能），见 6.4 节 |
-| `<profile>/omp/agent/.pibuddy-tmp/` | OmpBuddy | 能力安装事务目录：每次重命名前写入 `journal.json`，成功时写入 `committed` 标记后清理；启动时会依据日志回滚未完成的事务并清除残留 |
+| `<profile>/omp/agent/.ompbuddy-tmp/` | OmpBuddy | 能力安装事务目录：每次重命名前写入 `journal.json`，成功时写入 `committed` 标记后清理；启动时会依据日志回滚未完成的事务并清除残留 |
 | `<profile>/capabilities.json` | OmpBuddy | 能力展示元数据（专家展示字段、`ownedSkills`、连接器描述/认证提示）；损坏时忽略并重新生成 |
 | `<profile>/capability-assets/` | OmpBuddy | 专家头像（≤512 KiB，通过 IPC 以 data URL 返回） |
 | `<profile>/capability-packages/` | OmpBuddy | 导入的连接器插件包副本（用于相对命令与 `${PLUGIN_ROOT}` 解析） |
@@ -266,8 +266,8 @@ omp 配置位于 `<profile>/omp/agent`（从不使用 `~/.omp`）。OmpBuddy 会
 - 专家导入支持：单个 `.md` 文件、包含 `.codebuddy-plugin/plugin.json`（或 `plugin.json`）的文件夹/ZIP，或恰好包含一个 `.md` 文件的文件夹/ZIP。`members` 专家团队和多智能体包会被以 `UNSUPPORTED:` 拒绝。
 - 规范的专家包副本存储在 `<agentDir>/experts/<id>/`；智能体定义物化到 `<agentDir>/agents/<name>.md`，其正文中存在且位于包内的相对路径（如 `assets/guide.md`）会被改写为绝对安装路径（`${OMP_PLUGIN_ROOT}`/`${CLAUDE_PLUGIN_ROOT}`/`${PLUGIN_ROOT}`/`${PLUGIN_DATA}` 也会展开）；包内 `skills/` 会安装到 `<agentDir>/skills/` 并记录在 `capabilities.json` 的 `ownedSkills` 中。删除专家会移除物化文件、包副本，以及未被其他专家/连接器引用的归属技能。
 - 开关：禁用技能会向 `disabledExtensions` 追加 `skill:<name>`（并从 `enabledExtensions` 中移除）；“仅手动调用”写入 `skills.manualSkills`；禁用专家写入 `task.disabledAgents`。这些均通过 omp 设置辅助程序读写 `<agentDir>/config.yml`；内核设置监视器会重新加载配置，会话则通过 `/reload` 刷新技能/智能体。
-- 能力中心对 `skills/`、`agents/`、`experts/`、`mcp.json` 和 `capabilities.json` 使用 `fs.watch`（300 毫秒防抖），在外部变更后推送 `pibuddy:capabilities:changed` 并刷新列表。
-- 所有目录安装/移除均通过 `<agentDir>/.pibuddy-tmp/` 中的事务进行：在同卷暂存区校验，备份目标，重命名提交，失败时按相反顺序回滚；每次重命名都会将目标/备份映射追加到事务的 `journal.json`，成功时写入 `committed` 标记，启动时 `recoverCapabilityTransactions` 会回滚未标记的事务（删除部分输出并恢复备份）并清除已提交的残留。由其他专家拥有的专家包目录 id 永不会被覆盖；对相同 id 且智能体重命名的情况确认覆盖后，会迁移并删除旧专家/归属技能；连接器插件覆盖会移除新包与旧插件包中已丢弃的归属技能。ZIP 导入限制为 2000 个条目 / 单文件 20 MiB / 总计 100 MiB，并拒绝 `..`、绝对路径、盘符、符号链接和加密条目；ZIP 依赖声明为 `yauzl`。
+- 能力中心对 `skills/`、`agents/`、`experts/`、`mcp.json` 和 `capabilities.json` 使用 `fs.watch`（300 毫秒防抖），在外部变更后推送 `ompbuddy:capabilities:changed` 并刷新列表。
+- 所有目录安装/移除均通过 `<agentDir>/.ompbuddy-tmp/` 中的事务进行：在同卷暂存区校验，备份目标，重命名提交，失败时按相反顺序回滚；每次重命名都会将目标/备份映射追加到事务的 `journal.json`，成功时写入 `committed` 标记，启动时 `recoverCapabilityTransactions` 会回滚未标记的事务（删除部分输出并恢复备份）并清除已提交的残留。由其他专家拥有的专家包目录 id 永不会被覆盖；对相同 id 且智能体重命名的情况确认覆盖后，会迁移并删除旧专家/归属技能；连接器插件覆盖会移除新包与旧插件包中已丢弃的归属技能。ZIP 导入限制为 2000 个条目 / 单文件 20 MiB / 总计 100 MiB，并拒绝 `..`、绝对路径、盘符、符号链接和加密条目；ZIP 依赖声明为 `yauzl`。
 
 ### 6.5 `<profile>/capabilities.json`
 

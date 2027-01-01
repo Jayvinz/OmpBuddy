@@ -791,7 +791,7 @@ function renderSettingsModal() {
   let body = "";
   if (data) {
     body = '<div class="onb-set-card"><div class="onb-set-card-title">重新运行设置向导</div>' +
-      '<p class="onb-copy">调用 <code>pibuddy:setup:reset</code> 清除 <code>skippedVersion</code> 并置 <code>forced = true</code>，强制展示首启卡片。不会修改 <code>settings.json</code>、<code>models.yml</code> 或 <code>config.yml</code> 中的任何已有配置。</p>' +
+      '<p class="onb-copy">调用 <code>ompbuddy:setup:reset</code> 清除 <code>skippedVersion</code> 并置 <code>forced = true</code>，强制展示首启卡片。不会修改 <code>settings.json</code>、<code>models.yml</code> 或 <code>config.yml</code> 中的任何已有配置。</p>' +
       '<div class="onb-row"><button type="button" class="mdl-btn mdl-btn-primary" data-action="reopen-wizard">' + ic("sparkle", 14) + "重新运行设置向导</button>" +
       tag("FR-14 / AC-05 / AC-12", "accent") + "</div></div>" +
       '<div class="onb-set-card"><div class="onb-set-card-title">首启状态文件</div>' +

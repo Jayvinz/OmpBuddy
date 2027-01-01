@@ -47,9 +47,9 @@ omp 已支持 Goal 目标模式和 `/loop` 循环模式，RPC 也提供了 `goal
 ### 2.2 自动续跑配置
 
 - `goal.continuationModes` 默认 `["interactive"]`；RPC（含 `--mode rpc-ui`）自动续跑必须包含 `"rpc"`（`docs/rpc.md:673-675`）。
-- OmpBuddy 在创建 Goal 时读取 `pibuddy:omp-settings:list` 的 `goal.continuationModes`：
+- OmpBuddy 在创建 Goal 时读取 `ompbuddy:omp-settings:list` 的 `goal.continuationModes`：
   - 若 `effective` 数组已含 `"rpc"`，不写盘；
-  - 否则用全局 `value` 合并 `"rpc"` 后调用 `pibuddy:omp-settings:apply` 写入，保留已有值。
+  - 否则用全局 `value` 合并 `"rpc"` 后调用 `ompbuddy:omp-settings:apply` 写入，保留已有值。
 - `goal.enabled` 若 `effective === false`，直接报错提示，不自动打开。
 
 ### 2.3 Loop

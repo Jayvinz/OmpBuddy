@@ -12,8 +12,8 @@ import type { Toast, UiMessage } from "../types";
 import { t } from "../lib/i18n";
 import { MODIFIER_SYMBOL } from "../lib/platform";
 
-const HIT_HIGHLIGHT = "pibuddy-chat-search-hit";
-const CURRENT_HIGHLIGHT = "pibuddy-chat-search-current";
+const HIT_HIGHLIGHT = "ompbuddy-chat-search-hit";
+const CURRENT_HIGHLIGHT = "ompbuddy-chat-search-current";
 const SEARCH_SCOPE_SELECTOR = "[data-chat-search-scope]";
 const SEARCH_SKIP_SELECTOR =
   "img, .markdown-pre-mermaid, .katex, svg, [data-chat-search-skip], script, style, textarea, input";

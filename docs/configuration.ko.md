@@ -43,7 +43,7 @@
 | `<profile>/omp/agent/agents/*.md` | 사용자/omp | 구체화된 서브에이전트/전문가 정의, 6.4절 참조 |
 | `<profile>/omp/agent/skills/` | 사용자/omp | 스킬 디렉터리, 6.4절 참조 |
 | `<profile>/omp/agent/experts/<id>/` | OmpBuddy | 정본 전문가 패키지 사본(`plugin.json`, 에이전트, 자산, 스킬), 6.4절 참조 |
-| `<profile>/omp/agent/.pibuddy-tmp/` | OmpBuddy | 기능 설치 트랜잭션 디렉터리: 각 이름 변경 전에 `journal.json`을 쓰고, 성공 시 `committed` 마커를 쓴 뒤 정리. 시작 시 저널에서 미완료 트랜잭션을 롤백하고 남은 파일을 제거 |
+| `<profile>/omp/agent/.ompbuddy-tmp/` | OmpBuddy | 기능 설치 트랜잭션 디렉터리: 각 이름 변경 전에 `journal.json`을 쓰고, 성공 시 `committed` 마커를 쓴 뒤 정리. 시작 시 저널에서 미완료 트랜잭션을 롤백하고 남은 파일을 제거 |
 | `<profile>/capabilities.json` | OmpBuddy | 기능 표시 메타데이터(전문가 표시 필드, `ownedSkills`, 커넥터 설명/인증 힌트); 손상되면 무시하고 다시 생성 |
 | `<profile>/capability-assets/` | OmpBuddy | 전문가 아바타(≤512 KiB, IPC를 통해 데이터 URL로 반환) |
 | `<profile>/capability-packages/` | OmpBuddy | 가져온 커넥터 플러그인 패키지 사본(상대 명령 및 `${PLUGIN_ROOT}` 해석용) |
@@ -266,8 +266,8 @@ omp 설정 레지스트리가 관리하는 네이티브 omp 구성으로, `omp c
 - 전문가 가져오기 지원: 단일 `.md` 파일, `.codebuddy-plugin/plugin.json`(또는 `plugin.json`)을 포함한 폴더/ZIP, 또는 `.md` 파일을 정확히 하나 포함한 폴더/ZIP. `members` 전문가 팀과 다중 에이전트 패키지는 `UNSUPPORTED:`로 거부됩니다.
 - 정본 전문가 패키지 사본은 `<agentDir>/experts/<id>/`에 저장되고, 에이전트 정의는 `<agentDir>/agents/<name>.md`로 구체화되며, 본문에서 패키지에 존재하는 상대 경로(예: `assets/guide.md`)는 절대 설치 경로로 다시 작성됩니다(`${OMP_PLUGIN_ROOT}`/`${CLAUDE_PLUGIN_ROOT}`/`${PLUGIN_ROOT}`/`${PLUGIN_DATA}`도 확장됨). 패키지 `skills/`는 `<agentDir>/skills/`에 설치되고 `capabilities.json`의 `ownedSkills`에 기록됩니다. 전문가를 삭제하면 구체화된 파일, 패키지 사본, 다른 전문가/커넥터에서 참조하지 않는 소유 스킬이 제거됩니다.
 - 토글: 스킬을 비활성화하면 `disabledExtensions`에 `skill:<name>`을 추가하고(`enabledExtensions`에서 제거), "수동 호출만"은 `skills.manualSkills`에 기록되며, 전문가를 비활성화하면 `task.disabledAgents`에 기록됩니다. 모두 omp 설정 헬퍼를 통해 `<agentDir>/config.yml`을 읽고 씁니다. 커널 설정 감시자가 구성을 재로드하고, 세션은 `/reload`로 스킬/에이전트를 새로 고칩니다.
-- 기능 센터는 `skills/`, `agents/`, `experts/`, `mcp.json`, `capabilities.json`에 `fs.watch`를 사용해(300 ms 디바운스) 외부 변경 후 `pibuddy:capabilities:changed`를 푸시하고 목록을 새로 고칩니다.
-- 모든 디렉터리 설치/제거는 `<agentDir>/.pibuddy-tmp/`의 트랜잭션을 거칩니다: 같은 볼륨의 스테이징에서 검증하고, 대상을 백업하고, 이름을 바꿔 커밋하고, 실패하면 역순으로 롤백합니다. 각 이름 변경은 대상/백업 매핑을 트랜잭션의 `journal.json`에 덧붙이고, 성공 시 `committed` 마커를 씁니다. 시작 시 `recoverCapabilityTransactions`는 마커가 없는 트랜잭션을 롤백(부분 출력 삭제 및 백업 복원)하고 커밋된 잔여물을 제거합니다. 다른 전문가가 소유한 전문가 패키지 디렉터리 id는 절대 덮어쓰지 않습니다. 이름이 변경된 에이전트로 같은 id를 덮어쓰기 확인하면 이전 전문가/소유 스킬을 마이그레이션하고 삭제합니다. 커넥터 플러그인 덮어쓰기는 새 패키지에서 빠진 소유 스킬과 이전 플러그인 패키지를 제거합니다. ZIP 가져오기는 2000개 항목/파일당 20 MiB/전체 100 MiB로 제한되며 `..`, 절대 경로, 드라이브 문자, 심볼릭 링크, 암호화된 항목을 거부합니다. ZIP 의존성은 `yauzl`로 선언되어 있습니다.
+- 기능 센터는 `skills/`, `agents/`, `experts/`, `mcp.json`, `capabilities.json`에 `fs.watch`를 사용해(300 ms 디바운스) 외부 변경 후 `ompbuddy:capabilities:changed`를 푸시하고 목록을 새로 고칩니다.
+- 모든 디렉터리 설치/제거는 `<agentDir>/.ompbuddy-tmp/`의 트랜잭션을 거칩니다: 같은 볼륨의 스테이징에서 검증하고, 대상을 백업하고, 이름을 바꿔 커밋하고, 실패하면 역순으로 롤백합니다. 각 이름 변경은 대상/백업 매핑을 트랜잭션의 `journal.json`에 덧붙이고, 성공 시 `committed` 마커를 씁니다. 시작 시 `recoverCapabilityTransactions`는 마커가 없는 트랜잭션을 롤백(부분 출력 삭제 및 백업 복원)하고 커밋된 잔여물을 제거합니다. 다른 전문가가 소유한 전문가 패키지 디렉터리 id는 절대 덮어쓰지 않습니다. 이름이 변경된 에이전트로 같은 id를 덮어쓰기 확인하면 이전 전문가/소유 스킬을 마이그레이션하고 삭제합니다. 커넥터 플러그인 덮어쓰기는 새 패키지에서 빠진 소유 스킬과 이전 플러그인 패키지를 제거합니다. ZIP 가져오기는 2000개 항목/파일당 20 MiB/전체 100 MiB로 제한되며 `..`, 절대 경로, 드라이브 문자, 심볼릭 링크, 암호화된 항목을 거부합니다. ZIP 의존성은 `yauzl`로 선언되어 있습니다.
 
 ### 6.5 `<profile>/capabilities.json`
 

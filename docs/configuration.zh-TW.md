@@ -43,7 +43,7 @@
 | `<profile>/omp/agent/agents/*.md` | 使用者／omp | 具體化的子代理／專家定義，請參閱第 6.4 節 |
 | `<profile>/omp/agent/skills/` | 使用者／omp | 技能目錄，請參閱第 6.4 節 |
 | `<profile>/omp/agent/experts/<id>/` | OmpBuddy | 正式專家套件副本（`plugin.json`、代理、資源、技能），請參閱第 6.4 節 |
-| `<profile>/omp/agent/.pibuddy-tmp/` | OmpBuddy | 能力安裝交易目錄：每次重新命名前寫入 `journal.json`，成功時寫入 `committed` 標記，然後清理；啟動時依日誌回退未完成的交易並移除殘留物 |
+| `<profile>/omp/agent/.ompbuddy-tmp/` | OmpBuddy | 能力安裝交易目錄：每次重新命名前寫入 `journal.json`，成功時寫入 `committed` 標記，然後清理；啟動時依日誌回退未完成的交易並移除殘留物 |
 | `<profile>/capabilities.json` | OmpBuddy | 能力顯示中繼資料（專家顯示欄位、`ownedSkills`、連接器說明／驗證提示）；毀損時忽略並重新產生 |
 | `<profile>/capability-assets/` | OmpBuddy | 專家頭像（≤512 KiB，透過 IPC 以 data URL 傳回） |
 | `<profile>/capability-packages/` | OmpBuddy | 匯入的連接器外掛套件副本（用於相對命令與 `${PLUGIN_ROOT}` 解析） |
@@ -266,8 +266,8 @@ omp 設定位於 `<profile>/omp/agent`（絕非 `~/.omp`）。OmpBuddy 修補一
 - 專家匯入支援：單一 `.md` 檔案、包含 `.codebuddy-plugin/plugin.json`（或 `plugin.json`）的資料夾／ZIP，或恰好包含一個 `.md` 檔案的資料夾／ZIP。`members` 專家團隊與多代理套件會以 `UNSUPPORTED:` 拒絕。
 - 正式專家套件副本儲存於 `<agentDir>/experts/<id>/`；代理定義會具體化至 `<agentDir>/agents/<name>.md`，其主體中在套件內存在的相對路徑（例如 `assets/guide.md`）會改寫為絕對安裝路徑（`${OMP_PLUGIN_ROOT}`／`${CLAUDE_PLUGIN_ROOT}`／`${PLUGIN_ROOT}`／`${PLUGIN_DATA}` 也會展開）；套件的 `skills/` 會安裝至 `<agentDir>/skills/` 並記錄於 `capabilities.json` 的 `ownedSkills`。刪除專家會移除具體化檔案、套件副本，以及未被其他專家／連接器參照的擁有技能。
 - 開關：停用技能會將 `skill:<name>` 附加至 `disabledExtensions`（並從 `enabledExtensions` 移除）；「僅手動叫用」會寫入 `skills.manualSkills`；停用專家會寫入 `task.disabledAgents`。全部皆透過 omp 設定輔助程式讀寫 `<agentDir>/config.yml`；核心設定監看器會重新載入設定，工作階段則透過 `/reload` 重新整理技能／代理。
-- 能力中心對 `skills/`、`agents/`、`experts/`、`mcp.json` 與 `capabilities.json` 使用 `fs.watch`（300 毫秒防抖），以在外部變更後推送 `pibuddy:capabilities:changed` 並重新整理清單。
-- 所有目錄安裝／移除皆經由 `<agentDir>/.pibuddy-tmp/` 中的交易進行：在同容量的暫存區驗證、備份目標、重新命名以提交，失敗時依相反順序回退；每次重新命名會將目標／備份對應附加至交易的 `journal.json`，成功時寫入 `committed` 標記，啟動時的 `recoverCapabilityTransactions` 會回退未標記的交易（刪除部分輸出並還原備份）並移除已提交的殘留物。由其他專家擁有的專家套件目錄 id 絕不會被覆寫；確認以重新命名的代理覆寫相同 id 時，會遷移並刪除舊專家／擁有技能；連接器外掛覆寫會移除新套件捨棄的擁有技能與舊外掛套件。ZIP 匯入限制為 2000 個項目／每檔 20 MiB／總計 100 MiB，並拒絕 `..`、絕對路徑、磁碟代號、符號連結與加密項目；ZIP 相依套件宣告為 `yauzl`。
+- 能力中心對 `skills/`、`agents/`、`experts/`、`mcp.json` 與 `capabilities.json` 使用 `fs.watch`（300 毫秒防抖），以在外部變更後推送 `ompbuddy:capabilities:changed` 並重新整理清單。
+- 所有目錄安裝／移除皆經由 `<agentDir>/.ompbuddy-tmp/` 中的交易進行：在同容量的暫存區驗證、備份目標、重新命名以提交，失敗時依相反順序回退；每次重新命名會將目標／備份對應附加至交易的 `journal.json`，成功時寫入 `committed` 標記，啟動時的 `recoverCapabilityTransactions` 會回退未標記的交易（刪除部分輸出並還原備份）並移除已提交的殘留物。由其他專家擁有的專家套件目錄 id 絕不會被覆寫；確認以重新命名的代理覆寫相同 id 時，會遷移並刪除舊專家／擁有技能；連接器外掛覆寫會移除新套件捨棄的擁有技能與舊外掛套件。ZIP 匯入限制為 2000 個項目／每檔 20 MiB／總計 100 MiB，並拒絕 `..`、絕對路徑、磁碟代號、符號連結與加密項目；ZIP 相依套件宣告為 `yauzl`。
 
 ### 6.5 `<profile>/capabilities.json`
 

@@ -37,8 +37,8 @@
 - `electron/preload.ts`：`pluginsSnapshot(workspace?)`、`pluginAction(workspace, action)`。
 - `src/bridge.ts`：`api.pluginsSnapshot`、`api.pluginAction` 返回 `IpcResult`。
 - `electron/main.ts`：
-  - `ipcMain.handle("pibuddy:plugins:snapshot", (workspace?) => ok(await getPluginSnapshot(ompSettingsOptions(workspace))))`
-  - `ipcMain.handle("pibuddy:plugins:action", (workspace, raw) => parsePluginAction(raw) → runPluginAction(ompSettingsOptions(workspace), action))`
+  - `ipcMain.handle("ompbuddy:plugins:snapshot", (workspace?) => ok(await getPluginSnapshot(ompSettingsOptions(workspace))))`
+  - `ipcMain.handle("ompbuddy:plugins:action", (workspace, raw) => parsePluginAction(raw) → runPluginAction(ompSettingsOptions(workspace), action))`
   - 错误统一 `fail(err)`。
 
 ## 4. GUI 设计（能力中心「扩展」tab）

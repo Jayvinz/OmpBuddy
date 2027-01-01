@@ -50,7 +50,7 @@ const TOOL_BUTTONS: Array<{ id: AnnotationTool; label: string; icon: ReactNode }
 const RESIZE_HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
 
 function sendInput(message: OverlayInputMessage): void {
-  window.pibuddyScreenshot?.input(message);
+  window.ompbuddyScreenshot?.input(message);
 }
 
 export function EditingView({ snapshot }: { snapshot: OverlaySnapshot }) {

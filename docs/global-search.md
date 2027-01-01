@@ -56,9 +56,9 @@
 
 ### IPC / 桥接
 
-- `pibuddy:search:query` (`SearchRequest` → `SearchResponse`)
-- `pibuddy:search:recent` (→ `SearchVisit[]`)
-- `pibuddy:search:track-visit` (`SearchVisitInput` → `null`)
+- `ompbuddy:search:query` (`SearchRequest` → `SearchResponse`)
+- `ompbuddy:search:recent` (→ `SearchVisit[]`)
+- `ompbuddy:search:track-visit` (`SearchVisitInput` → `null`)
 - 统一 `IpcResult<T>`；`electron/preload.ts`、`src/bridge.ts`、`src/types.ts` 同步类型。
 
 ### 渲染进程

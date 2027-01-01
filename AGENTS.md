@@ -2,22 +2,22 @@
 
 ## Project Overview
 
-OmpBuddy is an open-source desktop coding agent (Electron 37 + React 18 + TypeScript + Vite 6) for Windows, macOS, and Linux, built on the vendored **oh-my-pi (`omp` 19.8.16)** kernel. The omp source is embedded as the execution kernel; OmpBuddy does not invoke a locally installed `omp` or read/write `~/.omp`. Brand assets and usage rules live in `brand/` (`brand/README.md`); internal IPC/env prefixes remain `pibuddy:` / `OB_*` for compatibility.
+OmpBuddy is an open-source desktop coding agent (Electron 37 + React 18 + TypeScript + Vite 6) for Windows, macOS, and Linux, built on the vendored **oh-my-pi (`omp` 19.8.16)** kernel. The omp source is embedded as the execution kernel; OmpBuddy does not invoke a locally installed `omp` or read/write `~/.omp`. Brand assets and usage rules live in `brand/` (`brand/README.md`); internal IPC/env prefixes are `ompbuddy:` / `OB_*`.
 
 ## Architecture & Data Flow
 
 Two-process Electron app with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`.
 
 ```
-Renderer (src/App.tsx) → src/bridge.ts (window.pibuddy) → electron/preload.ts
-  → ipcRenderer.invoke("pibuddy:*")
+Renderer (src/App.tsx) → src/bridge.ts (window.ompbuddy) → electron/preload.ts
+  → ipcRenderer.invoke("ompbuddy:*")
   → electron/main.ts (ipcMain.handle) → per-workspace OmpKernel (electron/omp/kernel.ts)
   → bun.exe vendor/oh-my-pi/packages/coding-agent/src/cli.ts --mode rpc-ui
   → omp JSONL RPC v2 (rpc_chunk reassembly) → "frame" events → webContents.send → renderer
 ```
 
 - **IPC contract**: handlers return `IpcResult<T>` (`{ ok: true, data } | { ok: false, error }`); `unwrap()` in `src/bridge.ts` throws on failure. Renderer catches errors and shows toasts.
-- **Kernel lifecycle**: one `OmpKernel` per resolved workspace path (case-insensitive on win32), cached in `main.ts`. Kernel events are pushed as `pibuddy:frame`; `response` frames are matched by id to pending promises (60s default, 90s IPC, 120s `get_available_models`).
+- **Kernel lifecycle**: one `OmpKernel` per resolved workspace path (case-insensitive on win32), cached in `main.ts`. Kernel events are pushed as `ompbuddy:frame`; `response` frames are matched by id to pending promises (60s default, 90s IPC, 120s `get_available_models`).
 - **Data isolation (critical)**: every kernel child process gets `PI_CONFIG_ROOT=<userData>/omp` and `PI_CODING_AGENT_DIR=<userData>/omp/agent` injected after filtering host `OB_*`/`PI_*`/`OMP_*` env and stripping reserved keys (`PI_CONFIG_ROOT`, `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `PI_PROFILE`, `OMP_PROFILE`, `PI_NO_PTY`) from user settings env, plus `PI_NO_PTY=1`. Paths come from `electron/paths.ts`: debug (dev / `out/debug`) uses `%APPDATA%/OmpBuddy-debug`, prod uses `%APPDATA%/OmpBuddy`; worktrees live in `%LOCALAPPDATA%/OmpBuddy[-debug]/worktrees`, default workspaces in `~/OmpBuddy[-debug]/workspaces`; unpackaged builds may override all dirs with absolute `OB_HOME`. App-owned env vars use the `OB_*` prefix only.
 - **Single vendored patch**: `vendor/oh-my-pi/packages/utils/src/dirs.ts` (`getBaseConfigRoot()` honors absolute `PI_CONFIG_ROOT`). Avoid modifying other vendored files unless unavoidable; document changes in `vendor/oh-my-pi/OMPBUDDY_VENDOR.md`.
 - **Settings**: persisted to `<userData>/settings.json`; custom providers are rendered to `<agentDir>/models.yml`; built-in keys are passed as process env vars; `mcp.json` and `agents/*.md` live under `<agentDir>`.
@@ -51,7 +51,7 @@ Useful env overrides (unpackaged builds only): `OB_HOME` (absolute; overrides al
 ## Code Conventions & Common Patterns
 
 - **TypeScript**: strict mode everywhere; extensionless relative imports; no path aliases. Renderer is ESM (`moduleResolution: bundler`, `jsx: react-jsx`); Electron main is CommonJS output to `out/<variant>/electron/`.
-- **Naming**: PascalCase components/types, camelCase functions/variables, kebab-ish IPC channels prefixed `pibuddy:` (e.g. `pibuddy:frame`), Chinese UI strings.
+- **Naming**: PascalCase components/types, camelCase functions/variables, kebab-ish IPC channels prefixed `ompbuddy:` (e.g. `ompbuddy:frame`), Chinese UI strings.
 - **State**: plain React hooks in `App.tsx` (`useState`/`useRef`/`useCallback`); refs mirror state for kernel event callbacks. No state library, context, CSS framework, or DI container. Prefer adding to existing patterns rather than introducing new ones.
 - **Error handling**: never throw raw across IPC; wrap in `IpcResult<T>` and convert errors via message string. Hand-rolled validation in `electron/store.ts` (`normalizeSettings`, env key/approval-mode checks) — no validation library.
 - **Async**: `async/await`; `Promise.all` for independent kernel queries; kernel request map + timeouts; session list refresh debounced ~350ms.
@@ -63,7 +63,7 @@ Useful env overrides (unpackaged builds only): `OB_HOME` (absolute; overrides al
 - `electron/main.ts` — app lifecycle, single-instance lock, profile `userData`/`sessionData` setup, IPC surface, kernel registry.
 - `electron/paths.ts` — pure variant/path resolution (tested): profile dirs, worktrees, workspaces, `OB_*` overrides.
 - `electron/omp/kernel.ts` — child process spawn, env isolation, JSONL framing, `rpc_chunk` reassembly, protocol v2 handshake, request timeouts.
-- `electron/preload.ts` — `window.pibuddy` typed bridge.
+- `electron/preload.ts` — `window.ompbuddy` typed bridge.
 - `electron/store.ts` — `SettingsStore`, settings normalization, `models.yml` rendering.
 - `electron/sessions.ts` — scans `<agentDir>/sessions/**/*.jsonl` (depth 3), head 64 KiB parse, hides empty sessions.
 - `src/App.tsx` — all renderer state and kernel event dispatching; most feature work starts here.

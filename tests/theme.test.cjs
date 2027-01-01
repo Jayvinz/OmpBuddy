@@ -104,7 +104,7 @@ test("normalizeSettings defaults theme to light and keeps valid themes", () => {
 });
 
 test("SettingsStore persists theme and normalizes unknown values on read", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-theme-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-theme-"));
   const ws = path.join(dir, "workspace");
   const store = new SettingsStore(dir, ws);
   assert.equal(store.get().theme, "light");

@@ -138,7 +138,7 @@
 
 - 两侧类型同步：`src/types.ts` 的 `Settings` 与 `electron/store.ts` 的 `OmpBuddySettings` 都加 `theme?: ThemeId`（归一化后必有值）。
 - `normalizeSettings` 白名单校验 7 个 ID：`light/dark/system/bamboo-mist/warm-paper/sea-salt/deep-sea`；非法/缺失 → `light`。
-- 不新增 IPC 通道，复用 `pibuddy:save_settings` 的部分字段合并能力。仅窗口外壳同步新增一条低风险 IPC（见 4.4）。
+- 不新增 IPC 通道，复用 `ompbuddy:save_settings` 的部分字段合并能力。仅窗口外壳同步新增一条低风险 IPC（见 4.4）。
 
 ### 4.2 DOM 契约
 
@@ -188,9 +188,9 @@ resolveTheme(theme: ThemeId, prefersDark: boolean): { mode: "light" | "dark"; sk
   - 新增 `AppearancePanel` 只接收 `{ theme, effectiveMode, onSelectTheme }`，不直接碰 IPC。
   - `onSaveTheme` 在 `App.tsx` 实现乐观应用 + 部分保存 + 失败回滚，复用现有 `pushToast`；`SettingsModal` 的草稿初始化需识别「仅 theme 变化」，保留其它页未保存草稿。
 - 主进程 / 外壳：
-  - `createWindow` 的 `backgroundColor`、`titleBarOverlay` 已改为按当前主题解析；`pibuddy:modal-open` 关闭弹层时恢复当前 overlay。
+  - `createWindow` 的 `backgroundColor`、`titleBarOverlay` 已改为按当前主题解析；`ompbuddy:modal-open` 关闭弹层时恢复当前 overlay。
   - 启动时主进程在创建窗口前读取 `store.get().theme`，按 `electron/theme.ts` 设置 `nativeTheme.themeSource`（皮肤按固定明暗；`system` 用 `"system"`）和窗口底色/overlay，避免深色/深色皮肤启动白闪；preload 通过同步 IPC 读取初始主题，`src/main.tsx` 在首次 React 渲染前写入 `data-theme`/`data-mode`，首屏即使用已保存主题（`tokens.css` 的 `prefers-color-scheme` 兜底只覆盖脚本执行前的空白页面）。
-  - 新增 `pibuddy:appearance:set`（preload + bridge 暴露 `setAppearance(theme)`）：渲染层应用 `data-theme`/`data-mode` 后只发送 `{ theme }`；主进程校验 `theme` 在 7 个 ID 内，由 `electron/theme.ts` 解析外壳色并更新 `setBackgroundColor` 与 `titleBarOverlay`，同时把 `nativeTheme.themeSource` 恢复为 `"system"`，保证渲染层 `matchMedia` 始终反映真实 OS 明暗。主进程记住当前 overlay，`modal-open` 关闭时恢复当前颜色；`system` 下监听 `nativeTheme.updated` 同步窗口外壳。
+  - 新增 `ompbuddy:appearance:set`（preload + bridge 暴露 `setAppearance(theme)`）：渲染层应用 `data-theme`/`data-mode` 后只发送 `{ theme }`；主进程校验 `theme` 在 7 个 ID 内，由 `electron/theme.ts` 解析外壳色并更新 `setBackgroundColor` 与 `titleBarOverlay`，同时把 `nativeTheme.themeSource` 恢复为 `"system"`，保证渲染层 `matchMedia` 始终反映真实 OS 明暗。主进程记住当前 overlay，`modal-open` 关闭时恢复当前颜色；`system` 下监听 `nativeTheme.updated` 同步窗口外壳。
   - 校验失败走 `IpcResult` 错误，不崩溃、不影响页面主题。
 
 ### 4.5 终端与其它特例
@@ -215,7 +215,7 @@ resolveTheme(theme: ThemeId, prefersDark: boolean): { mode: "light" | "dark"; sk
 | `src/styles/app.css`、`right-panel.css`、`global-search.css` | 颜色字面量迁移为 token（保留阴影、数据可视化与文件类型图标等少量例外） |
 | `src/styles/appearance.css`（新） | 外观页效果预览、主题卡片网格与选中/聚焦样式 |
 | `electron/theme.ts`（新） | 主进程主题白名单、固定明暗、窗口外壳色表 |
-| `electron/main.ts`、`electron/preload.ts`、`src/bridge.ts` | 启动主题解析、动态 titleBarOverlay/backgroundColor、`pibuddy:appearance:set` |
+| `electron/main.ts`、`electron/preload.ts`、`src/bridge.ts` | 启动主题解析、动态 titleBarOverlay/backgroundColor、`ompbuddy:appearance:set` |
 | `src/components/right-panel/TerminalTab.tsx` | 复用 `observeTerminalTheme` 实现主题切换热更新（`CliSessionView` 已具备） |
 | `src/components/Logo.tsx` | 深色底可辨识处理 |
 | `tests/theme.test.cjs`（新）、`tests/core.test.cjs` | 主题解析、非法值回退、settings 归一化用例 |
@@ -277,6 +277,6 @@ resolveTheme(theme: ThemeId, prefersDark: boolean): { mode: "light" | "dark"; sk
 主要风险：
 
 - **颜色迁移量大**：合并后 app.css 约 1001 行 / 521 个色值、right-panel.css 70 行、global-search.css 6 行；已用属性+色相/明度分类的 codemod 一次性映射，再人工修正语义误判并收敛近似色。
-- **启动闪白 / 标题栏不同步**：主进程初始化时机、`pibuddy:modal-open` 恢复逻辑、`nativeTheme.themeSource` 三处都要按主题处理，不能只靠渲染层 CSS。
+- **启动闪白 / 标题栏不同步**：主进程初始化时机、`ompbuddy:modal-open` 恢复逻辑、`nativeTheme.themeSource` 三处都要按主题处理，不能只靠渲染层 CSS。
 - **浅色回归**：当前浅色就是基线，迁移时近似色收敛到统一语义 token，允许轻微色差但不改布局/信息层级。
 - **皮肤范围蔓延**：固定明暗、无外部导入、无深浅组合；若后续要「皮肤支持深浅双版」或「导入主题包」，另立需求并补安全校验（本地资源、路径穿越、CSS 作用域）。

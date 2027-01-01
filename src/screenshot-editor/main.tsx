@@ -16,7 +16,7 @@ function ScreenshotApp() {
   const [snapshot, setSnapshot] = useState<OverlaySnapshot | null>(null);
 
   useEffect(() => {
-    const api = window.pibuddyScreenshot;
+    const api = window.ompbuddyScreenshot;
     if (!api || !Number.isFinite(displayId)) return;
     const off = api.onPush((message: OverlayPushMessage) => {
       if (!message || typeof message !== "object") return;

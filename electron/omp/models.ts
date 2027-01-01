@@ -552,7 +552,7 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
   let agentDir = options.agentDir;
 
   if ((mode === "validate" || mode === "test") && request.providers) {
-    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pibuddy-models-"));
+    tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-models-"));
     ompRoot = path.join(tempRoot, "omp");
     agentDir = path.join(ompRoot, "agent");
     fs.mkdirSync(agentDir, { recursive: true });

@@ -506,7 +506,7 @@ omp 把「选模型」拆成多层，均在 `config.yml`，不在 `models.yml`�
 
 #### 7.2.3 OAuth 登录与账号管理
 
-- 复用内核 RPC（`pibuddy:kernel:command` 或封装新 bridge 方法）：
+- 复用内核 RPC（`ompbuddy:kernel:command` 或封装新 bridge 方法）：
   - `get_login_providers` → 目录中标记登录方式与已登录状态；未配置的内置服务商即使尚未在 `omp models --json` 中，也可由 catalog `loginKinds` 显示「登录」。
   - `login`：使用现有 `extension_ui_request` 处理 `open_url`（系统浏览器打开 + 展示可复制链接/说明）与 `input`（带 label/placeholder 的输入弹窗，可取消并回传）；`onProgress` 通知以 toast/状态行展示；处理 600s 超时。
   - 如果内核未启动（无 workspace / 未 ready）：引导先打开一个工作区或提供「在终端登录」入口。
@@ -684,7 +684,7 @@ interface ModelDiagnostic {
 | `electron/omp/providers-helper.ts`（新） | Bun 入口，从 `@oh-my-pi/pi-catalog`（通过相对源码 import，沿用 settings-helper 加载方式）导出 provider 元数据、endpointTypes、api 列表、discovery、kinds、efforts、compat keys |
 | `electron/omp/models.ts` | `OmpModelRow` 扩展 `thinking/pricingStatus/compat`；解析诊断结构化；test 支持目标模型/探测模式；保留现有临时目录 validate 与安全脱敏；超时/错误码完善 |
 | `electron/omp/model-health.ts`（新） | 读写 `<userData>/model-health.json`，测试结果按 provider configHash 缓存；压测/清理策略（最多记录当前 providers + 最近 N） |
-| `electron/omp/auth.ts`（新，可选） | 封装内核 RPC 登录/登出（或直接复用 `pibuddy:kernel:command`）+ 启动隔离终端登录入口（需 spawn 内嵌 cli.ts + PTY/现有终端能力） |
+| `electron/omp/auth.ts`（新，可选） | 封装内核 RPC 登录/登出（或直接复用 `ompbuddy:kernel:command`）+ 启动隔离终端登录入口（需 spawn 内嵌 cli.ts + PTY/现有终端能力） |
 | `electron/main.ts` | 新增 IPC：catalog、health、preview/render、export/import、backups、terminal-login；扩展 `omp-models:run`；save 返回结构化诊断；将模型 helper 调用与现有 settings-helper 风格统一 |
 | `electron/preload.ts` / `src/bridge.ts` | 新 API 方法与类型 |
 
@@ -692,16 +692,16 @@ interface ModelDiagnostic {
 
 | 通道 | 入参 | 返回 | 说明 |
 |---|---|---|---|
-| `pibuddy:omp-providers:catalog`（新） | 无 | `IpcResult<ProviderCatalog>` | 内置服务商元数据、endpointTypes、api/discovery/kinds/efforts |
-| `pibuddy:omp-models:run`（扩展） | `OmpModelsRunRequest` 增加 `targetModel?`, `probeMode?: "auto"\|"config"\|"endpoint"\|"chat"`, `env?`, `workspace?` | `OmpModelsRunResult` 增加 `diagnostics: ModelDiagnostic[]`, `models[].thinking`, `models[].pricingStatus`, `models[].compat` | list/refresh/validate/test |
-| `pibuddy:omp-auth:login`（新或直接用 kernel command） | `providerId` | `{ providerId }` / error | 代理内核 RPC，确保扩展 UI 请求路由已有处理；也可前端直接用 `pibuddy:kernel:command` |
-| `pibuddy:omp-auth:logout` / `accounts` / `providers` | `providerId` / `credentialId` | 对应结果 | 或复用 kernel command |
-| `pibuddy:omp-auth:open-terminal-login`（P1） | `providerId` | `{ started }` | 启动隔离环境内嵌终端执行 `login <provider>` |
-| `pibuddy:model-health:get` / `set`（新） | 无 / `{providerId, result}` | health map / ok | 测试结果持久化与失效 |
-| `pibuddy:models:render`（新） | `providers`, `providerIcons?`, `fallbackImageCountBudget?` | `{ yaml, warnings? }` | 设置页 YAML 预览（只读、可遮罩） |
-| `pibuddy:models:export` / `import`（P1） | `{ filePath?, includeSecrets?, format: "json"\|"yaml" }` / `{ filePath, format }` | 路径 / `{ providers, warnings }` | 使用系统保存/打开对话框；后端脱敏/解析校验；导入后仍走保存管线 |
-| `pibuddy:models:backups:list` / `restore`（P1） | 无 / `{ file }` | 列表 / `Settings` | 读取 `backups/models`；恢复前备份当前并预检 |
-| `pibuddy:models:open-file`（P1） | `"models.yml" \| "settings.json" \| "backups"` | ok | 用系统打开/显示文件夹 |
+| `ompbuddy:omp-providers:catalog`（新） | 无 | `IpcResult<ProviderCatalog>` | 内置服务商元数据、endpointTypes、api/discovery/kinds/efforts |
+| `ompbuddy:omp-models:run`（扩展） | `OmpModelsRunRequest` 增加 `targetModel?`, `probeMode?: "auto"\|"config"\|"endpoint"\|"chat"`, `env?`, `workspace?` | `OmpModelsRunResult` 增加 `diagnostics: ModelDiagnostic[]`, `models[].thinking`, `models[].pricingStatus`, `models[].compat` | list/refresh/validate/test |
+| `ompbuddy:omp-auth:login`（新或直接用 kernel command） | `providerId` | `{ providerId }` / error | 代理内核 RPC，确保扩展 UI 请求路由已有处理；也可前端直接用 `ompbuddy:kernel:command` |
+| `ompbuddy:omp-auth:logout` / `accounts` / `providers` | `providerId` / `credentialId` | 对应结果 | 或复用 kernel command |
+| `ompbuddy:omp-auth:open-terminal-login`（P1） | `providerId` | `{ started }` | 启动隔离环境内嵌终端执行 `login <provider>` |
+| `ompbuddy:model-health:get` / `set`（新） | 无 / `{providerId, result}` | health map / ok | 测试结果持久化与失效 |
+| `ompbuddy:models:render`（新） | `providers`, `providerIcons?`, `fallbackImageCountBudget?` | `{ yaml, warnings? }` | 设置页 YAML 预览（只读、可遮罩） |
+| `ompbuddy:models:export` / `import`（P1） | `{ filePath?, includeSecrets?, format: "json"\|"yaml" }` / `{ filePath, format }` | 路径 / `{ providers, warnings }` | 使用系统保存/打开对话框；后端脱敏/解析校验；导入后仍走保存管线 |
+| `ompbuddy:models:backups:list` / `restore`（P1） | 无 / `{ file }` | 列表 / `Settings` | 读取 `backups/models`；恢复前备份当前并预检 |
+| `ompbuddy:models:open-file`（P1） | `"models.yml" \| "settings.json" \| "backups"` | ok | 用系统打开/显示文件夹 |
 
 所有通道沿用 `IpcResult<T>`，renderer/electron 类型手工同步并增加契约测试。
 
@@ -818,7 +818,7 @@ interface ModelDiagnostic {
 
 - `electron/store.ts`：`CustomModelConfig`/`CustomProvider`（38-74）、`normalizeProvider`（185-220）、`normalizeModel`（131-157）、`renderModelsYml`（441-488）、`validateSettingsInput`（319-379）、备份（675-703）
 - `electron/omp/models.ts`：`OmpModelRow`（23-34）、`parseOmpModelsOutput`（138-190）、`resolveProbeApiKey`（205-227）、`probeProviderEndpoint`（272-367）、`runOmpModels`（440-564）
-- `electron/main.ts`：settings save 预检/备份/回滚（887-933）、`pibuddy:omp-models:run`（953-988）
+- `electron/main.ts`：settings save 预检/备份/回滚（887-933）、`ompbuddy:omp-models:run`（953-988）
 - `src/components/ModelsSettingsPanel.tsx`：默认模型 Hero（463-518）、角色面板（520-535）、服务商主从（537-1102）、模型卡片（793-880）、自动发现（883-1002）、高级（1027-1097）、环境变量（1104-1189）
 - `src/components/ModelPicker.tsx`（全文件）；`src/components/ModelRolesPanel.tsx`；`src/components/OmpSettingsPanel.tsx`
 - 测试：`tests/core.test.cjs`（128-417 模型相关）

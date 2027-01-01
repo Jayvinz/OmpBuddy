@@ -68,7 +68,7 @@
 | Advisor 开关 | `advisor.*` 有 `ui`（`advisor/settings.ts:12-25`），在 `omp:model` tab 的 Advisor 分组有通用开关；RPC/ACP 的 `protocolDefault` 默认关闭（`docs/rpc.md:30`） | 无专用卡片：不显示模型绑定、不解释 RPC 默认关闭、不显示状态/不可用原因 |
 | Advisor 状态 | `get_state` 已返回 `advisorEnabled` + `advisors[{name,status,model?}]`（`rpc-types.ts:245-248`、`docs/rpc.md:552`） | `KernelState`（`src/types.ts:814`）缺字段；`applyOmpSettings`（`App.tsx:2693-2729`）只刷新 defaultModel，不刷新 state |
 | Advisor 备注（P1） | `role:"custom"`、`customType:"advisor"`、`details.notes[{note,severity,advisor?,turn?,turnsAgo?}]`（`session/session-advisors.ts:2121`、`session/transcript/messages.ts:415-441`） | `normalizeRawMessage` 丢 `customType`（`src/lib/messages.ts:33-51`）；`groupChatMessages` 只渲染 user/assistant（`src/lib/messages.ts:187-220`）→ 目前完全不可见 |
-| 写入链路 | `pibuddy:omp-settings:list/apply` → `electron/omp/settings-helper.ts` 经 omp 注册表校验/规范化/写 global `config.yml`（`electron/omp/settings.ts:139-145`，串行队列） | 可直接复用，无需新 helper / 新 IPC |
+| 写入链路 | `ompbuddy:omp-settings:list/apply` → `electron/omp/settings-helper.ts` 经 omp 注册表校验/规范化/写 global `config.yml`（`electron/omp/settings.ts:139-145`，串行队列） | 可直接复用，无需新 helper / 新 IPC |
 
 ### 1.3 用户价值
 
@@ -109,7 +109,7 @@
 
 ### 2.2 写入与热重载
 
-- 写入：`pibuddy:omp-settings:apply` 传 `{ key: "modelRoles", value: nextRecord }`（整记录 read-modify-write；现有 `setNativeDefaultModel` 同路径）。`advisor.enabled` 传 `{ key: "advisor.enabled", value: boolean }`；`reset: true` 表示 unset（RPC 中即恢复默认关闭）。
+- 写入：`ompbuddy:omp-settings:apply` 传 `{ key: "modelRoles", value: nextRecord }`（整记录 read-modify-write；现有 `setNativeDefaultModel` 同路径）。`advisor.enabled` 传 `{ key: "advisor.enabled", value: boolean }`；`reset: true` 表示 unset（RPC 中即恢复默认关闭）。
 - 热重载：内核（RPC/RPC-UI host）watch 全局 config.yml 与项目配置，debounce 后重载（`docs/settings.md:111`）。`cfgModelRoles.listen` → `#advisors.reconcileModelRoles()`（`agent-session.ts:4143`）；`cfgAdvisorRuntimeInputs.listen`（enabled/maxNotes/tier）→ `setAdvisorEnabled(next.enabled)`（`agent-session.ts:4343-4348`）。
 - 生效范围：角色/回退链修改对后续子代理启动与回退决策生效，**不重启 host、不切换健康会话的 active 模型**（`docs/settings.md:117`）；修改 `default` 槽位不影响当前会话正在跑的模型（新会话生效）。
 - 项目层覆盖：`settings-helper` 以工作区为 `cwd` 加载（`Settings.loadReadOnly/loadIsolated({cwd, agentDir})`），snapshot 的 `provenance`、`value`、`effective`、`globalValue` 可用于提示「项目 `.omp/config.yml` 覆盖」。
@@ -130,9 +130,9 @@
 
 | 用途 | 数据源 | 说明 |
 |---|---|---|
-| 角色下拉候选池 | 内核 `get_available_models` → `{ models }`（`rpc-mode.ts:3156-3160`）；内核未就绪时 `pibuddy:omp-models:run {mode:"list"}` 的 `catalog.models`（`OmpModelRow` 已有 `kind/input`） | 按角色 `accepts` 规则过滤；`Model` 含 `kind?`、`input`、`webSearch?`（`catalog/src/types.ts:145-147,1819+`） |
+| 角色下拉候选池 | 内核 `get_available_models` → `{ models }`（`rpc-mode.ts:3156-3160`）；内核未就绪时 `ompbuddy:omp-models:run {mode:"list"}` 的 `catalog.models`（`OmpModelRow` 已有 `kind/input`） | 按角色 `accepts` 规则过滤；`Model` 含 `kind?`、`input`、`webSearch?`（`catalog/src/types.ts:145-147,1819+`） |
 | 生效模型（角色实际解析到哪个模型） | `get_model_picker {query:"", limit:N}` 的 `rows[].roles[{role,label,auto}]`（`rpc-model-picker.ts`、`docs/rpc.md:181`） | `auto:true` = 该角色未显式配置、走自动解析；需要让 `parsePicker` 解析 `roles` |
-| 当前配置值 | `pibuddy:omp-settings:list` snapshot 的 `modelRoles` entry（`globalValue` / `value` / `provenance`） | 草稿与写入用 `globalValue`（global layer） |
+| 当前配置值 | `ompbuddy:omp-settings:list` snapshot 的 `modelRoles` entry（`globalValue` / `value` / `provenance`） | 草稿与写入用 `globalValue`（global layer） |
 | 内核不可用时 | 仅展示配置值 + catalog；生效值/状态显示「内核未启动」 | |
 
 注意：`set_model {role}` 只是 quick-role 切换且**不持久化**（`docs/rpc.md:179`），不能拿来改角色配置；配置真源只有 `config.yml.modelRoles`。quick roles 来自 `cycleOrder`（默认 `["smol","default","slow"]`，`model-settings.ts:52`）。
@@ -253,7 +253,7 @@
 
 ### F1 角色矩阵（P0）
 
-- 读取 `pibuddy:omp-settings:list(workspace)`（`SettingsModal` 已有 `ompSnapshot`），找到 `modelRoles` entry；用 `globalValue` 为基线草稿（若无则 `{}`），保留全部未知键。
+- 读取 `ompbuddy:omp-settings:list(workspace)`（`SettingsModal` 已有 `ompSnapshot`），找到 `modelRoles` entry；用 `globalValue` 为基线草稿（若无则 `{}`），保留全部未知键。
 - 渲染 16 个内置角色（分组、过滤规则见 5.1/2.1/2.4；矩阵内 10 个 chat 角色，advisor 只在 Advisor 卡片，5 个种类角色折叠）；候选数据来自 `ModelsSettingsPanel` 的 `omp models --json --kind all`（`catalogModels` prop），内核就绪时 `App.loadRoleData` 另取 `get_available_models` + `get_model_picker`，由 `mergeRoleModels` 合并内核 chat（含 webSearch）与 catalog 非 chat；候选按 `accepts` 过滤（`vision` 同 omp 仅过滤 chat；`tiny`/`memory` 接受 tiny|chat；`web` search 或 chat+webSearch，catalog 源 webSearch 未知时接受 chat/search 并提示）；每行可切「手动输入」写原始 selector。
 - 生效模型：解析 `get_model_picker {query:"", limit: 500}` 的 `rows[].roles`（需扩展 `parsePicker`）；得到 `role → { provider, id, name, auto }`。`total > rows.length` 或内核不可用时生效列显示「—」。
 - 编辑：选择/清空进入 draft；支持复杂值原文编辑器；保存前校验单值无空白、非空（清空 = 删键）。
@@ -338,12 +338,12 @@
 
 | 用途 | 调用 | 来源 |
 |---|---|---|
-| 读 snapshot（含 modelRoles / advisor.enabled） | `api.listOmpSettings(workspace)` | 现有 `pibuddy:omp-settings:list` |
-| 保存 modelRoles / advisor.enabled / fallbackChains | `api.applyOmpSettings(workspace, changes)` | 现有 `pibuddy:omp-settings:apply`（helper 串行、原子 flush） |
+| 读 snapshot（含 modelRoles / advisor.enabled） | `api.listOmpSettings(workspace)` | 现有 `ompbuddy:omp-settings:list` |
+| 保存 modelRoles / advisor.enabled / fallbackChains | `api.applyOmpSettings(workspace, changes)` | 现有 `ompbuddy:omp-settings:apply`（helper 串行、原子 flush） |
 | 候选模型 | 内核 RPC `get_available_models`（`api.kernelCommand` / `cmd`）；内核未就绪 → `api.runOmpModels({mode:"list"})` | 现有 |
 | 生效角色 | 内核 RPC `get_model_picker {query:"", limit: 500}` | 现有（需扩展 `parsePicker`） |
 | Advisor 状态 | 内核 RPC `get_state`（现有 `refreshState`） | 现有 |
-| Advisor 事件 | `pibuddy:frame`：`advisor_catchup_start/end`、`advisor_yielded`、`advisor_cost_changed` | 现有 frame 通道 |
+| Advisor 事件 | `ompbuddy:frame`：`advisor_catchup_start/end`、`advisor_yielded`、`advisor_cost_changed` | 现有 frame 通道 |
 
 ### 6.3 主进程变更
 
@@ -351,7 +351,7 @@
   - `settings-helper` `setting.set(instance, change.value)` 对 `modelRoles` 记录值走 omp 注册表校验（现有 `setNativeDefaultModel` 已用同一路径写对象，证明可行）。
   - `advisor.enabled` boolean 写入同路径（注册表 `cfgAdvisorEnabled.set`）。
   - 失败返回 `{ ok:false, key, error }` 已由 `electron/omp/settings.ts` 包装为 `IpcResult` 错误（现有）。
-- 可选（P1）：`pibuddy:omp-settings:list` 无需改，快照已包含 `modelRoles`/`advisor.enabled` entry（见 `settings-helper.ts` `orderedSettings()` 全量）。
+- 可选（P1）：`ompbuddy:omp-settings:list` 无需改，快照已包含 `modelRoles`/`advisor.enabled` entry（见 `settings-helper.ts` `orderedSettings()` 全量）。
 
 ### 6.4 组件与状态流
 
@@ -388,7 +388,7 @@
 ## 8. 验收标准
 
 1. 设置 → 模型与密钥 出现「模型角色」卡片，列出 11 个对话角色（+5 个折叠的 model-kind 角色），`default` 当前值正确显示。
-2. 为 `smol` 选择一个可用模型并保存 → `pibuddy:omp-settings:list` 返回的 `modelRoles` 含该键；其它角色与未知键保持不变；内核无需重启；重新打开面板显示已配置；生效列刷新。
+2. 为 `smol` 选择一个可用模型并保存 → `ompbuddy:omp-settings:list` 返回的 `modelRoles` 含该键；其它角色与未知键保持不变；内核无需重启；重新打开面板显示已配置；生效列刷新。
 3. 清空 `smol` 保存 → `modelRoles` 中该键被删除（不是空串），生效列回到自动解析（auto）。
 4. 选择 `advisor` 模型 + 打开 Advisor 开关保存 → `config.yml` 中 `modelRoles.advisor` 与 `advisor.enabled: true` 均写入；内核 watcher 重载后 `get_state.advisorEnabled === true`，`advisors` 出现对应 model/status（或 no_model 并显示提示）。
 5. 关闭 Advisor 保存 → `advisor.enabled: false`（或 reset），`get_state.advisorEnabled === false`，会话头部徽标消失。

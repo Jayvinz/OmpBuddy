@@ -1095,12 +1095,12 @@ code,
   padding: 16px 28px 24px;
 }
 
-::highlight(pibuddy-chat-search-hit) {
+::highlight(ompbuddy-chat-search-hit) {
   background-color: var(--wb-brand-soft-strong);
   color: var(--wb-text-success);
 }
 
-::highlight(pibuddy-chat-search-current) {
+::highlight(ompbuddy-chat-search-current) {
   background-color: var(--wb-brand);
   color: var(--wb-text-on-accent);
   text-shadow: 0 0 2px rgba(78, 203, 160, 0.7);
