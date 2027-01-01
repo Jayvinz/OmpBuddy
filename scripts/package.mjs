@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { root } from "./build.mjs";
+import { createInstallers } from "./installer.mjs";
 import { assertVendorReady, bunBinaryName } from "./vendor.mjs";
 import {
   PRUNE_VENDORED_PACKAGES,
@@ -355,4 +356,10 @@ if (releaseStats) {
     .filter(Boolean)
     .sort((a, b) => b.size - a.size);
   for (const item of breakdown.slice(0, 12)) console.log(`  ${humanSize(item.size).padEnd(12)} ${item.name}`);
+}
+
+console.log("building native installers…");
+const installers = createInstallers({ platform, arch, releaseDir, version: sourcePkg.version });
+for (const file of installers) {
+  console.log(`installer: ${path.basename(file)} (${humanSize(fs.statSync(file).size)})`);
 }
