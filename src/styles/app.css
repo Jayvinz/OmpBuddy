@@ -4466,6 +4466,300 @@ code,
   padding: 1px 4px;
 }
 
+/* Ask / HTML form dock (WorkBuddy-style bottom composer card) */
+.form-dock {
+  position: fixed;
+  left: var(--wb-sidebar-width);
+  right: 0;
+  bottom: 18px;
+  z-index: 150;
+  display: flex;
+  justify-content: center;
+  padding: 0 24px;
+  pointer-events: none;
+}
+
+.form-dock-card {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 784px;
+  max-height: min(72vh, 620px);
+  overflow-y: auto;
+  background: var(--wb-bg-elevated);
+  border: 1px solid var(--wb-border-subtle);
+  border-radius: 20px;
+  box-shadow: 0 8px 32px rgba(18, 33, 28, 0.12);
+  padding: 16px 20px 14px;
+}
+
+.form-dock-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.form-dock-question {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--wb-text-strong);
+  word-break: break-word;
+}
+
+.form-dock-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--wb-text-tertiary);
+}
+
+.form-dock-nav-btn,
+.form-dock-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+}
+
+.form-dock-nav-btn:hover:not(:disabled),
+.form-dock-close:hover:not(:disabled) {
+  background: var(--wb-bg-hover);
+  color: var(--wb-text-strong);
+}
+
+.form-dock-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.form-dock-page {
+  min-width: 30px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--wb-text-tertiary);
+}
+
+.form-dock-close {
+  color: var(--wb-text-secondary);
+  margin-left: 4px;
+}
+
+.form-dock-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.form-dock-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-dock-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--wb-bg-subtle);
+  color: var(--wb-text-strong);
+  text-align: start;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.form-dock-row:hover:not(:disabled) {
+  background: var(--wb-bg-hover);
+}
+
+.form-dock-row.is-selected {
+  background: var(--wb-bg-active);
+  border-color: var(--wb-border-strong);
+}
+
+.form-dock-row:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.form-dock-row-num {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wb-bg-active);
+  color: var(--wb-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.form-dock-row.is-selected .form-dock-row-num {
+  background: var(--wb-primary);
+  color: var(--wb-on-primary);
+}
+
+.form-dock-row-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  word-break: break-word;
+}
+
+.form-dock-row-arrow {
+  flex: none;
+  color: var(--wb-text-tertiary);
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.form-dock-row:hover .form-dock-row-arrow,
+.form-dock-row.is-selected .form-dock-row-arrow {
+  opacity: 1;
+}
+
+.form-dock-other {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--wb-bg-subtle);
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.form-dock-other:focus-within {
+  border-color: var(--wb-border-strong);
+  background: var(--wb-bg-elevated);
+}
+
+.form-dock-other-icon {
+  flex: none;
+  color: var(--wb-text-secondary);
+}
+
+.form-dock-other-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--wb-text-strong);
+  font: inherit;
+  font-size: 14px;
+}
+
+.form-dock-other-input::placeholder {
+  color: var(--wb-text-tertiary);
+}
+
+.form-dock-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-dock-field-label {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--wb-text-secondary);
+}
+
+.form-dock-input {
+  width: 100%;
+  min-height: 38px;
+  border: 1px solid var(--wb-border-subtle);
+  border-radius: 10px;
+  padding: 8px 10px;
+  background: var(--wb-bg-subtle);
+  color: var(--wb-text-strong);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  outline: none;
+}
+
+.form-dock-input:focus {
+  border-color: var(--wb-border-strong);
+  background: var(--wb-bg-elevated);
+}
+
+.form-dock-textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.form-dock-select {
+  appearance: auto;
+}
+
+.form-dock-text {
+  font-size: 13.5px;
+  line-height: 21px;
+  color: var(--wb-text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.form-dock-text.is-heading {
+  font-weight: 600;
+  color: var(--wb-text-strong);
+}
+
+.form-dock-text.is-pre {
+  font-family: var(--wb-font-code-family);
+  font-size: 12px;
+}
+
+.form-dock-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
+.form-dock-submit {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wb-primary);
+  color: var(--wb-on-primary);
+  transition: background 0.12s, opacity 0.12s;
+}
+
+.form-dock-submit:hover:not(:disabled) {
+  background: var(--wb-primary-hover);
+}
+
+.form-dock-submit:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.form-dock-close:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* ==========================================================================
    Current WorkBuddy skin alignment (neutral sidebar, black primary controls)
    ========================================================================== */

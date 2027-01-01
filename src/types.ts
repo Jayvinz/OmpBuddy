@@ -1373,6 +1373,7 @@ export interface ExtensionUiRequest {
   secret?: boolean;
   prefill?: string;
   notifyType?: string;
+  html?: string;
 }
 
 export type ScreenshotCaptureResult =

@@ -19,6 +19,7 @@ export function parseUiRequest(frame: Record<string, unknown>): ExtensionUiReque
   if (typeof frame.secret === "boolean") req.secret = frame.secret;
   if (typeof frame.prefill === "string") req.prefill = frame.prefill;
   if (typeof frame.notifyType === "string") req.notifyType = frame.notifyType;
+  if (typeof frame.html === "string") req.html = frame.html;
   if (Array.isArray(frame.optionDetails)) {
     req.optionDetails = frame.optionDetails.map((d) => {
       if (!isRecord(d)) return {};

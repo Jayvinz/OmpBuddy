@@ -3,7 +3,9 @@ import { AlertCircle, Check, ChevronRight, Circle, ShieldCheck, X } from "lucide
 import { api, unwrap } from "../bridge";
 import type { ExtensionUiRequest, Toast } from "../types";
 import { isRecord } from "../lib/messages";
+import { parseFormHtml } from "../lib/htmlForm";
 import { t } from "../lib/i18n";
+import { HtmlFormDialog } from "./HtmlFormDialog";
 
 interface ExtensionDialogProps {
   workspace: string;
@@ -63,6 +65,15 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
   }, [request.id, request.initialIndex, request.prefill]);
 
   const questions = useMemo(() => parseQuestions(request.raw.questions), [request.raw.questions]);
+  const formHtml =
+    request.method === "form"
+      ? typeof request.html === "string"
+        ? request.html
+        : typeof request.raw.html === "string"
+          ? request.raw.html
+          : ""
+      : "";
+  const parsedForm = useMemo(() => (request.method === "form" ? parseFormHtml(formHtml) : null), [request.method, formHtml]);
 
   const send = async (payload: Record<string, unknown>) => {
     if (submitting) return;
@@ -297,7 +308,18 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
     );
   }
 
-  // form / unknown: render the failure reason and let the user dismiss the request.
+  if (request.method === "form" && parsedForm && (parsedForm.fields.length > 0 || parsedForm.cards.length > 0)) {
+    return (
+      <HtmlFormDialog
+        form={parsedForm}
+        busy={submitting}
+        onSubmit={(data) => void send({ data })}
+        onCancel={cancel}
+      />
+    );
+  }
+
+  // unknown / empty form: render the failure reason and let the user dismiss the request.
   return (
     <div className="dialog-overlay">
       <div className="dialog-card dialog-small">
