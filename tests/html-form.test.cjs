@@ -143,6 +143,8 @@ test("parses hidden inputs, label-for text fields, textareas, selects and Other 
   const checksState = initialFormState(checks);
   checksState.other[checksField.index] = "extra";
   assert.deepEqual(buildFormData(checks, checksState), { pick: ["a", "extra"] });
+  checksState.other[checksField.index] = "a";
+  assert.deepEqual(buildFormData(checks, checksState), { pick: ["a"] });
 });
 
 test("parses booldeck cards and submits yes/no verdicts or omits skipped cards", () => {

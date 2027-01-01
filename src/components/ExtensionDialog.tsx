@@ -94,6 +94,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
   const [askCustom, setAskCustom] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const optionButtonsRef = useRef<Array<HTMLButtonElement | null>>([]);
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setSelected(request.initialIndex ?? 0);
@@ -109,6 +110,17 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
     if (method !== "select") return;
     optionButtonsRef.current[activeIndex]?.focus();
   }, [method, request.id, activeIndex, selectOptions.length]);
+
+  useEffect(() => {
+    const needsFocus = method === "ask" || (method === "select" && selectOptions.length === 0);
+    if (!needsFocus) return;
+    const card = cardRef.current;
+    if (!card || card.contains(document.activeElement)) return;
+    const target = card.querySelector<HTMLElement>(
+      ".ask-questions .dialog-option, .ask-questions input, .dialog-actions .primary-btn, .dialog-actions .ghost-btn",
+    );
+    target?.focus();
+  }, [method, request.id, selectOptions.length]);
 
   const send = async (payload: Record<string, unknown>) => {
     if (submitting) return;
@@ -126,6 +138,18 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
 
   const cancel = () => void send({ cancelled: true });
 
+  useEffect(() => {
+    if (method === "form" && parsedForm && hasFormContent(parsedForm)) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || submitting) return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [method, request.id, submitting, parsedForm]);
+
   const openPlanPath = async (filePath: string) => {
     try {
       await unwrap(api.openPath(filePath));
@@ -140,14 +164,6 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
       onToast("success", t("已复制计划路径"));
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err), t("复制失败"));
-    }
-  };
-
-  const handleCardKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      cancel();
     }
   };
 
@@ -205,7 +221,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          onKeyDown={handleCardKeyDown}
+          ref={cardRef}
         >
           <div className="dialog-head">
             {renderTitle()}
@@ -311,7 +327,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          onKeyDown={handleCardKeyDown}
+          ref={cardRef}
         >
           <div className="dialog-head">
             {renderTitle()}
@@ -342,7 +358,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          onKeyDown={handleCardKeyDown}
+          ref={cardRef}
         >
           <div className="dialog-head">
             {renderTitle()}
@@ -421,7 +437,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           role="dialog"
           aria-modal="true"
           aria-label={askTitle}
-          onKeyDown={handleCardKeyDown}
+          ref={cardRef}
         >
           <div className="dialog-head">
             <div className="dialog-title">
@@ -514,7 +530,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
         role="dialog"
         aria-modal="true"
         aria-label={t("不支持的交互请求")}
-        onKeyDown={handleCardKeyDown}
+        ref={cardRef}
       >
         <div className="dialog-head">
           <div className="dialog-title">

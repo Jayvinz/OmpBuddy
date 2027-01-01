@@ -350,7 +350,14 @@ async function executePromptRun(
 
   const kernel = ctx.kernelFactory(automation.workspace);
   ctx.trackKernel?.(kernel);
+  const pendingIds = new Set<string>();
+  let waiting = false;
   ctx.registerRespond((response) => {
+    const responseId = typeof response.id === "string" ? response.id : "";
+    if (responseId && pendingIds.delete(responseId) && pendingIds.size === 0 && waiting) {
+      waiting = false;
+      ctx.update({ status: "running" });
+    }
     try {
       kernel.respondUi(response);
     } catch {
@@ -359,8 +366,6 @@ async function executePromptRun(
   });
 
   const promptId = `auto-${run.id}`;
-  const pendingIds = new Set<string>();
-  let waiting = false;
   let promptResult: PromptResultFrame | null = null;
   let settled = false;
   let postAdmissionError: string | null = null;

@@ -139,6 +139,63 @@ function setInputValue(input, value) {
   input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
 }
 
+test("ask and empty select dialogs move focus inside and handle window Escape", async () => {
+  const outside = document.createElement("input");
+  document.body.appendChild(outside);
+  outside.focus();
+  assert.equal(document.activeElement, outside);
+
+  const askResponses = [];
+  const askView = mount(
+    React.createElement(ExtensionDialog, {
+      workspace: "ws",
+      request: requestFrom({
+        id: "ask-focus",
+        method: "ask",
+        questions: [{ id: "q1", question: "Pick", options: [{ label: "A" }] }],
+      }),
+      onDone: () => {},
+      onToast: () => {},
+      respond: async (response) => {
+        askResponses.push(response);
+      },
+    }),
+  );
+  const firstOption = askView.container.querySelector(".ask-option-item .dialog-option");
+  assert.equal(document.activeElement, firstOption);
+  await act(async () => {
+    window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.deepEqual(askResponses[0], { type: "extension_ui_response", id: "ask-focus", cancelled: true });
+  askView.unmount();
+
+  outside.focus();
+  const selectResponses = [];
+  const selectView = mount(
+    React.createElement(ExtensionDialog, {
+      workspace: "ws",
+      request: requestFrom({ id: "select-empty-focus", method: "select", options: [] }),
+      onDone: () => {},
+      onToast: () => {},
+      respond: async (response) => {
+        selectResponses.push(response);
+      },
+    }),
+  );
+  const cancelButton = selectView.container.querySelector(".dialog-actions .ghost-btn");
+  assert.equal(document.activeElement, cancelButton);
+  await act(async () => {
+    window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.deepEqual(selectResponses[0], { type: "extension_ui_response", id: "select-empty-focus", cancelled: true });
+  selectView.unmount();
+  outside.remove();
+});
+
 test("select dialog marks only markable rows, supports keyboard focus/Esc and plan actions", async () => {
   bridgeState.openPathCalls = [];
   bridgeState.clipboardCalls = [];

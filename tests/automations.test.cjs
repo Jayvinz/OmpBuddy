@@ -939,6 +939,40 @@ test("executeRun prompt flow queues pending requests in order and cancels only t
   assert.equal(state.clearCount, 1);
 });
 
+test("executeRun clears answered pending requests so a later cancel resumes running", async () => {
+  const kernel = fakeKernel({
+    messages: [],
+    onPrompt(k) {
+      k.emit("frame", { type: "extension_ui_request", id: "req-a", method: "confirm" });
+    },
+    onUiResponse(k, response) {
+      if (response.id === "req-a") {
+        k.emit("frame", { type: "extension_ui_request", id: "req-b", method: "confirm" });
+      }
+    },
+  });
+  const automation = promptAutomation();
+  const { ctx, state } = promptRunContext(automation, kernel);
+  const pending = executeRun(ctx);
+  await waitFor(
+    () =>
+      typeof state.respondHistory.at(-1) === "function" &&
+      state.pendingFrames.some((frame) => frame && frame.id === "req-a") &&
+      state.updates.some((patch) => patch.status === "waiting"),
+  );
+  state.respondHistory.at(-1)({ type: "extension_ui_response", id: "req-a", cancelled: true });
+  await waitFor(() => state.pendingFrames.some((frame) => frame && frame.id === "req-b"));
+  assert.equal(state.updates.filter((patch) => patch.status === "waiting").length, 2);
+  const beforeCancel = state.updates.length;
+  kernel.emit("frame", { type: "extension_ui_request", method: "cancel", targetId: "req-b" });
+  assert.ok(state.updates.slice(beforeCancel).some((patch) => patch.status === "running"));
+  assert.deepEqual(state.removedPending, ["req-b"]);
+  const promptCommand = kernel.commands.find((command) => command.type === "prompt");
+  kernel.emit("frame", { type: "prompt_result", id: promptCommand.id, agentInvoked: true, status: "completed", sessionSettled: true });
+  const result = await pending;
+  assert.equal(result.status, "completed");
+});
+
 test("AutomationService queues pending UI requests in stable order and answers them by id", async () => {
   const dir = tempDir("pibbuddy-auto-ui-");
   const notifications = [];

@@ -538,7 +538,7 @@ export function buildFormData(form: ParsedHtmlForm, state: FormState): Record<st
       const values = field.options
         .flatMap((option, index) => (!option.disabled && selected.includes(index) ? [option.value] : []));
       const typed = field.other ? (state.other[field.index] ?? "").trim() : "";
-      if (field.multi && field.options.length > 1) value = typed ? [...values, typed] : values;
+      if (field.multi && field.options.length > 1) value = typed && !values.includes(typed) ? [...values, typed] : values;
       else value = typed || values[0];
     }
     if (value !== undefined) entries.set(field.name, value);
