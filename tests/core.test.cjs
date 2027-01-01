@@ -43,6 +43,32 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `pibuddy-${prefix}-`));
 }
 
+function resolveHostBun(root) {
+  const name = process.platform === "win32" ? "bun.exe" : "bun";
+  const base = path.join(root, "vendor", "runtime", "bun");
+  const candidates = [
+    path.join(base, "downloads", `${process.platform}-${process.arch}`, name),
+    path.join(base, name),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.statSync(candidate).size < 1024) continue;
+      const header = Buffer.alloc(128);
+      const fd = fs.openSync(candidate, "r");
+      try {
+        const bytes = fs.readSync(fd, header, 0, header.length, 0);
+        if (header.subarray(0, bytes).toString("utf8").startsWith("version https://git-lfs.github.com/spec/v1")) continue;
+      } finally {
+        fs.closeSync(fd);
+      }
+      return candidate;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  throw new Error("宿主 Bun 运行时缺失，请先运行 npm run vendor:install");
+}
+
 const rendererModuleCache = new Map();
 function loadRendererModule(rel) {
   const abs = path.join(__dirname, "..", rel);
@@ -1356,7 +1382,7 @@ test("getProviderCatalog does not cache a degraded fallback", async () => {
   assert.ok(first.providers.length < 20);
   const second = await getProviderCatalog({
     ...options,
-    paths: { ...options.paths, bun: path.join(root, "vendor/runtime/bun/bun.exe") },
+    paths: { ...options.paths, bun: resolveHostBun(root) },
   });
   assert.notEqual(second.degraded, true);
   assert.ok(second.providers.length > 100);
@@ -1366,7 +1392,7 @@ test("getProviderCatalog does not cache a degraded fallback", async () => {
 test("providers-helper exports native catalog metadata", () => {
   const { execFileSync } = require("node:child_process");
   const root = path.join(__dirname, "..");
-  const bun = path.join(root, "vendor/runtime/bun/bun.exe");
+  const bun = resolveHostBun(root);
   const cli = path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts");
   const helper = path.join(root, "out/debug/electron/omp/providers-helper.js");
   const stdout = execFileSync(bun, [helper, cli], { cwd: root, encoding: "utf8", timeout: 30_000 });
@@ -1401,7 +1427,7 @@ test("top-level providerIcons and fallbackImageCountBudget render and pass nativ
     fs.mkdirSync(path.join(fixture, "agent"), { recursive: true });
     fs.writeFileSync(path.join(fixture, "agent", "models.yml"), yml, "utf8");
     const stdout = execFileSync(
-      path.join(root, "vendor/runtime/bun/bun.exe"),
+      resolveHostBun(root),
       [path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts"), "models", "--json"],
       {
         cwd: root,
@@ -1504,7 +1530,7 @@ test("models-io-helper parses models.yml with the vendored omp schema", () => {
     '',
   ].join("\n");
   const stdout = execFileSync(
-    path.join(root, "vendor/runtime/bun/bun.exe"),
+    resolveHostBun(root),
     [path.join(root, "out/debug/electron/omp/models-io-helper.js"), path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts")],
     { cwd: root, encoding: "utf8", input: yml, timeout: 30_000 },
   );
@@ -1562,7 +1588,7 @@ test("v2 model settings copy is localized in all 7 renderer dictionaries", () =>
 test("probe-helper inherits omp PI_PROXY and returns structured probe results", () => {
   const { execFileSync } = require("node:child_process");
   const root = path.join(__dirname, "..");
-  const bun = path.join(root, "vendor/runtime/bun/bun.exe");
+  const bun = resolveHostBun(root);
   const cli = path.join(root, "vendor/oh-my-pi/packages/coding-agent/src/cli.ts");
   const helper = path.join(root, "out/debug/electron/omp/probe-helper.js");
   const payload = JSON.stringify({
