@@ -120,8 +120,9 @@ function buildNsisInstaller({ releaseDir, version, arch, iconIco, outFile }) {
     `InstallDir "$LOCALAPPDATA\\Programs\\${APP_NAME}"`,
     `InstallDirRegKey HKCU "${uninstallKey}" "InstallLocation"`,
     "RequestExecutionLevel user",
-    "SetCompressor /SOLID lzma",
-    "SetCompressorDictSize 64",
+    // zlib is ~5x faster than solid LZMA on CI (single-threaded makensis);
+    // the ~90 MB larger download is still smaller than the portable tar.gz.
+    "SetCompressor /SOLID zlib",
     `!define MUI_ICON ${nsisQuote(iconIco)}`,
     `!define MUI_UNICON ${nsisQuote(iconIco)}`,
     "",
