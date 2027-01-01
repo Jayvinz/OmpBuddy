@@ -61,7 +61,7 @@ function writeArtifactAtomic(target, bytes, executable = false) {
   }
 }
 
-function bunVersion() {
+export function bunVersion() {
   try {
     return fs.readFileSync(path.join(vendorRoot, ".bun-version"), "utf8").trim() || "1.5.0";
   } catch {
@@ -69,7 +69,7 @@ function bunVersion() {
   }
 }
 
-function nativesVersion() {
+export function nativesVersion() {
   const pkg = JSON.parse(fs.readFileSync(path.join(nativeDir, "..", "package.json"), "utf8"));
   return pkg.version;
 }

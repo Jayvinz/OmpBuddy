@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-`npm run package` 会在 `release/OmpBuddy-<platform>-<arch>/` 下生成宿主平台的可移植目录（Windows 为 `OmpBuddy.exe`，macOS 为 `OmpBuddy.app`，Linux 为 `OmpBuddy`），并封装原生安装包（Windows NSIS `.exe`、macOS `.dmg`、Linux `.deb`）。CI 目前仅发布 Windows 和 Linux 的归档与安装包（macOS runner 排队过久，相关 job 暂时注释）；详见 [Releases](https://github.com/Jayvinz/OmpBuddy/releases)。
+`npm run package` 会在 `release/OmpBuddy-<platform>-<arch>/` 下生成宿主平台的可移植目录（Windows 为 `OmpBuddy.exe`，macOS 为 `OmpBuddy.app`，Linux 为 `OmpBuddy`），并封装原生安装包（Windows NSIS `.exe`、macOS `.dmg`、Linux `.deb`）。CI 还会发布 Windows、Linux 和 macOS 的归档与安装包（macOS 的 arm64 + x64 `.dmg` 在 Linux runner 上交叉构建）；详见 [Releases](https://github.com/Jayvinz/OmpBuddy/releases)。
 
 ## 数据与隔离
 

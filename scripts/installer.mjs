@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { root } from "./build.mjs";
+import { cacheDir, run, sha256, tarTool } from "./toolchain.mjs";
 
 const APP_NAME = "OmpBuddy";
 const APP_ID = "com.ompbuddy.app";
@@ -11,29 +11,21 @@ const NSIS_BUNDLE_VERSION = "3.13";
 const NSIS_BUNDLE_SHA256 = "c18e9ad9684cf4c5bbd7b768cbf1b056d40771d7bd9ae1b513346452decf89d2";
 const NSIS_BUNDLE_URL =
   "https://github.com/electron-userland/electron-builder-binaries/releases/download/nsis%402.0.4/nsis-bundle-3.13.tar.gz";
-
-function run(command, args, label, env) {
-  const result = spawnSync(command, args, {
-    stdio: "inherit",
-    windowsHide: true,
-    ...(env ? { env: { ...process.env, ...env } } : {}),
-  });
-  if (result.error) throw new Error(`${label} 启动失败：${result.error.message}`);
-  if (result.status !== 0) throw new Error(`${label} 失败（exit=${result.status}）`);
-}
-
-function sha256(file) {
-  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-}
+const RCODESIGN_VERSION = "0.29.0";
+const RCODESIGN_SHA256 = {
+  "x86_64-unknown-linux-musl": "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002",
+  "x86_64-pc-windows-msvc": "54bb500e2da7a8de02fcae0f331d1cac6e6d7173b4281042ff9c528ba3159aaa",
+};
+const DMG_COMMIT = "3d3581c3dfa304a59b0a91915229285805b43ff6";
 
 /** Fetch the pinned NSIS bundle once and cache it under node_modules/.cache. */
 function ensureMakensis() {
-  const cacheDir = path.join(root, "node_modules", ".cache", `ompbuddy-nsis-${NSIS_BUNDLE_VERSION}`);
-  const makensis = path.join(cacheDir, "nsis-bundle", "windows", "makensis.exe");
+  const dir = cacheDir(`ompbuddy-nsis-${NSIS_BUNDLE_VERSION}`);
+  const makensis = path.join(dir, "nsis-bundle", "windows", "makensis.exe");
   if (fs.existsSync(makensis)) return makensis;
 
-  const archive = path.join(cacheDir, `nsis-bundle-${NSIS_BUNDLE_VERSION}.tar.gz`);
-  fs.mkdirSync(cacheDir, { recursive: true });
+  const archive = path.join(dir, `nsis-bundle-${NSIS_BUNDLE_VERSION}.tar.gz`);
+  fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(archive) || sha256(archive) !== NSIS_BUNDLE_SHA256) {
     console.log("fetching NSIS toolchain…");
     run("curl", ["-fL", "--retry", "3", "-o", archive, NSIS_BUNDLE_URL], "下载 NSIS 工具链");
@@ -42,15 +34,57 @@ function ensureMakensis() {
       throw new Error("NSIS 工具链 SHA-256 校验失败");
     }
   }
-  // Prefer Windows' native bsdtar: MSYS/GNU tar mangles "D:\..." paths.
-  const systemTar = process.platform === "win32"
-    ? path.join(process.env.SystemRoot || process.env.WINDIR || "C:\\Windows", "System32", "tar.exe")
-    : null;
-  const tarCommand = systemTar && fs.existsSync(systemTar) ? systemTar : "tar";
-  const tarArgs = tarCommand === "tar" && process.platform === "win32" ? ["--force-local"] : [];
-  run(tarCommand, [...tarArgs, "-xzf", archive, "-C", cacheDir], "解压 NSIS 工具链");
+  const tar = tarTool();
+  run(tar.command, [...tar.prefixArgs, "-xzf", archive, "-C", dir], "解压 NSIS 工具链");
   if (!fs.existsSync(makensis)) throw new Error(`解压后未找到 ${makensis}`);
   return makensis;
+}
+
+/** Download pinned rcodesign (apple-codesign) for ad-hoc signing .app bundles off macOS. */
+export function ensureRcodesign() {
+  const isWin = process.platform === "win32";
+  const target = isWin ? "x86_64-pc-windows-msvc" : "x86_64-unknown-linux-musl";
+  const exeName = isWin ? "rcodesign.exe" : "rcodesign";
+  const dir = cacheDir(`ompbuddy-rcodesign-${RCODESIGN_VERSION}`);
+  const binary = path.join(dir, exeName);
+  if (fs.existsSync(binary)) return binary;
+
+  const ext = isWin ? "zip" : "tar.gz";
+  const archive = path.join(dir, `apple-codesign-${RCODESIGN_VERSION}-${target}.${ext}`);
+  const url = `https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F${RCODESIGN_VERSION}/apple-codesign-${RCODESIGN_VERSION}-${target}.${ext}`;
+  const expected = RCODESIGN_SHA256[target];
+  fs.mkdirSync(dir, { recursive: true });
+  console.log(`fetching rcodesign ${RCODESIGN_VERSION} (${target})…`);
+  run("curl", ["-fL", "--retry", "3", "-o", archive, url], "下载 rcodesign");
+  if (expected && sha256(archive) !== expected) {
+    fs.rmSync(archive, { force: true });
+    throw new Error("rcodesign SHA-256 校验失败");
+  }
+  if (isWin) {
+    run("powershell", ["-NoProfile", "-Command", "Expand-Archive", "-LiteralPath", archive, "-DestinationPath", dir, "-Force"], "解压 rcodesign");
+    const nested = path.join(dir, `apple-codesign-${RCODESIGN_VERSION}-${target}`, exeName);
+    if (fs.existsSync(nested)) fs.copyFileSync(nested, binary);
+  } else {
+    const tar = tarTool();
+    run(tar.command, [...tar.prefixArgs, "-xzf", archive, "-C", dir, "--strip-components=1"], "解压 rcodesign");
+  }
+  if (!fs.existsSync(binary)) throw new Error(`解压后未找到 ${binary}`);
+  return binary;
+}
+
+/** Build the pure-Go mkdmg CLI from leaanthony/dmg so Linux/Windows can emit UDZO/HFS+ .dmg. */
+function ensureMkdmg() {
+  const dir = cacheDir(`ompbuddy-mkdmg-${DMG_COMMIT.slice(0, 8)}`);
+  const binary = path.join(dir, process.platform === "win32" ? "mkdmg.exe" : "mkdmg");
+  if (fs.existsSync(binary)) return binary;
+
+  const go = spawnSync("go", ["version"], { stdio: "ignore" });
+  if (go.status !== 0) throw new Error("跨平台生成 dmg 需要 Go 1.24+（请先安装 Go 或 setup-go）");
+  fs.mkdirSync(dir, { recursive: true });
+  console.log("building mkdmg from leaanthony/dmg…");
+  run("go", ["install", `github.com/leaanthony/dmg/cmd/mkdmg@${DMG_COMMIT}`], "编译 mkdmg", { GOBIN: dir });
+  if (!fs.existsSync(binary)) throw new Error(`编译后未找到 ${binary}`);
+  return binary;
 }
 
 function nsisQuote(value) {
@@ -212,22 +246,33 @@ function buildDebInstaller({ releaseDir, version, arch, iconPng, outFile }) {
 }
 
 function buildDmgInstaller({ releaseDir, arch, outFile }) {
-  const hdiutil = spawnSync("hdiutil", ["version"], { stdio: "ignore" }).status === 0 ? "hdiutil" : null;
-  if (!hdiutil) throw new Error("macOS 打包需要 hdiutil");
-
   const appBundle = path.join(releaseDir, `${APP_NAME}.app`);
   if (!fs.existsSync(appBundle)) throw new Error(`未找到 ${appBundle}`);
+  console.log(`building dmg image for darwin-${arch}…`);
 
-  const staging = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-dmg-"));
-  try {
-    fs.cpSync(appBundle, path.join(staging, `${APP_NAME}.app`), { recursive: true, force: true });
-    // Drag-and-drop target shown beside the app bundle when the .dmg is mounted.
-    fs.symlinkSync("/Applications", path.join(staging, "Applications"));
-    console.log(`building dmg image for darwin-${arch}…`);
-    run(hdiutil, ["create", "-volname", APP_NAME, "-srcfolder", staging, "-ov", "-format", "UDZO", outFile], "生成 dmg 安装包");
-  } finally {
-    fs.rmSync(staging, { recursive: true, force: true });
+  const hdiutil = spawnSync("hdiutil", ["version"], { stdio: "ignore" }).status === 0 ? "hdiutil" : null;
+  if (hdiutil) {
+    const staging = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-dmg-"));
+    try {
+      fs.cpSync(appBundle, path.join(staging, `${APP_NAME}.app`), { recursive: true, force: true });
+      // Drag-and-drop target shown beside the app bundle when the .dmg is mounted.
+      fs.symlinkSync("/Applications", path.join(staging, "Applications"));
+      run(hdiutil, ["create", "-volname", APP_NAME, "-srcfolder", staging, "-ov", "-format", "UDZO", outFile], "生成 dmg 安装包");
+    } finally {
+      fs.rmSync(staging, { recursive: true, force: true });
+    }
+    return outFile;
   }
+
+  // Pure-Go HFS+ + UDZO backend: works on Linux/Windows CI without a macOS runner.
+  const mkdmg = ensureMkdmg();
+  run(mkdmg, [
+    "-volname", APP_NAME,
+    "-app", appBundle,
+    "-output", outFile,
+    "-applications-symlink",
+    "-volume-icon", path.join(root, "brand", "png", "icon-512.png"),
+  ], "生成 dmg 安装包");
   return outFile;
 }
 

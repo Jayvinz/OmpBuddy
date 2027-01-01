@@ -55,7 +55,7 @@ npm test                          # build debug electron and run unit tests
 npm run package                   # build and package prod for the host platform into release/
 ```
 
-يُنتج `npm run package` مجلدًا محمولًا للمنصة المضيفة في `release/OmpBuddy-<platform>-<arch>/` (على Windows `OmpBuddy.exe`، وعلى macOS `OmpBuddy.app`، وعلى Linux `OmpBuddy`) مع مثبّت أصلي (NSIS `.exe` لـ Windows، و`.dmg` لـ macOS، و`.deb` لـ Linux). تنشر CI حاليًا الأرشيفات والمثبّتات لـ Windows وLinux فقط (تم تعطيل مهمة macOS مؤقتًا بسبب طول انتظار الـ runner)؛ راجع [الإصدارات](https://github.com/Jayvinz/OmpBuddy/releases).
+يُنتج `npm run package` مجلدًا محمولًا للمنصة المضيفة في `release/OmpBuddy-<platform>-<arch>/` (على Windows `OmpBuddy.exe`، وعلى macOS `OmpBuddy.app`، وعلى Linux `OmpBuddy`) مع مثبّت أصلي (NSIS `.exe` لـ Windows، و`.dmg` لـ macOS، و`.deb` لـ Linux). كما تنشر CI الأرشيفات والمثبّتات لـ Windows وLinux وmacOS (يُبنى `.dmg` لمعماريّتي arm64 وx64 عبر الترجمة المتبادلة على مشغّل Linux)؛ راجع [الإصدارات](https://github.com/Jayvinz/OmpBuddy/releases).
 
 ## البيانات والعزل
 

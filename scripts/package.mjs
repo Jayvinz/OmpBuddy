@@ -2,10 +2,12 @@ import { packager } from "@electron/packager";
 import { flipFuses, FuseVersion, FuseV1Options } from "@electron/fuses";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { root } from "./build.mjs";
-import { createInstallers } from "./installer.mjs";
-import { assertVendorReady, bunBinaryName } from "./vendor.mjs";
+import { createInstallers, ensureRcodesign } from "./installer.mjs";
+import { assertVendorReady, bunBinaryName, bunVersion, nativesVersion, packFileFromRegistry } from "./vendor.mjs";
+import { cacheDir, fetchNpmPackage, run } from "./toolchain.mjs";
 import {
   PRUNE_VENDORED_PACKAGES,
   collectNodeModulesDirs,
@@ -15,12 +17,67 @@ import {
   removeBuildJunk,
 } from "./vendor-prune.mjs";
 
-const { bun: bunSource, addon: addonSource } = assertVendorReady();
-const platform = process.platform;
-const arch = process.arch;
-if (!["win32", "darwin", "linux"].includes(platform) || !["x64", "arm64"].includes(arch)) {
-  throw new Error(`不支持的打包目标：${platform}-${arch}`);
+// Host runtime is always required for vendor:install; PB_PACKAGE_TARGET overrides the
+// target platform/arch so a Linux runner can cross-package macOS .app + .dmg.
+const hostRuntime = assertVendorReady();
+const targetSpec = process.env.PB_PACKAGE_TARGET;
+let platform = process.platform;
+let arch = process.arch;
+if (targetSpec) {
+  const [p, a] = targetSpec.split("-");
+  if (!["win32", "darwin", "linux"].includes(p) || !["x64", "arm64"].includes(a)) {
+    throw new Error(`PB_PACKAGE_TARGET 格式应为 <platform>-<arch>：${targetSpec}`);
+  }
+  platform = p;
+  arch = a;
 }
+const crossTarget = platform !== process.platform || arch !== process.arch;
+const targetTag = `${platform}-${arch}`;
+if (!["win32", "darwin", "linux"].includes(platform) || !["x64", "arm64"].includes(arch)) {
+  throw new Error(`不支持的打包目标：${targetTag}`);
+}
+
+const crossCache = crossTarget ? cacheDir(`ompbuddy-cross-${targetTag}`) : null;
+const lockfile = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
+
+function npmPackageVersion(name) {
+  const version = lockfile.packages?.[`node_modules/${name}`]?.version;
+  if (!version) throw new Error(`package-lock.json 缺少 ${name} 的版本`);
+  return version;
+}
+
+function targetDependencySource(name) {
+  const local = path.join(root, "node_modules", name);
+  if (fs.existsSync(local)) return local;
+  if (!crossCache) throw new Error(`缺少依赖 ${name}，请先运行 npm install`);
+  const version = npmPackageVersion(name);
+  return fetchNpmPackage(name, version, path.join(crossCache, name.replace(/[^a-zA-Z0-9._-]/g, "_")));
+}
+
+/** Fetch target-platform Bun + omp native addon from npm when cross-packaging. */
+function targetRuntime() {
+  if (!crossTarget) return hostRuntime;
+  const dir = path.join(crossCache, "runtime");
+  fs.mkdirSync(dir, { recursive: true });
+  const bunName = platform === "win32" ? "bun.exe" : "bun";
+  const bunOs = platform === "win32" ? "windows" : platform;
+  const bunArch = arch === "arm64" ? "aarch64" : "x64";
+  const bun = path.join(dir, bunName);
+  if (!fs.existsSync(bun)) {
+    console.log(`downloading ${targetTag} Bun runtime…`);
+    fs.writeFileSync(bun, packFileFromRegistry(`@oven/bun-${bunOs}-${bunArch}`, bunVersion(), bunName));
+  }
+  if (platform !== "win32") fs.chmodSync(bun, 0o755);
+  const addonName = `pi_natives.${targetTag}.node`;
+  const addon = path.join(dir, addonName);
+  if (!fs.existsSync(addon)) {
+    console.log(`downloading ${targetTag} omp native addon…`);
+    fs.writeFileSync(addon, packFileFromRegistry(`@oh-my-pi/pi-natives-${targetTag}`, nativesVersion(), addonName));
+  }
+  return { bun, addon };
+}
+
+const { bun: bunSource, addon: addonSource } = targetRuntime();
 // Per-path-part skips applied anywhere in the vendored tree (tests, docs, benches…).
 const SKIP_VENDOR_PARTS = new Set(["tests", "test", "__tests__", "site", "bench", "docs", ".github", ".git", "coverage", "__pycache__"]);
 // Top-level vendored entries that are build toolchain / dev-only (Rust sources,
@@ -108,7 +165,9 @@ function copyNodePty(source, target) {
     fs.cpSync(path.join(source, entry), path.join(target, entry), { recursive: true, force: true });
   }
   const buildRelease = path.join(source, "build", "Release");
-  if (fs.existsSync(buildRelease)) {
+  // On a cross-target build the host build/Release contains a foreign-platform pty.node;
+  // the target prebuild under prebuilds/<platform>-<arch>/ is the one that must be used.
+  if (!crossTarget && fs.existsSync(buildRelease)) {
     fs.cpSync(buildRelease, path.join(target, "build", "Release"), { recursive: true, force: true });
   }
   const prebuilds = path.join(source, "prebuilds");
@@ -238,9 +297,14 @@ fs.copyFileSync(bunSource, path.join(resources, bunBinaryName));
 if (platform !== "win32") fs.chmodSync(path.join(resources, bunBinaryName), 0o755);
 
 console.log("copying omp native addon…");
-const addonResource = path.join(resources, `pi_natives.${platform}-${arch}.node`);
+const addonResource = path.join(resources, `pi_natives.${targetTag}.node`);
 fs.copyFileSync(addonSource, addonResource);
-stripAddon(addonResource);
+if (crossTarget) {
+  // Host strip cannot handle a foreign Mach-O/PE binary; cross-target addons stay unstripped.
+  console.log("skipping symbol strip for cross-target native addon");
+} else {
+  stripAddon(addonResource);
+}
 
 console.log("copying native modules…");
 const screenshotsPackage =
@@ -263,7 +327,7 @@ for (const name of [
   "fd-slicer",
   "pend",
 ]) {
-  const source = path.join(root, "node_modules", name);
+  const source = targetDependencySource(name);
   if (!fs.existsSync(source)) throw new Error(`缺少依赖 ${name}，请先运行 npm install`);
   const target = path.join(appNodeModules, name);
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -323,6 +387,7 @@ const fuseTarget = appBundle ?? path.join(releaseDir, platform === "win32" ? "Om
 console.log("flipping Electron fuses…");
 await flipFuses(fuseTarget, {
   version: FuseVersion.V1,
+  resetAdHocDarwinSignature: false, // rcodesign/codesign is run explicitly below
   [FuseV1Options.RunAsNode]: false,
   [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
   [FuseV1Options.EnableNodeCliInspectArguments]: false,
@@ -331,8 +396,13 @@ await flipFuses(fuseTarget, {
 if (appBundle) {
   // Flipping fuses and adding resources invalidates the bundle signature; Apple Silicon needs a valid ad-hoc signature.
   console.log("ad-hoc signing macOS app…");
-  const signed = spawnSync("codesign", ["--force", "--deep", "--sign", "-", appBundle], { stdio: "inherit" });
-  if (signed.status !== 0) throw new Error("codesign 失败：无法为 macOS 应用写入临时签名");
+  if (process.platform === "darwin") {
+    run("codesign", ["--force", "--deep", "--sign", "-", appBundle], "codesign 临时签名");
+  } else {
+    // rcodesign recursively signs nested bundles and Mach-O binaries without macOS.
+    const rcodesign = ensureRcodesign();
+    run(rcodesign, ["sign", appBundle], "rcodesign 临时签名");
+  }
 }
 
 console.log("packaged:", releaseDir);
