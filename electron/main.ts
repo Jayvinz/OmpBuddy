@@ -42,6 +42,7 @@ import { t, resolveLanguage, setMainLanguage } from "./i18n";
 import { checkForUpdates, downloadReleaseFile, parseReleaseDownload } from "./update";
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
+import { ensureVendorWorkspaceLinks } from "./omp/vendorLinks";
 import { AutomationService } from "./automations";
 import { OmpCli } from "./omp/cli";
 import {
@@ -739,6 +740,11 @@ function buildKernel(workspace: string): OmpKernel {
   store.ensureDirs();
   store.writeOmpConfig();
   const settings = store.get();
+  // The packaged vendor tree omits workspace links to stay small; rebuild them
+  // before Bun resolves @oh-my-pi/* imports (no-op when links already exist).
+  ensureVendorWorkspaceLinks(
+    app.isPackaged ? path.join(process.resourcesPath, "oh-my-pi") : path.join(SOURCE_ROOT, "vendor", "oh-my-pi"),
+  );
   return new OmpKernel({
     workspace: resolved,
     ompRoot: store.ompRoot,

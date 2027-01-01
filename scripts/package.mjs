@@ -5,6 +5,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { root } from "./build.mjs";
 import { assertVendorReady, bunBinaryName } from "./vendor.mjs";
+import {
+  PRUNE_VENDORED_PACKAGES,
+  collectNodeModulesDirs,
+  collectWorkspaceNames,
+  pruneForeignPlatformBins,
+  pruneWorkspaceCopies,
+  removeBuildJunk,
+} from "./vendor-prune.mjs";
 
 const { bun: bunSource, addon: addonSource } = assertVendorReady();
 const platform = process.platform;
@@ -12,7 +20,20 @@ const arch = process.arch;
 if (!["win32", "darwin", "linux"].includes(platform) || !["x64", "arm64"].includes(arch)) {
   throw new Error(`不支持的打包目标：${platform}-${arch}`);
 }
-const SKIP_VENDOR_PARTS = new Set(["tests", "test", "__tests__", "site", "bench", ".github", "docs", ".git"]);
+// Per-path-part skips applied anywhere in the vendored tree (tests, docs, benches…).
+const SKIP_VENDOR_PARTS = new Set(["tests", "test", "__tests__", "site", "bench", "docs", ".github", ".git", "coverage", "__pycache__"]);
+// Top-level vendored entries that are build toolchain / dev-only (Rust sources,
+// docs assets, Bazel/Nix glue, SDK docs). Nothing under them is needed at runtime.
+const SKIP_VENDOR_TOP_LEVEL = new Set(["crates", "assets", "sdk", "scripts", "bazel", "nix", "infra", ".git", ".github"]);
+// Top-level vendored files that are only used when building the vendored tree.
+const SKIP_VENDOR_TOP_FILES = new Set([
+  "MODULE.bazel.lock",
+  "Cargo.lock",
+  "Cargo.toml",
+  "rust-toolchain.toml",
+  "bun.lock",
+  "bun.lockb",
+]);
 const APP_NAME = "OmpBuddy";
 const APP_ID = "com.ompbuddy.app";
 const iconIco = path.join(root, "brand", "icon.ico");
@@ -34,6 +55,144 @@ const extraResources =
     : platform === "linux"
       ? [iconPng]
       : [];
+
+function humanSize(bytes) {
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / 1024).toFixed(0)} KB`;
+}
+
+function treeSize(dir) {
+  let size = 0;
+  let files = 0;
+  const walk = (current) => {
+    for (const entry of fs.readdirSync(current, { withFileTypes: true })) {
+      const full = path.join(current, entry.name);
+      try {
+        if (entry.isSymbolicLink()) {
+          // Never follow directory links (the packaged tree recreates workspace
+          // packages as junctions pointing at packages/, so following them
+          // would double-count their contents). File links count their target.
+          const st = fs.statSync(full);
+          if (!st.isDirectory()) {
+            size += st.size;
+            files += 1;
+          }
+          continue;
+        }
+        if (entry.isDirectory()) {
+          walk(full);
+          continue;
+        }
+        size += fs.statSync(full).size;
+        files += 1;
+      } catch {
+        /* vanished mid-walk; ignore */
+      }
+    }
+  };
+  try {
+    walk(dir);
+  } catch {
+    return null;
+  }
+  return { size, files };
+}
+
+/** node-pty ships every platform's prebuilds plus Windows PDBs; keep host-only, no debug symbols. */
+function copyNodePty(source, target) {
+  fs.mkdirSync(target, { recursive: true });
+  for (const entry of ["package.json", "lib", "typings"]) {
+    if (!fs.existsSync(path.join(source, entry))) continue;
+    fs.cpSync(path.join(source, entry), path.join(target, entry), { recursive: true, force: true });
+  }
+  const buildRelease = path.join(source, "build", "Release");
+  if (fs.existsSync(buildRelease)) {
+    fs.cpSync(buildRelease, path.join(target, "build", "Release"), { recursive: true, force: true });
+  }
+  const prebuilds = path.join(source, "prebuilds");
+  if (fs.existsSync(prebuilds)) {
+    const hostPrefix = platform === "linux" ? `linux-${arch}` : `${platform}-${arch}`;
+    for (const dir of fs.readdirSync(prebuilds)) {
+      if (!dir.startsWith(hostPrefix)) continue;
+      fs.cpSync(path.join(prebuilds, dir), path.join(target, "prebuilds", dir), { recursive: true, force: true });
+    }
+  }
+}
+
+function findStripTool() {
+  const candidates = [];
+  if (process.env.OMPBUDDY_STRIP) candidates.push(process.env.OMPBUDDY_STRIP);
+  if (platform === "win32") {
+    const extra = [
+      "C:\\Program Files\\LLVM\\bin\\llvm-strip.exe", // GitHub windows runners ship LLVM via Chocolatey
+      "C:\\msys64\\usr\\bin\\strip.exe", // MSYS2 fallback (also present on runners, not on PATH)
+      "C:\\Program Files\\Microsoft Visual Studio",
+      "C:\\Program Files (x86)\\Microsoft Visual Studio",
+    ];
+    for (const item of extra.slice(0, 2)) if (fs.existsSync(item)) candidates.push(item);
+    for (const vsRoot of extra.slice(2)) {
+      try {
+        for (const year of fs.readdirSync(vsRoot)) {
+          for (const edition of fs.readdirSync(path.join(vsRoot, year))) {
+            const tool = path.join(vsRoot, year, edition, "VC", "Tools", "Llvm", "x64", "bin", "llvm-strip.exe");
+            if (fs.existsSync(tool)) candidates.push(tool);
+          }
+        }
+      } catch {
+        /* no VS installation */
+      }
+    }
+  }
+  candidates.push("llvm-strip", "strip");
+  return candidates.find((tool) => {
+    try {
+      return spawnSync(tool, ["--version"], { windowsHide: true, stdio: "ignore" }).status === 0;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Strip the vendored omp native addon. The npm-published artifact keeps its
+ * full symbol table (~165 MB); stripping is lossless for module loading and
+ * roughly halves its size. Operates on the copied resource, falling back to a
+ * pristine copy if the tool is missing or fails.
+ */
+function stripAddon(resourcePath) {
+  const tool = findStripTool();
+  if (!tool) {
+    console.warn("[ompbuddy] 未找到 llvm-strip/strip，跳过原生模块符号剥离（体积将偏大）");
+    return;
+  }
+  const before = fs.statSync(resourcePath).size;
+  const args = platform === "darwin" ? ["-x", resourcePath] : ["--strip-all", resourcePath];
+  const result = spawnSync(tool, args, { windowsHide: true, stdio: "ignore" });
+  const after = result.status === 0 ? fs.statSync(resourcePath).size : before;
+  if (result.status !== 0 || after >= before) {
+    console.warn(`[ompbuddy] 符号剥离失败（exit=${result.status}），恢复原始文件`);
+    fs.copyFileSync(addonSource, resourcePath);
+    return;
+  }
+  console.log(`stripped pi_natives: ${humanSize(before)} → ${humanSize(after)}`);
+}
+
+/** Remove optional Electron runtime pieces (unused locales, software Vulkan fallback, bundled licenses). */
+function trimElectronDist(dir) {
+  const localesKeep = new Set(["en-US.pak", "en-GB.pak", "zh-CN.pak", "zh-TW.pak"]);
+  const localesDir = path.join(dir, "locales");
+  if (fs.existsSync(localesDir)) {
+    for (const name of fs.readdirSync(localesDir)) {
+      if (!localesKeep.has(name)) fs.rmSync(path.join(localesDir, name), { recursive: true, force: true });
+    }
+  }
+  const removals =
+    platform === "win32"
+      ? ["LICENSES.chromium.html", "vk_swiftshader.dll", "vk_swiftshader_icd.json", path.join("resources", "default_app.asar")]
+      : ["LICENSES.chromium.html", "libvk_swiftshader.so", path.join("resources", "default_app.asar")];
+  for (const rel of removals) fs.rmSync(path.join(dir, rel), { recursive: true, force: true });
+}
 
 const appPaths = await packager({
   dir: appDir,
@@ -71,12 +230,16 @@ const releaseDir = appPaths[0];
 const appBundle = platform === "darwin" ? path.join(releaseDir, "OmpBuddy.app") : null;
 const resources = appBundle ? path.join(appBundle, "Contents", "Resources") : path.join(releaseDir, "resources");
 
+if (!appBundle) trimElectronDist(releaseDir);
+
 console.log("copying Bun runtime…");
 fs.copyFileSync(bunSource, path.join(resources, bunBinaryName));
 if (platform !== "win32") fs.chmodSync(path.join(resources, bunBinaryName), 0o755);
 
 console.log("copying omp native addon…");
-fs.copyFileSync(addonSource, path.join(resources, `pi_natives.${platform}-${arch}.node`));
+const addonResource = path.join(resources, `pi_natives.${platform}-${arch}.node`);
+fs.copyFileSync(addonSource, addonResource);
+stripAddon(addonResource);
 
 console.log("copying native modules…");
 const screenshotsPackage =
@@ -103,8 +266,13 @@ for (const name of [
   if (!fs.existsSync(source)) throw new Error(`缺少依赖 ${name}，请先运行 npm install`);
   const target = path.join(appNodeModules, name);
   fs.mkdirSync(path.dirname(target), { recursive: true });
+  if (name === "node-pty") {
+    copyNodePty(source, target);
+    continue;
+  }
   fs.cpSync(source, target, { recursive: true, force: true });
 }
+removeBuildJunk(appNodeModules);
 if (
   platform === "linux" &&
   !fs.existsSync(path.join(root, "node_modules", "node-pty", "build", "Release", "pty.node"))
@@ -118,17 +286,37 @@ if (
 // dereferencing produces a self-contained vendored omp tree inside the app's resources.
 console.log("copying vendored oh-my-pi source…");
 const vendorRoot = path.join(root, "vendor", "oh-my-pi");
-fs.cpSync(vendorRoot, path.join(resources, "oh-my-pi"), {
+const vendoredRoot = path.join(resources, "oh-my-pi");
+fs.cpSync(vendorRoot, vendoredRoot, {
   recursive: true,
   dereference: true,
   force: true,
   filter: (src) => {
     const rel = path.relative(vendorRoot, src);
     if (!rel) return true;
+    const parts = rel.split(path.sep);
+    if (SKIP_VENDOR_TOP_LEVEL.has(parts[0]) || (parts.length === 1 && SKIP_VENDOR_TOP_FILES.has(parts[0]))) {
+      return false;
+    }
     if (/^pi_natives\..*\.node$/.test(path.basename(rel))) return false;
-    return !rel.split(path.sep).some((part) => SKIP_VENDOR_PARTS.has(part));
+    return !parts.some((part) => SKIP_VENDOR_PARTS.has(part));
   },
 });
+
+console.log("pruning duplicated workspace packages in vendored node_modules…");
+const workspaceNames = collectWorkspaceNames(path.join(vendoredRoot, "packages"));
+let pruned = 0;
+let foreignBins = 0;
+for (const nmDir of collectNodeModulesDirs(vendoredRoot)) {
+  pruned += pruneWorkspaceCopies(nmDir, workspaceNames);
+  for (const pkg of PRUNE_VENDORED_PACKAGES) {
+    fs.rmSync(path.join(nmDir, pkg), { recursive: true, force: true });
+  }
+  foreignBins += pruneForeignPlatformBins(nmDir);
+}
+console.log(
+  `pruned ${pruned} workspace package copies, ${foreignBins} foreign onnx platform bins, and ${PRUNE_VENDORED_PACKAGES.length} dev-only packages (links are recreated at runtime)`,
+);
 
 const fuseTarget = appBundle ?? path.join(releaseDir, platform === "win32" ? "OmpBuddy.exe" : "OmpBuddy");
 console.log("flipping Electron fuses…");
@@ -147,3 +335,24 @@ if (appBundle) {
 }
 
 console.log("packaged:", releaseDir);
+const releaseStats = treeSize(releaseDir);
+if (releaseStats) {
+  console.log(`release size: ${humanSize(releaseStats.size)} (${releaseStats.files} files)`);
+  const breakdown = fs
+    .readdirSync(releaseDir, { withFileTypes: true })
+    .map((entry) => {
+      const full = path.join(releaseDir, entry.name);
+      if (entry.isFile()) {
+        try {
+          return { name: entry.name, size: fs.statSync(full).size };
+        } catch {
+          return null;
+        }
+      }
+      const stats = treeSize(full);
+      return stats ? { name: entry.name, size: stats.size } : null;
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.size - a.size);
+  for (const item of breakdown.slice(0, 12)) console.log(`  ${humanSize(item.size).padEnd(12)} ${item.name}`);
+}
