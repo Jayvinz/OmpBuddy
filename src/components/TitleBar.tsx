@@ -21,6 +21,7 @@ interface TitleBarProps {
   onOpenAbout: () => void;
   onOpenUpdate: () => void;
   onOpenSettings: () => void;
+  onOpenSetupWizard?: () => void;
   onOpenDiagnostics: () => void;
   onOpenResourceMonitor: () => void;
   onOpenFeedback: () => void;
@@ -106,6 +107,7 @@ export function TitleBar({
   onOpenAbout,
   onOpenUpdate,
   onOpenSettings,
+  onOpenSetupWizard,
   onOpenDiagnostics,
   onOpenResourceMonitor,
   onOpenFeedback,
@@ -248,8 +250,12 @@ export function TitleBar({
     {
       id: "settings",
       label: t("设置(&&S)"),
-      items: [],
-      action: onOpenSettings,
+      items: [
+        ...(onOpenSetupWizard
+          ? [{ id: "setupWizard", label: t("设置向导"), action: onOpenSetupWizard }]
+          : []),
+        { id: "openSettings", label: t("设置"), action: onOpenSettings },
+      ],
     },
     {
       id: "about",
@@ -328,13 +334,15 @@ export function TitleBar({
           event.preventDefault();
           event.stopPropagation();
           const menu = menus.find((entry) => entry.id === target.id);
-          if (menu?.action) {
+          const action = menu?.action ??
+            (menu?.id === "settings" ? menu.items.find((entry) => entry.id === "openSettings")?.action : undefined);
+          if (action) {
             setMenuOpen(false);
             setOpenSubmenu(null);
             setMenuFocusIndex(-1);
             setFocusedIndex(-1);
             capturedFocusRef.current = null;
-            menu.action();
+            action();
           } else {
             openPanel(target.id);
           }

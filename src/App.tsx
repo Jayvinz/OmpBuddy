@@ -19,6 +19,8 @@ import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
 import { SettingsModal, isSettingsSection, type SettingsSection } from "./components/SettingsModal";
+import { OnboardingWizard } from "./components/OnboardingWizard";
+import { decideSetupAutoShow, initialOnboardingStep, type OnboardingStep } from "./lib/setupState";
 import { Sidebar, type ViewMode } from "./components/Sidebar";
 import { SubagentDock } from "./components/SubagentDock";
 import { SubagentPanel } from "./components/SubagentPanel";
@@ -358,6 +360,8 @@ export default function App() {
   const [fsRevision, setFsRevision] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("general");
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep>(1);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const [newTaskInput, setNewTaskInput] = useState("");
   const [newTaskCategory, setNewTaskCategory] = useState<string | null>(null);
@@ -2410,6 +2414,38 @@ export default function App() {
         defaultModelRef.current = defaultRes.defaultModel;
         setSessions(list);
         const ws = loadedSettings.defaultWorkspace || loadedSettings.workspaces[0] || "";
+        void (async () => {
+          try {
+            const state = await unwrap(api.setupGetState());
+            if (canceled || seq !== switchSeqRef.current) return;
+            const quickSignals = {
+              hasCredentials: loadedSettings.providers.length > 0 || Object.keys(loadedSettings.env).length > 0,
+              hasDefaultModel: !!defaultRes.defaultModel,
+            };
+            const quick = decideSetupAutoShow(state, quickSignals);
+            if (quick === "silent-complete") {
+              await unwrap(api.setupMarkComplete());
+              return;
+            }
+            if (quick !== "show") return;
+            // Helper-based catalog query: checks OAuth/other credentials without spawning a kernel.
+            const modelsRes = await unwrap(api.runOmpModels({ mode: "list", kind: "chat", workspace: ws }));
+            if (canceled || seq !== switchSeqRef.current) return;
+            const signals = {
+              hasCredentials: quickSignals.hasCredentials || (modelsRes.models?.length ?? 0) > 0,
+              hasDefaultModel: quickSignals.hasDefaultModel,
+            };
+            const decision = decideSetupAutoShow(state, signals);
+            if (decision === "silent-complete") {
+              await unwrap(api.setupMarkComplete());
+            } else if (decision === "show") {
+              setOnboardingStep(initialOnboardingStep(signals));
+              setOnboardingOpen(true);
+            }
+          } catch (err) {
+            pushToast("error", errorText(err));
+          }
+        })();
         setActiveWorkspace(ws);
         activeWorkspaceRef.current = ws;
         setNewTaskWorkspace(ws);
@@ -3767,6 +3803,40 @@ export default function App() {
     setSettingsOpen(true);
   }, []);
 
+  const openSetupWizard = useCallback(async () => {
+    try {
+      await unwrap(api.setupReset());
+      const s = settingsRef.current;
+      const signals = {
+        hasCredentials: (s?.providers.length ?? 0) > 0 || Object.keys(s?.env ?? {}).length > 0 || !!defaultModelRef.current,
+        hasDefaultModel: !!defaultModelRef.current,
+      };
+      setOnboardingStep(initialOnboardingStep(signals));
+      setSettingsOpen(false);
+      setOnboardingOpen(true);
+    } catch (err) {
+      pushToast("error", errorText(err));
+    }
+  }, [pushToast]);
+
+  const completeSetup = useCallback(async () => {
+    try {
+      await unwrap(api.setupMarkComplete());
+      setOnboardingOpen(false);
+    } catch (err) {
+      pushToast("error", errorText(err));
+    }
+  }, [pushToast]);
+
+  const skipSetup = useCallback(async (skipAll: boolean) => {
+    try {
+      await unwrap(api.setupMarkSkipped(skipAll));
+      setOnboardingOpen(false);
+    } catch (err) {
+      pushToast("error", errorText(err));
+    }
+  }, [pushToast]);
+
   const openInternalUrl = useCallback(
     (url: string): boolean => {
       const scheme = url.slice(0, Math.max(0, url.indexOf("://"))).toLowerCase();
@@ -4079,6 +4149,7 @@ export default function App() {
         onOpenAbout={() => openSettings("about")}
         onOpenUpdate={() => setTopbarDialog("update")}
         onOpenSettings={() => openSettings("general")}
+        onOpenSetupWizard={() => void openSetupWizard()}
         onOpenDiagnostics={() => setTopbarDialog("diagnostics")}
         onOpenResourceMonitor={() => setTopbarDialog("resources")}
         onOpenFeedback={() => setTopbarDialog("feedback")}
@@ -4440,6 +4511,25 @@ export default function App() {
           kernelReady={kernelStatus === "ready" && !loadingSession && sessionMode !== "cli"}
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}
+          onOpenSetupWizard={() => void openSetupWizard()}
+        />
+      )}
+
+      {onboardingOpen && !settingsOpen && settings && (
+        <OnboardingWizard
+          workspace={current.workspace || activeWorkspace || settings.defaultWorkspace || ""}
+          settings={settings}
+          defaultModel={defaultModel}
+          initialStep={onboardingStep}
+          queryModels={queryModels}
+          onApplySettings={saveSettings}
+          onDefaultModelChange={async (selector) => {
+            await applyDefaultModelFromSettings(selector);
+          }}
+          onToast={pushToast}
+          onOpenSettings={openSettings}
+          onComplete={completeSetup}
+          onSkip={skipSetup}
         />
       )}
 

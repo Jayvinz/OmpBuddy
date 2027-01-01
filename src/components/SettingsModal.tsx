@@ -73,6 +73,7 @@ interface SettingsModalProps {
   loadRoleData: (workspace: string) => Promise<RoleMatrixData>;
   onToast: (kind: Toast["kind"], message: string, title?: string, action?: Toast["action"]) => void;
   onOpenPath: (target: string) => void;
+  onOpenSetupWizard?: () => void;
 }
 
 const APPROVAL_COPY: Record<ApprovalMode, { label: string; description: string }> = {
@@ -139,6 +140,7 @@ export function SettingsModal({
   loadRoleData,
   onToast,
   onOpenPath,
+  onOpenSetupWizard,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<Settings | null>(null);
   const [envEntries, setEnvEntries] = useState<EnvEntry[]>([]);
@@ -232,9 +234,10 @@ export function SettingsModal({
   }, [open, dirty, onClose]);
 
   if (!open || !draft) return null;
-  const requestClose = () => {
-    if (dirty && !window.confirm(t("有未保存的设置，确定放弃修改吗？"))) return;
+  const requestClose = (): boolean => {
+    if (dirty && !window.confirm(t("有未保存的设置，确定放弃修改吗？"))) return false;
     onClose();
+    return true;
   };
 
   const sectionTitle =
@@ -615,6 +618,17 @@ export function SettingsModal({
             {section === "data" && (
               <div className="settings-group">
                 <div className="settings-group-title">{t("OmpBuddy 数据目录")}</div>
+                {onOpenSetupWizard && (
+                  <div className="path-row">
+                    <div>
+                      <div className="settings-label">{t("设置向导")}</div>
+                      <div className="settings-desc">{t("完成后可随时从设置中重开")}</div>
+                    </div>
+                    <button type="button" className="ghost-btn" onClick={() => { if (requestClose()) onOpenSetupWizard(); }}>
+                      <Wrench size={14} /> {t("重新运行设置向导")}
+                    </button>
+                  </div>
+                )}
                 <div className="path-row">
                   <div>
                     <div className="settings-label">{t("运行变体 / Profile")}</div>
