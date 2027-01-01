@@ -87,7 +87,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
       : "";
   const parsedForm = useMemo(() => (method === "form" ? parseFormHtml(formHtml) : null), [method, formHtml]);
 
-  const [selected, setSelected] = useState<number>(request.initialIndex ?? 0);
+  const [selected, setSelected] = useState<number>(() => clampIndex(request.initialIndex, selectOptions.length));
   const [activeIndex, setActiveIndex] = useState<number>(() => clampIndex(request.initialIndex, selectOptions.length));
   const [text, setText] = useState<string>(request.prefill ?? "");
   const [askChecked, setAskChecked] = useState<Record<string, Set<string>>>({});
@@ -97,7 +97,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
   const cardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setSelected(request.initialIndex ?? 0);
+    setSelected(clampIndex(request.initialIndex, selectOptions.length));
     setActiveIndex(clampIndex(request.initialIndex, selectOptions.length));
     setText(request.prefill ?? "");
     setAskChecked({});
@@ -141,7 +141,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
   useEffect(() => {
     if (method === "form" && parsedForm && hasFormContent(parsedForm)) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || submitting) return;
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || submitting) return;
       event.preventDefault();
       event.stopPropagation();
       cancel();
@@ -386,7 +386,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
               placeholder={request.placeholder}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void send({ value: text });
+                if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) void send({ value: text });
               }}
             />
           )}
@@ -405,6 +405,9 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
 
   if (method === "ask") {
     const toggle = (qid: string, label: string, multi: boolean) => {
+      if (!multi) {
+        setAskCustom((prev) => (prev[qid] ? { ...prev, [qid]: "" } : prev));
+      }
       setAskChecked((prev) => {
         const next = { ...prev };
         const set = new Set(next[qid] ?? []);
@@ -414,6 +417,12 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
         next[qid] = set;
         return next;
       });
+    };
+    const setCustom = (qid: string, multi: boolean, value: string) => {
+      setAskCustom((prev) => ({ ...prev, [qid]: value }));
+      if (!multi && value.trim()) {
+        setAskChecked((prev) => (prev[qid]?.size ? { ...prev, [qid]: new Set() } : prev));
+      }
     };
     const submitAsk = () => {
       if (questions.length === 0) return;
@@ -491,7 +500,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
                   value={askCustom[q.id] ?? ""}
                   placeholder={t("或输入自定义回答")}
                   aria-label={t("或输入自定义回答")}
-                  onChange={(e) => setAskCustom((prev) => ({ ...prev, [q.id]: e.target.value }))}
+                  onChange={(e) => setCustom(q.id, !!q.multi, e.target.value)}
                 />
               </div>
             ))}

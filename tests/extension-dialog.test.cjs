@@ -163,6 +163,14 @@ test("ask and empty select dialogs move focus inside and handle window Escape", 
   );
   const firstOption = askView.container.querySelector(".ask-option-item .dialog-option");
   assert.equal(document.activeElement, firstOption);
+  const composingEscape = new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+  Object.defineProperty(composingEscape, "isComposing", { value: true });
+  await act(async () => {
+    window.dispatchEvent(composingEscape);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.equal(askResponses.length, 0);
   await act(async () => {
     window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await Promise.resolve();
@@ -378,6 +386,73 @@ test("ask dialog renders header/preview/recommended and submits ordered answers"
   await clickAsync(empty.container.querySelector(".dialog-actions .ghost-btn"));
   assert.deepEqual(emptyResponses[0], { type: "extension_ui_response", id: "ask-empty", cancelled: true });
   empty.unmount();
+});
+
+test("input dialog ignores Enter during IME composition and sends on normal Enter", async () => {
+  const responses = [];
+  const view = mount(
+    React.createElement(ExtensionDialog, {
+      workspace: "ws",
+      request: requestFrom({ id: "input-ime", method: "input", title: "Answer", placeholder: "type" }),
+      onDone: () => {},
+      onToast: () => {},
+      respond: async (response) => {
+        responses.push(response);
+      },
+    }),
+  );
+  const input = view.container.querySelector(".dialog-input");
+  act(() => setInputValue(input, "中文"));
+  const composingEnter = new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+  Object.defineProperty(composingEnter, "isComposing", { value: true });
+  await act(async () => {
+    input.dispatchEvent(composingEnter);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.equal(responses.length, 0);
+  await act(async () => {
+    input.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.deepEqual(responses[0], { type: "extension_ui_response", id: "input-ime", value: "中文" });
+  view.unmount();
+});
+
+test("ask single-select and custom input stay mutually exclusive in the UI", async () => {
+  const responses = [];
+  const view = mount(
+    React.createElement(ExtensionDialog, {
+      workspace: "ws",
+      request: requestFrom({
+        id: "ask-single",
+        method: "ask",
+        questions: [{ id: "q1", question: "Pick", options: [{ label: "A" }, { label: "B" }] }],
+      }),
+      onDone: () => {},
+      onToast: () => {},
+      respond: async (response) => {
+        responses.push(response);
+      },
+    }),
+  );
+  const option = view.container.querySelector(".ask-question .dialog-option");
+  const input = view.container.querySelector(".ask-question input");
+  await clickAsync(option);
+  assert.equal(option.getAttribute("aria-checked"), "true");
+  act(() => setInputValue(input, "custom"));
+  assert.equal(option.getAttribute("aria-checked"), "false");
+  await clickAsync(option);
+  assert.equal(input.value, "");
+  assert.equal(option.getAttribute("aria-checked"), "true");
+  await clickAsync(view.container.querySelector(".dialog-actions .primary-btn"));
+  assert.deepEqual(responses[0], {
+    type: "extension_ui_response",
+    id: "ask-single",
+    answers: [{ id: "q1", selectedOptions: ["A"] }],
+  });
+  view.unmount();
 });
 
 test("form branch renders text-only/hidden-only forms and cancels empty forms", async () => {

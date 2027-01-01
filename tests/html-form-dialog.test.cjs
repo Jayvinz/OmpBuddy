@@ -83,6 +83,8 @@ test("form dialog renders radio choices, selects one and submits {data}", () => 
   });
 
   assert.equal(container.querySelector(".form-dock-question").textContent, "Which color?");
+  assert.equal(container.querySelector(".form-dock-card").getAttribute("role"), "dialog");
+  assert.equal(container.querySelector(".form-dock-card").getAttribute("aria-modal"), "true");
   const options = Array.from(container.querySelectorAll(".form-dock-row"));
   assert.equal(options.length, 3);
   assert.equal(options[0].getAttribute("aria-checked"), "false");
@@ -210,10 +212,13 @@ test("form dialog switches to the first error page and validates choice groups",
   assert.equal(group.getAttribute("aria-invalid"), "true");
   assert.ok(group.getAttribute("aria-labelledby"));
   assert.equal(container.querySelector(".form-dock-question").textContent, "Color");
+  const otherInput = container.querySelector(".form-dock-other-input");
+  assert.equal(otherInput.getAttribute("aria-invalid"), "true");
   act(() => {
     group.querySelector(".form-dock-row").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   });
   assert.equal(container.querySelector(".form-dock-error"), null);
+  assert.equal(otherInput.getAttribute("aria-invalid"), null);
   act(() => {
     container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
   });
@@ -252,6 +257,12 @@ test("form dialog supports text-only and hidden-only forms, Escape, and busy dis
       container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
     });
     assert.deepEqual(submitted, expected);
+    const composingEscape = new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    Object.defineProperty(composingEscape, "isComposing", { value: true });
+    act(() => {
+      window.dispatchEvent(composingEscape);
+    });
+    assert.equal(cancelled, 0);
     act(() => {
       window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });

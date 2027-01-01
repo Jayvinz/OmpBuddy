@@ -106,7 +106,7 @@ export function HtmlFormDialog({ form, busy, onSubmit, onCancel }: HtmlFormDialo
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) {
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229 && !busy) {
         event.preventDefault();
         cancelRef.current();
       }
@@ -216,6 +216,7 @@ export function HtmlFormDialog({ form, busy, onSubmit, onCancel }: HtmlFormDialo
       <div
         className="form-dock-card"
         role="dialog"
+        aria-modal="true"
         aria-label={question}
         aria-busy={busy || undefined}
         ref={cardRef}
@@ -426,6 +427,7 @@ export function HtmlFormDialog({ form, busy, onSubmit, onCancel }: HtmlFormDialo
                       value={state.other[field.index] ?? ""}
                       placeholder={t("或输入自定义回答")}
                       aria-label={t("或输入自定义回答")}
+                      aria-invalid={shownError ? true : undefined}
                       aria-describedby={describedBy}
                       onChange={(event) => setOther(field, event.target.value)}
                       onBlur={() => touchField(field.index)}

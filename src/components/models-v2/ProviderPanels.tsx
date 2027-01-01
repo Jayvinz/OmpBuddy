@@ -1040,6 +1040,7 @@ export function LoginHelperOverlay({ workspace, providerId, onClose, onSuccess, 
   }, [providerId, onSuccess]);
 
   const start = async () => {
+    setOpenUrl(null);
     setRpcBusy(true);
     setStatus("waiting");
     setMessage(t("正在等待内核授权请求…"));
@@ -1056,6 +1057,7 @@ export function LoginHelperOverlay({ workspace, providerId, onClose, onSuccess, 
   };
 
   const startTerminal = async () => {
+    setOpenUrl(null);
     setStatus("terminal");
     setTerminalText(t("正在隔离环境启动登录终端…"));
     try {
@@ -1101,7 +1103,7 @@ export function LoginHelperOverlay({ workspace, providerId, onClose, onSuccess, 
               <input aria-label={t("向终端输入（如授权码）")} className="mdl-input" value={terminalInput} placeholder={t("向终端输入（如授权码）")}
                 onChange={(e) => setTerminalInput(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) {
                     void api.ompAuthTerminalInput(providerId, `${terminalInput}\r`);
                     setTerminalInput("");
                   }

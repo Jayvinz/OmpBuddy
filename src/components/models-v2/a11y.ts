@@ -25,6 +25,7 @@ export function useDialogA11y(active: boolean, onClose: () => void) {
     const focusables = () => Array.from(root?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((el) => el.offsetParent !== null);
     focusables()[0]?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         event.preventDefault();
         closeRef.current();
