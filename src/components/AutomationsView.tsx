@@ -656,16 +656,23 @@ export function AutomationsView({
       )}
 
       {pending && pendingRequest && (
-        <ExtensionDialog
-          key={`${pending.runId}:${pendingRequest.id}`}
-          workspace={pending.workspace}
-          request={pendingRequest}
-          respond={(response) => onUiResponse(pending.runId, response)}
-          onDone={() => {
-            void onRefresh();
-          }}
-          onToast={onToast}
-        />
+        <>
+          {pendingUi.length > 1 && (
+            <div className="automation-pending-more">
+              {t("还有 {count} 个待处理请求", { count: pendingUi.length - 1 })}
+            </div>
+          )}
+          <ExtensionDialog
+            key={`${pending.runId}:${pending.requestId}`}
+            workspace={pending.workspace}
+            request={pendingRequest}
+            respond={(response) => onUiResponse(pending.runId, response)}
+            onDone={() => {
+              void onRefresh();
+            }}
+            onToast={onToast}
+          />
+        </>
       )}
     </div>
   );

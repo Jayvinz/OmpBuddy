@@ -6,6 +6,8 @@ import {
 import { api, unwrap } from "../../bridge";
 import { t } from "../../lib/i18n";
 import { effectiveHealth, formatTestTime } from "../../lib/modelHealth";
+import { parseOpenUrlFrame, type OpenUrlInfo } from "../../lib/openUrl";
+import { samePath } from "../../lib/workspaces";
 import {
   credentialModeOf, isEnvVarName, modelFromRow, newModelDraft, type CredentialMode,
 } from "../../lib/modelProviders";
@@ -1005,7 +1007,21 @@ export function LoginHelperOverlay({ workspace, providerId, onClose, onSuccess, 
   const [terminalText, setTerminalText] = useState("");
   const [terminalInput, setTerminalInput] = useState("");
   const [rpcBusy, setRpcBusy] = useState(false);
+  const [openUrl, setOpenUrl] = useState<OpenUrlInfo | null>(null);
   const overlayRef = useDialogA11y(true, onClose);
+
+  useEffect(() => {
+    setOpenUrl(null);
+  }, [providerId]);
+
+  useEffect(() => {
+    const offFrame = api.onFrame(({ workspace: ws, frame }) => {
+      if (frame.type !== "extension_ui_request" || !samePath(ws, workspace)) return;
+      const info = parseOpenUrlFrame(frame);
+      if (info) setOpenUrl(info);
+    });
+    return () => offFrame();
+  }, [workspace]);
 
   useEffect(() => {
     const offData = api.onAuthTerminalData((payload) => {
@@ -1050,6 +1066,23 @@ export function LoginHelperOverlay({ workspace, providerId, onClose, onSuccess, 
     }
   };
 
+  const copyOpenUrl = async () => {
+    if (!openUrl) return;
+    try {
+      await unwrap(api.writeClipboard(openUrl.copyTarget));
+      onToast("success", t("已复制链接"));
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err), t("复制失败"));
+    }
+  };
+
+  const openOpenUrl = () => {
+    if (!openUrl) return;
+    void unwrap(api.openExternal(openUrl.copyTarget)).catch((err: unknown) => {
+      onToast("error", err instanceof Error ? err.message : String(err), t("打开失败"));
+    });
+  };
+
   return (
     <div className="mdl-overlay">
       <div className="mdl-modal mdl-modal--wide" ref={overlayRef} role="dialog" aria-modal="true" aria-label={t("登录服务商")}>
@@ -1078,6 +1111,23 @@ export function LoginHelperOverlay({ workspace, providerId, onClose, onSuccess, 
           </>
         ) : (
           <p className="mdl-hint">{message}</p>
+        )}
+        {openUrl && (
+          <div className="mdl-auth-link">
+            <div className="mdl-auth-link-title">{t("授权链接")}</div>
+            {openUrl.instructions && <p className="mdl-hint">{openUrl.instructions}</p>}
+            <code className="mdl-auth-link-url" title={openUrl.copyTarget}>{openUrl.copyTarget}</code>
+            <div className="mdl-actions">
+              <button type="button" className="mdl-btn" onClick={() => void copyOpenUrl()}>
+                <Copy size={13} /> {t("复制链接")}
+              </button>
+              {openUrl.canOpen && (
+                <button type="button" className="mdl-btn" onClick={openOpenUrl}>
+                  <ExternalLink size={13} /> {t("打开")}
+                </button>
+              )}
+            </div>
+          </div>
         )}
         <div className="mdl-actions">
           <button type="button" className="mdl-btn" onClick={onClose}>{t("关闭")}</button>

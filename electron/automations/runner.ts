@@ -20,7 +20,9 @@ export interface RunnerContext {
   getDefaultModel: (workspace: string) => Promise<string | null>;
   statusStore: { set: (sessionId: string, status: "working" | "completed" | "failed", reason?: string) => void };
   update: (patch: Partial<AutomationRun>) => void;
-  setPendingUi: (frame: Record<string, unknown> | null) => void;
+  addPendingUi: (frame: Record<string, unknown>) => void;
+  removePendingUi: (requestId: string) => void;
+  clearPendingUi: () => void;
   registerRespond: (respond: ((response: Record<string, unknown>) => void) | null) => void;
   onSessionId: (sessionId: string) => void;
   trackKernel?: (kernel: OmpKernel | null) => void;
@@ -357,7 +359,8 @@ async function executePromptRun(
   });
 
   const promptId = `auto-${run.id}`;
-  let pendingRequestId: string | null = null;
+  const pendingIds = new Set<string>();
+  let waiting = false;
   let promptResult: PromptResultFrame | null = null;
   let settled = false;
   let postAdmissionError: string | null = null;
@@ -404,14 +407,18 @@ async function executePromptRun(
     }
     if (type === "extension_ui_request") {
       const method = typeof f.method === "string" ? f.method : "";
-      if (["select", "confirm", "input", "editor", "ask", "form"].includes(method) && typeof f.id === "string") {
-        pendingRequestId = f.id;
-        ctx.setPendingUi(f);
+      if (["select", "confirm", "input", "editor", "ask", "form"].includes(method) && typeof f.id === "string" && f.id) {
+        pendingIds.add(f.id);
+        waiting = true;
+        ctx.addPendingUi(f);
         ctx.update({ status: "waiting" });
-      } else if (method === "cancel" && typeof f.targetId === "string" && f.targetId === pendingRequestId) {
-        pendingRequestId = null;
-        ctx.setPendingUi(null);
-        ctx.update({ status: "running" });
+      } else if (method === "cancel" && typeof f.targetId === "string" && pendingIds.has(f.targetId)) {
+        pendingIds.delete(f.targetId);
+        ctx.removePendingUi(f.targetId);
+        if (pendingIds.size === 0 && waiting) {
+          waiting = false;
+          ctx.update({ status: "running" });
+        }
       }
       return;
     }
@@ -681,7 +688,7 @@ async function executePromptRun(
   } finally {
     clearTimeout(timeoutTimer ?? undefined);
     ctx.signal.removeEventListener("abort", onAbortSignal);
-    ctx.setPendingUi(null);
+    ctx.clearPendingUi();
     ctx.registerRespond(null);
     kernel.removeListener("frame", onFrame);
     kernel.removeListener("exit", onExit);

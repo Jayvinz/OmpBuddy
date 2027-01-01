@@ -104,3 +104,212 @@ test("form dialog renders radio choices, selects one and submits {data}", () => 
   act(() => root.unmount());
   container.remove();
 });
+
+function mount(node, element) {
+  act(() => {
+    node.root.render(element);
+  });
+}
+
+function setInputValue(input, value) {
+  const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value").set;
+  setter.call(input, value);
+  input.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+}
+
+test("form dialog shows inline errors, requires second submit, and resets confirm on edit", () => {
+  const form = htmlForm.parseFormHtml(
+    '<form><fieldset><legend>Contact</legend><label>Email <input type="email" name="email" required></label></fieldset></form>',
+  );
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  let submitted = null;
+  let root;
+  act(() => {
+    root = createRoot(container);
+    root.render(
+      React.createElement(HtmlFormDialog, {
+        form,
+        busy: false,
+        onSubmit: (data) => {
+          submitted = data;
+        },
+        onCancel: () => {},
+      }),
+    );
+  });
+
+  assert.equal(container.querySelectorAll(".form-dock-error").length, 0);
+  act(() => {
+    container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.equal(submitted, null);
+  assert.equal(container.querySelectorAll(".form-dock-error").length, 1);
+  assert.equal(container.querySelector(".form-dock-submit").getAttribute("aria-label"), "仍然提交");
+  assert.match(container.querySelector(".form-dock-warning").textContent, /仍有 \{count\}/);
+  const input = container.querySelector("input");
+  const error = container.querySelector(".form-dock-error");
+  assert.equal(input.getAttribute("aria-invalid"), "true");
+  assert.equal(input.getAttribute("aria-describedby"), error.id);
+  assert.equal(container.querySelector("label").getAttribute("for"), input.id);
+
+  act(() => {
+    container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.deepEqual(submitted, { email: "" });
+
+  submitted = null;
+  act(() => {
+    setInputValue(input, "a@b.co");
+  });
+  assert.equal(container.querySelector(".form-dock-submit").getAttribute("aria-label"), "提交");
+  assert.equal(container.querySelector(".form-dock-warning"), null);
+  assert.equal(container.querySelector(".form-dock-error"), null);
+  act(() => {
+    container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.deepEqual(submitted, { email: "a@b.co" });
+  act(() => root.unmount());
+  container.remove();
+});
+
+test("form dialog switches to the first error page and validates choice groups", () => {
+  const form = htmlForm.parseFormHtml(
+    "<form>" +
+      '<fieldset><legend>Intro</legend><label>Note <input name="note"></label></fieldset>' +
+      '<fieldset><legend>Color</legend><label><input type="radio" name="color" value="red" required> Red</label><label><input type="radio" name="color" value="blue"> Blue</label></fieldset>' +
+      "</form>",
+  );
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  let submitted = null;
+  let root;
+  act(() => {
+    root = createRoot(container);
+    root.render(
+      React.createElement(HtmlFormDialog, {
+        form,
+        busy: false,
+        onSubmit: (data) => {
+          submitted = data;
+        },
+        onCancel: () => {},
+      }),
+    );
+  });
+  assert.equal(container.querySelector(".form-dock-page").textContent, "1/2");
+  act(() => {
+    container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.equal(submitted, null);
+  assert.equal(container.querySelector(".form-dock-page").textContent, "2/2");
+  assert.equal(container.querySelector(".form-dock-question").textContent, "Color");
+  assert.equal(container.querySelectorAll(".form-dock-error").length, 1);
+  const group = container.querySelector(".form-dock-options");
+  assert.equal(group.getAttribute("role"), "radiogroup");
+  assert.equal(group.getAttribute("aria-invalid"), "true");
+  assert.ok(group.getAttribute("aria-labelledby"));
+  assert.equal(container.querySelector(".form-dock-question").textContent, "Color");
+  act(() => {
+    group.querySelector(".form-dock-row").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.equal(container.querySelector(".form-dock-error"), null);
+  act(() => {
+    container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.deepEqual(submitted, { note: "", color: "red" });
+  act(() => root.unmount());
+  container.remove();
+});
+
+test("form dialog supports text-only and hidden-only forms, Escape, and busy disabling", () => {
+  for (const [html, expected] of [
+    ["<form><p>Only text</p></form>", {}],
+    ['<form><input type="hidden" name="token" value="abc"></form>', { token: "abc" }],
+  ]) {
+    const form = htmlForm.parseFormHtml(html);
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    let submitted = null;
+    let cancelled = 0;
+    let root;
+    act(() => {
+      root = createRoot(container);
+      root.render(
+        React.createElement(HtmlFormDialog, {
+          form,
+          busy: false,
+          onSubmit: (data) => {
+            submitted = data;
+          },
+          onCancel: () => {
+            cancelled += 1;
+          },
+        }),
+      );
+    });
+    act(() => {
+      container.querySelector(".form-dock-submit").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+    });
+    assert.deepEqual(submitted, expected);
+    act(() => {
+      window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(cancelled, 1);
+    act(() => {
+      root.render(
+        React.createElement(HtmlFormDialog, {
+          form,
+          busy: true,
+          onSubmit: () => {},
+          onCancel: () => {
+            cancelled += 1;
+          },
+        }),
+      );
+    });
+    assert.equal(container.querySelector(".form-dock-submit").disabled, true);
+    act(() => {
+      window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    assert.equal(cancelled, 1);
+    act(() => root.unmount());
+    container.remove();
+  }
+});
+
+test("form dialog page navigation marks the current page touched", () => {
+  const form = htmlForm.parseFormHtml(
+    "<form>" +
+      '<fieldset><legend>First</legend><label>Name <input name="name" required></label></fieldset>' +
+      '<fieldset><legend>Second</legend><label>Note <input name="note"></label></fieldset>' +
+      "</form>",
+  );
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  let root;
+  act(() => {
+    root = createRoot(container);
+    root.render(
+      React.createElement(HtmlFormDialog, {
+        form,
+        busy: false,
+        onSubmit: () => {},
+        onCancel: () => {},
+      }),
+    );
+  });
+  const navButtons = Array.from(container.querySelectorAll(".form-dock-nav-btn"));
+  assert.equal(container.querySelectorAll(".form-dock-error").length, 0);
+  act(() => {
+    navButtons[1].dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.equal(container.querySelector(".form-dock-page").textContent, "2/2");
+  act(() => {
+    container.querySelectorAll(".form-dock-nav-btn")[0].dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  });
+  assert.equal(container.querySelector(".form-dock-page").textContent, "1/2");
+  assert.equal(container.querySelector(".form-dock-error").textContent, "此项必填");
+  act(() => root.unmount());
+  container.remove();
+});

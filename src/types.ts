@@ -1369,6 +1369,9 @@ export interface ExtensionUiRequest {
   markableCount?: number;
   approval?: boolean;
   toolCallId?: string;
+  parentToolCallId?: string;
+  planFilePath?: string;
+  timeout?: number;
   placeholder?: string;
   secret?: boolean;
   prefill?: string;
@@ -1505,6 +1508,7 @@ export interface AutomationPendingUi {
   runId: string;
   automationId: string;
   workspace: string;
+  requestId: string;
   frame: Record<string, unknown>;
 }
 

@@ -181,6 +181,36 @@
   line-height: 1.5;
 }
 
+.mdl-auth-link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-lg);
+  background: var(--wb-bg-main);
+}
+
+.mdl-auth-link-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wb-text-strong);
+}
+
+.mdl-auth-link-url {
+  display: block;
+  padding: 6px 8px;
+  border-radius: var(--wb-radius-md);
+  background: var(--wb-bg-subtle);
+  color: var(--wb-text-primary);
+  font-family: var(--wb-font-code-family);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+
 /* P1: model picker richer rows */
 .mp-row { height: auto; min-height: 38px; padding: 4px 9px; }
 .mp-row-name small { display: block; font-size: 10.5px; color: var(--wb-text-tertiary); font-family: var(--wb-font-code-family); overflow: hidden; text-overflow: ellipsis; }

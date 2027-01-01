@@ -82,6 +82,7 @@ export interface AutomationPendingUi {
   runId: string;
   automationId: string;
   workspace: string;
+  requestId: string;
   frame: Record<string, unknown>;
 }
 

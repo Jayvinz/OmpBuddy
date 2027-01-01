@@ -272,6 +272,8 @@ export class OmpKernel extends EventEmitter {
       if (ready.supportedProtocolVersions?.includes(2)) {
         void this.send({ type: "negotiate_protocol", protocolVersion: 2 }, 10_000).catch(() => {});
       }
+      // Enable structured ask dialogs for extensions; older kernels reject it harmlessly.
+      void this.send({ type: "set_ask_dialog", enabled: true }, 10_000).catch(() => {});
       this.readyResolve?.();
       this.readyResolve = null;
       this.readyReject = null;

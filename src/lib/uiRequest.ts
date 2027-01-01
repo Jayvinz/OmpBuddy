@@ -15,6 +15,9 @@ export function parseUiRequest(frame: Record<string, unknown>): ExtensionUiReque
   if (typeof frame.markableCount === "number") req.markableCount = frame.markableCount;
   if (typeof frame.approval === "boolean") req.approval = frame.approval;
   if (typeof frame.toolCallId === "string") req.toolCallId = frame.toolCallId;
+  if (typeof frame.parentToolCallId === "string") req.parentToolCallId = frame.parentToolCallId;
+  if (typeof frame.planFilePath === "string") req.planFilePath = frame.planFilePath;
+  if (typeof frame.timeout === "number" && Number.isFinite(frame.timeout)) req.timeout = frame.timeout;
   if (typeof frame.placeholder === "string") req.placeholder = frame.placeholder;
   if (typeof frame.secret === "boolean") req.secret = frame.secret;
   if (typeof frame.prefill === "string") req.prefill = frame.prefill;

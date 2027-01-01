@@ -11,6 +11,7 @@ import { ChatView } from "./components/ChatView";
 import { CliSessionView, type CliRuntimeState } from "./components/CliSessionView";
 import { Composer } from "./components/Composer";
 import { ExtensionDialog } from "./components/ExtensionDialog";
+import { ExtensionPresentation } from "./components/ExtensionPresentation";
 import { GlobalSearch } from "./components/GlobalSearch";
 import { GoalLoopBar } from "./components/GoalLoopBar";
 import { AutoresearchPanel } from "./components/AutoresearchPanel";
@@ -47,6 +48,8 @@ import type { EditResolution } from "./lib/editReview";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
 import { parseUiRequest } from "./lib/uiRequest";
+import { applyPresentationFrame, emptyPresentation, type ExtensionPresentationState } from "./lib/extensionPresentation";
+import { parseOpenUrlFrame } from "./lib/openUrl";
 import { resolveRoleAssignments } from "./lib/modelRoles";
 import {
   isSubagentActive,
@@ -125,6 +128,7 @@ const SIDEBAR_MAX_WIDTH = 252;
 const SIDEBAR_COLLAPSE_THRESHOLD = 120;
 const SIDEBAR_EXPAND_THRESHOLD = 150;
 const CLI_START_CANCELED = t("CLI 启动已取消");
+const EMPTY_PRESENTATION = emptyPresentation();
 
 type NewTaskWorkspaceResult =
   | {
@@ -320,6 +324,7 @@ export default function App() {
   const [kernelError, setKernelError] = useState("");
   const [loadingSession, setLoadingSession] = useState(false);
   const [pendingUi, setPendingUi] = useState<PendingUiRequest[]>([]);
+  const [presentationByWorkspace, setPresentationByWorkspace] = useState<Record<string, ExtensionPresentationState>>({});
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [input, setInput] = useState("");
   const [newTaskAttachments, setNewTaskAttachments] = useState<DraftAttachment[]>([]);
@@ -415,6 +420,7 @@ export default function App() {
   const statusWriteRef = useRef<Promise<void>>(Promise.resolve());
   const switchSeqRef = useRef(0);
   const pendingUiRef = useRef<PendingUiRequest[]>([]);
+  const loadingSessionRef = useRef(false);
   const disposingWorkspacesRef = useRef<Set<string>>(new Set());
   const subagentsRef = useRef<Record<string, SubagentEntry>>({});
   const subagentEpochRef = useRef(0);
@@ -465,6 +471,9 @@ export default function App() {
     pendingUiRef.current = pendingUi;
   }, [pendingUi]);
   useEffect(() => {
+    loadingSessionRef.current = loadingSession;
+  }, [loadingSession]);
+  useEffect(() => {
     runningRef.current = running;
   }, [running]);
 
@@ -503,6 +512,33 @@ export default function App() {
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 6000);
+  }, []);
+
+  const copyText = useCallback(
+    async (text: string, okMessage: string) => {
+      try {
+        await unwrap(api.writeClipboard(text));
+        pushToast("success", okMessage);
+      } catch (err) {
+        pushToast("error", errorText(err), t("复制失败"));
+      }
+    },
+    [pushToast],
+  );
+
+  const clearPresentation = useCallback((ws: string) => {
+    if (!ws) return;
+    const key = normalizePath(ws);
+    setPresentationByWorkspace((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const clearAllPresentation = useCallback(() => {
+    setPresentationByWorkspace((prev) => (Object.keys(prev).length > 0 ? {} : prev));
   }, []);
 
   const activeTheme = normalizeTheme(settings?.theme);
@@ -1116,6 +1152,7 @@ export default function App() {
 
   const loadSessionHistory = useCallback(
     async (ws: string, expectedSeq?: number) => {
+      clearAllPresentation();
       setAdvisorCatchup(false);
       setSessionExport(null);
       setSessionShare(null);
@@ -1162,19 +1199,8 @@ export default function App() {
         scheduleSessionsRefresh();
       }
     },
-    [cmd, persistSessionStatus, scheduleSessionsRefresh],
+    [clearAllPresentation, cmd, persistSessionStatus, scheduleSessionsRefresh],
   );
-
-  const cancelPendingUi = useCallback(() => {
-    const items = pendingUiRef.current;
-    pendingUiRef.current = [];
-    setPendingUi([]);
-    for (const item of items) {
-      void api
-        .uiResponse(item.workspace, { type: "extension_ui_response", id: item.request.id, cancelled: true })
-        .catch(() => undefined);
-    }
-  }, []);
 
   const updatePendingUi = useCallback(
     (updater: (prev: PendingUiRequest[]) => PendingUiRequest[]) => {
@@ -1183,6 +1209,21 @@ export default function App() {
       setPendingUi(next);
     },
     [],
+  );
+
+  const cancelPendingUiForWorkspace = useCallback(
+    (workspace: string) => {
+      if (!workspace) return;
+      const items = pendingUiRef.current.filter((item) => samePath(item.workspace, workspace));
+      if (items.length === 0) return;
+      updatePendingUi((prev) => prev.filter((item) => !samePath(item.workspace, workspace)));
+      for (const item of items) {
+        void api
+          .uiResponse(item.workspace, { type: "extension_ui_response", id: item.request.id, cancelled: true })
+          .catch(() => undefined);
+      }
+    },
+    [updatePendingUi],
   );
 
   const markDisposing = useCallback((key: string) => {
@@ -1254,7 +1295,9 @@ export default function App() {
   );
 
   const resetChatForCli = useCallback(() => {
-    cancelPendingUi();
+    const ws = currentRef.current.workspace || activeWorkspaceRef.current;
+    if (ws) cancelPendingUiForWorkspace(ws);
+    clearAllPresentation();
     resetSubagents();
     setInput("");
     setMessages([]);
@@ -1274,7 +1317,7 @@ export default function App() {
     kernelStatusRef.current = "idle";
     setSessionMenuOpen(false);
     setSessionInfoOpen(false);
-  }, [cancelPendingUi, resetSubagents]);
+  }, [cancelPendingUiForWorkspace, clearAllPresentation, resetSubagents]);
 
   const stopCli = useCallback(async () => {
     const token = cliStartTokenRef.current.next();
@@ -1590,6 +1633,11 @@ export default function App() {
       await stopCli();
       const oldWs = currentRef.current.workspace || activeWorkspaceRef.current;
       const oldKey = oldWs ? normalizePath(oldWs) : "";
+      const ws =
+        requestedWorkspace ||
+        activeWorkspaceRef.current ||
+        settingsRef.current?.defaultWorkspace ||
+        "";
       const activeTurn = oldKey ? activeTurnsRef.current.get(oldKey) : undefined;
       if (oldWs && (activeTurn || running)) {
         if (activeTurn) {
@@ -1599,13 +1647,10 @@ export default function App() {
         markDisposing(oldKey);
         await api.disposeKernel(oldWs).catch(() => undefined);
       }
-      cancelPendingUi();
+      if (oldWs) cancelPendingUiForWorkspace(oldWs);
+      if (ws) cancelPendingUiForWorkspace(ws);
+      clearAllPresentation();
       resetSubagents();
-      const ws =
-        requestedWorkspace ||
-        activeWorkspaceRef.current ||
-        settingsRef.current?.defaultWorkspace ||
-        "";
       if (!ws) return;
       setActiveWorkspace(ws);
       activeWorkspaceRef.current = ws;
@@ -1638,7 +1683,7 @@ export default function App() {
       newTaskWorkspaceRef.current = ws;
       isNewTaskViewRef.current = true;
     },
-    [cancelPendingUi, markDisposing, persistSessionStatus, resetSubagents, running, stopCli],
+    [cancelPendingUiForWorkspace, clearAllPresentation, markDisposing, persistSessionStatus, resetSubagents, running, stopCli],
   );
 
   const openSession = useCallback(
@@ -1682,7 +1727,9 @@ export default function App() {
       setKernelState(null);
       kernelStateRef.current = null;
       setCommands([]);
-      cancelPendingUi();
+      cancelPendingUiForWorkspace(currentRef.current.workspace || activeWorkspaceRef.current);
+      cancelPendingUiForWorkspace(info.cwd);
+      clearAllPresentation();
       resetSubagents();
       setKernelError("");
       setSessionMode(targetMode);
@@ -1750,7 +1797,8 @@ export default function App() {
       }
     },
     [
-      cancelPendingUi,
+      cancelPendingUiForWorkspace,
+      clearAllPresentation,
       cmd,
       ensureKernel,
       loadSessionHistory,
@@ -1871,6 +1919,28 @@ export default function App() {
       const type = typeof frame.type === "string" ? frame.type : "";
       if (type === "extension_ui_request") {
         const method = typeof frame.method === "string" ? frame.method : "";
+        if (method === "setStatus" || method === "setWidget") {
+          if (viewRef.current !== "chat" || isNewTaskViewRef.current || sessionModeRef.current !== "chat") return;
+          const active = currentRef.current.workspace || activeWorkspaceRef.current;
+          if (!active || !samePath(ws, active)) return;
+          setPresentationByWorkspace((prev) => {
+            const key = normalizePath(ws);
+            const currentState = prev[key] ?? emptyPresentation();
+            const nextState = applyPresentationFrame(currentState, frame);
+            if (nextState === currentState && prev[key]) return prev;
+            return { ...prev, [key]: nextState };
+          });
+          return;
+        }
+        if (method === "set_editor_text") {
+          if (typeof frame.text !== "string") return;
+          if (viewRef.current !== "chat" || isNewTaskViewRef.current || sessionModeRef.current !== "chat" || loadingSessionRef.current) return;
+          const active = currentRef.current.workspace || activeWorkspaceRef.current;
+          if (!active || !samePath(ws, active)) return;
+          setInput(frame.text);
+          return;
+        }
+        if (method === "setTitle" || method === "setWorkingMessage") return;
         if (method === "notify") {
           const message = typeof frame.message === "string" ? frame.message : "";
           const notifyType = typeof frame.notifyType === "string" ? frame.notifyType : "info";
@@ -1884,15 +1954,19 @@ export default function App() {
           return;
         }
         if (method === "open_url") {
-          const url = typeof frame.url === "string" ? frame.url : "";
-          const launchUrl = typeof frame.launchUrl === "string" && frame.launchUrl ? frame.launchUrl : url;
-          const instructions = typeof frame.instructions === "string" ? frame.instructions : "";
-          if (launchUrl) {
-            void api.openExternal(launchUrl).catch((err: unknown) => {
-              pushToast("warning", err instanceof Error ? err.message : String(err), "omp");
+          const info = parseOpenUrlFrame(frame);
+          if (!info) return;
+          if (info.canOpen) {
+            void unwrap(api.openExternal(info.copyTarget)).catch((err: unknown) => {
+              pushToast("warning", errorText(err), t("打开失败"));
             });
           }
-          if (instructions || url) pushToast("info", instructions || url, "omp");
+          pushToast("info", info.instructions || info.copyTarget, t("授权链接"), {
+            label: t("复制链接"),
+            onClick: () => {
+              void copyText(info.copyTarget, t("已复制链接"));
+            },
+          });
           return;
         }
         if (method === "cancel") {
@@ -2129,6 +2203,7 @@ export default function App() {
 
     const offExit = api.onKernelExit(({ workspace: ws, code }) => {
       const key = normalizePath(ws);
+      clearPresentation(ws);
       if (disposingWorkspacesRef.current.has(key)) {
         disposingWorkspacesRef.current.delete(key);
         updatePendingUi((prev) => prev.filter((item) => !samePath(item.workspace, ws)));
@@ -2158,6 +2233,8 @@ export default function App() {
     applyLoopState,
     applyMessageEvent,
     applySubagentEvent,
+    clearPresentation,
+    copyText,
     failActiveTurn,
     finalizePromptResult,
     finishTurn,
@@ -4073,6 +4150,12 @@ export default function App() {
         : current.workspace || activeWorkspace || ""
       : current.workspace || activeWorkspace || "";
   const panelSessionId = view === "chat" && !isNewTaskView ? current.id ?? null : null;
+  const currentPresentation =
+    presentationByWorkspace[normalizePath(current.workspace || activeWorkspace || "")] ?? EMPTY_PRESENTATION;
+  const activePendingUi =
+    view === "chat" && sessionMode === "chat" && !isNewTaskView && !loadingSession
+      ? pendingUi.find((item) => samePath(item.workspace, current.workspace || activeWorkspace || ""))
+      : undefined;
   const changeNewTaskMode = useCallback((mode: SessionMode) => {
     setNewTaskMode(mode);
     newTaskModeRef.current = mode;
@@ -4138,7 +4221,15 @@ export default function App() {
   );
 
   return (
-    <div className="app" style={{ "--wb-sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
+    <div
+      className="app"
+      style={
+        {
+          "--wb-sidebar-width": `${sidebarWidth}px`,
+          "--session-left-offset": `${sidebarVisible ? sidebarWidth : 0}px`,
+        } as CSSProperties
+      }
+    >
       <TitleBar
         sidebarVisible={sidebarVisible}
         filter={sessionFilter}
@@ -4360,6 +4451,7 @@ export default function App() {
                   onCommand={runAutoresearchCommand}
                   onToast={pushToast}
                 />
+                <ExtensionPresentation state={currentPresentation} placement="above" />
                 <GoalLoopBar
                   key={`goal-${current.file ?? current.id ?? current.workspace}`}
                   goal={kernelState?.goal ?? null}
@@ -4402,6 +4494,7 @@ export default function App() {
                   onRemoveQueued={(queue, message) => void removeQueued(queue, message)}
                   onPromoteQueued={(message) => void promoteQueued(message)}
                 />
+                <ExtensionPresentation state={currentPresentation} placement="below" />
               </ChatView>
             )
           ) : view === "skills" ? (
@@ -4554,11 +4647,11 @@ export default function App() {
         />
       )}
 
-      {pendingUi.length > 0 && (
+      {activePendingUi && (
         <ExtensionDialog
-          key={pendingUi[0].request.id}
-          workspace={pendingUi[0].workspace}
-          request={pendingUi[0].request}
+          key={activePendingUi.request.id}
+          workspace={activePendingUi.workspace}
+          request={activePendingUi.request}
           onDone={(requestId) =>
             updatePendingUi((prev) => prev.filter((item) => item.request.id !== requestId))
           }

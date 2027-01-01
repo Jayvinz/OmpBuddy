@@ -13,6 +13,7 @@ export interface FormChoiceField {
   multi: boolean;
   select: boolean;
   other: boolean;
+  required: boolean;
   options: FormChoiceOption[];
 }
 
@@ -26,6 +27,12 @@ export interface FormTextField {
   value: string;
   placeholder: string;
   rows: number;
+  required: boolean;
+  min?: number;
+  max?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
 }
 
 export type FormField = FormChoiceField | FormTextField;
@@ -59,6 +66,23 @@ export interface FormState {
   other: Record<number, string>;
   texts: Record<number, string>;
   cards: Record<string, boolean>;
+}
+
+export type FormFieldErrorCode =
+  | "required"
+  | "chooseAtLeastOne"
+  | "notANumber"
+  | "min"
+  | "max"
+  | "minLength"
+  | "maxLength"
+  | "email"
+  | "url"
+  | "pattern";
+
+export interface FormFieldError {
+  code: FormFieldErrorCode;
+  value?: number | string;
 }
 
 const SKIP_TAGS = new Set([
@@ -174,6 +198,17 @@ function resolveLabel(control: Element, state: ParserState, explicit?: string): 
   return normalize(control.getAttribute("aria-label") ?? control.getAttribute("title") ?? "");
 }
 
+function nameLabel(name: string): string {
+  return name.replace(/[_-]+/g, " ");
+}
+
+function numberAttr(element: Element, name: string): number | undefined {
+  const raw = element.getAttribute(name);
+  if (raw === null || raw.trim() === "") return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : undefined;
+}
+
 function addChoiceOption(control: Element, state: ParserState, type: "radio" | "checkbox", explicit?: string): void {
   const name = control.getAttribute("name");
   if (!name) return;
@@ -188,12 +223,14 @@ function addChoiceOption(control: Element, state: ParserState, type: "radio" | "
       multi: type === "checkbox",
       select: false,
       other: false,
+      required: control.hasAttribute("required"),
       options: [],
     };
     state.form.fields.push(field);
     state.groups.set(key, field);
     state.section.blocks.push({ kind: "field", field });
   }
+  field.required ||= control.hasAttribute("required");
   const value = control.getAttribute("value") ?? "on";
   field.options.push({
     value,
@@ -219,16 +256,23 @@ function processControl(control: Element, state: ParserState, explicitLabel?: st
     }
     const name = control.getAttribute("name");
     if (!name) return;
+    const pattern = control.getAttribute("pattern");
     const field: FormTextField = {
       kind: "text",
       index: state.form.fields.length,
       name,
-      label: resolveLabel(control, state, explicitLabel),
+      label: resolveLabel(control, state, explicitLabel) || nameLabel(name),
       type: INPUT_TYPES.has(type) ? type : "text",
       multiline: false,
       value: control.getAttribute("value") ?? "",
       placeholder: control.getAttribute("placeholder") ?? "",
       rows: 1,
+      required: control.hasAttribute("required"),
+      ...(numberAttr(control, "min") !== undefined ? { min: numberAttr(control, "min") } : {}),
+      ...(numberAttr(control, "max") !== undefined ? { max: numberAttr(control, "max") } : {}),
+      ...(numberAttr(control, "minlength") !== undefined ? { minLength: numberAttr(control, "minlength") } : {}),
+      ...(numberAttr(control, "maxlength") !== undefined ? { maxLength: numberAttr(control, "maxlength") } : {}),
+      ...(pattern !== null && pattern.trim() !== "" ? { pattern } : {}),
     };
     state.form.fields.push(field);
     state.section.blocks.push({ kind: "field", field });
@@ -243,12 +287,15 @@ function processControl(control: Element, state: ParserState, explicitLabel?: st
       kind: "text",
       index: state.form.fields.length,
       name,
-      label: resolveLabel(control, state, explicitLabel),
+      label: resolveLabel(control, state, explicitLabel) || nameLabel(name),
       type: "textarea",
       multiline: true,
       value: (control.textContent ?? "").replace(/^\r?\n/, ""),
       placeholder: control.getAttribute("placeholder") ?? "",
       rows: Number.isFinite(parsedRows) && parsedRows > 0 ? Math.min(parsedRows, 12) : 3,
+      required: control.hasAttribute("required"),
+      ...(numberAttr(control, "minlength") !== undefined ? { minLength: numberAttr(control, "minlength") } : {}),
+      ...(numberAttr(control, "maxlength") !== undefined ? { maxLength: numberAttr(control, "maxlength") } : {}),
     };
     state.form.fields.push(field);
     state.section.blocks.push({ kind: "field", field });
@@ -272,10 +319,11 @@ function processControl(control: Element, state: ParserState, explicitLabel?: st
       kind: "choice",
       index: state.form.fields.length,
       name,
-      label: resolveLabel(control, state, explicitLabel),
+      label: resolveLabel(control, state, explicitLabel) || nameLabel(name),
       multi: control.hasAttribute("multiple"),
       select: true,
       other: false,
+      required: control.hasAttribute("required"),
       options,
     };
     state.form.fields.push(field);
@@ -496,8 +544,75 @@ export function buildFormData(form: ParsedHtmlForm, state: FormState): Record<st
     if (value !== undefined) entries.set(field.name, value);
   }
   for (const card of form.cards) {
+    if (!card.name) continue;
     const verdict = state.cards[card.name];
     if (verdict !== undefined) entries.set(card.name, verdict);
   }
   return Object.fromEntries(entries);
+}
+
+function hasChoiceValue(field: FormChoiceField, state: FormState): boolean {
+  const selected = state.choices[field.index] ?? [];
+  const hasOption = field.options.some((option, index) => !option.disabled && selected.includes(index));
+  const typed = field.other ? (state.other[field.index] ?? "").trim() : "";
+  return hasOption || typed !== "";
+}
+
+function urlIsValid(text: string): boolean {
+  const canParse = (URL as unknown as { canParse?: (value: string) => boolean }).canParse;
+  if (typeof canParse === "function") return canParse(text);
+  try {
+    new URL(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function compilePattern(pattern: string): RegExp | undefined {
+  try {
+    return new RegExp(`^(?:${pattern})$`, "v");
+  } catch {
+    return undefined;
+  }
+}
+
+/** Validate one field (error display only; RPC accepts warned submissions). */
+export function validateField(form: ParsedHtmlForm, state: FormState, fieldIndex: number): FormFieldError | undefined {
+  const field = form.fields.find((item) => item.index === fieldIndex);
+  if (!field) return undefined;
+  if (field.kind === "choice") {
+    if (!field.required || hasChoiceValue(field, state)) return undefined;
+    return { code: field.multi && field.options.length > 1 ? "chooseAtLeastOne" : "required" };
+  }
+  const text = state.texts[field.index] ?? "";
+  if (text.trim() === "") return field.required ? { code: "required" } : undefined;
+  if (field.type === "number" || field.type === "range") {
+    const number = Number(text);
+    if (!Number.isFinite(number)) return { code: "notANumber" };
+    if (field.min !== undefined && number < field.min) return { code: "min", value: field.min };
+    if (field.max !== undefined && number > field.max) return { code: "max", value: field.max };
+  }
+  if (field.minLength !== undefined && text.length < field.minLength) {
+    return { code: "minLength", value: field.minLength };
+  }
+  if (field.maxLength !== undefined && text.length > field.maxLength) {
+    return { code: "maxLength", value: field.maxLength };
+  }
+  if (field.type === "email" && !/^[^\s@]+@[^\s@]+$/.test(text)) return { code: "email" };
+  if (field.type === "url" && !urlIsValid(text)) return { code: "url" };
+  if (field.pattern) {
+    const pattern = compilePattern(field.pattern);
+    if (pattern && !pattern.test(text)) return { code: "pattern", value: field.pattern };
+  }
+  return undefined;
+}
+
+export function validateForm(form: ParsedHtmlForm, state: FormState): Record<number, FormFieldError> {
+  const errors: Record<number, FormFieldError> = {};
+  for (const field of form.fields) {
+    const error = validateField(form, state, field.index);
+    if (error) errors[field.index] = error;
+  }
+  return errors;
 }

@@ -24,7 +24,7 @@ after(() => {
   delete globalThis.DOMParser;
 });
 
-const { buildFormData, initialFormState, parseFormHtml } = loadTs("src/lib/htmlForm.ts");
+const { buildFormData, initialFormState, parseFormHtml, validateField, validateForm } = loadTs("src/lib/htmlForm.ts");
 
 test("parses a radio question with options and submits the picked value", () => {
   const html = [
@@ -161,6 +161,8 @@ test("parses booldeck cards and submits yes/no verdicts or omits skipped cards",
   state.cards.one = true;
   state.cards.two = false;
   assert.deepEqual(buildFormData(form, state), { one: true, two: false });
+  const withUnnamed = { ...form, cards: [{ name: "", text: "skip", yes: "Y", no: "N" }, ...form.cards] };
+  assert.deepEqual(buildFormData(withUnnamed, state), { one: true, two: false });
 });
 
 test("returns no fields for a form without named controls", () => {
@@ -168,4 +170,96 @@ test("returns no fields for a form without named controls", () => {
   assert.equal(form.fields.length, 0);
   assert.equal(form.cards.length, 0);
   assert.equal(form.sections[0].blocks[0].text, "Just text");
+});
+
+test("parses form constraints and validates fields with localized-ready error codes", () => {
+  const html = [
+    "<form>",
+    '<fieldset><legend>Color</legend><label><input type="radio" name="color" value="red" required> Red</label><label><input type="radio" name="color" value="blue"> Blue</label></fieldset>',
+    '<label>Email <input type="email" name="email" required></label>',
+    '<label>Age <input type="number" name="age" min="18" max="99"></label>',
+    '<label>Code <input type="text" name="code" pattern="[A-Z]{2}[0-9]+" minlength="3" maxlength="5"></label>',
+    '<label>Site <input type="url" name="site"></label>',
+    '<label>Bio <textarea name="bio" maxlength="4"></textarea></label>',
+    '<label>Bad pattern <input type="text" name="bad" pattern="["></label>',
+    '<input name="sentry_dsn">',
+    "</form>",
+  ].join("");
+  const form = parseFormHtml(html);
+  const byName = (name) => form.fields.find((field) => field.name === name);
+  const color = byName("color");
+  const email = byName("email");
+  const age = byName("age");
+  const code = byName("code");
+  const site = byName("site");
+  const bio = byName("bio");
+  const bad = byName("bad");
+  const dsn = byName("sentry_dsn");
+  assert.equal(color.required, true);
+  assert.equal(email.required, true);
+  assert.equal(age.min, 18);
+  assert.equal(age.max, 99);
+  assert.equal(age.required, false);
+  assert.equal(code.minLength, 3);
+  assert.equal(code.maxLength, 5);
+  assert.equal(code.pattern, "[A-Z]{2}[0-9]+");
+  assert.equal(bio.maxLength, 4);
+  assert.equal(dsn.label, "sentry dsn");
+  assert.equal(bad.pattern, "[");
+
+  const state = initialFormState(form);
+  assert.deepEqual(validateField(form, state, color.index), { code: "required" });
+  assert.deepEqual(validateField(form, state, email.index), { code: "required" });
+  assert.equal(validateField(form, state, age.index), undefined);
+
+  state.choices[color.index] = [0];
+  state.texts[email.index] = "not-an-email";
+  state.texts[age.index] = "abc";
+  state.texts[code.index] = "A";
+  state.texts[site.index] = "not a url";
+  state.texts[bio.index] = "12345";
+  state.texts[bad.index] = "anything";
+  assert.equal(validateField(form, state, color.index), undefined);
+  assert.deepEqual(validateField(form, state, email.index), { code: "email" });
+  assert.deepEqual(validateField(form, state, age.index), { code: "notANumber" });
+  assert.deepEqual(validateField(form, state, code.index), { code: "minLength", value: 3 });
+  assert.deepEqual(validateField(form, state, site.index), { code: "url" });
+  assert.deepEqual(validateField(form, state, bio.index), { code: "maxLength", value: 4 });
+  assert.equal(validateField(form, state, bad.index), undefined);
+
+  state.texts[email.index] = "a@b.co";
+  state.texts[age.index] = "17";
+  state.texts[code.index] = "A123456";
+  state.texts[site.index] = "https://example.com/path";
+  state.texts[bio.index] = "ok";
+  assert.equal(validateField(form, state, email.index), undefined);
+  assert.deepEqual(validateField(form, state, age.index), { code: "min", value: 18 });
+  assert.deepEqual(validateField(form, state, code.index), { code: "maxLength", value: 5 });
+  assert.equal(validateField(form, state, site.index), undefined);
+  assert.equal(validateField(form, state, bio.index), undefined);
+
+  state.texts[age.index] = "100";
+  state.texts[code.index] = "ABCDE";
+  assert.deepEqual(validateField(form, state, age.index), { code: "max", value: 99 });
+  assert.deepEqual(validateField(form, state, code.index), { code: "pattern", value: "[A-Z]{2}[0-9]+" });
+  state.texts[age.index] = "42";
+  state.texts[code.index] = "AB12";
+  assert.equal(validateField(form, state, age.index), undefined);
+  assert.equal(validateField(form, state, code.index), undefined);
+
+  state.texts[email.index] = "  ";
+  assert.deepEqual(validateField(form, state, email.index), { code: "required" });
+  state.choices[color.index] = [];
+  const errors = validateForm(form, state);
+  assert.equal(errors[color.index]?.code, "required");
+  assert.equal(errors[email.index]?.code, "required");
+
+  const checks = parseFormHtml(
+    '<form><input type="checkbox" name="tags" value="a" required><input type="checkbox" name="tags" value="b"></form>',
+  );
+  const checkField = checks.fields[0];
+  const checkState = initialFormState(checks);
+  assert.deepEqual(validateField(checks, checkState, checkField.index), { code: "chooseAtLeastOne" });
+  checkState.choices[checkField.index] = [1];
+  assert.equal(validateField(checks, checkState, checkField.index), undefined);
 });

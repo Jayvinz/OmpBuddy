@@ -491,7 +491,9 @@ function runContext(automation, overrides = {}) {
       getDefaultModel: async () => null,
       statusStore: { set() {} },
       update() {},
-      setPendingUi() {},
+      addPendingUi() {},
+      removePendingUi() {},
+      clearPendingUi() {},
       registerRespond() {},
       onSessionId() {},
       signal: controller.signal,
@@ -787,7 +789,7 @@ function promptAutomation(overrides = {}) {
 
 function promptRunContext(automation, kernel, overrides = {}) {
   const controller = new AbortController();
-  const state = { statusCalls: [], updates: [], pendingFrames: [], respondHistory: [] };
+  const state = { statusCalls: [], updates: [], pendingFrames: [], removedPending: [], clearCount: 0, respondHistory: [] };
   const ctx = {
     automation,
     run: {
@@ -802,7 +804,11 @@ function promptRunContext(automation, kernel, overrides = {}) {
     getDefaultModel: async () => null,
     statusStore: { set: (...args) => state.statusCalls.push(args) },
     update: (patch) => state.updates.push(patch),
-    setPendingUi: (frame) => state.pendingFrames.push(frame),
+    addPendingUi: (frame) => state.pendingFrames.push(frame),
+    removePendingUi: (requestId) => state.removedPending.push(requestId),
+    clearPendingUi: () => {
+      state.clearCount += 1;
+    },
     registerRespond: (fn) => state.respondHistory.push(fn),
     onSessionId() {},
     signal: controller.signal,
@@ -864,7 +870,7 @@ test("executeRun prompt flow waits for session_settled and forwards approvals", 
   assert.equal(result.output, "approved run");
   assert.equal(kernel.responses[0].value, "Approve");
   assert.ok(state.updates.some((patch) => patch.status === "waiting"));
-  assert.equal(state.pendingFrames.at(-1), null);
+  assert.equal(state.clearCount, 1);
 });
 
 test("executeRun prompt flow fails fast when the kernel exits before session_settled", async () => {
@@ -904,6 +910,205 @@ test("executeRun prompt flow aborts a waiting request", async () => {
   const result = await pending;
   assert.equal(result.status, "aborted");
   assert.equal(kernel.disposed, true);
+  assert.equal(state.clearCount, 1);
+});
+
+test("executeRun prompt flow queues pending requests in order and cancels only the targeted one", async () => {
+  const kernel = fakeKernel({
+    messages: [],
+    onPrompt(k, command) {
+      k.emit("frame", { type: "extension_ui_request", id: "req-1", method: "select", options: ["A"] });
+      k.emit("frame", { type: "extension_ui_request", method: "notify", message: "hi" });
+      k.emit("frame", { type: "extension_ui_request", method: "open_url", url: "https://example.com" });
+      k.emit("frame", { type: "extension_ui_request", method: "setStatus", status: "x" });
+      k.emit("frame", { type: "extension_ui_request", id: "", method: "confirm" });
+      k.emit("frame", { type: "extension_ui_request", id: "req-2", method: "confirm", title: "second" });
+      k.emit("frame", { type: "extension_ui_request", method: "cancel", targetId: "req-1" });
+      k.emit("frame", { type: "extension_ui_request", method: "cancel", targetId: "missing" });
+      k.emit("frame", { type: "prompt_result", id: command.id, agentInvoked: true, status: "completed", sessionSettled: true });
+    },
+  });
+  const automation = promptAutomation();
+  const { ctx, state } = promptRunContext(automation, kernel);
+  const result = await executeRun(ctx);
+  assert.equal(result.status, "completed");
+  assert.deepEqual(state.pendingFrames.map((frame) => frame.id), ["req-1", "req-2"]);
+  assert.deepEqual(state.removedPending, ["req-1"]);
+  // req-2 is still pending, so only the initial start update set status running.
+  assert.equal(state.updates.filter((patch) => patch.status === "running").length, 1);
+  assert.equal(state.clearCount, 1);
+});
+
+test("AutomationService queues pending UI requests in stable order and answers them by id", async () => {
+  const dir = tempDir("pibbuddy-auto-ui-");
+  const notifications = [];
+  const kernel = fakeKernel({
+    messages: [{ role: "assistant", content: [{ type: "text", text: "multi done" }] }],
+    onPrompt(k) {
+      k.emit("frame", { type: "extension_ui_request", id: "req-1", method: "select", options: ["Yes", "No"], title: "one" });
+      k.emit("frame", { type: "extension_ui_request", method: "notify", message: "ignored" });
+      k.emit("frame", { type: "extension_ui_request", id: "req-2", method: "confirm", title: "two" });
+      k.emit("frame", { type: "extension_ui_request", method: "open_url", url: "https://example.com" });
+    },
+    onUiResponse(k, response) {
+      if (response.id === "req-2") {
+        const promptCommand = k.commands.find((command) => command.type === "prompt");
+        k.emit("frame", { type: "prompt_result", id: promptCommand.id, agentInvoked: true, status: "completed", sessionSettled: true });
+      }
+    },
+  });
+  const service = new AutomationService({
+    userDataDir: dir,
+    kernelFactory: () => kernel,
+    getDefaultModel: async () => null,
+    statusStore: { set() {} },
+    notify: (notification) => notifications.push(notification),
+    tickMs: 60_000,
+  });
+  try {
+    const automation = service.save({
+      name: "多请求",
+      action: { kind: "prompt", prompt: "go", sessionMode: "new", model: "mock/mock-1" },
+      workspace: dir,
+      schedule: { kind: "interval", everyMinutes: 30, anchorAt: Date.now() },
+      timezone: "UTC",
+    });
+    const run = service.runNow(automation.id);
+    const waiting = await waitFor(() => {
+      const snap = service.snapshot();
+      return snap.pendingUi.length === 2 && snap.runs.find((item) => item.id === run.id)?.status === "waiting" ? snap : null;
+    });
+    assert.deepEqual(waiting.pendingUi.map((item) => item.requestId), ["req-1", "req-2"]);
+    assert.ok(
+      waiting.pendingUi.every(
+        (item) =>
+          item.runId === run.id &&
+          item.automationId === automation.id &&
+          item.workspace === dir &&
+          typeof item.frame?.id === "string",
+      ),
+    );
+    assert.equal(notifications.filter((item) => item.kind === "waiting").length, 2);
+
+    assert.throws(() => service.uiResponse(run.id, { id: "missing" }), /审批请求已失效或已处理/);
+    assert.throws(() => service.uiResponse(run.id, { value: "x" }), /审批请求已失效或已处理/);
+    assert.equal(kernel.responses.length, 0);
+
+    service.uiResponse(run.id, { id: "req-1", value: "Yes" });
+    assert.deepEqual(kernel.responses.map((response) => response.id), ["req-1"]);
+    assert.equal(kernel.responses[0].type, "extension_ui_response");
+    const mid = service.snapshot();
+    assert.deepEqual(mid.pendingUi.map((item) => item.requestId), ["req-2"]);
+    assert.equal(mid.runs.find((item) => item.id === run.id).status, "waiting");
+
+    assert.throws(() => service.uiResponse(run.id, { id: "req-1", value: "again" }), /审批请求已失效或已处理/);
+    assert.equal(kernel.responses.length, 1);
+
+    service.uiResponse(run.id, { id: "req-2", value: "ok" });
+    const finished = await waitFor(() => {
+      const snap = service.snapshot();
+      const current = snap.runs.find((item) => item.id === run.id);
+      return current?.status === "completed" ? snap : null;
+    });
+    assert.equal(finished.pendingUi.length, 0);
+    assert.deepEqual(kernel.responses.map((response) => response.id), ["req-1", "req-2"]);
+    assert.equal(finished.runs.find((item) => item.id === run.id).status, "completed");
+  } finally {
+    service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("AutomationService cancel frame removes only the targeted request and abort clears the rest", async () => {
+  const dir = tempDir("pibbuddy-auto-ui-cancel-");
+  const notifications = [];
+  const kernel = fakeKernel({
+    messages: [{ role: "assistant", content: [{ type: "text", text: "cancel done" }] }],
+    onPrompt(k) {
+      k.emit("frame", { type: "extension_ui_request", id: "req-cancel", method: "select", options: ["A"] });
+      k.emit("frame", { type: "extension_ui_request", id: "req-keep", method: "confirm" });
+      k.emit("frame", { type: "extension_ui_request", method: "cancel", targetId: "req-cancel" });
+    },
+    onUiResponse(k, response) {
+      if (response.id === "req-keep") {
+        const promptCommand = k.commands.find((command) => command.type === "prompt");
+        k.emit("frame", { type: "prompt_result", id: promptCommand.id, agentInvoked: true, status: "completed", sessionSettled: true });
+      }
+    },
+  });
+  const service = new AutomationService({
+    userDataDir: dir,
+    kernelFactory: () => kernel,
+    getDefaultModel: async () => null,
+    statusStore: { set() {} },
+    notify: (notification) => notifications.push(notification),
+    tickMs: 60_000,
+  });
+  try {
+    const automation = service.save({
+      name: "取消单个",
+      action: { kind: "prompt", prompt: "go", sessionMode: "new", model: "mock/mock-1" },
+      workspace: dir,
+      schedule: { kind: "interval", everyMinutes: 30, anchorAt: Date.now() },
+      timezone: "UTC",
+    });
+    const run = service.runNow(automation.id);
+    const waiting = await waitFor(() => {
+      const snap = service.snapshot();
+      return snap.pendingUi.length === 1 && snap.pendingUi[0].requestId === "req-keep" ? snap : null;
+    });
+    assert.equal(notifications.filter((item) => item.kind === "waiting").length, 2);
+    assert.equal(waiting.runs.find((item) => item.id === run.id).status, "waiting");
+
+    service.uiResponse(run.id, { id: "req-keep", value: "ok" });
+    const finished = await waitFor(() => {
+      const snap = service.snapshot();
+      const current = snap.runs.find((item) => item.id === run.id);
+      return current?.status === "completed" ? snap : null;
+    });
+    assert.equal(finished.pendingUi.length, 0);
+  } finally {
+    service.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // Aborting a run with multiple pending requests clears all of them.
+  const dir2 = tempDir("pibbuddy-auto-ui-abort-");
+  const abortKernel = fakeKernel({
+    messages: [],
+    onPrompt(k) {
+      k.emit("frame", { type: "extension_ui_request", id: "abort-1", method: "select", options: ["A"] });
+      k.emit("frame", { type: "extension_ui_request", id: "abort-2", method: "confirm" });
+    },
+    onAbort(k) {
+      const promptCommand = k.commands.find((command) => command.type === "prompt");
+      k.emit("frame", { type: "prompt_result", id: promptCommand.id, agentInvoked: true, status: "aborted", sessionSettled: true });
+    },
+  });
+  const abortService = new AutomationService({
+    userDataDir: dir2,
+    kernelFactory: () => abortKernel,
+    getDefaultModel: async () => null,
+    statusStore: { set() {} },
+    tickMs: 60_000,
+  });
+  try {
+    const automation = abortService.save({
+      name: "中断清理",
+      action: { kind: "prompt", prompt: "go", sessionMode: "new", model: "mock/mock-1" },
+      workspace: dir2,
+      schedule: { kind: "interval", everyMinutes: 30, anchorAt: Date.now() },
+      timezone: "UTC",
+    });
+    const run = abortService.runNow(automation.id);
+    await waitFor(() => abortService.snapshot().pendingUi.length === 2);
+    const aborted = await abortService.cancelRun(run.id);
+    assert.equal(aborted.status, "aborted");
+    assert.equal(abortService.snapshot().pendingUi.length, 0);
+  } finally {
+    abortService.stop();
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
 });
 
 test("AutomationService rejects runNow after expiry and marks the automation done", async () => {

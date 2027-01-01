@@ -62,7 +62,7 @@ export class AutomationService {
   private readonly notify?: (notification: AutomationNotification) => void;
   private readonly tickMs: number;
   private readonly systemTz = systemTimeZone();
-  private readonly pendingUi = new Map<string, AutomationPendingUi>();
+  private readonly pendingUi = new Map<string, AutomationPendingUi[]>();
   private queue: string[] = [];
   private active: ActiveRun | null = null;
   private activePromise: Promise<void> | null = null;
@@ -124,7 +124,9 @@ export class AutomationService {
   }
 
   snapshot(): AutomationSnapshot {
-    return this.store.snapshot([...this.pendingUi.values()].map((item) => ({ ...item })));
+    return this.store.snapshot(
+      [...this.pendingUi.values()].flat().map((item) => ({ ...item })),
+    );
   }
 
   private reconcile(): void {
@@ -300,7 +302,7 @@ export class AutomationService {
     }
     const previousAutomations = this.store.automations;
     const previousRuns = this.store.runs;
-    const removedPending = new Map<string, AutomationPendingUi>();
+    const removedPending = new Map<string, AutomationPendingUi[]>();
     for (const run of this.store.runs) {
       if (run.automationId === id) {
         const pending = this.pendingUi.get(run.id);
@@ -361,6 +363,7 @@ export class AutomationService {
     if (this.active?.runId === runId) {
       this.active.controller.abort();
       if (this.activePromise) await Promise.race([this.activePromise, delay(10_000)]);
+      this.pendingUi.delete(runId);
       return this.store.findRun(runId) ?? run;
     }
     const queueIndex = this.queue.indexOf(runId);
@@ -384,6 +387,7 @@ export class AutomationService {
         if (queueIndex >= 0) this.queue.splice(queueIndex, 0, runId);
         throw err;
       }
+      this.pendingUi.delete(runId);
     }
     return this.store.findRun(runId) ?? run;
   }
@@ -392,22 +396,22 @@ export class AutomationService {
     if (!rawResponse || typeof rawResponse !== "object" || Array.isArray(rawResponse)) {
       throw new Error(t("响应无效"));
     }
-    const pending = this.pendingUi.get(runId);
+    const response = rawResponse as Record<string, unknown>;
+    const requestId = typeof response.id === "string" ? response.id : "";
+    const list = this.pendingUi.get(runId);
+    const pending = requestId ? list?.find((item) => item.requestId === requestId) : undefined;
     if (!pending) throw new Error(t("审批请求已失效或已处理"));
     if (!this.active || this.active.runId !== runId || !this.active.respond) {
       throw new Error(t("运行已结束，无法响应"));
     }
-    const requestId = typeof pending.frame.id === "string" ? pending.frame.id : "";
-    if (!requestId) throw new Error(t("审批请求无效"));
-    const payload = {
-      ...(rawResponse as Record<string, unknown>),
-      type: "extension_ui_response",
-      id: requestId,
-    };
     const respond = this.active.respond;
-    respond(payload);
-    this.pendingUi.delete(runId);
-    this.applyRunUpdate(runId, { status: "running" });
+    respond({ ...response, type: "extension_ui_response", id: pending.requestId });
+    const remaining = (list ?? []).filter((item) => item !== pending);
+    if (remaining.length) this.pendingUi.set(runId, remaining);
+    else {
+      this.pendingUi.delete(runId);
+      this.applyRunUpdate(runId, { status: "running" });
+    }
   }
 
   private hasActiveRun(automationId: string): boolean {
@@ -552,7 +556,9 @@ export class AutomationService {
         getDefaultModel: this.getDefaultModel,
         statusStore: this.statusStore,
         update: (patch) => this.applyRunUpdate(run.id, patch),
-        setPendingUi: (frame) => this.setPendingUi(run.id, automation, frame),
+        addPendingUi: (frame) => this.addPendingUi(run.id, automation, frame),
+        removePendingUi: (requestId) => this.removePendingUi(run.id, requestId),
+        clearPendingUi: () => this.clearPendingUi(run.id),
         registerRespond: (respond) => {
           if (this.active?.runId === run.id) this.active.respond = respond;
         },
@@ -628,25 +634,41 @@ export class AutomationService {
     }
   }
 
-  private setPendingUi(runId: string, automation: Automation, frame: Record<string, unknown> | null): void {
+  private addPendingUi(runId: string, automation: Automation, frame: Record<string, unknown>): void {
     if (this.stopped) return;
-    if (!frame) {
-      this.pendingUi.delete(runId);
-      return;
-    }
     const requestId = typeof frame.id === "string" ? frame.id : "";
     if (!requestId) return;
-    this.pendingUi.set(runId, {
+    const list = this.pendingUi.get(runId) ?? [];
+    const existing = list.find((item) => item.requestId === requestId);
+    if (existing) {
+      existing.frame = frame;
+      return;
+    }
+    list.push({
       runId,
       automationId: automation.id,
       workspace: automation.workspace,
+      requestId,
       frame,
     });
+    this.pendingUi.set(runId, list);
     this.notify?.({
       kind: "waiting",
       title: t("自动化等待确认：{name}", { name: automation.name }),
       body: typeof frame.title === "string" && frame.title ? frame.title : t("运行已暂停，等待你的确认"),
     });
+  }
+
+  private removePendingUi(runId: string, requestId: string): void {
+    const list = this.pendingUi.get(runId);
+    if (!list) return;
+    const remaining = list.filter((item) => item.requestId !== requestId);
+    if (remaining.length) this.pendingUi.set(runId, remaining);
+    else this.pendingUi.delete(runId);
+  }
+
+  private clearPendingUi(runId: string): void {
+    this.pendingUi.delete(runId);
   }
 
   private applyRunUpdate(runId: string, patch: Partial<AutomationRun>): void {
