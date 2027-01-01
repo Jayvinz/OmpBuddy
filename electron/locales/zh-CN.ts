@@ -433,6 +433,7 @@ const zhCN = {
   "模型级测试可能计费，请先确认": "模型级测试可能计费，请先确认",
   "未找到指定的模型配置": "未找到指定的模型配置",
   "命令型凭据不会在测试连接中执行": "命令型凭据不会在测试连接中执行",
+  "models.yml 顶层必须是映射对象": "models.yml 顶层必须是映射对象",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

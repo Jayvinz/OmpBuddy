@@ -278,7 +278,7 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
           <strong>{meta?.name ?? providers.find((p) => p.id === id)?.name ?? id}</strong>
           <small>{id}</small>
         </span>
-        <span className={`mdl-dot is-${status.tone}`} title={status.primary} />
+        <span className={`mdl-dot is-${status.tone}`} title={t(status.primary as MessageKey)} />
       </button>
     );
   };
@@ -324,7 +324,7 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
             {templateOpen && (
               <div className="mdl-menu">
                 <button type="button" onClick={() => addTemplate("openai")}><Server size={13} /> {t("OpenAI 兼容网关")}</button>
-                <button type="button" onClick={() => addTemplate("anthropic")}><Server size={13} /> Anthropic 兼容</button>
+                <button type="button" onClick={() => addTemplate("anthropic")}><Server size={13} /> {t("Anthropic 兼容")}</button>
                 <button type="button" onClick={() => addTemplate("blank")}><Wrench size={13} /> {t("空白自定义服务商")}</button>
                 <button type="button" onClick={() => addTemplate("override")}><Layers size={13} /> {t("覆盖内置服务商")}</button>
               </div>
@@ -383,8 +383,8 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
             {selected && selectedProvider && selectedMeta && (
               <>
                 <div className="mdl-inline-bar">
-                  <span className={statusClass(selectedStatus.tone)}>{selectedStatus.primary}</span>
-                  <span className="mdl-muted">{catalogGroupLabel(selectedMeta.group)}</span>
+                  <span className={statusClass(selectedStatus.tone)}>{t(selectedStatus.primary as MessageKey)}</span>
+                  <span className="mdl-muted">{t(catalogGroupLabel(selectedMeta.group) as MessageKey)}</span>
                   <button type="button" className="mdl-btn" onClick={() => toggleDisabled(selected)}>
                     {disabledProviders.includes(selected) ? t("启用") : t("停用")}
                   </button>
@@ -396,8 +396,8 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
             {selected && selectedMeta && !selectedProvider && (
               <>
                 <div className="mdl-inline-bar">
-                  <span className={statusClass(selectedStatus.tone)}>{selectedStatus.primary}</span>
-                  <span className="mdl-muted">{catalogGroupLabel(selectedMeta.group)}</span>
+                  <span className={statusClass(selectedStatus.tone)}>{t(selectedStatus.primary as MessageKey)}</span>
+                  <span className="mdl-muted">{t(catalogGroupLabel(selectedMeta.group) as MessageKey)}</span>
                   <button type="button" className="mdl-btn" onClick={() => toggleDisabled(selected)}>
                     {disabledProviders.includes(selected) ? t("启用") : t("停用")}
                   </button>

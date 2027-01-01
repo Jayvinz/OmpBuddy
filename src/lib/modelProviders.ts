@@ -8,6 +8,7 @@ import type {
   ProviderHealthMap,
 } from "../types";
 import { effectiveHealth } from "./modelHealth";
+import { t } from "./i18n";
 
 export type CredentialMode = "key" | "env" | "command" | "none" | "oauth";
 
@@ -158,12 +159,12 @@ export function referenceSummary(
   fallbackChains: Record<string, string[]>,
 ): string[] {
   const refs: string[] = [];
-  if (modelRoles.default === selector) refs.push("默认模型");
+  if (modelRoles.default === selector) refs.push(t("默认模型"));
   for (const [role, value] of Object.entries(modelRoles)) {
-    if (role !== "default" && value === selector) refs.push(`角色 ${role}`);
+    if (role !== "default" && value === selector) refs.push(t("角色 {role}", { role }));
   }
   for (const [role, chain] of Object.entries(fallbackChains)) {
-    if (chain.some((item) => item === selector || item.split(":")[0] === selector)) refs.push(`备用链 ${role}`);
+    if (chain.some((item) => item === selector || item.split(":")[0] === selector)) refs.push(t("备用链 {role}", { role }));
   }
   return refs;
 }
@@ -183,47 +184,48 @@ function hasAnyProviderSetting(provider: CustomProvider): boolean {
 
 export function validateProvidersLocal(providers: CustomProvider[]): string[] {
   const errors: string[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   providers.forEach((provider, index) => {
     const label = provider.name?.trim() || provider.id || `#${index + 1}`;
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(provider.id)) {
-      errors.push(`${label}：服务 ID 只能包含字母、数字、点、下划线和连字符`);
+      errors.push(t("{label}：服务 ID 只能包含字母、数字、点、下划线和连字符", { label }));
     }
     const key = provider.id.toLowerCase();
-    if (seen.has(key)) errors.push(`${label}：服务 ID 重复`);
-    seen.add(key);
+    const previous = seen.get(key);
+    if (previous !== undefined) errors.push(t("{label}：服务 ID 与 #{value} 重复", { label, value: previous + 1 }));
+    else seen.set(key, index);
     const models = provider.models ?? [];
     const seenModels = new Set<string>();
     models.forEach((model, i) => {
-      if (!model.id?.trim() || /\s/.test(model.id)) errors.push(`${label}：第 ${i + 1} 个模型 ID 无效`);
-      else if (seenModels.has(model.id)) errors.push(`${label}：模型 ID "${model.id}" 重复`);
+      if (!model.id?.trim() || /\s/.test(model.id)) errors.push(t("{label}：第 {value} 个模型缺少 ID", { label, value: i + 1 }));
+      else if (seenModels.has(model.id)) errors.push(t("{label}：模型 ID \"{modelId}\" 重复", { label, modelId: model.id }));
       else seenModels.add(model.id);
       if (model.cost && ["input", "output", "cacheRead", "cacheWrite"].some((k) => typeof model.cost?.[k] !== "number")) {
-        errors.push(`${label} / ${model.id}：cost 必须包含完整且非负的 input / output / cacheRead / cacheWrite`);
+        errors.push(t("{label} / {modelId}：cost 必须包含完整且非负的 input / output / cacheRead / cacheWrite", { label, modelId: model.id }));
       }
       if (model.thinking) {
         const hasRange = !!model.thinking.efforts?.length || !!model.thinking.levels?.length
           || (model.thinking.minLevel !== undefined && model.thinking.maxLevel !== undefined);
-        if (!hasRange) errors.push(`${label} / ${model.id}：thinking 必须至少选择 efforts`);
+        if (!hasRange) errors.push(t("{label} / {modelId}：thinking 必须至少选择 efforts", { label, modelId: model.id }));
       }
       if (model.maxContextWindow && model.contextWindow && model.maxContextWindow < model.contextWindow) {
-        errors.push(`${label} / ${model.id}：maxContextWindow 不能小于 contextWindow`);
+        errors.push(t("{label} / {modelId}：maxContextWindow 不能小于 contextWindow", { label, modelId: model.id }));
       }
       if (!provider.api && !provider.type && !model.api) {
-        errors.push(`${label} / ${model.id}：未指定 api（服务商或模型级至少设置一处）`);
+        errors.push(t("{label} / {modelId}：未指定 api（服务商或模型级至少设置一处）", { label, modelId: model.id }));
       }
     });
     if (models.length > 0) {
-      if (!provider.baseUrl?.trim()) errors.push(`${label}：定义自定义模型时需要 Base URL`);
+      if (!provider.baseUrl?.trim()) errors.push(t("{label}：定义了模型时必须填写 Base URL", { label }));
       const auth = provider.auth ?? "apiKey";
       if (!provider.apiKey?.trim() && auth !== "none" && auth !== "oauth") {
-        errors.push(`${label}：定义自定义模型时需要 apiKey，或设置 auth 为 none / oauth`);
+        errors.push(t("{label}：定义了模型时需要 API Key（或选择无需认证 / OAuth）", { label }));
       }
     } else if (!hasAnyProviderSetting(provider)) {
-      errors.push(`${label}：至少需要填写 Base URL、凭据、请求头、discovery 等一项配置`);
+      errors.push(t("{label}：至少填写 Base URL、API Key、auth: none、discovery 或模型列表之一", { label }));
     }
     if (provider.discovery && provider.discovery.type !== "proxy" && !provider.api && !provider.type) {
-      errors.push(`${label}：启用发现时 provider 需要 api 或 type（proxy 除外）`);
+      errors.push(t("{label}：启用发现时 provider 需要 api 或 type（proxy 除外）", { label }));
     }
   });
   return errors;

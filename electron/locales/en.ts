@@ -433,6 +433,7 @@ const messages: Messages = {
   "模型级测试可能计费，请先确认": "Model-level test may incur charges; please confirm",
   "未找到指定的模型配置": "Model configuration not found",
   "命令型凭据不会在测试连接中执行": "Command-based credentials are not executed during connection tests",
+  "models.yml 顶层必须是映射对象": "models.yml top level must be a mapping object",
 
 };
 

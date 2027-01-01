@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import * as path from "node:path";
 import { buildKernelEnv, type KernelPaths } from "./kernel";
+import { t } from "../i18n";
 import { detachedProcessOption, killProcessTree } from "../process-tree";
 
 export interface ImportedModelsYml {
@@ -55,6 +56,7 @@ export function parseModelsYmlWithOmp(text: string, cli: string, bun: string, en
     child.on("close", () => {
       try {
         const payload = JSON.parse(stdout.trim()) as ImportedModelsYml;
+        if (payload.error === "__MODELS_YML_NOT_MAPPING__") payload.error = t("models.yml 顶层必须是映射对象");
         finish(payload);
       } catch (err) {
         finish(new Error(stderr.trim() || (err instanceof Error ? err.message : String(err))));

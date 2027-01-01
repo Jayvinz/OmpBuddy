@@ -200,7 +200,7 @@ export function ImportExportPanel({ common }: { common: V2CommonProps }) {
           <div className="mdl-inline-bar">
             <strong>{importName}</strong>
             <span className="mdl-tag is-muted">{importKind.toUpperCase()}</span>
-            <button type="button" className="mdl-icon-btn" aria-label="Close" onClick={() => { setImportKind(null); setImportText(""); setYmlResult(null); }}><X size={14} /></button>
+            <button type="button" className="mdl-icon-btn" aria-label={t("关闭")} onClick={() => { setImportKind(null); setImportText(""); setYmlResult(null); }}><X size={14} /></button>
           </div>
           {importKind === "yml" && (
             <>
@@ -252,7 +252,7 @@ export function ImportExportPanel({ common }: { common: V2CommonProps }) {
           {importKind === "json" && !plan && <div className="mdl-field-error">{t("JSON 无法解析")}</div>}
           <div className="mdl-inline-bar">
             <label className="mdl-check">{t("合并策略")}</label>
-            <select aria-label="合并策略" className="mdl-input mdl-select-sm" value={strategy} onChange={(e) => setStrategy(e.target.value as MergeStrategy)}>
+            <select aria-label={t("合并策略")} className="mdl-input mdl-select-sm" value={strategy} onChange={(e) => setStrategy(e.target.value as MergeStrategy)}>
               <option value="skip">{t("跳过冲突")}</option>
               <option value="overwrite">{t("覆盖冲突")}</option>
               <option value="rename">{t("重命名冲突")}</option>
@@ -352,7 +352,7 @@ export function BulkEnvPasteDialog({ common, onClose }: { common: V2CommonProps;
   };
   return (
     <DialogOverlay label={t("批量粘贴 .env")} wide onClose={onClose}>
-        <div className="mdl-modal-head"><h3>{t("批量粘贴 .env")}</h3><button type="button" className="mdl-icon-btn" aria-label="Close" onClick={onClose}><X size={15} /></button></div>
+        <div className="mdl-modal-head"><h3>{t("批量粘贴 .env")}</h3><button type="button" className="mdl-icon-btn" aria-label={t("关闭")} onClick={onClose}><X size={15} /></button></div>
         <p className="mdl-hint">{t("支持 KEY=VALUE、export KEY=VALUE、# 注释与成对引号；非法行将被忽略。")}</p>
         <textarea aria-label="DEEPSEEK_API_KEY=sk-..." className="mdl-textarea" rows={8} value={text} placeholder="DEEPSEEK_API_KEY=sk-..." onChange={(e) => setText(e.target.value)} />
         {text.trim() && (

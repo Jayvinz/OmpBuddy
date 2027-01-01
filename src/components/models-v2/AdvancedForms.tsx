@@ -62,7 +62,7 @@ export function StructuredCompatEditor({ value, knownKeys, onChange }: {
         {TEXT_COMPAT_KEYS.filter((k) => knownKeys.length === 0 || known.has(k) || value[k] !== undefined).map((key) => (
           <div className="mdl-field" key={key}>
             <label><code>{key}</code></label>
-            <input aria-label="继承" className="mdl-input" value={typeof value[key] === "string" ? value[key] as string : ""}
+            <input aria-label={t("继承")} className="mdl-input" value={typeof value[key] === "string" ? value[key] as string : ""}
               placeholder={t("继承")} onChange={(e) => set(key, e.target.value)} />
           </div>
         ))}
@@ -77,7 +77,7 @@ export function StructuredCompatEditor({ value, knownKeys, onChange }: {
       ))}
       <div className="mdl-field">
         <label>{t("其余 compat 键 (JSON)")}</label>
-        <textarea aria-label="其余 compat 键 (JSON)" className="mdl-textarea" rows={3} value={restText} onChange={(e) => {
+        <textarea aria-label={t("其余 compat 键 (JSON)")} className="mdl-textarea" rows={3} value={restText} onChange={(e) => {
           setRestText(e.target.value);
           setRestError("");
           if (!e.target.value.trim()) { onChange(value); return; }
@@ -153,11 +153,11 @@ export function ModelOverridesEditor({ value, onChange }: {
         <div className="mdl-advanced">
           <div className="mdl-field">
             <label>{t("模型 ID 或 *")}</label>
-            <input aria-label="模型 ID 或 *" className="mdl-input" value={selectedKey} onChange={(e) => setSelectedKey(e.target.value)} />
+            <input aria-label={t("模型 ID 或 *")} className="mdl-input" value={selectedKey} onChange={(e) => setSelectedKey(e.target.value)} />
           </div>
           <div className="mdl-field">
             <label>{t("覆盖字段 (JSON)")}</label>
-            <textarea aria-label="覆盖字段 (JSON)" className="mdl-textarea" rows={5} value={fieldsText} placeholder='{"contextWindow": 200000, "reasoning": true}' onChange={(e) => { setFieldsText(e.target.value); setError(""); }} />
+            <textarea aria-label={t("覆盖字段 (JSON)")} className="mdl-textarea" rows={5} value={fieldsText} placeholder='{"contextWindow": 200000, "reasoning": true}' onChange={(e) => { setFieldsText(e.target.value); setError(""); }} />
             {error && <div className="mdl-field-error">{error}</div>}
           </div>
           <div className="mdl-actions">

@@ -43,7 +43,7 @@ async function main(): Promise<void> {
 
   const parsed = yaml.parse(text);
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("models.yml 顶层必须是映射对象");
+    throw new Error("__MODELS_YML_NOT_MAPPING__");
   }
   const raw = parsed as Record<string, unknown>;
   const unknownKeys: string[] = [];

@@ -1,4 +1,5 @@
 import type { OmpSettingChange, OmpSettingsSnapshot } from "../types";
+import { t } from "./i18n";
 import { parseFallbackChains } from "./modelRoles";
 
 export interface ReferenceTarget {
@@ -38,18 +39,18 @@ export function collectModelReferences(
   for (const [role, selector] of Object.entries(modelRoles)) {
     if (!selectorMatches(target, selector)) continue;
     hits.push({
-      location: role === "default" ? "默认模型" : `角色 ${role}`,
+      location: role === "default" ? t("默认模型") : t("角色 {role}", { role }),
       selector,
       kind: role === "default" ? "default" : "role",
     });
   }
   for (const [role, chain] of Object.entries(fallbackChains)) {
     if (selectorMatches(target, role)) {
-      hits.push({ location: `备用链 ${role}`, selector: role, kind: "fallback-key" });
+      hits.push({ location: t("备用链 {role}", { role }), selector: role, kind: "fallback-key" });
     }
     for (const item of chain) {
       if (selectorMatches(target, item)) {
-        hits.push({ location: `备用链 ${role}`, selector: item, kind: "fallback-chain" });
+        hits.push({ location: t("备用链 {role}", { role }), selector: item, kind: "fallback-chain" });
       }
     }
   }

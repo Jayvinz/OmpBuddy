@@ -439,24 +439,24 @@ export function ModelEditDrawer({ model, providerId, provider, common, onClose, 
             <>
               <div className="mdl-field">
                 <label>{t("模型 ID")} <span className="mdl-req">*</span></label>
-                <input aria-label="模型 ID *" className="mdl-input" value={draft.id} placeholder="gpt-5" onChange={(e) => set("id", e.target.value.trim())} />
+                <input aria-label={`${t("模型 ID")} *`} className="mdl-input" value={draft.id} placeholder="gpt-5" onChange={(e) => set("id", e.target.value.trim())} />
                 <div className="mdl-hint">{t("服务商内唯一；留空继承 catalog 的其余字段。")}</div>
               </div>
               <div className="mdl-form-grid">
-                <div className="mdl-field"><label htmlFor="mdl-f-1">{t("名称")}</label><input aria-label="名称" id="mdl-f-1" className="mdl-input" value={draft.name ?? ""} placeholder={t("继承目录中的名称")} onChange={(e) => set("name", e.target.value)} /></div>
+                <div className="mdl-field"><label htmlFor="mdl-f-1">{t("名称")}</label><input aria-label={t("名称")} id="mdl-f-1" className="mdl-input" value={draft.name ?? ""} placeholder={t("继承目录中的名称")} onChange={(e) => set("name", e.target.value)} /></div>
                 <div className="mdl-field"><label>{t("类型 kind")}</label>
-                  <select aria-label="类型 kind" className="mdl-input" value={draft.kind ?? ""} onChange={(e) => set("kind", e.target.value)}>
+                  <select aria-label={t("类型 kind")} className="mdl-input" value={draft.kind ?? ""} onChange={(e) => set("kind", e.target.value)}>
                     <option value="">{t("继承（chat）")}</option>
                     {(catalog?.modelKinds ?? ["chat", "tiny", "image", "tts", "stt", "judge", "embedding", "rerank", "video"]).map((k) => <option key={k} value={k}>{k}</option>)}
                   </select>
                 </div>
                 <div className="mdl-field"><label>{t("API 协议")}</label>
-                  <select aria-label="API 协议" className="mdl-input" value={draft.api ?? ""} onChange={(e) => set("api", e.target.value)}>
+                  <select aria-label={t("API 协议")} className="mdl-input" value={draft.api ?? ""} onChange={(e) => set("api", e.target.value)}>
                     <option value="">{t("继承服务商")}</option>
                     {(catalog?.modelApis ?? ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]).map((a) => <option key={a} value={a}>{a}</option>)}
                   </select>
                 </div>
-                <div className="mdl-field"><label htmlFor="mdl-f-2">{t("模型地址覆盖")}</label><input aria-label="模型地址覆盖" id="mdl-f-2" className="mdl-input" value={draft.baseUrl ?? ""} placeholder={t("继承服务商")} onChange={(e) => set("baseUrl", e.target.value)} /></div>
+                <div className="mdl-field"><label htmlFor="mdl-f-2">{t("模型地址覆盖")}</label><input aria-label={t("模型地址覆盖")} id="mdl-f-2" className="mdl-input" value={draft.baseUrl ?? ""} placeholder={t("继承服务商")} onChange={(e) => set("baseUrl", e.target.value)} /></div>
               </div>
               {([
                 ["contextWindow", t("上下文窗口"), TOKEN_PRESETS],
@@ -465,7 +465,7 @@ export function ModelEditDrawer({ model, providerId, provider, common, onClose, 
               ] as Array<[keyof CustomModelConfig, string, number[]]>).map(([field, label, presets]) => (
                 <div className="mdl-field" key={field}>
                   <label>{label} <code>{field}</code></label>
-                  <input aria-label="继承默认（不写入）" className="mdl-input" type="number" min={1} value={((draft as unknown as Record<string, unknown>)[field] ?? "") as string | number}
+                  <input aria-label={t("继承默认（不写入）")} className="mdl-input" type="number" min={1} value={((draft as unknown as Record<string, unknown>)[field] ?? "") as string | number}
                     placeholder={t("继承默认（不写入）")}
                     onChange={(e) => set(field, e.target.value ? Number(e.target.value) : undefined)} />
                   <div className="mdl-presets">
@@ -477,7 +477,7 @@ export function ModelEditDrawer({ model, providerId, provider, common, onClose, 
                 <label>{t("输入模态")} <code>input</code></label>
                 <div className="mdl-checks">
                   {MODALITIES.map((m) => (
-                    <label key={m} className="mdl-check"><input aria-label="输入模态 input" type="checkbox" checked={draft.input?.includes(m) ?? false}
+                    <label key={m} className="mdl-check"><input aria-label={`${t("输入模态")} input`} type="checkbox" checked={draft.input?.includes(m) ?? false}
                       onChange={(e) => {
                         const next = new Set(draft.input ?? []);
                         if (e.target.checked) next.add(m); else next.delete(m);
@@ -497,7 +497,7 @@ export function ModelEditDrawer({ model, providerId, provider, common, onClose, 
               <div className="mdl-field">
                 <label>{t("思考配置")} <code>thinking</code></label>
                 <div className="mdl-checks">
-                  <label className="mdl-check"><input aria-label="思考配置 thinking" type="checkbox" checked={!!draft.thinking}
+                  <label className="mdl-check"><input aria-label={`${t("思考配置")} thinking`} type="checkbox" checked={!!draft.thinking}
                     onChange={(e) => set("thinking", e.target.checked ? { mode: "effort", efforts: [] } : undefined)} /> {t("显式配置 thinking")}</label>
                 </div>
                 {draft.thinking && (
@@ -518,7 +518,7 @@ export function ModelEditDrawer({ model, providerId, provider, common, onClose, 
                     {thinkingError && <div className="mdl-field-error">{t("请至少选择一个 efforts 档位")}</div>}
                     <div className="mdl-field">
                       <label>{t("默认档位")}</label>
-                      <select aria-label="默认档位" className="mdl-input" value={draft.thinking.defaultLevel ?? ""} onChange={(e) => set("thinking", { ...draft.thinking!, defaultLevel: e.target.value })}>
+                      <select aria-label={t("默认档位")} className="mdl-input" value={draft.thinking.defaultLevel ?? ""} onChange={(e) => set("thinking", { ...draft.thinking!, defaultLevel: e.target.value })}>
                         <option value="">{t("继承")}</option>
                         {EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}
                       </select>
@@ -551,7 +551,7 @@ export function ModelEditDrawer({ model, providerId, provider, common, onClose, 
               </div>
               <div className="mdl-field">
                 <label>{t("图片数量预算")} <code>imageCountBudget</code></label>
-                <input aria-label="图片数量预算 imageCountBudget" className="mdl-input" type="number" min={1} value={draft.imageCountBudget ?? ""} onChange={(e) => set("imageCountBudget", e.target.value ? Number(e.target.value) : undefined)} />
+                <input aria-label={`${t("图片数量预算")} imageCountBudget`} className="mdl-input" type="number" min={1} value={draft.imageCountBudget ?? ""} onChange={(e) => set("imageCountBudget", e.target.value ? Number(e.target.value) : undefined)} />
               </div>
             </>
           )}
@@ -586,8 +586,8 @@ export function ModelEditDrawer({ model, providerId, provider, common, onClose, 
                 <div className="mdl-field"><label>voice</label>
                   <input aria-label="voice" className="mdl-input" value={draft.voice ?? ""} onChange={(e) => set("voice", e.target.value)} />
                 </div>
-                <div className="mdl-field"><label>speechFormats (逗号分隔)</label>
-                  <input aria-label="speechFormats (逗号分隔)" className="mdl-input" value={draft.speechFormats?.join(",") ?? ""} placeholder="mp3,wav" onChange={(e) => set("speechFormats", e.target.value ? e.target.value.split(",").map((s) => s.trim()).filter(Boolean) as CustomModelConfig["speechFormats"] : undefined)} />
+                <div className="mdl-field"><label>{t("speechFormats (逗号分隔)")}</label>
+                  <input aria-label={t("speechFormats (逗号分隔)")} className="mdl-input" value={draft.speechFormats?.join(",") ?? ""} placeholder="mp3,wav" onChange={(e) => set("speechFormats", e.target.value ? e.target.value.split(",").map((s) => s.trim()).filter(Boolean) as CustomModelConfig["speechFormats"] : undefined)} />
                 </div>
               </div>
               <div className="mdl-checks">
@@ -676,7 +676,7 @@ export function DiscoverImportDialog({ rows, existingIds, onClose, onImport }: {
       <div className="mdl-modal mdl-modal--wide" ref={dialogRef} role="dialog" aria-modal="true" aria-label={t("从发现结果导入")}>
         <div className="mdl-modal-head"><h3>{t("从发现结果导入")}</h3><button type="button" className="mdl-icon-btn" onClick={onClose}><X size={15} /></button></div>
         <p className="mdl-hint">{t("导入后将成为手动模型，服务端更新不会自动同步；仅内置 provider 建议改用 modelOverrides。")}</p>
-        <div className="mdl-search"><Search size={14} /><input aria-label="搜索模型 ID 或名称" className="mdl-input" value={query} placeholder={t("搜索模型 ID 或名称")} onChange={(e) => setQuery(e.target.value)} /></div>
+        <div className="mdl-search"><Search size={14} /><input aria-label={t("搜索模型 ID 或名称")} className="mdl-input" value={query} placeholder={t("搜索模型 ID 或名称")} onChange={(e) => setQuery(e.target.value)} /></div>
         <div className="mdl-modal-list">
           {visible.slice(0, paging.visible).map((row) => {
             const disabled = existing.has(row.id);
@@ -813,11 +813,11 @@ export function ProviderDetail({ provider, common, isOverride, onDelete }: {
           <input className="mdl-input" value={provider.id} aria-label={t("服务 ID")} onChange={(e) => changeProviderId(e.target.value.trim())} />
         </div>
         <div className="mdl-field"><label>{t("显示名称")}</label>
-          <input aria-label="显示名称" className="mdl-input" value={provider.name ?? ""} placeholder={provider.id} onChange={(e) => patch({ name: e.target.value })} />
+          <input aria-label={t("显示名称")} className="mdl-input" value={provider.name ?? ""} placeholder={provider.id} onChange={(e) => patch({ name: e.target.value })} />
         </div>
         {!isOverride && (
-          <div className="mdl-field"><label>API 协议 <code>api</code></label>
-            <select aria-label="API 协议 api" className="mdl-input" value={provider.api ?? ""} onChange={(e) => patch({ api: e.target.value })}>
+          <div className="mdl-field"><label>{t("API 协议")} <code>api</code></label>
+            <select aria-label={`${t("API 协议")} api`} className="mdl-input" value={provider.api ?? ""} onChange={(e) => patch({ api: e.target.value })}>
               <option value="">{t("继承 / 由模型指定")}</option>
               {(common.catalog?.providerApis ?? ["openai-completions", "openai-responses", "anthropic-messages", "google-generative-ai"]).map((a) => <option key={a} value={a}>{a}</option>)}
             </select>
@@ -844,7 +844,7 @@ export function ProviderDetail({ provider, common, isOverride, onDelete }: {
       {mode === "env" && (
         <div className="mdl-field">
           <label>{t("环境变量名")}</label>
-          <input aria-label="环境变量名" className="mdl-input" list="mdl-env-candidates" value={provider.apiKey ?? ""} placeholder="MY_PROVIDER_API_KEY" onChange={(e) => patch({ apiKey: e.target.value.trim() })} />
+          <input aria-label={t("环境变量名")} className="mdl-input" list="mdl-env-candidates" value={provider.apiKey ?? ""} placeholder="MY_PROVIDER_API_KEY" onChange={(e) => patch({ apiKey: e.target.value.trim() })} />
           <datalist id="mdl-env-candidates">
             {[...Object.keys(common.env), ...(common.catalog?.providers.flatMap((p) => p.envVars) ?? [])].map((k) => <option key={k} value={k} />)}
           </datalist>
@@ -859,7 +859,7 @@ export function ProviderDetail({ provider, common, isOverride, onDelete }: {
       {mode === "command" && (
         <div className="mdl-field">
           <label>{t("读取密钥的命令")}</label>
-          <input aria-label="读取密钥的命令" className="mdl-input" value={provider.apiKey ?? "!"} placeholder="!op read op://team/llm/key" onChange={(e) => patch({ apiKey: e.target.value })} />
+          <input aria-label={t("读取密钥的命令")} className="mdl-input" value={provider.apiKey ?? "!"} placeholder="!op read op://team/llm/key" onChange={(e) => patch({ apiKey: e.target.value })} />
           <div className="mdl-hint">{t("元数据校验不执行命令；真实请求时执行，超时 10s。")}</div>
         </div>
       )}
@@ -1065,7 +1065,7 @@ export function LoginHelperOverlay({ workspace, providerId, onClose, onSuccess, 
             <p className="mdl-hint">{t("独立短生命周期终端，凭据保存在 OmpBuddy 隔离目录；完成后关闭弹窗或等待退出。")}</p>
             <pre className="mdl-terminal">{terminalText}</pre>
             <div className="mdl-keyrow">
-              <input aria-label="向终端输入（如授权码）" className="mdl-input" value={terminalInput} placeholder={t("向终端输入（如授权码）")}
+              <input aria-label={t("向终端输入（如授权码）")} className="mdl-input" value={terminalInput} placeholder={t("向终端输入（如授权码）")}
                 onChange={(e) => setTerminalInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {

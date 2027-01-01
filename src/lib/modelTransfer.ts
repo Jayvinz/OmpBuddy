@@ -1,4 +1,5 @@
 import type { CustomModelConfig, CustomProvider, Settings } from "../types";
+import { t } from "./i18n";
 
 const SENSITIVE_KEY = /(key|token|secret|password|authorization|credential|cookie)/i;
 const RESERVED = new Set(["PI_CONFIG_ROOT", "PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "PI_PROFILE", "OMP_PROFILE", "PI_NO_PTY", "NODE_OPTIONS", "ELECTRON_RUN_AS_NODE"]);
@@ -30,15 +31,15 @@ export function parseEnvText(text: string, current: Record<string, string>): Env
       value = value.slice(1, -1);
     }
     if (!VALID_ENV.test(key)) {
-      out.push({ key, value, kind: "invalid", reason: "变量名不合法" });
+      out.push({ key, value, kind: "invalid", reason: t("变量名不合法") });
       continue;
     }
     if (RESERVED.has(key.toUpperCase()) || key.toUpperCase().startsWith("OB_")) {
-      out.push({ key, value, kind: "invalid", reason: "保留变量名" });
+      out.push({ key, value, kind: "invalid", reason: t("保留变量名") });
       continue;
     }
     if (!value) {
-      out.push({ key, value, kind: "invalid", reason: "值为空" });
+      out.push({ key, value, kind: "invalid", reason: t("值为空") });
       continue;
     }
     out.push({ key, value, kind: current[key] !== undefined ? "overwrite" : "add" });
@@ -129,18 +130,18 @@ export function planConfigImport(payload: unknown, current: Settings, builtinIds
   const validProviders: CustomProvider[] = [];
   for (const raw of rawProviders) {
     if (!raw || typeof raw !== "object") {
-      providers.push({ id: "", action: "invalid", reason: "格式不正确" });
+      providers.push({ id: "", action: "invalid", reason: t("格式不正确") });
       continue;
     }
     const p = raw as Partial<CustomProvider>;
     const id = String(p.id ?? "").trim();
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(id)) {
-      providers.push({ id, action: "invalid", reason: "服务 ID 不合法" });
+      providers.push({ id, action: "invalid", reason: t("服务 ID 不合法") });
       continue;
     }
     const existing = currentById.get(id.toLowerCase());
     if (existing && JSON.stringify(existing) === JSON.stringify(p)) {
-      providers.push({ id, action: "overwrite", reason: "与当前配置一致" });
+      providers.push({ id, action: "overwrite", reason: t("与当前配置一致") });
     } else if (existing) {
       providers.push({ id, action: "conflict" });
     } else if (builtin.has(id.toLowerCase())) {
@@ -159,7 +160,7 @@ export function planConfigImport(payload: unknown, current: Settings, builtinIds
     key: item.key,
     value: item.value,
     action: item.value === REDACTED ? "invalid" as const : item.kind,
-    reason: item.value === REDACTED ? "脱敏值，已跳过" : item.reason,
+    reason: item.value === REDACTED ? t("脱敏值，已跳过") : item.reason,
   })) : [];
   return { providers, env, validProviders };
 }

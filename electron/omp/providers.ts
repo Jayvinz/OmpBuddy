@@ -62,9 +62,9 @@ function fallbackCatalog(): ProviderCatalog {
     { id: "openai-codex", name: "OpenAI Codex", group: "recommended", envVars: [], loginKinds: ["oauth-code"], available: true, showInLoginList: true, local: false },
     { id: "google", name: "Google Gemini", group: "recommended", envVars: ["GEMINI_API_KEY"], loginKinds: ["oauth-code"], available: true, showInLoginList: true, local: false },
     { id: "openrouter", name: "OpenRouter", group: "recommended", envVars: ["OPENROUTER_API_KEY"], loginKinds: ["api-key"], available: true, showInLoginList: true, local: false },
-    { id: "ollama", name: "Ollama (本地)", group: "local", envVars: [], loginKinds: ["api-key"], available: true, showInLoginList: true, local: true, allowUnauthenticated: true, baseUrl: "http://127.0.0.1:11434" },
-    { id: "lm-studio", name: "LM Studio (本地)", group: "local", envVars: [], loginKinds: [], available: true, showInLoginList: false, local: true, allowUnauthenticated: true, baseUrl: "http://127.0.0.1:1234/v1" },
-    { id: "llama.cpp", name: "llama.cpp (本地)", group: "local", envVars: [], loginKinds: [], available: true, showInLoginList: false, local: true, allowUnauthenticated: true, baseUrl: "http://127.0.0.1:8080" },
+    { id: "ollama", name: "Ollama (local)", group: "local", envVars: [], loginKinds: ["api-key"], available: true, showInLoginList: true, local: true, allowUnauthenticated: true, baseUrl: "http://127.0.0.1:11434" },
+    { id: "lm-studio", name: "LM Studio (local)", group: "local", envVars: [], loginKinds: [], available: true, showInLoginList: false, local: true, allowUnauthenticated: true, baseUrl: "http://127.0.0.1:1234/v1" },
+    { id: "llama.cpp", name: "llama.cpp (local)", group: "local", envVars: [], loginKinds: [], available: true, showInLoginList: false, local: true, allowUnauthenticated: true, baseUrl: "http://127.0.0.1:8080" },
   ];
   return {
     generatedAt: new Date().toISOString(),

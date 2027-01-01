@@ -33,7 +33,7 @@ export function ModelCatalogPanel({ common, diagnostics, onSelectProvider }: {
   return (
     <div className="mdl-catalog">
       <div className="mdl-toolbar">
-        <div className="mdl-search"><Search size={14} /><input aria-label="搜索服务商 / 模型 ID / 名称" className="mdl-input" value={query} placeholder={t("搜索服务商 / 模型 ID / 名称")} onChange={(e) => setQuery(e.target.value)} /></div>
+        <div className="mdl-search"><Search size={14} /><input aria-label={t("搜索服务商 / 模型 ID / 名称")} className="mdl-input" value={query} placeholder={t("搜索服务商 / 模型 ID / 名称")} onChange={(e) => setQuery(e.target.value)} /></div>
         <select className="mdl-input mdl-select-sm" aria-label={t("全部服务商")} value={provider} onChange={(e) => setProvider(e.target.value)}>
           <option value="">{t("全部服务商")}</option>
           {providerIds.map((id) => <option key={id} value={id}>{id}</option>)}
@@ -182,9 +182,9 @@ export function EnvVarsPanel({ common, prefillKey = "" }: { common: V2CommonProp
         {t("这些变量会注入内嵌内核与 omp CLI 子进程；models.yml 中以同名 apiKey 引用时优先读取这里的值。")}
       </div>
       <div className="mdl-toolbar">
-        <input aria-label="变量名，如 DEEPSEEK_API_KEY" className="mdl-input" list="mdl-catalog-env" value={newKey} placeholder={t("变量名，如 DEEPSEEK_API_KEY")} onChange={(e) => setNewKey(e.target.value)} />
+        <input aria-label={t("变量名，如 DEEPSEEK_API_KEY")} className="mdl-input" list="mdl-catalog-env" value={newKey} placeholder={t("变量名，如 DEEPSEEK_API_KEY")} onChange={(e) => setNewKey(e.target.value)} />
         <datalist id="mdl-catalog-env">{catalogEnv.map((k) => <option key={k} value={k} />)}</datalist>
-        <input aria-label="值" className="mdl-input" type="password" value={newValue} placeholder={t("值")} onChange={(e) => setNewValue(e.target.value)} />
+        <input aria-label={t("值")} className="mdl-input" type="password" value={newValue} placeholder={t("值")} onChange={(e) => setNewValue(e.target.value)} />
         <button type="button" className="mdl-btn is-primary" onClick={add}><Plus size={13} /> {t("添加变量")}</button>
         <button type="button" className="mdl-btn" onClick={() => setBulkOpen(true)}><ClipboardPaste size={13} /> {t("批量粘贴 .env")}</button>
       </div>
