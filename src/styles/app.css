@@ -1308,6 +1308,73 @@ code,
   border-bottom: 1px dotted var(--wb-border-accent);
 }
 
+/* Streaming "小尾巴" (loading tip) — replicated from WorkBuddy. */
+.loading-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-inline-start: 8px;
+  color: var(--wb-text-placeholder);
+}
+
+.loading-tip-divider {
+  color: var(--wb-border-strong);
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.loading-tip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  animation: loading-tip-fade-in 0.32s ease-out forwards;
+}
+
+.loading-tip-dismiss {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--wb-text-secondary);
+  opacity: 0;
+  pointer-events: none;
+  margin-inline-start: 8px;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  transition: opacity 0.16s ease-out, color 0.16s ease-out;
+}
+
+.loading-tip:hover .loading-tip-dismiss,
+.loading-tip:focus-within .loading-tip-dismiss {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.loading-tip .loading-tip-dismiss:hover {
+  color: var(--wb-text-strong);
+}
+
+/* Tip line inside the expanded background-task card sits flush with the header. */
+.bg-task-card > .loading-tip {
+  margin-inline-start: 0;
+  padding: 0 12px 10px;
+}
+
+@keyframes loading-tip-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .msg-assistant-blocks {
   padding-left: 0;
 }

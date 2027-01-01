@@ -552,6 +552,29 @@ export default function App() {
     [pushToast],
   );
 
+  const disableLoadingTips = useCallback(() => {
+    const current = settingsRef.current;
+    if (!current || current.loadingTips === false) return;
+    const optimistic: Settings = { ...current, loadingTips: false };
+    settingsRef.current = optimistic;
+    setSettings(optimistic);
+    void unwrap(api.saveSettings({ loadingTips: false }))
+      .then((saved) => {
+        const merged: Settings = { ...(settingsRef.current ?? saved), loadingTips: saved.loadingTips !== false };
+        settingsRef.current = merged;
+        setSettings(merged);
+      })
+      .catch((err) => {
+        const reverted = settingsRef.current;
+        if (reverted) {
+          const restored: Settings = { ...reverted, loadingTips: true };
+          settingsRef.current = restored;
+          setSettings(restored);
+        }
+        pushToast("error", errorText(err), t("保存设置失败"));
+      });
+  }, [pushToast]);
+
   const refreshSessions = useCallback(async (): Promise<SessionInfo[] | null> => {
     try {
       const titleAtStart = currentRef.current.title;
@@ -4215,6 +4238,8 @@ export default function App() {
                 modeBusy={modeSwitching || cliStarting || loadingSession}
                 onToast={pushToast}
                 chatSearchSeed={chatSearchSeed}
+                loadingTipsEnabled={settings?.loadingTips !== false}
+                onDisableLoadingTips={disableLoadingTips}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
                 onSuggestion={handleSuggestion}

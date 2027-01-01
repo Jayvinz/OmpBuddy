@@ -4,14 +4,19 @@ import { backgroundJobTitle } from "../lib/backgroundJobs";
 import { formatClock } from "../lib/messages";
 import type { BackgroundJob } from "../types";
 import { t } from "../lib/i18n";
+import { LoadingTip } from "./LoadingTip";
 
 interface BackgroundTaskPanelProps {
   jobs: BackgroundJob[];
   onCancel: (jobId: string) => Promise<void> | void;
+  /** Loading tips ("小尾巴") shown inside the expanded card; hidden when disabled. */
+  tips?: string[];
+  tipsEnabled?: boolean;
+  onDismissTip?: () => void;
 }
 
 /** WorkBuddy background-task pill floating above the composer, expanding into a stoppable list. */
-export function BackgroundTaskPanel({ jobs, onCancel }: BackgroundTaskPanelProps) {
+export function BackgroundTaskPanel({ jobs, onCancel, tips, tipsEnabled, onDismissTip }: BackgroundTaskPanelProps) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [stopping, setStopping] = useState<Record<string, boolean>>({});
@@ -74,6 +79,9 @@ export function BackgroundTaskPanel({ jobs, onCancel }: BackgroundTaskPanelProps
               <X size={16} />
             </button>
           </div>
+          {tipsEnabled !== false && tips && tips.length > 0 && (
+            <LoadingTip tips={tips} onDismiss={onDismissTip} />
+          )}
           <div className="bg-task-list">
             {jobs.map((job) => {
               const title = backgroundJobTitle(job);

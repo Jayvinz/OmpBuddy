@@ -1805,6 +1805,9 @@ const zhCN = {
   "下载失败：{message}": "下载失败：{message}",
   "取消下载": "取消下载",
   "打开链接失败：{message}": "打开链接失败：{message}",
+  "欢迎语": "欢迎语",
+  "当对话加载较慢时，用一句问候陪你等待。": "当对话加载较慢时，用一句问候陪你等待。",
+  "不再显示": "不再显示",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;
