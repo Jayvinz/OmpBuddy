@@ -410,29 +410,31 @@ export function SettingsModal({
         <aside className="settings-nav">
           <div className="settings-nav-title">
             <Logo size={22} /> {t("设置")}</div>
-          {SECTION_LIST.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={`settings-nav-item ${section === item.id ? "is-active" : ""}`}
-              onClick={() => onSelectSection(item.id)}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
-          <div className="settings-nav-divider">{t("omp 设置")}</div>
-          {OMP_SECTION_LIST.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={`settings-nav-item ${section === item.id ? "is-active" : ""}`}
-              onClick={() => onSelectSection(item.id)}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
+          <div className="settings-nav-scroll">
+            {SECTION_LIST.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className={`settings-nav-item ${section === item.id ? "is-active" : ""}`}
+                onClick={() => onSelectSection(item.id)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+            <div className="settings-nav-divider">{t("omp 设置")}</div>
+            {OMP_SECTION_LIST.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className={`settings-nav-item ${section === item.id ? "is-active" : ""}`}
+                onClick={() => onSelectSection(item.id)}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
         </aside>
 
         <div className="settings-content">
