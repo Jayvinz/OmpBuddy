@@ -536,7 +536,7 @@ class RemoteRepository(
         }
         return try {
             c.request("ui.respond", buildJsonObject {
-                put("sessionId", pending.sessionId)
+                if (pending.sessionId.isNotBlank()) put("sessionId", pending.sessionId)
                 put("workspaceId", pending.workspaceId)
                 put("requestId", pending.request.id)
                 put("response", response)
@@ -792,7 +792,7 @@ class RemoteRepository(
                 val request = parseUiRequest(reqObj) ?: return
                 val curSnap = _state.value.currentSession?.snapshot?.session
                 val ws = data.stringOrNull("workspaceId") ?: curSnap?.workspaceId ?: ""
-                val sid = data.stringOrNull("sessionId") ?: curSnap?.id ?: ""
+                val sid = data.stringOrNull("sessionId")?.takeIf { it.isNotBlank() } ?: curSnap?.id ?: ""
                 addPending(PendingUi(ws, sid, request))
                 updateCurrentEvent(seq, data) { it }
             }

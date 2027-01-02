@@ -172,6 +172,20 @@ class RepositoryTest {
         val sessions = repo.state.value.sessions
         assertEquals(2, sessions.size)
 
+        // A UI request with a blank session id falls back to none and omits the field on reply.
+        desktop.sendEvent("ui.request", buildJsonObject {
+            put("workspaceId", "w1"); put("sessionId", "")
+            put("request", buildJsonObject {
+                put("id", "r0"); put("method", "confirm"); put("title", "确认"); put("message", "继续？")
+            })
+        })
+        withTimeout(2_000) { repo.state.first { it.pendingUi.any { p -> p.request.id == "r0" } } }
+        val pendingBlank = repo.state.value.pendingUi.first { it.request.id == "r0" }
+        assertEquals("", pendingBlank.sessionId)
+        assertTrue(repo.respondUi(pendingBlank, buildJsonObject { put("confirmed", true) }))
+        val blankReply = desktop.requests.last { it.first == "ui.respond" }.second
+        assertNull(blankReply.stringOrNull("sessionId"))
+
         // CLI sessions are rejected locally.
         repo.openSession(sessions.first { it.mode == "cli" })
         assertTrue(repo.state.value.notice!!.contains("CLI"))

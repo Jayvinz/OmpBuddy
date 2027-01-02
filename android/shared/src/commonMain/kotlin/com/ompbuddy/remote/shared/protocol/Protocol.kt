@@ -278,6 +278,7 @@ fun parseEnvelopeText(text: String): JsonObject {
 fun encodeApplicationMessage(obj: JsonObject, chunkId: String = "ch-" + randomToken(9)): List<ByteArray> {
     val bytes = obj.toString().encodeToByteArray()
     if (bytes.size <= CHUNK_THRESHOLD) return listOf(bytes)
+    if (bytes.size > MAX_CHUNK_TOTAL) throw ProtocolException("消息过大")
     val count = (bytes.size + CHUNK_SIZE - 1) / CHUNK_SIZE
     if (count > MAX_CHUNK_COUNT) throw ProtocolException("消息过大")
     val out = ArrayList<ByteArray>(count)

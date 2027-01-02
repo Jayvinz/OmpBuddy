@@ -16,6 +16,8 @@ const (
 	defaultRegisterTimeout   = 10 * time.Second
 	defaultWriteTimeout      = 10 * time.Second
 	defaultClientRateLimit   = 60
+	defaultAgentRateLimit    = 60
+	defaultMaxRooms          = 10000
 	defaultRateLimitWindow   = time.Minute
 )
 

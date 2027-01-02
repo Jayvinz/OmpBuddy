@@ -182,6 +182,16 @@ test("chunking splits large messages and reassembles in order", () => {
     else full = out;
   }
   assert.deepEqual(JSON.parse(full.toString("utf8")), large);
+  assert.throws(
+    () =>
+      protocol.encodeApplicationMessage({
+        v: 1,
+        kind: "evt",
+        event: "x",
+        data: { text: "x".repeat(protocol.MAX_CHUNK_TOTAL_BYTES) },
+      }),
+    (err) => err instanceof protocol.RemoteProtocolError && err.code === "TOO_LARGE",
+  );
 });
 
 test("chunk assembler rejects duplicates, count mismatch, missing, timeout and oversize", () => {

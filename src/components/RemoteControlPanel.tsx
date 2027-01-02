@@ -110,6 +110,15 @@ export function RemoteControlPanel({ onToast }: RemoteControlPanelProps) {
     }
   };
 
+  const clearKey = async () => {
+    if (busy) return;
+    const next = await run("key", async () => unwrap(api.remoteSetConfig({ registrationKey: "" })));
+    if (next) {
+      setKeyInput("");
+      onToast("success", t("设置已保存"));
+    }
+  };
+
   const createPairing = async () => {
     if (busy) return;
     setBusy("pairing");
@@ -234,6 +243,11 @@ export function RemoteControlPanel({ onToast }: RemoteControlPanelProps) {
             <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => void saveKey()}>
               {t("保存")}
             </button>
+            {status?.hasRegistrationKey && (
+              <button type="button" className="ghost-btn" disabled={!!busy} onClick={() => void clearKey()}>
+                {t("清空")}
+              </button>
+            )}
           </div>
         </div>
       </div>

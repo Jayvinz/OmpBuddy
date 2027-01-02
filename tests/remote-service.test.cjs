@@ -5,6 +5,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const noise = require("../out/debug/electron/remote/crypto.js");
+const normalize = require("../out/debug/electron/remote/normalize.js");
 const protocol = require("../out/debug/electron/remote/protocol.js");
 const { RelayClient } = require("../out/debug/electron/remote/relay-client.js");
 const { RemoteService } = require("../out/debug/electron/remote/service.js");
@@ -271,6 +272,7 @@ function setupEnv(t, options = {}) {
     coalesceMs: options.coalesceMs ?? 20,
     sessionsChangedThrottleMs: options.sessionsChangedThrottleMs ?? 0,
     pairingTtlMs: options.pairingTtlMs,
+    streamCleanupDelayMs: options.streamCleanupDelayMs,
     now: options.now,
     officialRegistrationKey: options.officialRegistrationKey ?? "",
   });
@@ -498,6 +500,9 @@ test("session.history paginates from the end", async (t) => {
   assert.equal(bad.error.code, "BAD_REQUEST");
   const cli = await phone.request("c-5", "session.history", { workspaceId: env.workspaceId, sessionId: "scli" });
   assert.equal(cli.error.code, "UNSUPPORTED_SESSION");
+  env.runtime.state.sessionId = "s2";
+  const stale = await phone.request("c-6", "session.history", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(stale.error.code, "BUSY");
 });
 
 test("session.send maps modes, derives title on first message and reports failures", async (t) => {
@@ -815,6 +820,139 @@ test("session.resume replays buffered events or falls back to a snapshot", async
   assert.deepEqual(tail.result.events.map((e) => e.seq), [2, 3]);
   const none = await phone.request("c-4", "session.resume", { workspaceId: env.workspaceId, sessionId: "s1", lastSeq: 3 });
   assert.deepEqual(none.result, { mode: "events", events: [] });
+});
+
+test("session.resume events attach the client and keep sequence across stream cleanup", async (t) => {
+  const env = setupEnv(t, { streamCleanupDelayMs: 20 });
+  const { phone, keys } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  for (let i = 0; i < 50; i += 1) {
+    env.service.handleKernelFrame(env.workspace, { type: "notice", message: `old-${i}` });
+  }
+  const key = protocol.sessionKey(env.workspaceId, "s1");
+  assert.equal(env.service.streams.get(key).seq, 50);
+  env.relay.simulateClose(phone.connId);
+  await waitFor(() => (env.service.streams.get(key)?.events.length ?? -1) === 0);
+  for (let i = 0; i < 60; i += 1) {
+    env.service.handleKernelFrame(env.workspace, { type: "notice", message: `new-${i}` });
+  }
+  const phone2 = new Phone(env, "client-conn-2", keys);
+  await phone2.connect({ deviceName: "Pixel-Test", proto: 1 });
+  phone2.clear();
+  const resumed = await phone2.request("c-resume", "session.resume", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    lastSeq: 50,
+  });
+  assert.equal(resumed.result.mode, "events");
+  assert.equal(resumed.result.events.length, 60);
+  assert.equal(resumed.result.events[0].seq, 51);
+  assert.equal(resumed.result.events.at(-1).seq, 110);
+  env.service.handleKernelFrame(env.workspace, { type: "notice", message: "live" });
+  await waitFor(() => phone2.eventsOf("notice").some((e) => e.data.message === "live"));
+});
+
+test("switching sessions schedules cleanup of the previous stream", async (t) => {
+  const env = setupEnv(t, { streamCleanupDelayMs: 60_000 });
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  const oldKey = protocol.sessionKey(env.workspaceId, "s1");
+  await attachSession(env, phone, "s2");
+  const oldStream = env.service.streams.get(oldKey);
+  assert.ok(oldStream?.timer, "old stream cleanup should be scheduled");
+  assert.equal(env.service.streams.get(protocol.sessionKey(env.workspaceId, "s2"))?.timer, undefined);
+});
+
+test("large tool payloads are truncated and oversized responses return TOO_LARGE without disconnect", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  phone.clear();
+  env.service.handleKernelFrame(env.workspace, {
+    type: "tool_execution_end",
+    toolCallId: "t1",
+    toolName: "bash",
+    args: { command: "cat huge" },
+    result: { content: [{ type: "text", text: "x".repeat(3 * 1024 * 1024) }] },
+    isError: false,
+  });
+  await waitFor(() => phone.eventsOf("tool").some((e) => e.data.toolCallId === "t1"));
+  const tool = phone.eventsOf("tool").find((e) => e.data.toolCallId === "t1");
+  assert.equal(tool.data.result.content[0].text.length, normalize.MAX_UNKNOWN_FIELD_CHARS + 1);
+  const ping = await phone.request("c-ping", "ping", {});
+  assert.equal(ping.result.pong, true);
+
+  env.runtime.messages = Array.from({ length: 30 }, () => ({
+    role: "user",
+    content: Array.from({ length: 20 }, () => ({ type: "text", text: "y".repeat(16000) })),
+  }));
+  env.runtime.state.sessionId = "s1";
+  const opened = await phone.request("c-open", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(opened.error?.code, "TOO_LARGE");
+  const ping2 = await phone.request("c-ping-2", "ping", {});
+  assert.equal(ping2.result.pong, true);
+});
+
+test("kernel exit resolves pending UI requests", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  phone.clear();
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "ui-exit",
+    method: "confirm",
+    title: "Run?",
+    message: "ls",
+  });
+  await waitFor(() => phone.eventsOf("ui.request").length === 1);
+  env.service.handleKernelExit(env.workspace, 1, null);
+  await waitFor(() => phone.eventsOf("ui.resolved").some((e) => e.data.requestId === "ui-exit" && e.data.by === "cancelled"));
+  const snap = await phone.request("c-snap", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.deepEqual(snap.result.pendingUi, []);
+  const again = await phone.request("c-respond", "ui.respond", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    requestId: "ui-exit",
+    response: { confirmed: true },
+  });
+  assert.equal(again.error.code, "NOT_FOUND");
+  assert.ok(
+    env.calls.renderer.some((r) => r.channel === "ompbuddy:remote:ui-resolved" && r.payload.requestId === "ui-exit"),
+  );
+});
+
+test("ui.respond failure resolves the pending request", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  phone.clear();
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "ui-fail",
+    method: "confirm",
+    title: "Run?",
+    message: "ls",
+  });
+  await waitFor(() => phone.eventsOf("ui.request").length === 1);
+  const original = env.deps.respondUi;
+  env.deps.respondUi = () => {
+    throw new Error("omp kernel is not running for this workspace");
+  };
+  try {
+    const res = await phone.request("c-respond", "ui.respond", {
+      workspaceId: env.workspaceId,
+      sessionId: "s1",
+      requestId: "ui-fail",
+      response: { confirmed: true },
+    });
+    assert.equal(res.error.code, "INTERNAL");
+  } finally {
+    env.deps.respondUi = original;
+  }
+  await waitFor(() => phone.eventsOf("ui.resolved").some((e) => e.data.requestId === "ui-fail" && e.data.by === "cancelled"));
+  const snap = await phone.request("c-snap", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.deepEqual(snap.result.pendingUi, []);
 });
 
 test("event buffer keeps the newest 1000 events and chunks large responses", async (t) => {

@@ -10,6 +10,8 @@ import com.ompbuddy.remote.shared.protocol.boolOrNull
 import com.ompbuddy.remote.shared.protocol.stringOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -150,6 +152,24 @@ class RemoteClientTest {
             val fatal = withTimeout(2_000) { client.fatalError.first { it != null } }
             assertTrue(fatal!!.contains("未授权"))
             assertEquals(1, desktop.connections)
+        } finally {
+            client.stop()
+        }
+    }
+
+    @Test
+    fun eventBurstIsNotDropped() = runTest {
+        val desktop = FakeDesktop()
+        val client = clientFor(desktop, backgroundScope)
+        client.start()
+        try {
+            val ready = withTimeout(2_000) { client.events.first() }
+            assertEquals("server.ready", ready.event)
+            repeat(100) { i ->
+                desktop.sendEvent("notice", buildJsonObject { put("i", i) }, seq = (i + 1).toLong())
+            }
+            val received = withTimeout(2_000) { client.events.take(100).toList() }
+            assertEquals((1..100).map { it.toLong() }, received.map { it.seq })
         } finally {
             client.stop()
         }

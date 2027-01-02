@@ -14,7 +14,7 @@
 | `GET /v1/agent?th=<sha256_hex(room)>` | 桌面 agent WebSocket；升级后 `RELAY_REGISTER_TIMEOUT` 内发送 `{"t":"register","proto":1,"key":"..."}` |
 | `GET /v1/client/<room>` | Android client WebSocket；`<room>` 为 43 字符 base64url（32 字节） |
 
-Agent 注册前校验 `th`（64 位小写 hex，否则 HTTP 400）、`proto === 1`（否则关闭 4002）、`RELAY_REGISTRATION_KEY`（常量时间比较，否则关闭 4003）。同一 `th` 新连接顶替旧连接（旧连接关闭 4000，reason `replaced`）。收到 `{"t":"ping"}` 回 `{"t":"pong"}`；收到 `{"t":"drop","connId":"...","reason":"..."}` 以 4003 关闭对应 client（reason 默认 `dropped`）。
+Agent 注册前校验 `th`（64 位小写 hex，否则 HTTP 400）、每 IP 新建 agent 连接限速（超限 HTTP 429 `{"error":"rate_limited"}`）、`proto === 1`（否则关闭 4002）、`RELAY_REGISTRATION_KEY`（常量时间比较，否则关闭 4003）。同一 `th` 新连接顶替旧连接（旧连接关闭 4000，reason `replaced`；房间内旧 client 同时以 1012 `agent_replaced` 关闭）。新房间超过 `RELAY_MAX_ROOMS` 时关闭 1013 `too_many_rooms`。收到 `{"t":"ping"}` 回 `{"t":"pong"}`；收到 `{"t":"drop","connId":"...","reason":"..."}` 以 4003 关闭对应 client（reason 默认 `dropped`）。
 
 Client 校验顺序：token 非法 HTTP 404 → agent 不在线 HTTP 503 `{"error":"agent_offline"}` → 房间已满 HTTP 503 `{"error":"room_full"}` → 每 IP 新建连接限速 HTTP 429 `{"error":"rate_limited"}`。升级后中继先给 client 发 `{"t":"ready","connId":"..."}`，再通知 agent `{"t":"open","connId":"..."}`；断开时通知 agent `{"t":"close","connId":"..."}`。agent 断开时以 1012 关闭该房间全部 client 并删除房间。
 
@@ -41,15 +41,17 @@ bytes 2..     : connId ASCII
 | `RELAY_REGISTRATION_KEY` | 空 | 非空时 agent 注册必须带相同 `key`（常量时间比较） |
 | `RELAY_MAX_FRAME_BYTES` | `262144` | 单条 WS 消息上限（含 connId 帧头） |
 | `RELAY_MAX_CLIENTS_PER_ROOM` | `8` | 每房间 client 上限 |
+| `RELAY_MAX_ROOMS` | `10000` | 全局房间上限（新 agent 注册超限关闭 1013） |
 | `RELAY_MAX_QUEUE_FRAMES` | `64` | 每连接待发帧上限 |
 | `RELAY_MAX_QUEUE_BYTES` | `1048576` | 每连接待发字节上限 |
 | `RELAY_PING_INTERVAL` | `20s` | 服务端 WS ping 间隔 |
 | `RELAY_PONG_TIMEOUT` | `60s` | 读超时/pong 超时 |
 | `RELAY_REGISTER_TIMEOUT` | `10s` | agent 首帧注册超时 |
 | `RELAY_CLIENT_RATE_LIMIT` | `60` | 每 IP 每分钟新建 client 连接上限（0 关闭；滑动窗口，进程内存计数） |
+| `RELAY_AGENT_RATE_LIMIT` | `60` | 每 IP 每分钟新建 agent 连接上限（0 关闭；滑动窗口，进程内存计数） |
 | `RELAY_TRUST_PROXY` | `0` | 为 `1` 时从 `X-Forwarded-For` 第一个地址取客户端 IP（Caddy 反代时启用） |
 
-所有数值必须为正（`RELAY_CLIENT_RATE_LIMIT` 允许 0）；非法配置启动即退出并打印变量名，不打印密钥值。
+所有数值必须为正（`RELAY_CLIENT_RATE_LIMIT` 与 `RELAY_AGENT_RATE_LIMIT` 允许 0）；非法配置启动即退出并打印变量名，不打印密钥值。
 
 ## 本地开发
 

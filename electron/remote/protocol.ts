@@ -427,6 +427,7 @@ export function validateRequestMethod(
 export function encodeApplicationMessage(obj: unknown): Buffer[] {
   const plaintext = Buffer.from(JSON.stringify(obj), "utf8");
   if (plaintext.length <= CHUNK_THRESHOLD) return [plaintext];
+  if (plaintext.length > MAX_CHUNK_TOTAL_BYTES) throw new RemoteProtocolError("TOO_LARGE", "message too large");
   const count = Math.ceil(plaintext.length / CHUNK_SIZE);
   if (count > MAX_CHUNK_COUNT) throw new RemoteProtocolError("TOO_LARGE", "message too large");
   const chunkId = base64urlEncode(crypto.randomBytes(12));

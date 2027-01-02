@@ -25,6 +25,7 @@ func testConfig() config {
 		Addr:              ":0",
 		MaxFrameBytes:     defaultMaxFrameBytes,
 		MaxClientsPerRoom: defaultMaxClientsPerRoom,
+		MaxRooms:          defaultMaxRooms,
 		MaxQueueFrames:    defaultMaxQueueFrames,
 		MaxQueueBytes:     defaultMaxQueueBytes,
 		PingInterval:      defaultPingInterval,
@@ -32,6 +33,7 @@ func testConfig() config {
 		RegisterTimeout:   2 * time.Second,
 		WriteTimeout:      2 * time.Second,
 		ClientRateLimit:   defaultClientRateLimit,
+		AgentRateLimit:    defaultAgentRateLimit,
 		RateLimitWindow:   defaultRateLimitWindow,
 	}
 }
@@ -384,6 +386,10 @@ func TestAgentReplaced(t *testing.T) {
 	env := newTestEnv(t, nil)
 	token, th := makeRoom(t)
 	oldAgent := env.startAgent(th)
+	oldClient, oldConnID := env.connectClient(token)
+	if got := readText(t, oldAgent); got["t"] != "open" || got["connId"] != oldConnID {
+		t.Fatalf("old agent open = %v", got)
+	}
 
 	newAgent := env.dialAgent(th)
 	sendJSON(t, newAgent, map[string]any{"t": "register", "proto": 1})
@@ -393,6 +399,9 @@ func TestAgentReplaced(t *testing.T) {
 	ce := expectClose(t, oldAgent, closeReplaced)
 	if ce.Text != "replaced" {
 		t.Fatalf("close reason = %q, want replaced", ce.Text)
+	}
+	if ce := expectClose(t, oldClient, closeAgentGone); ce.Text != "agent_replaced" {
+		t.Fatalf("old client close reason = %q, want agent_replaced", ce.Text)
 	}
 
 	client, connID := env.connectClient(token)
@@ -406,6 +415,43 @@ func TestAgentReplaced(t *testing.T) {
 	}
 	if got := readBinary(t, newAgent); !bytes.Equal(got, frame) {
 		t.Fatalf("new agent got %x, want %x", got, frame)
+	}
+}
+
+func TestAgentRateLimit(t *testing.T) {
+	env := newTestEnv(t, func(c *config) {
+		c.AgentRateLimit = 2
+	})
+	for range 2 {
+		_, th := makeRoom(t)
+		env.startAgent(th)
+	}
+	_, th := makeRoom(t)
+	resp, err := http.Get(env.httpURL("/v1/agent?th=" + th))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusTooManyRequests {
+		resp.Body.Close()
+		t.Fatalf("status = %d, want 429", resp.StatusCode)
+	}
+	if msg := httpJSONError(t, resp); msg != "rate_limited" {
+		t.Fatalf("error = %q, want rate_limited", msg)
+	}
+}
+
+func TestRoomLimit(t *testing.T) {
+	env := newTestEnv(t, func(c *config) {
+		c.MaxRooms = 1
+	})
+	_, th1 := makeRoom(t)
+	env.startAgent(th1)
+	_, th2 := makeRoom(t)
+	agent := env.dialAgent(th2)
+	sendJSON(t, agent, map[string]any{"t": "register", "proto": 1})
+	ce := expectClose(t, agent, closeTryAgainLater)
+	if ce.Text != "too_many_rooms" {
+		t.Fatalf("close reason = %q, want too_many_rooms", ce.Text)
 	}
 }
 

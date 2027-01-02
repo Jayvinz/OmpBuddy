@@ -11,7 +11,6 @@ export interface RelayClientOptions {
   WebSocketImpl?: typeof WebSocket;
   onText(msg: string): void;
   onBinary(data: Buffer): void;
-  onOpen?(): void;
   onClose?(info: { code: number; reason: string; willReconnect: boolean }): void;
   onStatus?(status: RelayStatus, error?: string): void;
   now?: () => number;
@@ -163,7 +162,6 @@ export class RelayClient {
 
     socket.on("open", () => {
       if (!isCurrent()) return;
-      this.opts.onOpen?.();
       const register: Record<string, unknown> = { t: "register", proto: REMOTE_PROTO };
       if (this.opts.registrationKey) register.key = this.opts.registrationKey;
       try {

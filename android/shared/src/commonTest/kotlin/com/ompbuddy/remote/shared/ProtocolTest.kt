@@ -5,6 +5,7 @@ import com.ompbuddy.remote.shared.crypto.Sha256
 import com.ompbuddy.remote.shared.protocol.Base64Codec
 import com.ompbuddy.remote.shared.protocol.CHUNK_THRESHOLD
 import com.ompbuddy.remote.shared.protocol.ChunkAssembler
+import com.ompbuddy.remote.shared.protocol.MAX_CHUNK_TOTAL
 import com.ompbuddy.remote.shared.protocol.PAIRING_TTL_MS
 import com.ompbuddy.remote.shared.protocol.PAIRING_TTL_SKEW_MS
 import com.ompbuddy.remote.shared.protocol.PairingOffer
@@ -230,6 +231,10 @@ class ProtocolTest {
             }
         }
         assertTrue(threw)
+
+        // Messages above the 2 MiB total limit cannot be encoded even under the chunk-count limit.
+        val overTotal = requestEnvelope("c-4", "session.send", buildJsonObject { put("text", "z".repeat(MAX_CHUNK_TOTAL + 1)) })
+        assertFailsWith<ProtocolException> { encodeApplicationMessage(overTotal) }
 
         // Messages above the 128-chunk limit cannot be encoded.
         val huge = requestEnvelope("c-3", "session.send", buildJsonObject { put("text", "y".repeat(5 * 1024 * 1024)) })

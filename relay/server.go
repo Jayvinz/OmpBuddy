@@ -137,18 +137,20 @@ func (p *peer) writeCloseFrame(timeout time.Duration) {
 }
 
 type server struct {
-	cfg      config
-	hub      *hub
-	limiter  *rateLimiter
-	upgrader websocket.Upgrader
+	cfg          config
+	hub          *hub
+	limiter      *rateLimiter
+	agentLimiter *rateLimiter
+	upgrader     websocket.Upgrader
 }
 
 func newServer(cfg config) *server {
 	return &server{
-		cfg:      cfg,
-		hub:      newHub(cfg.MaxClientsPerRoom),
-		limiter:  newRateLimiter(cfg.ClientRateLimit, cfg.RateLimitWindow),
-		upgrader: websocket.Upgrader{HandshakeTimeout: 10 * time.Second},
+		cfg:          cfg,
+		hub:          newHub(cfg.MaxClientsPerRoom, cfg.MaxRooms),
+		limiter:      newRateLimiter(cfg.ClientRateLimit, cfg.RateLimitWindow),
+		agentLimiter: newRateLimiter(cfg.AgentRateLimit, cfg.RateLimitWindow),
+		upgrader:     websocket.Upgrader{HandshakeTimeout: 10 * time.Second},
 	}
 }
 
@@ -240,6 +242,10 @@ func (s *server) handleAgent(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "invalid_th")
 		return
 	}
+	if !s.agentLimiter.Allow(s.clientIP(r)) {
+		writeJSONError(w, http.StatusTooManyRequests, "rate_limited")
+		return
+	}
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -285,9 +291,16 @@ func (s *server) handleAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	old := s.hub.AttachAgent(th, p)
+	old, oldClients, err := s.hub.AttachAgent(th, p)
+	if err != nil {
+		p.Close(closeTryAgainLater, err.Error())
+		return
+	}
 	if old != nil {
 		old.Close(closeReplaced, "replaced")
+	}
+	for _, c := range oldClients {
+		c.Close(closeAgentGone, "agent_replaced")
 	}
 	registered = true
 	if !p.TryEnqueue(websocket.TextMessage, mustMarshal(registeredMessage{T: "registered", Proto: protoVersion})) {

@@ -7,6 +7,7 @@ import {
   deriveTitle,
   normalizeForRemote,
   parseUiRequestForRemote,
+  truncateToolPayload,
   type RemoteUiMessage,
   type RemoteUiRequest,
 } from "./normalize";
@@ -56,6 +57,7 @@ export interface RemoteServiceOptions {
   coalesceMs?: number;
   sessionsChangedThrottleMs?: number;
   pairingTtlMs?: number;
+  streamCleanupDelayMs?: number;
   pairFile?: string;
   officialRegistrationKey?: string;
 }
@@ -125,7 +127,6 @@ interface ClientConn {
   deviceId?: string;
   attachedSession?: string;
   requestChain: Promise<void>;
-  lastSeenAt: number;
 }
 
 function normalizeRelayUrl(value: unknown): string {
@@ -169,6 +170,7 @@ export class RemoteService {
   private readonly coalesceMs: number;
   private readonly throttleMs: number;
   private readonly pairingTtlMs: number;
+  private readonly streamCleanupDelayMs: number;
   private readonly officialRegistrationKey: string | undefined;
   private identity: RemoteIdentity;
   private devices: RemoteDeviceRecord[];
@@ -200,6 +202,7 @@ export class RemoteService {
     this.coalesceMs = options.coalesceMs ?? 50;
     this.throttleMs = options.sessionsChangedThrottleMs ?? 500;
     this.pairingTtlMs = options.pairingTtlMs ?? 5 * 60 * 1000;
+    this.streamCleanupDelayMs = options.streamCleanupDelayMs ?? STREAM_CLEANUP_DELAY_MS;
     const injectedKey =
       options.officialRegistrationKey !== undefined ? options.officialRegistrationKey : loadOfficialRegistrationKey();
     this.officialRegistrationKey = injectedKey?.trim() || undefined;
@@ -443,6 +446,11 @@ export class RemoteService {
       });
       this.safeSetSessionStatus(sessionId, "failed", "kernel_exit");
     }
+    for (const [key, entry] of [...this.pendingUi.entries()]) {
+      if (entry.workspaceKey !== workspaceKey) continue;
+      this.pendingUi.delete(key);
+      this.resolvePendingUi(entry, "cancelled", resolved);
+    }
     this.workspaceCurrentSession.delete(workspaceKey);
     this.turnOpen.delete(workspaceKey);
     this.currentMessageId.delete(workspaceKey);
@@ -586,7 +594,6 @@ export class RemoteService {
       transport: null,
       assembler: new ChunkAssembler(this.now),
       requestChain: Promise.resolve(),
-      lastSeenAt: this.now(),
     });
   }
 
@@ -602,7 +609,6 @@ export class RemoteService {
     if (!/^[A-Za-z0-9_-]+$/.test(connId)) return;
     const conn = this.conns.get(connId);
     if (!conn) return;
-    conn.lastSeenAt = this.now();
     const payload = Buffer.from(data.subarray(2 + len));
     if (payload.length === 0) {
       this.dropConn(connId, "protocol");
@@ -743,7 +749,7 @@ export class RemoteService {
         try {
           const validated = validateRequestMethod(method, params);
           const result = await this.handleRequest(conn, validated.method, validated.params);
-          this.sendEnvelope(conn, { v: 1, kind: "res", id, result });
+          this.sendResponseEnvelope(conn, id, result);
         } catch (err) {
           const code = err instanceof RemoteProtocolError ? err.code : "INTERNAL";
           const message = err instanceof Error ? err.message : String(err);
@@ -890,9 +896,7 @@ export class RemoteService {
       .map((entry) => entry.request);
     const key = sessionKey(workspaceId, session.id);
     const stream = this.ensureStream(workspaceId, session.id);
-    clearTimeout(stream.timer);
-    stream.timer = undefined;
-    conn.attachedSession = key;
+    this.attachConnToSession(conn, key);
     return {
       session: {
         id: session.id,
@@ -921,6 +925,10 @@ export class RemoteService {
   ): Promise<{ messages: RemoteUiMessage[]; nextBefore: number | null }> {
     const workspace = this.resolveWorkspace(workspaceId);
     await this.requireSession(workspaceId, sessionId);
+    const state = (await this.deps.getKernelState(workspace.path).catch(() => null)) ?? {};
+    if (state.sessionId !== sessionId) {
+      throw new RemoteProtocolError("BUSY", "session is not current");
+    }
     const data = await this.deps.sendKernelCommand(workspace.path, { type: "get_messages" }, 30_000);
     const rawMessages = isRecord(data) && Array.isArray(data.messages) ? data.messages : [];
     const normalized = rawMessages
@@ -1065,13 +1073,23 @@ export class RemoteService {
     for (const field of UI_RESPONSE_KEYS) {
       if (field in response) full[field] = response[field];
     }
-    this.deps.respondUi(workspace.path, full);
+    try {
+      this.deps.respondUi(workspace.path, full);
+    } catch (err) {
+      this.pendingUi.delete(key);
+      this.resolvePendingUi(entry, "cancelled", workspace.path);
+      throw err;
+    }
     this.pendingUi.delete(key);
-    const data = { workspaceId: entry.workspaceId, sessionId: entry.sessionId, requestId, by: "mobile" };
+    this.resolvePendingUi(entry, "mobile", workspace.path);
+    return { ok: true };
+  }
+
+  private resolvePendingUi(entry: PendingUiEntry, by: "mobile" | "cancelled", workspacePath: string): void {
+    const data = { workspaceId: entry.workspaceId, sessionId: entry.sessionId, requestId: entry.request.id, by };
     if (entry.sessionId) this.appendEvent(entry.workspaceId, entry.sessionId, "ui.resolved", data);
     else this.broadcastEvent("ui.resolved", data);
-    this.deps.notifyRenderer("ompbuddy:remote:ui-resolved", { workspace: workspace.path, requestId });
-    return { ok: true };
+    this.deps.notifyRenderer("ompbuddy:remote:ui-resolved", { workspace: workspacePath, requestId: entry.request.id });
   }
 
   private async sessionResume(
@@ -1081,8 +1099,10 @@ export class RemoteService {
     lastSeq: number,
   ): Promise<unknown> {
     await this.requireSession(workspaceId, sessionId);
-    const stream = this.streams.get(sessionKey(workspaceId, sessionId));
+    const key = sessionKey(workspaceId, sessionId);
+    const stream = this.streams.get(key);
     if (stream && lastSeq <= stream.seq && stream.seq - lastSeq <= stream.events.length) {
+      this.attachConnToSession(conn, key);
       return {
         mode: "events",
         events: stream.events.filter((e) => e.seq > lastSeq).map((e) => ({ seq: e.seq, event: e.event, data: e.data })),
@@ -1137,10 +1157,10 @@ export class RemoteService {
     if (!toolCallId) return;
     const toolName = typeof frame.toolName === "string" && frame.toolName ? frame.toolName : "tool";
     const data: Record<string, unknown> = { workspaceId, sessionId, toolCallId, toolName, phase };
-    if (frame.args !== undefined) data.args = frame.args;
-    if (phase === "update" && frame.partialResult !== undefined) data.partialResult = frame.partialResult;
+    if (frame.args !== undefined) data.args = truncateToolPayload(frame.args);
+    if (phase === "update" && frame.partialResult !== undefined) data.partialResult = truncateToolPayload(frame.partialResult);
     if (phase === "end") {
-      if (frame.result !== undefined) data.result = frame.result;
+      if (frame.result !== undefined) data.result = truncateToolPayload(frame.result);
       data.isError = frame.isError === true;
     }
     const key = `tool|${workspaceKey}|${sessionId}|${toolCallId}`;
@@ -1186,7 +1206,8 @@ export class RemoteService {
     const key = `${workspaceKey}:${request.id}`;
     const entry: PendingUiEntry = { key, workspaceKey, workspaceId, sessionId: sessionId ?? "", request };
     this.pendingUi.set(key, entry);
-    const data = { workspaceId, sessionId: entry.sessionId, request };
+    const data: Record<string, unknown> = { workspaceId, request };
+    if (entry.sessionId) data.sessionId = entry.sessionId;
     if (entry.sessionId) this.appendEvent(workspaceId, entry.sessionId, "ui.request", data);
     else this.broadcastEvent("ui.request", data);
   }
@@ -1228,18 +1249,40 @@ export class RemoteService {
     }
   }
 
+  private writeEnvelope(conn: ClientConn, envelope: RemoteEnvelope): void {
+    if (conn.phase !== "ready" || !conn.transport) throw new Error("connection not ready");
+    const chunks = encodeApplicationMessage(envelope);
+    for (const chunk of chunks) {
+      const encrypted = conn.transport.encrypt(chunk);
+      if (!this.sendBinaryFrame(conn.connId, encrypted)) throw new Error("relay not connected");
+    }
+  }
+
   private sendEnvelope(conn: ClientConn, envelope: RemoteEnvelope): boolean {
     if (conn.phase !== "ready" || !conn.transport) return false;
     try {
-      const chunks = encodeApplicationMessage(envelope);
-      for (const chunk of chunks) {
-        const encrypted = conn.transport.encrypt(chunk);
-        if (!this.sendBinaryFrame(conn.connId, encrypted)) throw new Error("relay not connected");
-      }
+      this.writeEnvelope(conn, envelope);
       return true;
     } catch {
       this.cleanupConn(conn.connId);
       return false;
+    }
+  }
+
+  private sendResponseEnvelope(conn: ClientConn, id: string, result: unknown): void {
+    if (conn.phase !== "ready" || !conn.transport) return;
+    try {
+      this.writeEnvelope(conn, { v: 1, kind: "res", id, result });
+    } catch (err) {
+      if (err instanceof RemoteProtocolError && err.code === "TOO_LARGE") {
+        try {
+          this.writeEnvelope(conn, { v: 1, kind: "res", id, error: { code: "TOO_LARGE", message: "response too large" } });
+          return;
+        } catch {
+          /* fall through to cleanup */
+        }
+      }
+      this.cleanupConn(conn.connId);
     }
   }
 
@@ -1275,16 +1318,31 @@ export class RemoteService {
     conn.assembler.clear();
     const attached = conn.attachedSession;
     if (!attached) return;
-    for (const other of this.conns.values()) {
-      if (other.phase === "ready" && other.attachedSession === attached) return;
+    this.scheduleStreamCleanup(attached);
+  }
+
+  private attachConnToSession(conn: ClientConn, key: string): void {
+    const previous = conn.attachedSession;
+    conn.attachedSession = key;
+    const stream = this.streams.get(key);
+    if (stream) {
+      clearTimeout(stream.timer);
+      stream.timer = undefined;
     }
-    const stream = this.streams.get(attached);
+    if (previous && previous !== key) this.scheduleStreamCleanup(previous);
+  }
+
+  private scheduleStreamCleanup(key: string): void {
+    for (const other of this.conns.values()) {
+      if (other.phase === "ready" && other.attachedSession === key) return;
+    }
+    const stream = this.streams.get(key);
     if (!stream) return;
     clearTimeout(stream.timer);
     stream.timer = setTimeout(() => {
       stream.timer = undefined;
-      this.streams.delete(attached);
-    }, STREAM_CLEANUP_DELAY_MS);
+      stream.events = [];
+    }, this.streamCleanupDelayMs);
     stream.timer.unref?.();
   }
 

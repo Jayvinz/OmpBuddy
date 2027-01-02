@@ -10,6 +10,7 @@ import (
 var (
 	errAgentOffline = errors.New("agent_offline")
 	errRoomFull     = errors.New("room_full")
+	errTooManyRooms = errors.New("too_many_rooms")
 )
 
 type room struct {
@@ -23,27 +24,41 @@ type hub struct {
 	mu                sync.RWMutex
 	rooms             map[string]*room
 	maxClientsPerRoom int
+	maxRooms          int
 }
 
-func newHub(maxClientsPerRoom int) *hub {
+func newHub(maxClientsPerRoom, maxRooms int) *hub {
 	return &hub{
 		rooms:             make(map[string]*room),
 		maxClientsPerRoom: maxClientsPerRoom,
+		maxRooms:          maxRooms,
 	}
 }
 
-// AttachAgent installs p as the room's agent and returns the previous agent, if any.
-func (h *hub) AttachAgent(roomHash string, p *peer) *peer {
+// AttachAgent installs p as the room's agent. It returns the previous agent and
+// its clients, if any, so the caller can close them outside the lock.
+func (h *hub) AttachAgent(roomHash string, p *peer) (*peer, []*peer, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r := h.rooms[roomHash]
 	if r == nil {
+		if h.maxRooms > 0 && len(h.rooms) >= h.maxRooms {
+			return nil, nil, errTooManyRooms
+		}
 		r = &room{clients: make(map[string]*peer)}
 		h.rooms[roomHash] = r
 	}
 	old := r.agent
+	var clients []*peer
+	if old != nil {
+		clients = make([]*peer, 0, len(r.clients))
+		for _, c := range r.clients {
+			clients = append(clients, c)
+		}
+		r.clients = make(map[string]*peer)
+	}
 	r.agent = p
-	return old
+	return old, clients, nil
 }
 
 // DetachAgent removes the room only if p is still the current agent. It returns

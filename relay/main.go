@@ -19,6 +19,7 @@ type config struct {
 	RegistrationKey   string
 	MaxFrameBytes     int64
 	MaxClientsPerRoom int
+	MaxRooms          int
 	MaxQueueFrames    int
 	MaxQueueBytes     int64
 	PingInterval      time.Duration
@@ -26,6 +27,7 @@ type config struct {
 	RegisterTimeout   time.Duration
 	WriteTimeout      time.Duration
 	ClientRateLimit   int
+	AgentRateLimit    int
 	RateLimitWindow   time.Duration
 	TrustProxy        bool
 }
@@ -38,6 +40,8 @@ func (c config) validate() error {
 		return errors.New("RELAY_MAX_FRAME_BYTES must be positive")
 	case c.MaxClientsPerRoom <= 0:
 		return errors.New("RELAY_MAX_CLIENTS_PER_ROOM must be positive")
+	case c.MaxRooms <= 0:
+		return errors.New("RELAY_MAX_ROOMS must be positive")
 	case c.MaxQueueFrames <= 0:
 		return errors.New("RELAY_MAX_QUEUE_FRAMES must be positive")
 	case c.MaxQueueBytes <= 0:
@@ -52,6 +56,8 @@ func (c config) validate() error {
 		return errors.New("write timeout must be positive")
 	case c.ClientRateLimit < 0:
 		return errors.New("RELAY_CLIENT_RATE_LIMIT must be >= 0")
+	case c.AgentRateLimit < 0:
+		return errors.New("RELAY_AGENT_RATE_LIMIT must be >= 0")
 	case c.RateLimitWindow <= 0:
 		return errors.New("rate limit window must be positive")
 	}
@@ -76,6 +82,9 @@ func loadConfig(lookup func(string) string) (config, error) {
 	if cfg.MaxClientsPerRoom, err = envInt(lookup, "RELAY_MAX_CLIENTS_PER_ROOM", defaultMaxClientsPerRoom, 1); err != nil {
 		return config{}, err
 	}
+	if cfg.MaxRooms, err = envInt(lookup, "RELAY_MAX_ROOMS", defaultMaxRooms, 1); err != nil {
+		return config{}, err
+	}
 	if cfg.MaxQueueFrames, err = envInt(lookup, "RELAY_MAX_QUEUE_FRAMES", defaultMaxQueueFrames, 1); err != nil {
 		return config{}, err
 	}
@@ -92,6 +101,9 @@ func loadConfig(lookup func(string) string) (config, error) {
 		return config{}, err
 	}
 	if cfg.ClientRateLimit, err = envInt(lookup, "RELAY_CLIENT_RATE_LIMIT", defaultClientRateLimit, 0); err != nil {
+		return config{}, err
+	}
+	if cfg.AgentRateLimit, err = envInt(lookup, "RELAY_AGENT_RATE_LIMIT", defaultAgentRateLimit, 0); err != nil {
 		return config{}, err
 	}
 	switch strings.TrimSpace(lookup("RELAY_TRUST_PROXY")) {

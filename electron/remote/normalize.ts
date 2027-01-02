@@ -4,6 +4,8 @@ export const MAX_TEXT_CHARS = 16000;
 export const MAX_UNKNOWN_FIELD_CHARS = 4000;
 export const MAX_UI_HTML_CHARS = 8192;
 export const MAX_UI_QUESTIONS = 10;
+export const MAX_TOOL_PAYLOAD_CHARS = 32 * 1024;
+const MAX_ARRAY_ITEMS = 100;
 
 export interface RemoteUiMessage {
   key: string;
@@ -51,7 +53,9 @@ export function truncateWithEllipsis(text: string, max: number): string {
 function truncateStrings(value: unknown, max: number, depth = 0): unknown {
   if (typeof value === "string") return truncateWithEllipsis(value, max);
   if (depth > 8) return undefined;
-  if (Array.isArray(value)) return value.map((item) => truncateStrings(item, max, depth + 1));
+  if (Array.isArray(value)) {
+    return value.slice(0, MAX_ARRAY_ITEMS).map((item) => truncateStrings(item, max, depth + 1));
+  }
   if (isRecord(value)) {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
@@ -62,6 +66,13 @@ function truncateStrings(value: unknown, max: number, depth = 0): unknown {
   }
   if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
   return undefined;
+}
+
+export function truncateToolPayload(value: unknown): unknown {
+  const truncated = truncateStrings(value, MAX_UNKNOWN_FIELD_CHARS);
+  const json = JSON.stringify(truncated) ?? "";
+  if (json.length <= MAX_TOOL_PAYLOAD_CHARS) return truncated;
+  return { truncated: true, preview: truncateWithEllipsis(json, MAX_TOOL_PAYLOAD_CHARS) };
 }
 
 function normalizeBlock(

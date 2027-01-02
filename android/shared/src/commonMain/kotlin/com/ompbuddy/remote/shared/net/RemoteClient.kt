@@ -27,9 +27,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -88,7 +88,8 @@ class RemoteClient(
     private val _fatalError = MutableStateFlow<String?>(null)
     val fatalError: StateFlow<String?> = _fatalError
 
-    val events = MutableSharedFlow<RemoteEvent>(replay = 0, extraBufferCapacity = 64)
+    private val eventChannel = Channel<RemoteEvent>(Channel.UNLIMITED)
+    val events = eventChannel.receiveAsFlow()
 
     private var pairSecret: String? = pairSecret
     private var loopJob: Job? = null
@@ -120,10 +121,6 @@ class RemoteClient(
         connId = null
         _state.value = ClientState.DISCONNECTED
         scope.launch { failPending("连接已断开") }
-    }
-
-    fun clearPairSecret() {
-        pairSecret = null
     }
 
     suspend fun request(
@@ -422,7 +419,7 @@ class RemoteClient(
                 val data = envelope.objOrNull("data") ?: buildJsonObject { }
                 val seq = envelope.longOrNull("seq")
                 if (event == "server.ready") pairSecret = null
-                events.tryEmit(RemoteEvent(event, seq, data))
+                eventChannel.trySend(RemoteEvent(event, seq, data))
                 true
             }
             "res" -> {

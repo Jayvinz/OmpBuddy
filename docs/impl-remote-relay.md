@@ -36,12 +36,14 @@ relay/
 | `RELAY_REGISTRATION_KEY` | 空 | 非空时 agent 注册必须带相同 `key`（常量时间比较） |
 | `RELAY_MAX_FRAME_BYTES` | `262144` | 单条 WS 消息上限（含 connId 帧头） |
 | `RELAY_MAX_CLIENTS_PER_ROOM` | `8` | 每房间 client 上限 |
+| `RELAY_MAX_ROOMS` | `10000` | 全局房间上限 |
 | `RELAY_MAX_QUEUE_FRAMES` | `64` | 每连接待发帧上限 |
 | `RELAY_MAX_QUEUE_BYTES` | `1048576` | 每连接待发字节上限 |
 | `RELAY_PING_INTERVAL` | `20s` | 服务端 WS ping 间隔 |
 | `RELAY_PONG_TIMEOUT` | `60s` | 读超时/pong 超时 |
 | `RELAY_REGISTER_TIMEOUT` | `10s` | agent 首帧注册超时 |
 | `RELAY_CLIENT_RATE_LIMIT` | `60` | 每 IP 每分钟新建 client 连接上限（0 关闭） |
+| `RELAY_AGENT_RATE_LIMIT` | `60` | 每 IP 每分钟新建 agent 连接上限（0 关闭） |
 | `RELAY_TRUST_PROXY` | `0` | 为 1 时从 `X-Forwarded-For` 取客户端 IP（Caddy 反代时启用） |
 
 配置校验：数值必须为正；非法启动即退出并打印清晰错误（不打印密钥值）。
@@ -82,7 +84,7 @@ relay/
 - `peer.Close(code, reason)` 幂等：关闭 `done`，设置 close frame，关闭底层连接；不直接并发写。
 - 队列溢出策略：`TryEnqueue(msg)` 检查帧数与字节上限；超限返回 false，调用方关闭慢接收方。
 - 房间表 `map[roomHash]*room`，`sync.RWMutex`；`room{agent *peer, clients map[connId]*peer}`。所有关闭/删除操作避免死锁（锁内只做 map 操作与收集待关闭连接，锁外关闭）。
-- 限速：每 IP 简单滑动窗口/令牌桶（时间戳切片或计数器 + 每分钟窗口），只作用于新建 client 连接；测试可注入时钟或小窗口。
+- 限速：每 IP 简单滑动窗口/令牌桶（时间戳切片或计数器 + 每分钟窗口），分别作用于新建 agent 与 client 连接；全局房间数受 `RELAY_MAX_ROOMS` 限制；测试可注入时钟或小窗口。
 
 ### 4.5 日志
 
@@ -107,6 +109,8 @@ services:
       RELAY_ADDR: ":8787"
       RELAY_REGISTRATION_KEY: "${RELAY_REGISTRATION_KEY:-}"
       RELAY_TRUST_PROXY: "1"
+      RELAY_MAX_ROOMS: "10000"
+      RELAY_AGENT_RATE_LIMIT: "60"
     expose: ["8787"]
   caddy:
     image: caddy:2-alpine

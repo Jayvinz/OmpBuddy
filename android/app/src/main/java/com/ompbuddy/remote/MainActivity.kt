@@ -32,25 +32,10 @@ class MainActivity : ComponentActivity() {
         handleDeepLink(intent)
     }
 
-    override fun onResume() {
-        super.onResume()
-        visible = true
-    }
-
-    override fun onPause() {
-        super.onPause()
-        visible = false
-    }
-
     private fun handleDeepLink(intent: Intent?) {
         val data = intent?.dataString ?: return
         if (data.startsWith("ompbuddy://pair", ignoreCase = true)) {
             (application as RemoteApp).repository.pairFromInput(data)
         }
-    }
-
-    companion object {
-        @Volatile
-        var visible: Boolean = false
     }
 }

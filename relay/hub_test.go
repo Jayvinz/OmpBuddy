@@ -19,12 +19,12 @@ func newHubTestPeer() *peer {
 }
 
 func TestHubAttachDetachAndRouting(t *testing.T) {
-	h := newHub(2)
+	h := newHub(2, defaultMaxRooms)
 	a1, a2 := newHubTestPeer(), newHubTestPeer()
 	c1, c2, c3 := newHubTestPeer(), newHubTestPeer(), newHubTestPeer()
 
-	if old := h.AttachAgent("room", a1); old != nil {
-		t.Fatalf("first AttachAgent old = %v, want nil", old)
+	if old, clients, err := h.AttachAgent("room", a1); err != nil || old != nil || len(clients) != 0 {
+		t.Fatalf("first AttachAgent = (%v, %v, %v), want (nil, nil, nil)", old, clients, err)
 	}
 	if !h.AgentOnline("room") || h.AgentOnline("other") {
 		t.Fatal("unexpected AgentOnline state")
@@ -48,17 +48,24 @@ func TestHubAttachDetachAndRouting(t *testing.T) {
 		t.Fatal("Client lookup mismatch")
 	}
 
-	if old := h.AttachAgent("room", a2); old != a1 {
-		t.Fatalf("replacement old = %v, want a1", old)
+	old, oldClients, err := h.AttachAgent("room", a2)
+	if err != nil || old != a1 || len(oldClients) != 2 {
+		t.Fatalf("replacement = (%v, %v, %v), want (a1, 2 clients, nil)", old, oldClients, err)
 	}
 	if h.IsCurrentAgent("room", a1) || !h.IsCurrentAgent("room", a2) {
 		t.Fatal("current agent mismatch after replacement")
+	}
+	if h.ClientCount("room") != 0 {
+		t.Fatalf("ClientCount after replacement = %d, want 0", h.ClientCount("room"))
 	}
 	if clients := h.DetachAgent("room", a1); clients != nil {
 		t.Fatalf("stale DetachAgent returned %v, want nil", clients)
 	}
 	if !h.AgentOnline("room") {
 		t.Fatal("stale DetachAgent removed the room")
+	}
+	if err := h.AttachClient("room", "c1", c1); err != nil {
+		t.Fatal(err)
 	}
 
 	if !h.ForwardToAgent("room", websocket.TextMessage, []byte("x")) {
@@ -79,10 +86,6 @@ func TestHubAttachDetachAndRouting(t *testing.T) {
 	agent, removed := h.DetachClient("room", "c1", c1)
 	if agent != a2 || removed != c1 {
 		t.Fatalf("DetachClient = (%v, %v), want (a2, c1)", agent, removed)
-	}
-	_, removed = h.DetachClient("room", "c2", nil)
-	if removed != c2 {
-		t.Fatalf("DetachClient(nil peer) removed = %v, want c2", removed)
 	}
 	if h.ClientCount("room") != 0 {
 		t.Fatalf("ClientCount = %d, want 0", h.ClientCount("room"))
@@ -213,10 +216,11 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Addr != defaultAddr || cfg.RegistrationKey != "" || cfg.MaxFrameBytes != defaultMaxFrameBytes ||
-		cfg.MaxClientsPerRoom != defaultMaxClientsPerRoom || cfg.MaxQueueFrames != defaultMaxQueueFrames ||
+		cfg.MaxClientsPerRoom != defaultMaxClientsPerRoom || cfg.MaxRooms != defaultMaxRooms ||
+		cfg.MaxQueueFrames != defaultMaxQueueFrames ||
 		cfg.MaxQueueBytes != defaultMaxQueueBytes || cfg.PingInterval != defaultPingInterval ||
 		cfg.PongTimeout != defaultPongTimeout || cfg.RegisterTimeout != defaultRegisterTimeout ||
-		cfg.ClientRateLimit != defaultClientRateLimit || cfg.TrustProxy {
+		cfg.ClientRateLimit != defaultClientRateLimit || cfg.AgentRateLimit != defaultAgentRateLimit || cfg.TrustProxy {
 		t.Fatalf("unexpected defaults: %+v", cfg)
 	}
 
@@ -225,12 +229,14 @@ func TestLoadConfig(t *testing.T) {
 		"RELAY_REGISTRATION_KEY":     "supersecret",
 		"RELAY_MAX_FRAME_BYTES":      "1024",
 		"RELAY_MAX_CLIENTS_PER_ROOM": "3",
+		"RELAY_MAX_ROOMS":            "7",
 		"RELAY_MAX_QUEUE_FRAMES":     "5",
 		"RELAY_MAX_QUEUE_BYTES":      "2048",
 		"RELAY_PING_INTERVAL":        "5s",
 		"RELAY_PONG_TIMEOUT":         "15s",
 		"RELAY_REGISTER_TIMEOUT":     "3s",
 		"RELAY_CLIENT_RATE_LIMIT":    "0",
+		"RELAY_AGENT_RATE_LIMIT":     "4",
 		"RELAY_TRUST_PROXY":          "1",
 	}
 	cfg, err = loadConfig(func(k string) string { return env[k] })
@@ -238,9 +244,9 @@ func TestLoadConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Addr != "127.0.0.1:9999" || cfg.RegistrationKey != "supersecret" || cfg.MaxFrameBytes != 1024 ||
-		cfg.MaxClientsPerRoom != 3 || cfg.MaxQueueFrames != 5 || cfg.MaxQueueBytes != 2048 ||
+		cfg.MaxClientsPerRoom != 3 || cfg.MaxRooms != 7 || cfg.MaxQueueFrames != 5 || cfg.MaxQueueBytes != 2048 ||
 		cfg.PingInterval != 5*time.Second || cfg.PongTimeout != 15*time.Second ||
-		cfg.RegisterTimeout != 3*time.Second || cfg.ClientRateLimit != 0 || !cfg.TrustProxy {
+		cfg.RegisterTimeout != 3*time.Second || cfg.ClientRateLimit != 0 || cfg.AgentRateLimit != 4 || !cfg.TrustProxy {
 		t.Fatalf("unexpected overrides: %+v", cfg)
 	}
 
@@ -248,6 +254,8 @@ func TestLoadConfig(t *testing.T) {
 		{"RELAY_MAX_FRAME_BYTES", "0"},
 		{"RELAY_MAX_FRAME_BYTES", "abc"},
 		{"RELAY_MAX_CLIENTS_PER_ROOM", "0"},
+		{"RELAY_MAX_ROOMS", "0"},
+		{"RELAY_MAX_ROOMS", "abc"},
 		{"RELAY_MAX_QUEUE_FRAMES", "-2"},
 		{"RELAY_MAX_QUEUE_BYTES", "x"},
 		{"RELAY_PING_INTERVAL", "0s"},
@@ -256,6 +264,8 @@ func TestLoadConfig(t *testing.T) {
 		{"RELAY_REGISTER_TIMEOUT", "0s"},
 		{"RELAY_CLIENT_RATE_LIMIT", "-1"},
 		{"RELAY_CLIENT_RATE_LIMIT", "abc"},
+		{"RELAY_AGENT_RATE_LIMIT", "-1"},
+		{"RELAY_AGENT_RATE_LIMIT", "abc"},
 		{"RELAY_TRUST_PROXY", "true"},
 	}
 	for _, tc := range invalid {
