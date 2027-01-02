@@ -16,7 +16,7 @@
 
 1. **后端中继（Go）**：单二进制 + Docker Compose + Caddy；`/healthz`、桌面 agent 注册、Android client 连接、按 `connId` 转发密文帧、注册密钥、限流/帧上限/慢客户端断开、无消息落盘。
 2. **桌面端（Electron）**：设置页「远程控制」开关/中继地址/配对二维码/设备列表与撤销/重新生成；持久化桌面密钥与房间；Noise_XX 握手与白名单鉴权；方法白名单；会话快照/事件流/重放；与桌面渲染端同步会话切换和审批状态；开发环境测试钩子。
-3. **Android 端（KMP + Compose）**：采用 Kotlin Multiplatform 结构，协议/加密/连接与状态机放 `commonMain` 共享模块，Android UI/前台服务/扫码放 app 模块；后续 iOS 复用 shared 并通过 expect/actual 补平台实现。功能：扫码或粘贴配对链接；设备密钥安全存储；前台服务保持连接与重连；工作区/会话列表；新会话；聊天（流式、历史分页、停止、排队/引导、队列移除）；审批弹窗（select/confirm/input/editor/ask/form 结构化表单，计划审批展示计划全文）；本地通知（审批、任务完成/失败）；解除配对。
+3. **Android 端（KMP + Compose）**：采用 Kotlin Multiplatform 结构，协议/加密/连接与状态机放 `commonMain` 共享模块，Android UI/前台服务/扫码放 app 模块；后续 iOS 复用 shared 并通过 expect/actual 补平台实现。功能：扫码或粘贴配对链接；设备密钥安全存储；前台服务保持连接与重连；工作区/会话列表；新会话；聊天（流式、历史分页、停止、排队/引导、队列移除/提升并区分 live-steered）；扩展状态/组件/标题/编辑器文本/打开链接；审批弹窗（select/confirm/input/editor/ask/form 结构化表单，计划审批展示计划全文）；本地通知（审批、任务完成/失败）；解除配对。
 4. **实测**：Android 模拟器（`emulator-5554`，API 28 x86_64）连接本机 Go 中继与真实 OmpBuddy 桌面进程，完成配对、列会话、新会话、发消息收到流式回复、停止、审批闭环。
 
 ### 1.2 v1 明确不做
@@ -191,6 +191,7 @@ bytes 2..    : connId ASCII
 | `session.send` | `{sessionId, workspaceId, text, mode?: "prompt"\|"followUp"\|"steer"}` | `{accepted:true}` |
 | `session.abort` | `{sessionId, workspaceId}` | `{aborted:true}` |
 | `session.queue.remove` | `{sessionId, workspaceId, queue:"steering"\|"followUp", message}` | `{removed:boolean}` |
+| `session.queue.promote` | `{sessionId, workspaceId, message}` | `{promoted:boolean}` |
 | `ui.respond` | `{sessionId, workspaceId, requestId, response}` | `{ok:true}` |
 | `session.resume` | `{sessionId, workspaceId, lastSeq}` | `{mode:"events", events:[{seq,event,data}]}` 或 `{mode:"snapshot", snapshot:Snapshot}` |
 
@@ -198,7 +199,8 @@ bytes 2..    : connId ASCII
 - `title` 空字符串表示未命名；`status` 取 `SessionInfo.status`；`running = status ∈ {working, planning, pending}`；`mode` 为 `"chat"|"cli"`；CLI 会话在 `session.open` 返回 `UNSUPPORTED_SESSION`。
 - `session.open`/`session.new` 在目标 workspace 内核正流式运行其他会话时返回 `BUSY`；不会强制打断桌面任务。
 - `session.send` 文本去空白后长度 1..20000；`mode` 默认 `prompt`；运行中 `followUp`/`steer` 分别映射内核 `follow_up`/`steer`。首次消息且会话标题为空时，桌面用共享 `deriveTitle` 设置标题。
-- `session.queue.remove` 仅作用于当前会话内核；`message` 去空白后 1..20000 字符，`queue` 为 `steering` 或 `followUp`；映射内核 `remove_queued_message`，返回内核 `removed` 布尔值。
+- `session.queue.remove` 仅作用于当前会话内核；`message` 去空白后 1..20000 字符，`queue` 为 `steering` 或 `followUp`；映射内核 `remove_queued_message`，返回内核 `removed` 布尔值。`queuedMessages.liveSteered` 标记的引导消息内核无法移除，手机 UI 显示为“已注入”且不提供移除按钮。
+- `session.queue.promote` 仅作用于当前会话内核；`message` 去空白后 1..20000 字符；映射内核 `promote_queued_message`，返回内核 `promoted` 布尔值。
 - `ui.respond.response` 只允许键：`value`、`confirmed`、`cancelled`、`answers`、`data`；桌面强制 `type:"extension_ui_response"` 与 `id:requestId`；`requestId` 必须是当前未决且属于该 workspace/session，否则 `NOT_FOUND`。
 - `session.history`：`beforeIndex` 表示从末尾跳过的消息数（默认 0），`limit` 默认 30、最大 50；返回按时间正序；`nextBefore` 为下一页参数，无更多时为 `null`。
 
@@ -213,7 +215,12 @@ bytes 2..    : connId ASCII
   "hasMore": true,
   "nextBefore": 30,
   "pendingUi": [ /* ExtensionUiRequest[] */ ],
-  "queue": {"steering": [], "followUp": []},
+  "queue": {"steering": [], "followUp": [], "liveSteered": 0},
+  "presentation": {
+    "statuses": {"phase": "Working"},
+    "widgets": {"todo": {"placement": "aboveEditor|belowEditor", "lines": ["..."]}},
+    "title": "可选扩展标题"
+  },
   "lastSeq": 12
 }
 ```
@@ -247,7 +254,7 @@ bytes 2..    : connId ASCII
 - `text`/`thinking` 超过 16000 字符截断并追加 `…`；`toolResult` 文本超过 16000 字符同样截断；省略 `details`/`usage`。
 - `toolResult` 消息的 `content` 中文本块归一化为 `{"type":"toolResult","toolCallId":...,"toolName":...,"text":...,"isError":...}` 简化块，便于手机渲染。
 - `ExtensionUiRequest` 字段与 `src/lib/uiRequest.ts` 一致：`{id, method, title?, message?, options?, optionDetails?, initialIndex?, selectionMarker?, checkedIndices?, markableCount?, approval?, toolCallId?, parentToolCallId?, planFilePath?, planContent?, timeout?, placeholder?, secret?, prefill?, notifyType?, questions?, html?, form?, raw?}`；远程只发送 `select/confirm/input/editor/ask/form` 及 `cancel` 通知，`raw` 仅保留必要字段（`questions` 等），不含 `html` 全文时可截断至 8 KiB。
-- `form` 请求由桌面 `parseFormHtmlForRemote` 解析 `html` 后附带 `form` 结构化字段：`{sections:[{title,blocks:[{kind:"text"|"field"|"card",...}]}], fields:[...], hidden:[[name,value]], cards:[...]}`；`fields` 支持 `choice`（radio/checkbox/select、options、other、required）和 `text`（input/textarea、type、placeholder、rows、min/max/minLength/maxLength/pattern、required）。手机渲染结构化字段并提交 `ui.respond` 的 `{data}`；`html` 仅作兼容保留。
+- `form` 请求由桌面共享解析器 `parseFormHtml`（`electron/shared/html-form.ts`，parse5）解析 `html` 后附带 `form` 结构化字段：`{sections:[{title,blocks:[{kind:"text"|"field"|"card",...}]}], fields:[...], hidden:[[name,value]], cards:[...]}`；`fields` 支持 `choice`（radio/checkbox/select、options、other、required）和 `text`（input/textarea、type、placeholder、rows、min/max/minLength/maxLength/pattern、required）。桌面在发送前对结构化表单做体积限制（单个字符串最多 4000 字符、字段/选项/卡片/隐藏项/区块数量上限、整体 JSON ≤ 512 KiB；超限则省略 `form` 让手机回退“请在桌面处理”），避免超大表单触发 2 MiB 传输上限断开连接。手机渲染结构化字段并提交 `ui.respond` 的 `{data}`；`html` 仅作兼容保留。表单校验仅警告不阻塞，手机端需提供“仍然提交”二次确认并允许桌面接受的邮箱/URL 值（如 `user@localhost`、`ftp://...`）。
 - 带 `planFilePath` 的审批请求会附带 `planContent`（桌面仅读取该待决请求指定的计划文件，最多 32 KiB，超出截断并追加 `…`；读取失败则省略），供手机在批准前查看计划全文。
 
 **事件**
@@ -263,7 +270,12 @@ bytes 2..    : connId ASCII
 | `session.title` | `{workspaceId, sessionId, title}` | 标题变化（带 seq） |
 | `message` | `{workspaceId, sessionId, messageId, phase:"start"\|"update"\|"end", message: UiMessage}` | 流式消息全量快照（50ms 合并；带 seq） |
 | `tool` | `{workspaceId, sessionId, toolCallId, toolName, phase:"start"\|"update"\|"end", args?, partialResult?, result?, isError?}` | 工具执行状态（50ms 合并 update；带 seq） |
-| `queue.updated` | `{workspaceId, sessionId, steering:string[], followUp:string[]}` | 队列快照（带 seq） |
+| `queue.updated` | `{workspaceId, sessionId, steering:string[], followUp:string[], liveSteered:number}` | 队列快照（带 seq） |
+| `extension.status` | `{workspaceId, sessionId, key, text?}` | 扩展状态；无 `text` 表示删除（带 seq） |
+| `extension.widget` | `{workspaceId, sessionId, key, lines?:string[], placement?:"aboveEditor"\|"belowEditor"}` | 扩展组件；无 `lines` 表示删除（带 seq） |
+| `extension.title` | `{workspaceId, sessionId, title}` | 扩展标题；空字符串清除（带 seq） |
+| `extension.editorText` | `{workspaceId, sessionId, id, text}` | 扩展预填输入框（带 seq） |
+| `extension.openUrl` | `{workspaceId, sessionId, id, url, launchUrl?, instructions?}` | 扩展请求打开链接（带 seq） |
 | `ui.request` | `{workspaceId, sessionId, request: ExtensionUiRequest}` | 需要用户处理（带 seq） |
 | `ui.resolved` | `{workspaceId, sessionId, requestId, by:"desktop"\|"mobile"\|"cancelled"\|"timeout"}` | 请求已处理/取消（带 seq） |
 | `notice` | `{workspaceId, sessionId, level, message}` | 内核 `notice`/`extension_error` 等提示（带 seq） |
@@ -271,7 +283,7 @@ bytes 2..    : connId ASCII
 - 会话事件带 `seq`（顶层字段），每会话（`workspaceId:sessionId`）单调递增；桌面为每个会话保留最近 1000 条或 5 分钟环形缓冲。
 - `session.resume`：缓冲覆盖 `lastSeq+1..seq` 时返回缺失事件；否则回新 Snapshot（等价 `session.open`）。
 - `message` 合并：桌面每 50ms 对同一会话的待发 `message`/`tool` 更新合并一次；`start`/`end` 立即发送。
-- 内核帧映射：`agent_start`→`turn.started`；`prompt_result`/`session_settled`→`turn.finished`；`message_start/update/end`→`message`；`tool_execution_start/update/end`→`tool`；`queue_update`→`queue.updated`；`extension_ui_request`→`ui.request`/`ui.resolved`；`notice`/`extension_error`→`notice`；`session_info_update`→`session.title`。
+- 内核帧映射：`agent_start`→`turn.started`；`prompt_result`/`session_settled`→`turn.finished`；`message_start/update/end`→`message`；`tool_execution_start/update/end`→`tool`；`queue_update`→`queue.updated`（含 `liveSteered`，夹取到 `0..steering.length`）；`extension_ui_request`→`ui.request`/`ui.resolved`/`notice`，其中 `setStatus`/`setWidget`/`setTitle`/`set_editor_text`/`open_url` 分别映射为 `extension.status`/`extension.widget`/`extension.title`/`extension.editorText`/`extension.openUrl` 并维护快照中的 `presentation`；`notice`/`extension_error`→`notice`；`session_info_update`→`session.title`。
 - 桌面端从内核 `get_messages` 取历史；实时事件与桌面渲染端同时收到（桌面 `ompbuddy:frame` 不改变）。
 
 ### 4.6 安全要求

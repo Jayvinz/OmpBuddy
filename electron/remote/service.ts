@@ -39,6 +39,7 @@ import type {
   RemoteDeps,
   RemoteDeviceInfo,
   RemotePairingInfo,
+  RemotePresentation,
   RemoteSessionInfo,
   RemoteSnapshot,
   RemoteStatus,
@@ -178,10 +179,17 @@ function modelString(state: Record<string, unknown>): string | null {
   return null;
 }
 
-function queueSnapshot(value: unknown): { steering: string[]; followUp: string[] } {
-  if (!isRecord(value)) return { steering: [], followUp: [] };
+const MAX_PRESENTATION_ENTRIES = 20;
+const MAX_PRESENTATION_LINES = 100;
+const MAX_PRESENTATION_LINE_CHARS = 2000;
+
+function queueSnapshot(value: unknown): { steering: string[]; followUp: string[]; liveSteered: number } {
+  if (!isRecord(value)) return { steering: [], followUp: [], liveSteered: 0 };
   const strings = (item: unknown) => (Array.isArray(item) ? item.filter((x): x is string => typeof x === "string") : []);
-  return { steering: strings(value.steering), followUp: strings(value.followUp) };
+  const steering = strings(value.steering);
+  const rawLive = typeof value.liveSteered === "number" && Number.isFinite(value.liveSteered) ? Math.floor(value.liveSteered) : 0;
+  const liveSteered = Math.max(0, Math.min(steering.length, rawLive));
+  return { steering, followUp: strings(value.followUp), liveSteered };
 }
 
 export class RemoteService {
@@ -207,6 +215,7 @@ export class RemoteService {
   private readonly conns = new Map<string, ClientConn>();
   private readonly streams = new Map<string, StreamState>();
   private readonly pendingUi = new Map<string, PendingUiEntry>();
+  private readonly presentations = new Map<string, RemotePresentation>();
   private readonly knownSessions = new Map<string, RemoteSessionInfo>();
   private readonly workspaceCurrentSession = new Map<string, string>();
   private readonly turnOpen = new Map<string, boolean>();
@@ -478,6 +487,9 @@ export class RemoteService {
     this.workspaceCurrentSession.delete(workspaceKey);
     this.turnOpen.delete(workspaceKey);
     this.currentMessageId.delete(workspaceKey);
+    for (const key of [...this.presentations.keys()]) {
+      if (key.startsWith(`${workspaceId}:`)) this.presentations.delete(key);
+    }
     for (const [key, entry] of [...this.coalesce.entries()]) {
       if (entry.workspaceId === workspaceId) this.cancelCoalesced(key);
     }
@@ -841,6 +853,8 @@ export class RemoteService {
           params.queue as "steering" | "followUp",
           params.message as string,
         );
+      case "session.queue.promote":
+        return this.sessionQueuePromote(params.workspaceId as string, params.sessionId as string, params.message as string);
       case "ui.respond":
         return this.uiRespond(
           params.workspaceId as string,
@@ -944,6 +958,7 @@ export class RemoteService {
       nextBefore: hasMore ? total - pageStart : null,
       pendingUi,
       queue: queueSnapshot(state.queuedMessages),
+      presentation: this.presentationFor(key),
       lastSeq: stream.seq,
     };
   }
@@ -1104,6 +1119,25 @@ export class RemoteService {
     return { removed: isRecord(result) && result.removed === true };
   }
 
+  private async sessionQueuePromote(
+    workspaceId: string,
+    sessionId: string,
+    message: string,
+  ): Promise<{ promoted: boolean }> {
+    const workspace = this.resolveWorkspace(workspaceId);
+    await this.requireSession(workspaceId, sessionId);
+    const workspaceKey = workspacePathKey(workspace.path);
+    const state = (await this.deps.getKernelState(workspace.path)) ?? {};
+    const current = typeof state.sessionId === "string" ? state.sessionId : this.workspaceCurrentSession.get(workspaceKey);
+    if (current !== sessionId) throw new RemoteProtocolError("NOT_FOUND", "session is not current");
+    const result = await this.deps.sendKernelCommand(
+      workspace.path,
+      { type: "promote_queued_message", message },
+      30_000,
+    );
+    return { promoted: isRecord(result) && result.promoted === true };
+  }
+
   private async uiRespond(
     workspaceId: string,
     sessionId: string | undefined,
@@ -1223,6 +1257,121 @@ export class RemoteService {
     this.appendEvent(workspaceId, sessionId, "tool", data);
   }
 
+  private presentationFor(key: string): RemotePresentation {
+    const existing = this.presentations.get(key);
+    if (!existing) return { statuses: {}, widgets: {} };
+    return {
+      statuses: { ...existing.statuses },
+      widgets: Object.fromEntries(
+        Object.entries(existing.widgets).map(([widgetKey, widget]) => [
+          widgetKey,
+          { placement: widget.placement, lines: [...widget.lines] },
+        ]),
+      ),
+      ...(existing.title ? { title: existing.title } : {}),
+    };
+  }
+
+  private ensurePresentation(key: string): RemotePresentation {
+    let presentation = this.presentations.get(key);
+    if (!presentation) {
+      presentation = { statuses: {}, widgets: {} };
+      this.presentations.set(key, presentation);
+    }
+    return presentation;
+  }
+
+  private handlePresentationFrame(
+    workspaceId: string,
+    sessionId: string | undefined,
+    frame: Record<string, unknown>,
+  ): void {
+    if (!sessionId) return;
+    const method = typeof frame.method === "string" ? frame.method : "";
+    const key = sessionKey(workspaceId, sessionId);
+    if (method === "setStatus") {
+      const statusKey = typeof frame.statusKey === "string" ? truncateWithEllipsis(frame.statusKey, 200) : "";
+      if (!statusKey) return;
+      const presentation = this.ensurePresentation(key);
+      const text = typeof frame.statusText === "string" ? truncateWithEllipsis(frame.statusText, MAX_PRESENTATION_LINE_CHARS) : undefined;
+      if (text === undefined) {
+        if (!(statusKey in presentation.statuses)) return;
+        delete presentation.statuses[statusKey];
+      } else {
+        if (!(statusKey in presentation.statuses) && Object.keys(presentation.statuses).length >= MAX_PRESENTATION_ENTRIES) return;
+        if (presentation.statuses[statusKey] === text) return;
+        presentation.statuses[statusKey] = text;
+      }
+      const data: Record<string, unknown> = { workspaceId, sessionId, key: statusKey };
+      if (text !== undefined) data.text = text;
+      this.appendEvent(workspaceId, sessionId, "extension.status", data);
+      return;
+    }
+    if (method === "setWidget") {
+      const widgetKey = typeof frame.widgetKey === "string" ? truncateWithEllipsis(frame.widgetKey, 200) : "";
+      if (!widgetKey) return;
+      const presentation = this.ensurePresentation(key);
+      const hasLines = frame.widgetLines !== undefined;
+      let lines: string[] | undefined;
+      let placement: "aboveEditor" | "belowEditor" = "aboveEditor";
+      if (hasLines) {
+        if (!Array.isArray(frame.widgetLines) || !frame.widgetLines.every((line): line is string => typeof line === "string")) return;
+        lines = frame.widgetLines
+          .slice(0, MAX_PRESENTATION_LINES)
+          .map((line) => truncateWithEllipsis(line, MAX_PRESENTATION_LINE_CHARS));
+        placement = frame.widgetPlacement === "belowEditor" ? "belowEditor" : "aboveEditor";
+      }
+      if (!hasLines) {
+        if (!(widgetKey in presentation.widgets)) return;
+        delete presentation.widgets[widgetKey];
+      } else {
+        if (!(widgetKey in presentation.widgets) && Object.keys(presentation.widgets).length >= MAX_PRESENTATION_ENTRIES) return;
+        presentation.widgets[widgetKey] = { placement, lines: lines ?? [] };
+      }
+      const data: Record<string, unknown> = { workspaceId, sessionId, key: widgetKey };
+      if (hasLines) {
+        data.lines = lines ?? [];
+        data.placement = placement;
+      }
+      this.appendEvent(workspaceId, sessionId, "extension.widget", data);
+      return;
+    }
+    if (method === "setTitle") {
+      const title = typeof frame.title === "string" ? truncateWithEllipsis(frame.title.trim(), 500) : "";
+      const presentation = this.ensurePresentation(key);
+      if (title) presentation.title = title;
+      else delete presentation.title;
+      this.appendEvent(workspaceId, sessionId, "extension.title", { workspaceId, sessionId, title });
+      return;
+    }
+    if (method === "set_editor_text") {
+      const text = typeof frame.text === "string" ? truncateWithEllipsis(frame.text, 20000) : "";
+      const id = typeof frame.id === "string" ? frame.id : "";
+      this.appendEvent(workspaceId, sessionId, "extension.editorText", { workspaceId, sessionId, id, text });
+      return;
+    }
+    if (method === "open_url") {
+      const url = typeof frame.url === "string" ? frame.url.trim() : "";
+      if (!url) return;
+      const launchUrl =
+        typeof frame.launchUrl === "string" && frame.launchUrl.trim() ? frame.launchUrl.trim() : undefined;
+      const instructions =
+        typeof frame.instructions === "string" && frame.instructions.trim()
+          ? truncateWithEllipsis(frame.instructions, MAX_PRESENTATION_LINE_CHARS)
+          : undefined;
+      const id = typeof frame.id === "string" ? frame.id : "";
+      const data: Record<string, unknown> = {
+        workspaceId,
+        sessionId,
+        id,
+        url: truncateWithEllipsis(url, 4096),
+      };
+      if (launchUrl) data.launchUrl = truncateWithEllipsis(launchUrl, 4096);
+      if (instructions) data.instructions = instructions;
+      this.appendEvent(workspaceId, sessionId, "extension.openUrl", data);
+    }
+  }
+
   private handleExtensionUiRequest(
     workspaceKey: string,
     workspaceId: string,
@@ -1230,6 +1379,16 @@ export class RemoteService {
     frame: Record<string, unknown>,
   ): void {
     const method = typeof frame.method === "string" ? frame.method : "";
+    if (
+      method === "setStatus" ||
+      method === "setWidget" ||
+      method === "setTitle" ||
+      method === "set_editor_text" ||
+      method === "open_url"
+    ) {
+      this.handlePresentationFrame(workspaceId, sessionId, frame);
+      return;
+    }
     if (method === "cancel") {
       const targetId = typeof frame.targetId === "string" ? frame.targetId : "";
       if (!targetId) return;

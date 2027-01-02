@@ -92,6 +92,17 @@ export interface RemoteSnapshotSession {
   updatedAt: number;
 }
 
+export interface RemotePresentationWidget {
+  placement: "aboveEditor" | "belowEditor";
+  lines: string[];
+}
+
+export interface RemotePresentation {
+  statuses: Record<string, string>;
+  widgets: Record<string, RemotePresentationWidget>;
+  title?: string;
+}
+
 export interface RemoteSnapshot {
   session: RemoteSnapshotSession;
   running: boolean;
@@ -100,6 +111,7 @@ export interface RemoteSnapshot {
   hasMore: boolean;
   nextBefore: number | null;
   pendingUi: unknown[];
-  queue: { steering: string[]; followUp: string[] };
+  queue: { steering: string[]; followUp: string[]; liveSteered: number };
+  presentation: RemotePresentation;
   lastSeq: number;
 }

@@ -206,7 +206,7 @@ function setupEnv(t, options = {}) {
       sessionFile: path.join(tmp, "sessions", "s1.jsonl"),
       isStreaming: false,
       model: { provider: "openai", id: "gpt-5" },
-      queuedMessages: { steering: ["steer q"], followUp: ["follow q"] },
+      queuedMessages: { steering: ["steer q"], followUp: ["follow q"], liveSteered: 1 },
       sessionName: "",
     },
     messages: [],
@@ -248,6 +248,7 @@ function setupEnv(t, options = {}) {
       }
       if (command.type === "get_messages") return { messages: runtime.messages };
       if (command.type === "remove_queued_message") return { removed: true };
+      if (command.type === "promote_queued_message") return { promoted: true };
       if (command.type === "open_session") return {};
       if (command.type === "new_session") {
         runtime.state.sessionId = "snew";
@@ -449,7 +450,7 @@ test("session.open returns paged snapshot, switches sessions and enforces limits
   assert.equal(snap.messages[0].content[0].text, "msg-5");
   assert.equal(snap.hasMore, true);
   assert.equal(snap.nextBefore, 30);
-  assert.deepEqual(snap.queue, { steering: ["steer q"], followUp: ["follow q"] });
+  assert.deepEqual(snap.queue, { steering: ["steer q"], followUp: ["follow q"], liveSteered: 1 });
   assert.deepEqual(snap.pendingUi, []);
   assert.equal(snap.lastSeq, 0);
   assert.equal(env.calls.commands.some((c) => c.command.type === "open_session"), false);
@@ -690,11 +691,89 @@ test("ui.respond validates pending requests, allowed fields and desktop/cancel s
   env.service.handleUiResponseFromDesktop(env.workspace, "ui4");
   await waitFor(() => phone.eventsOf("ui.resolved").some((e) => e.data.requestId === "ui4" && e.data.by === "desktop"));
 
-  // Non-UI presentations are ignored.
+  // Malformed presentation frames are ignored.
   const before = phone.events.length;
   env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", id: "x", method: "setStatus", status: "hi" });
   phone.pump();
   assert.equal(phone.events.length, before);
+});
+
+test("extension presentation and control frames forward to phone and snapshot", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  phone.clear();
+  const send = (frame) => env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", ...frame });
+
+  send({ id: "st1", method: "setStatus", statusKey: "phase", statusText: "Working" });
+  send({ id: "w1", method: "setWidget", widgetKey: "todo", widgetLines: ["one", "two"], widgetPlacement: "belowEditor" });
+  send({ id: "t1", method: "setTitle", title: "Ext title" });
+  send({ id: "e1", method: "set_editor_text", text: "draft" });
+  send({
+    id: "o1",
+    method: "open_url",
+    url: "https://example.com/auth",
+    launchUrl: "http://127.0.0.1:4321/cb",
+    instructions: "Open it",
+  });
+  await waitFor(() => phone.eventsOf("extension.openUrl").length === 1);
+  assert.deepEqual(phone.eventsOf("extension.status")[0].data, {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    key: "phase",
+    text: "Working",
+  });
+  assert.deepEqual(phone.eventsOf("extension.widget")[0].data, {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    key: "todo",
+    placement: "belowEditor",
+    lines: ["one", "two"],
+  });
+  assert.deepEqual(phone.eventsOf("extension.title")[0].data, {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    title: "Ext title",
+  });
+  assert.deepEqual(phone.eventsOf("extension.editorText")[0].data, {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    id: "e1",
+    text: "draft",
+  });
+  assert.deepEqual(phone.eventsOf("extension.openUrl")[0].data, {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    id: "o1",
+    url: "https://example.com/auth",
+    launchUrl: "http://127.0.0.1:4321/cb",
+    instructions: "Open it",
+  });
+
+  const snap = await phone.request("c-pres-snap", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.deepEqual(snap.result.presentation, {
+    statuses: { phase: "Working" },
+    widgets: { todo: { placement: "belowEditor", lines: ["one", "two"] } },
+    title: "Ext title",
+  });
+
+  send({ id: "st2", method: "setStatus", statusKey: "phase" });
+  send({ id: "w2", method: "setWidget", widgetKey: "todo" });
+  send({ id: "t2", method: "setTitle", title: "" });
+  await waitFor(
+    () =>
+      phone.eventsOf("extension.status").length === 2 &&
+      phone.eventsOf("extension.widget").length === 2 &&
+      phone.eventsOf("extension.title").length === 2,
+  );
+  assert.equal(phone.eventsOf("extension.status")[1].data.text, undefined);
+  assert.equal(phone.eventsOf("extension.widget")[1].data.lines, undefined);
+  const cleared = await phone.request("c-pres-clear", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.deepEqual(cleared.result.presentation, { statuses: {}, widgets: {} });
+
+  send({ id: "w3", method: "setWidget", widgetKey: "big", widgetLines: ["x".repeat(3000)] });
+  await waitFor(() => phone.eventsOf("extension.widget").length === 3);
+  assert.equal(phone.eventsOf("extension.widget")[2].data.lines[0].length, 2001);
 });
 
 test("form requests carry structured fields and plan approvals carry capped plan content", async (t) => {
@@ -790,7 +869,7 @@ test("form requests carry structured fields and plan approvals carry capped plan
   assert.equal(missingPlanRequest.planContent, undefined);
 });
 
-test("session.queue.remove forwards to kernel only for the current session", async (t) => {
+test("session.queue.remove and promote forward to kernel only for the current session", async (t) => {
   const env = setupEnv(t);
   const { phone } = await pairPhone(env);
   await attachSession(env, phone, "s1");
@@ -828,6 +907,39 @@ test("session.queue.remove forwards to kernel only for the current session", asy
     message: "steer q",
   });
   assert.equal(stale.error.code, "NOT_FOUND");
+
+  env.runtime.state.sessionId = "s1";
+  env.runtime.onCommand = async (command) => {
+    if (command.type === "promote_queued_message") return { promoted: true };
+    return undefined;
+  };
+  const promoted = await phone.request("c-p1", "session.queue.promote", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    message: "follow q",
+  });
+  assert.deepEqual(promoted.result, { promoted: true });
+  assert.deepEqual(env.calls.commands.at(-1).command, { type: "promote_queued_message", message: "follow q" });
+  assert.equal(env.calls.commands.at(-1).timeoutMs, 30000);
+
+  env.runtime.onCommand = async (command) => {
+    if (command.type === "promote_queued_message") return { promoted: false };
+    return undefined;
+  };
+  const notPromoted = await phone.request("c-p2", "session.queue.promote", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    message: "follow q",
+  });
+  assert.deepEqual(notPromoted.result, { promoted: false });
+
+  env.runtime.state.sessionId = "s2";
+  const stalePromote = await phone.request("c-p3", "session.queue.promote", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    message: "follow q",
+  });
+  assert.equal(stalePromote.error.code, "NOT_FOUND");
 });
 
 test("kernel frames map to session events with coalescing", async (t) => {
@@ -884,9 +996,15 @@ test("kernel frames map to session events with coalescing", async (t) => {
   assert.equal(tools[2].data.result, "done");
   assert.equal(tools[2].data.isError, false);
 
-  frame({ type: "queue_update", steering: ["a", 1], followUp: ["b"] });
+  frame({ type: "queue_update", steering: ["a", 1], followUp: ["b"], liveSteered: 5 });
   await waitFor(() => phone.eventsOf("queue.updated").length === 1);
-  assert.deepEqual(phone.eventsOf("queue.updated")[0].data, { workspaceId: wsId, sessionId: "s1", steering: ["a"], followUp: ["b"] });
+  assert.deepEqual(phone.eventsOf("queue.updated")[0].data, {
+    workspaceId: wsId,
+    sessionId: "s1",
+    steering: ["a"],
+    followUp: ["b"],
+    liveSteered: 1,
+  });
 
   frame({ type: "notice", message: "heads up", level: "warning" });
   frame({ type: "extension_error", error: "ext broke" });

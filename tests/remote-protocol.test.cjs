@@ -152,6 +152,14 @@ test("method whitelist and params validation", () => {
     }).params,
     { sessionId: "s", workspaceId: "w", queue: "followUp", message: "queued" },
   );
+  assert.deepEqual(
+    protocol.validateRequestMethod("session.queue.promote", {
+      sessionId: "s",
+      workspaceId: "w",
+      message: "  queued  ",
+    }).params,
+    { sessionId: "s", workspaceId: "w", message: "queued" },
+  );
   const bad = [
     ["unknown.method", {}],
     ["session.open", { sessionId: "s" }],
@@ -168,6 +176,9 @@ test("method whitelist and params validation", () => {
     ["session.queue.remove", { sessionId: "s", workspaceId: "w", queue: "bad", message: "x" }],
     ["session.queue.remove", { sessionId: "s", workspaceId: "w", queue: "steering", message: "   " }],
     ["session.queue.remove", { sessionId: "s", workspaceId: "w", queue: "steering", message: "x".repeat(20001) }],
+    ["session.queue.promote", { sessionId: "s", workspaceId: "w", message: "   " }],
+    ["session.queue.promote", { sessionId: "s", workspaceId: "w", message: "x".repeat(20001) }],
+    ["session.queue.promote", { sessionId: "s", workspaceId: "w" }],
   ];
   for (const [method, params] of bad) {
     assert.throws(() => protocol.validateRequestMethod(method, params), protocol.RemoteProtocolError, method);
