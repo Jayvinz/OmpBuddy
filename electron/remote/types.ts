@@ -101,6 +101,8 @@ export interface RemotePresentation {
   statuses: Record<string, string>;
   widgets: Record<string, RemotePresentationWidget>;
   title?: string;
+  editorText?: { id: string; text: string };
+  openUrl?: { id: string; url: string; launchUrl?: string; instructions?: string };
 }
 
 export interface RemoteSnapshot {

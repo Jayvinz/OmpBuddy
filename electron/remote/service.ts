@@ -40,6 +40,7 @@ import type {
   RemoteDeviceInfo,
   RemotePairingInfo,
   RemotePresentation,
+  RemotePresentationWidget,
   RemoteSessionInfo,
   RemoteSnapshot,
   RemoteStatus,
@@ -182,6 +183,32 @@ function modelString(state: Record<string, unknown>): string | null {
 const MAX_PRESENTATION_ENTRIES = 20;
 const MAX_PRESENTATION_LINES = 100;
 const MAX_PRESENTATION_LINE_CHARS = 2000;
+const MAX_PRESENTATION_BYTES = 256 * 1024;
+const MAX_PENDING_PRESENTATION_FRAMES = 50;
+
+function clonePresentation(presentation?: RemotePresentation): RemotePresentation {
+  if (!presentation) return { statuses: {}, widgets: {} };
+  const widgets: Record<string, RemotePresentationWidget> = {};
+  for (const [key, widget] of Object.entries(presentation.widgets)) {
+    widgets[key] = { placement: widget.placement, lines: [...widget.lines] };
+  }
+  return {
+    statuses: { ...presentation.statuses },
+    widgets,
+    ...(presentation.title ? { title: presentation.title } : {}),
+    ...(presentation.editorText ? { editorText: { ...presentation.editorText } } : {}),
+    ...(presentation.openUrl ? { openUrl: { ...presentation.openUrl } } : {}),
+  };
+}
+
+function presentationCoreBytes(presentation: RemotePresentation): number {
+  const core = {
+    statuses: presentation.statuses,
+    widgets: presentation.widgets,
+    ...(presentation.title ? { title: presentation.title } : {}),
+  };
+  return Buffer.byteLength(JSON.stringify(core), "utf8");
+}
 
 function queueSnapshot(value: unknown): { steering: string[]; followUp: string[]; liveSteered: number } {
   if (!isRecord(value)) return { steering: [], followUp: [], liveSteered: 0 };
@@ -216,6 +243,7 @@ export class RemoteService {
   private readonly streams = new Map<string, StreamState>();
   private readonly pendingUi = new Map<string, PendingUiEntry>();
   private readonly presentations = new Map<string, RemotePresentation>();
+  private readonly pendingPresentation = new Map<string, Record<string, unknown>[]>();
   private readonly knownSessions = new Map<string, RemoteSessionInfo>();
   private readonly workspaceCurrentSession = new Map<string, string>();
   private readonly turnOpen = new Map<string, boolean>();
@@ -428,6 +456,11 @@ export class RemoteService {
     else this.broadcastEvent("ui.resolved", data);
   }
 
+  private setWorkspaceCurrentSession(workspaceKey: string, workspaceId: string, sessionId: string): void {
+    this.workspaceCurrentSession.set(workspaceKey, sessionId);
+    this.flushPendingPresentation(workspaceId, sessionId);
+  }
+
   async handleKernelCommand(
     workspace: string,
     command: Record<string, unknown>,
@@ -441,7 +474,7 @@ export class RemoteService {
     if (type === "get_state") {
       if (isRecord(response) && typeof response.sessionId === "string" && response.sessionId) {
         const previous = this.workspaceCurrentSession.get(workspaceKey);
-        this.workspaceCurrentSession.set(workspaceKey, response.sessionId);
+        this.setWorkspaceCurrentSession(workspaceKey, workspaceId, response.sessionId);
         if (previous !== response.sessionId) {
           this.broadcastEvent("session.changed", { workspaceId, sessionId: response.sessionId, reason: type });
         }
@@ -452,7 +485,7 @@ export class RemoteService {
       const state = await this.deps.getKernelState(resolved).catch(() => null);
       const sessionId = state && typeof state.sessionId === "string" ? state.sessionId : "";
       if (!sessionId) return;
-      this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
       this.broadcastEvent("session.changed", { workspaceId, sessionId, reason: type });
       this.scheduleSessionsChanged(type);
       return;
@@ -461,7 +494,7 @@ export class RemoteService {
       if (this.workspaceCurrentSession.has(workspaceKey)) return;
       const state = await this.deps.getKernelState(resolved).catch(() => null);
       const sessionId = state && typeof state.sessionId === "string" ? state.sessionId : "";
-      if (sessionId) this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      if (sessionId) this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
     }
   }
 
@@ -490,6 +523,7 @@ export class RemoteService {
     for (const key of [...this.presentations.keys()]) {
       if (key.startsWith(`${workspaceId}:`)) this.presentations.delete(key);
     }
+    this.pendingPresentation.delete(workspaceId);
     for (const [key, entry] of [...this.coalesce.entries()]) {
       if (entry.workspaceId === workspaceId) this.cancelCoalesced(key);
     }
@@ -855,6 +889,13 @@ export class RemoteService {
         );
       case "session.queue.promote":
         return this.sessionQueuePromote(params.workspaceId as string, params.sessionId as string, params.message as string);
+      case "session.presentation.dismiss":
+        return this.sessionPresentationDismiss(
+          params.workspaceId as string,
+          params.sessionId as string,
+          params.kind as "openUrl" | "editorText",
+          params.id as string,
+        );
       case "ui.respond":
         return this.uiRespond(
           params.workspaceId as string,
@@ -904,17 +945,24 @@ export class RemoteService {
     }
     const workspaceKey = workspacePathKey(workspace.path);
     if (state.sessionId !== sessionId) {
-      await this.deps.sendKernelCommand(
-        workspace.path,
-        { type: "open_session", sessionDir: session.dir, sessionId },
-        30_000,
-      );
-      this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      const previousSession = this.workspaceCurrentSession.get(workspaceKey);
+      this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
+      try {
+        await this.deps.sendKernelCommand(
+          workspace.path,
+          { type: "open_session", sessionDir: session.dir, sessionId },
+          30_000,
+        );
+      } catch (err) {
+        if (previousSession) this.workspaceCurrentSession.set(workspaceKey, previousSession);
+        else this.workspaceCurrentSession.delete(workspaceKey);
+        throw err;
+      }
       this.deps.notifyRenderer("ompbuddy:remote:session-opened", { workspace: workspace.path, session });
       state = (await this.deps.getKernelState(workspace.path).catch(() => null)) ?? state;
-      this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
     } else if (this.workspaceCurrentSession.get(workspaceKey) !== sessionId) {
-      this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
     }
     return this.snapshotFor(conn, workspace, workspaceId, session, state);
   }
@@ -1018,7 +1066,7 @@ export class RemoteService {
       mode: "chat",
     };
     this.knownSessions.set(sessionId, session);
-    this.workspaceCurrentSession.set(workspacePathKey(workspace.path), sessionId);
+    this.setWorkspaceCurrentSession(workspacePathKey(workspace.path), workspaceId, sessionId);
     this.deps.notifyRenderer("ompbuddy:remote:session-opened", { workspace: workspace.path, session });
     return this.snapshotFor(conn, workspace, workspaceId, session, nextState);
   }
@@ -1038,17 +1086,24 @@ export class RemoteService {
       throw new RemoteProtocolError("BUSY", "kernel is busy with another session");
     }
     if (state.sessionId !== sessionId) {
-      await this.deps.sendKernelCommand(
-        workspace.path,
-        { type: "open_session", sessionDir: session.dir, sessionId },
-        30_000,
-      );
-      this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      const previousSession = this.workspaceCurrentSession.get(workspaceKey);
+      this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
+      try {
+        await this.deps.sendKernelCommand(
+          workspace.path,
+          { type: "open_session", sessionDir: session.dir, sessionId },
+          30_000,
+        );
+      } catch (err) {
+        if (previousSession) this.workspaceCurrentSession.set(workspaceKey, previousSession);
+        else this.workspaceCurrentSession.delete(workspaceKey);
+        throw err;
+      }
       this.deps.notifyRenderer("ompbuddy:remote:session-opened", { workspace: workspace.path, session });
       state = (await this.deps.getKernelState(workspace.path).catch(() => null)) ?? state;
-      this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
     } else if (!this.workspaceCurrentSession.has(workspaceKey)) {
-      this.workspaceCurrentSession.set(workspaceKey, sessionId);
+      this.setWorkspaceCurrentSession(workspaceKey, workspaceId, sessionId);
     }
     const currentTitle = (
       session.title || (typeof state.sessionName === "string" ? state.sessionName : "") || ""
@@ -1136,6 +1191,31 @@ export class RemoteService {
       30_000,
     );
     return { promoted: isRecord(result) && result.promoted === true };
+  }
+
+  private async sessionPresentationDismiss(
+    workspaceId: string,
+    sessionId: string,
+    kind: "openUrl" | "editorText",
+    id: string,
+  ): Promise<{ dismissed: boolean }> {
+    this.resolveWorkspace(workspaceId);
+    await this.requireSession(workspaceId, sessionId);
+    const key = sessionKey(workspaceId, sessionId);
+    const existing = this.presentations.get(key);
+    if (!existing) return { dismissed: false };
+    const candidate = clonePresentation(existing);
+    let dismissed = false;
+    if (kind === "openUrl" && candidate.openUrl?.id === id) {
+      delete candidate.openUrl;
+      dismissed = true;
+    }
+    if (kind === "editorText" && candidate.editorText?.id === id) {
+      delete candidate.editorText;
+      dismissed = true;
+    }
+    if (dismissed) this.commitPresentation(key, candidate);
+    return { dismissed };
   }
 
   private async uiRespond(
@@ -1258,27 +1338,25 @@ export class RemoteService {
   }
 
   private presentationFor(key: string): RemotePresentation {
-    const existing = this.presentations.get(key);
-    if (!existing) return { statuses: {}, widgets: {} };
-    return {
-      statuses: { ...existing.statuses },
-      widgets: Object.fromEntries(
-        Object.entries(existing.widgets).map(([widgetKey, widget]) => [
-          widgetKey,
-          { placement: widget.placement, lines: [...widget.lines] },
-        ]),
-      ),
-      ...(existing.title ? { title: existing.title } : {}),
-    };
+    return clonePresentation(this.presentations.get(key));
   }
 
-  private ensurePresentation(key: string): RemotePresentation {
-    let presentation = this.presentations.get(key);
-    if (!presentation) {
-      presentation = { statuses: {}, widgets: {} };
-      this.presentations.set(key, presentation);
-    }
-    return presentation;
+  private commitPresentation(key: string, presentation: RemotePresentation): void {
+    const hasContent =
+      Object.keys(presentation.statuses).length > 0 ||
+      Object.keys(presentation.widgets).length > 0 ||
+      Boolean(presentation.title) ||
+      Boolean(presentation.editorText) ||
+      Boolean(presentation.openUrl);
+    if (hasContent) this.presentations.set(key, presentation);
+    else this.presentations.delete(key);
+  }
+
+  private flushPendingPresentation(workspaceId: string, sessionId: string): void {
+    const pending = this.pendingPresentation.get(workspaceId);
+    if (!pending || pending.length === 0) return;
+    this.pendingPresentation.delete(workspaceId);
+    for (const frame of pending) this.handlePresentationFrame(workspaceId, sessionId, frame);
   }
 
   private handlePresentationFrame(
@@ -1286,21 +1364,32 @@ export class RemoteService {
     sessionId: string | undefined,
     frame: Record<string, unknown>,
   ): void {
-    if (!sessionId) return;
+    if (!sessionId) {
+      const pending = this.pendingPresentation.get(workspaceId) ?? [];
+      if (pending.length >= MAX_PENDING_PRESENTATION_FRAMES) pending.shift();
+      pending.push(frame);
+      this.pendingPresentation.set(workspaceId, pending);
+      return;
+    }
     const method = typeof frame.method === "string" ? frame.method : "";
     const key = sessionKey(workspaceId, sessionId);
+    const existing = this.presentations.get(key);
     if (method === "setStatus") {
       const statusKey = typeof frame.statusKey === "string" ? truncateWithEllipsis(frame.statusKey, 200) : "";
       if (!statusKey) return;
-      const presentation = this.ensurePresentation(key);
       const text = typeof frame.statusText === "string" ? truncateWithEllipsis(frame.statusText, MAX_PRESENTATION_LINE_CHARS) : undefined;
       if (text === undefined) {
-        if (!(statusKey in presentation.statuses)) return;
-        delete presentation.statuses[statusKey];
+        if (!existing || !(statusKey in existing.statuses)) return;
+        const candidate = clonePresentation(existing);
+        delete candidate.statuses[statusKey];
+        this.commitPresentation(key, candidate);
       } else {
-        if (!(statusKey in presentation.statuses) && Object.keys(presentation.statuses).length >= MAX_PRESENTATION_ENTRIES) return;
-        if (presentation.statuses[statusKey] === text) return;
-        presentation.statuses[statusKey] = text;
+        if (existing?.statuses[statusKey] === text) return;
+        const candidate = clonePresentation(existing);
+        if (!(statusKey in candidate.statuses) && Object.keys(candidate.statuses).length >= MAX_PRESENTATION_ENTRIES) return;
+        candidate.statuses[statusKey] = text;
+        if (presentationCoreBytes(candidate) > MAX_PRESENTATION_BYTES) return;
+        this.commitPresentation(key, candidate);
       }
       const data: Record<string, unknown> = { workspaceId, sessionId, key: statusKey };
       if (text !== undefined) data.text = text;
@@ -1310,43 +1399,65 @@ export class RemoteService {
     if (method === "setWidget") {
       const widgetKey = typeof frame.widgetKey === "string" ? truncateWithEllipsis(frame.widgetKey, 200) : "";
       if (!widgetKey) return;
-      const presentation = this.ensurePresentation(key);
       const hasLines = frame.widgetLines !== undefined;
-      let lines: string[] | undefined;
-      let placement: "aboveEditor" | "belowEditor" = "aboveEditor";
-      if (hasLines) {
-        if (!Array.isArray(frame.widgetLines) || !frame.widgetLines.every((line): line is string => typeof line === "string")) return;
-        lines = frame.widgetLines
-          .slice(0, MAX_PRESENTATION_LINES)
-          .map((line) => truncateWithEllipsis(line, MAX_PRESENTATION_LINE_CHARS));
-        placement = frame.widgetPlacement === "belowEditor" ? "belowEditor" : "aboveEditor";
-      }
       if (!hasLines) {
-        if (!(widgetKey in presentation.widgets)) return;
-        delete presentation.widgets[widgetKey];
-      } else {
-        if (!(widgetKey in presentation.widgets) && Object.keys(presentation.widgets).length >= MAX_PRESENTATION_ENTRIES) return;
-        presentation.widgets[widgetKey] = { placement, lines: lines ?? [] };
+        if (!existing || !(widgetKey in existing.widgets)) return;
+        const candidate = clonePresentation(existing);
+        delete candidate.widgets[widgetKey];
+        this.commitPresentation(key, candidate);
+        this.appendEvent(workspaceId, sessionId, "extension.widget", { workspaceId, sessionId, key: widgetKey });
+        return;
       }
-      const data: Record<string, unknown> = { workspaceId, sessionId, key: widgetKey };
-      if (hasLines) {
-        data.lines = lines ?? [];
-        data.placement = placement;
+      if (!Array.isArray(frame.widgetLines) || !frame.widgetLines.every((line): line is string => typeof line === "string")) return;
+      const candidate = clonePresentation(existing);
+      if (!(widgetKey in candidate.widgets) && Object.keys(candidate.widgets).length >= MAX_PRESENTATION_ENTRIES) return;
+      const lines = frame.widgetLines
+        .slice(0, MAX_PRESENTATION_LINES)
+        .map((line) => truncateWithEllipsis(line, MAX_PRESENTATION_LINE_CHARS));
+      const placement: "aboveEditor" | "belowEditor" = frame.widgetPlacement === "belowEditor" ? "belowEditor" : "aboveEditor";
+      candidate.widgets[widgetKey] = { placement, lines };
+      if (presentationCoreBytes(candidate) > MAX_PRESENTATION_BYTES) {
+        let low = 0;
+        let high = lines.length;
+        while (low < high) {
+          const mid = Math.ceil((low + high) / 2);
+          candidate.widgets[widgetKey].lines = lines.slice(0, mid);
+          if (presentationCoreBytes(candidate) <= MAX_PRESENTATION_BYTES) low = mid;
+          else high = mid - 1;
+        }
+        candidate.widgets[widgetKey].lines = lines.slice(0, low);
       }
-      this.appendEvent(workspaceId, sessionId, "extension.widget", data);
+      if (presentationCoreBytes(candidate) > MAX_PRESENTATION_BYTES) return;
+      const storedLines = candidate.widgets[widgetKey].lines;
+      this.commitPresentation(key, candidate);
+      this.appendEvent(workspaceId, sessionId, "extension.widget", {
+        workspaceId,
+        sessionId,
+        key: widgetKey,
+        placement,
+        lines: [...storedLines],
+      });
       return;
     }
     if (method === "setTitle") {
       const title = typeof frame.title === "string" ? truncateWithEllipsis(frame.title.trim(), 500) : "";
-      const presentation = this.ensurePresentation(key);
-      if (title) presentation.title = title;
-      else delete presentation.title;
+      if (title && existing?.title === title) return;
+      if (!title && !existing?.title) return;
+      const candidate = clonePresentation(existing);
+      if (title) candidate.title = title;
+      else delete candidate.title;
+      if (presentationCoreBytes(candidate) > MAX_PRESENTATION_BYTES) return;
+      this.commitPresentation(key, candidate);
       this.appendEvent(workspaceId, sessionId, "extension.title", { workspaceId, sessionId, title });
       return;
     }
     if (method === "set_editor_text") {
-      const text = typeof frame.text === "string" ? truncateWithEllipsis(frame.text, 20000) : "";
-      const id = typeof frame.id === "string" ? frame.id : "";
+      if (typeof frame.text !== "string") return;
+      const text = truncateWithEllipsis(frame.text, 19999);
+      const id = typeof frame.id === "string" && frame.id.trim() ? frame.id.trim().slice(0, 200) : crypto.randomBytes(8).toString("hex");
+      const candidate = clonePresentation(existing);
+      candidate.editorText = { id, text };
+      this.commitPresentation(key, candidate);
       this.appendEvent(workspaceId, sessionId, "extension.editorText", { workspaceId, sessionId, id, text });
       return;
     }
@@ -1357,16 +1468,21 @@ export class RemoteService {
         typeof frame.launchUrl === "string" && frame.launchUrl.trim() ? frame.launchUrl.trim() : undefined;
       const instructions =
         typeof frame.instructions === "string" && frame.instructions.trim()
-          ? truncateWithEllipsis(frame.instructions, MAX_PRESENTATION_LINE_CHARS)
+          ? truncateWithEllipsis(frame.instructions, 1999)
           : undefined;
-      const id = typeof frame.id === "string" ? frame.id : "";
-      const data: Record<string, unknown> = {
-        workspaceId,
-        sessionId,
+      const id = typeof frame.id === "string" && frame.id.trim() ? frame.id.trim().slice(0, 200) : crypto.randomBytes(8).toString("hex");
+      const storedUrl = truncateWithEllipsis(url, 4095);
+      const storedLaunchUrl = launchUrl ? truncateWithEllipsis(launchUrl, 4095) : undefined;
+      const candidate = clonePresentation(existing);
+      candidate.openUrl = {
         id,
-        url: truncateWithEllipsis(url, 4096),
+        url: storedUrl,
+        ...(storedLaunchUrl ? { launchUrl: storedLaunchUrl } : {}),
+        ...(instructions ? { instructions } : {}),
       };
-      if (launchUrl) data.launchUrl = truncateWithEllipsis(launchUrl, 4096);
+      this.commitPresentation(key, candidate);
+      const data: Record<string, unknown> = { workspaceId, sessionId, id, url: storedUrl };
+      if (storedLaunchUrl) data.launchUrl = storedLaunchUrl;
       if (instructions) data.instructions = instructions;
       this.appendEvent(workspaceId, sessionId, "extension.openUrl", data);
     }

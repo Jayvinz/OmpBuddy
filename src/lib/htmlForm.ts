@@ -10,7 +10,7 @@ export type {
   FormSection,
   ParsedHtmlForm,
 } from "../../electron/shared/html-form";
-export { parseFormHtml } from "../../electron/shared/html-form";
+export { hasFormContent, parseFormHtml } from "../../electron/shared/html-form";
 
 export interface FormState {
   choices: Record<number, number[]>;

@@ -160,6 +160,15 @@ test("method whitelist and params validation", () => {
     }).params,
     { sessionId: "s", workspaceId: "w", message: "queued" },
   );
+  assert.deepEqual(
+    protocol.validateRequestMethod("session.presentation.dismiss", {
+      sessionId: "s",
+      workspaceId: "w",
+      kind: "openUrl",
+      id: "  o1  ",
+    }).params,
+    { sessionId: "s", workspaceId: "w", kind: "openUrl", id: "o1" },
+  );
   const bad = [
     ["unknown.method", {}],
     ["session.open", { sessionId: "s" }],
@@ -179,6 +188,9 @@ test("method whitelist and params validation", () => {
     ["session.queue.promote", { sessionId: "s", workspaceId: "w", message: "   " }],
     ["session.queue.promote", { sessionId: "s", workspaceId: "w", message: "x".repeat(20001) }],
     ["session.queue.promote", { sessionId: "s", workspaceId: "w" }],
+    ["session.presentation.dismiss", { sessionId: "s", workspaceId: "w", kind: "bad", id: "x" }],
+    ["session.presentation.dismiss", { sessionId: "s", workspaceId: "w", kind: "openUrl", id: "   " }],
+    ["session.presentation.dismiss", { sessionId: "s", workspaceId: "w", kind: "openUrl" }],
   ];
   for (const [method, params] of bad) {
     assert.throws(() => protocol.validateRequestMethod(method, params), protocol.RemoteProtocolError, method);
@@ -351,11 +363,21 @@ test("parseFormHtmlForRemote extracts fields, sections, hidden inputs and cards"
   const big = formParser.parseFormHtmlForRemote(
     `<form><label>Notes <textarea name="notes">${"x".repeat(10000)}</textarea></label></form>`,
   );
-  const fitted = formParser.fitFormForRemote(big);
-  assert.equal(fitted.fields[0].value.length, 4001);
-  assert.equal(fitted.fields[0].value.endsWith("…"), true);
+  assert.equal(formParser.fitFormForRemote(big), null);
+  const longLabel = formParser.parseFormHtmlForRemote(
+    `<form><label>${"x".repeat(10000)}<input name="name" value="Ada"></label></form>`,
+  );
+  const fittedLabel = formParser.fitFormForRemote(longLabel);
+  assert.equal(fittedLabel.fields[0].label.length, 4001);
+  assert.equal(fittedLabel.fields[0].value, "Ada");
   const tooManyFields = `<form>${Array.from({ length: 200 }, (_, i) => `<label>F${i}<input name="f${i}" value="${"x".repeat(5000)}"></label>`).join("")}</form>`;
   assert.equal(formParser.fitFormForRemote(formParser.parseFormHtmlForRemote(tooManyFields)), null);
+  const manySmallFields = `<form>${Array.from({ length: 201 }, (_, i) => `<input name="f${i}">`).join("")}</form>`;
+  assert.equal(formParser.fitFormForRemote(formParser.parseFormHtmlForRemote(manySmallFields)), null);
+  const longHidden = `<form><input type="hidden" name="token" value="${"x".repeat(5000)}"></form>`;
+  assert.equal(formParser.fitFormForRemote(formParser.parseFormHtmlForRemote(longHidden)), null);
+  const manyOptions = `<form><select name="pick">${Array.from({ length: 201 }, (_, i) => `<option value="v${i}">V${i}</option>`).join("")}</select></form>`;
+  assert.equal(formParser.fitFormForRemote(formParser.parseFormHtmlForRemote(manyOptions)), null);
 });
 
 test("parseUiRequestForRemote filters methods and truncates fields", () => {

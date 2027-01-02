@@ -15,41 +15,63 @@ function clip(value: string): string {
   return value.length > MAX_FORM_TEXT_CHARS ? `${value.slice(0, MAX_FORM_TEXT_CHARS)}…` : value;
 }
 
-/** Bound the structured payload so one large form cannot exceed the transport limit and drop the phone. */
+/** Bound the structured payload; omit the form instead of truncating submitted values or dropping fields. */
 export function fitFormForRemote(form: ParsedHtmlForm): ParsedHtmlForm | null {
-  const fields = form.fields.slice(0, MAX_FORM_FIELDS).map((field) => {
+  if (
+    form.fields.length > MAX_FORM_FIELDS ||
+    form.cards.length > MAX_FORM_CARDS ||
+    form.hidden.length > MAX_FORM_HIDDEN ||
+    form.sections.length > MAX_FORM_SECTIONS
+  ) {
+    return null;
+  }
+  for (const field of form.fields) {
+    if (field.name.length > MAX_FORM_TEXT_CHARS) return null;
+    if (field.kind === "text") {
+      if (
+        field.type.length > MAX_FORM_TEXT_CHARS ||
+        field.value.length > MAX_FORM_TEXT_CHARS ||
+        (field.pattern !== undefined && field.pattern.length > MAX_FORM_TEXT_CHARS)
+      ) {
+        return null;
+      }
+      continue;
+    }
+    if (field.options.length > MAX_FORM_OPTIONS) return null;
+    for (const option of field.options) {
+      if (option.value.length > MAX_FORM_TEXT_CHARS) return null;
+    }
+  }
+  for (const card of form.cards) {
+    if (card.name.length > MAX_FORM_TEXT_CHARS) return null;
+  }
+  for (const [name, value] of form.hidden) {
+    if (name.length > MAX_FORM_TEXT_CHARS || value.length > MAX_FORM_TEXT_CHARS) return null;
+  }
+
+  const fields = form.fields.map((field) => {
     if (field.kind === "text") {
       return {
         ...field,
-        name: clip(field.name),
         label: clip(field.label),
-        type: clip(field.type),
-        value: clip(field.value),
         placeholder: clip(field.placeholder),
-        ...(field.pattern !== undefined ? { pattern: clip(field.pattern) } : {}),
       };
     }
     return {
       ...field,
-      name: clip(field.name),
       label: clip(field.label),
-      options: field.options.slice(0, MAX_FORM_OPTIONS).map((option) => ({
-        ...option,
-        value: clip(option.value),
-        label: clip(option.label),
-      })),
+      options: field.options.map((option) => ({ ...option, label: clip(option.label) })),
     };
   });
   const fieldsByIndex = new Map(fields.map((field) => [field.index, field]));
-  const cards = form.cards.slice(0, MAX_FORM_CARDS).map((card) => ({
+  const cards = form.cards.map((card) => ({
     ...card,
-    name: clip(card.name),
     text: clip(card.text),
     yes: clip(card.yes),
     no: clip(card.no),
   }));
   const cardsByName = new Map(cards.map((card) => [card.name, card]));
-  const sections = form.sections.slice(0, MAX_FORM_SECTIONS).map((section) => ({
+  const sections = form.sections.map((section) => ({
     title: clip(section.title),
     blocks: section.blocks.flatMap((block): FormBlock[] => {
       if (block.kind === "text") return [{ ...block, text: clip(block.text) }];
@@ -64,7 +86,7 @@ export function fitFormForRemote(form: ParsedHtmlForm): ParsedHtmlForm | null {
   const result: ParsedHtmlForm = {
     sections,
     fields,
-    hidden: form.hidden.slice(0, MAX_FORM_HIDDEN).map(([name, value]) => [clip(name), clip(value)]),
+    hidden: form.hidden.map(([name, value]) => [name, value]),
     cards,
   };
   if (Buffer.byteLength(JSON.stringify(result), "utf8") > MAX_FORM_PAYLOAD_BYTES) return null;

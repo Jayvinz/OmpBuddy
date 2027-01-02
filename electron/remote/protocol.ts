@@ -34,6 +34,7 @@ export const REMOTE_METHODS = [
   "session.abort",
   "session.queue.remove",
   "session.queue.promote",
+  "session.presentation.dismiss",
   "ui.respond",
   "session.resume",
 ] as const;
@@ -419,6 +420,17 @@ export function validateRequestMethod(
       if (message.length < 1 || message.length > 20000) invalid("invalid message");
       clean.message = message;
       return { method: "session.queue.promote", params: clean };
+    }
+    case "session.presentation.dismiss": {
+      clean.sessionId = requireString(params.sessionId, "sessionId");
+      clean.workspaceId = requireString(params.workspaceId, "workspaceId");
+      if (params.kind !== "openUrl" && params.kind !== "editorText") invalid("invalid kind");
+      clean.kind = params.kind;
+      if (typeof params.id !== "string") invalid("invalid id");
+      const id = params.id.trim();
+      if (id.length < 1 || id.length > 200) invalid("invalid id");
+      clean.id = id;
+      return { method: "session.presentation.dismiss", params: clean };
     }
     case "ui.respond": {
       clean.workspaceId = requireString(params.workspaceId, "workspaceId");

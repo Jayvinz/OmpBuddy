@@ -9,7 +9,7 @@ import { AlertCircle, Check, ChevronRight, Circle, Copy, ExternalLink, ShieldChe
 import { api, unwrap } from "../bridge";
 import type { ExtensionUiRequest, Toast } from "../types";
 import { isRecord } from "../lib/messages";
-import { parseFormHtml, type ParsedHtmlForm } from "../lib/htmlForm";
+import { hasFormContent, parseFormHtml } from "../lib/htmlForm";
 import { t } from "../lib/i18n";
 import { HtmlFormDialog } from "./HtmlFormDialog";
 import { useDialogA11y } from "./models-v2/a11y";
@@ -67,10 +67,6 @@ function baseName(filePath: string): string {
   const trimmed = filePath.replace(/[\\/]+$/, "");
   const parts = trimmed.split(/[\\/]/);
   return parts[parts.length - 1] || filePath;
-}
-
-function hasFormContent(form: ParsedHtmlForm): boolean {
-  return form.sections.length > 0 || form.fields.length > 0 || form.cards.length > 0 || form.hidden.length > 0;
 }
 
 export function ExtensionDialog({ workspace, request, onDone, onToast, respond }: ExtensionDialogProps) {

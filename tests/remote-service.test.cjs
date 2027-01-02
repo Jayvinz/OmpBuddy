@@ -755,7 +755,29 @@ test("extension presentation and control frames forward to phone and snapshot", 
     statuses: { phase: "Working" },
     widgets: { todo: { placement: "belowEditor", lines: ["one", "two"] } },
     title: "Ext title",
+    editorText: { id: "e1", text: "draft" },
+    openUrl: {
+      id: "o1",
+      url: "https://example.com/auth",
+      launchUrl: "http://127.0.0.1:4321/cb",
+      instructions: "Open it",
+    },
   });
+
+  const dismissedEditor = await phone.request("c-pres-dismiss-editor", "session.presentation.dismiss", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    kind: "editorText",
+    id: "e1",
+  });
+  assert.deepEqual(dismissedEditor.result, { dismissed: true });
+  const wrongDismiss = await phone.request("c-pres-dismiss-wrong", "session.presentation.dismiss", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    kind: "openUrl",
+    id: "other",
+  });
+  assert.deepEqual(wrongDismiss.result, { dismissed: false });
 
   send({ id: "st2", method: "setStatus", statusKey: "phase" });
   send({ id: "w2", method: "setWidget", widgetKey: "todo" });
@@ -769,11 +791,99 @@ test("extension presentation and control frames forward to phone and snapshot", 
   assert.equal(phone.eventsOf("extension.status")[1].data.text, undefined);
   assert.equal(phone.eventsOf("extension.widget")[1].data.lines, undefined);
   const cleared = await phone.request("c-pres-clear", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
-  assert.deepEqual(cleared.result.presentation, { statuses: {}, widgets: {} });
+  assert.deepEqual(cleared.result.presentation, {
+    statuses: {},
+    widgets: {},
+    openUrl: {
+      id: "o1",
+      url: "https://example.com/auth",
+      launchUrl: "http://127.0.0.1:4321/cb",
+      instructions: "Open it",
+    },
+  });
+  const dismissedOpen = await phone.request("c-pres-dismiss-open", "session.presentation.dismiss", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    kind: "openUrl",
+    id: "o1",
+  });
+  assert.deepEqual(dismissedOpen.result, { dismissed: true });
+  const afterDismiss = await phone.request("c-pres-after-dismiss", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.deepEqual(afterDismiss.result.presentation, { statuses: {}, widgets: {} });
 
   send({ id: "w3", method: "setWidget", widgetKey: "big", widgetLines: ["x".repeat(3000)] });
   await waitFor(() => phone.eventsOf("extension.widget").length === 3);
   assert.equal(phone.eventsOf("extension.widget")[2].data.lines[0].length, 2001);
+});
+
+test("presentation snapshot stays within its byte budget", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  const bigLines = Array.from({ length: 100 }, (_, i) => `${i}:${"x".repeat(2000)}`);
+  for (let i = 0; i < 20; i += 1) {
+    env.service.handleKernelFrame(env.workspace, {
+      type: "extension_ui_request",
+      id: `w${i}`,
+      method: "setWidget",
+      widgetKey: `widget${i}`,
+      widgetLines: bigLines,
+    });
+  }
+  const snap = await phone.request("c-pres-budget", "session.open", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+  });
+  assert.equal(snap.error, undefined);
+  const { statuses, widgets, title } = snap.result.presentation;
+  const core = { statuses, widgets, ...(title ? { title } : {}) };
+  assert.ok(Buffer.byteLength(JSON.stringify(core), "utf8") <= 256 * 1024);
+  assert.ok(Object.keys(widgets).length >= 1);
+});
+
+test("presentation frames before mapping or during open_session attach to the opened session", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "early-status",
+    method: "setStatus",
+    statusKey: "boot",
+    statusText: "Starting",
+  });
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "early-editor",
+    method: "set_editor_text",
+    text: "early draft",
+  });
+  const first = await phone.request("c-map-open", "session.open", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+  });
+  assert.equal(first.error, undefined);
+  assert.equal(first.result.presentation.statuses.boot, "Starting");
+  assert.equal(first.result.presentation.editorText.text, "early draft");
+
+  env.runtime.state.sessionId = "s1";
+  env.runtime.onCommand = async (command) => {
+    if (command.type === "open_session") {
+      env.service.handleKernelFrame(env.workspace, {
+        type: "extension_ui_request",
+        id: "race-status",
+        method: "setStatus",
+        statusKey: "phase",
+        statusText: "Switching",
+      });
+    }
+    return undefined;
+  };
+  const second = await phone.request("c-map-race", "session.open", {
+    workspaceId: env.workspaceId,
+    sessionId: "s2",
+  });
+  assert.equal(second.error, undefined);
+  assert.equal(second.result.presentation.statuses.phase, "Switching");
 });
 
 test("form requests carry structured fields and plan approvals carry capped plan content", async (t) => {
@@ -815,13 +925,12 @@ test("form requests carry structured fields and plan approvals carry capped plan
   });
   await waitFor(() => phone.eventsOf("ui.request").some((event) => event.data.request.id === "formBig"));
   const bigRequest = phone.eventsOf("ui.request").find((event) => event.data.request.id === "formBig").data.request;
-  assert.equal(bigRequest.form.fields[0].value.length, 4001);
-  assert.equal(bigRequest.form.fields[0].value.endsWith("…"), true);
+  assert.equal(bigRequest.form, undefined);
   const bigOk = await phone.request("c-form-big", "ui.respond", {
     workspaceId: env.workspaceId,
     sessionId: "s1",
     requestId: "formBig",
-    response: { data: { notes: "ok" } },
+    response: { cancelled: true },
   });
   assert.deepEqual(bigOk.result, { ok: true });
 
