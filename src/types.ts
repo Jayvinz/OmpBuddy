@@ -147,6 +147,11 @@ export interface PinnedItem {
 
 export type WorkspaceTrust = "trusted" | "restricted";
 
+export interface CloneWorkspaceResult {
+  settings: Settings;
+  folder: string;
+}
+
 export interface SessionInfo {
   id: string;
   file: string;

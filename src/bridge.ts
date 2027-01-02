@@ -38,6 +38,7 @@ import type {
   CliStartRequest,
   CliStartResult,
   CliStopResult,
+  CloneWorkspaceResult,
   EditCommand,
   FsListResult,
   FsRenameResult,
@@ -262,6 +263,7 @@ export interface OmpBuddyApi {
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
+  cloneWorkspace(url: string): Promise<IpcResult<CloneWorkspaceResult>>;
   setWorkspaceTrust(workspace: string, trust: WorkspaceTrust): Promise<IpcResult<{ settings: Settings }>>;
   generateTaskDir(): Promise<IpcResult<{ path: string }>>;
   discardTaskDir(target: string): Promise<IpcResult<null>>;

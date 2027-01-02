@@ -63,6 +63,7 @@ import { applyMention, type MentionSuggestion } from "../lib/fileMentions";
 import { getSuggestions, QUICK_CATEGORIES } from "../lib/newTaskData";
 import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { isRecord } from "../lib/messages";
+import { parseCloneUrl, repoNameFromUrl } from "../lib/gitClone";
 import {
   groupLabel,
   groupWorkspaces,
@@ -72,6 +73,7 @@ import {
   shouldGenerateTaskDir,
 } from "../lib/workspaces";
 import { BranchSwitchDialog } from "./BranchSwitchDialog";
+import { CloneRepoDialog } from "./CloneRepoDialog";
 import { ModeToggle } from "./ModeToggle";
 import { ModelPicker } from "./ModelPicker";
 import { ModelVendorIcon } from "./ModelVendorIcon";
@@ -108,9 +110,11 @@ interface NewTaskViewProps {
   onAttachmentsChange: Dispatch<SetStateAction<DraftAttachment[]>>;
   onInputChange: (value: string) => void;
   onSelectCategory: (categoryId: string | null) => void;
+  workspaceRoot?: string;
   onSelectWorkspace: (workspace: string | null) => void;
   onPickFolder: () => Promise<void>;
   onOpenCreateGroup: () => void;
+  onCloneWorkspace: (url: string) => Promise<string>;
   onToggleAsk: (enabled: boolean) => void;
   onChangeApproval: (mode: ApprovalMode) => Promise<void> | void;
   onSend: (
@@ -176,9 +180,11 @@ export function NewTaskView({
   onAttachmentsChange,
   onInputChange,
   onSelectCategory,
+  workspaceRoot,
   onSelectWorkspace,
   onPickFolder,
   onOpenCreateGroup,
+  onCloneWorkspace,
   onToggleAsk,
   onChangeApproval,
   onSend,
@@ -200,6 +206,9 @@ export function NewTaskView({
   const [modelOpen, setModelOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [groupQuery, setGroupQuery] = useState("");
+  const [cloneOpen, setCloneOpen] = useState(false);
+  const [cloneBusy, setCloneBusy] = useState(false);
+  const [cloneError, setCloneError] = useState("");
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchQuery, setBranchQuery] = useState("");
   const [gitInfo, setGitInfo] = useState<GitInfo | null>(null);
@@ -234,9 +243,14 @@ export function NewTaskView({
   const chipsRef = useRef<HTMLDivElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   const branchRef = useRef<HTMLDivElement>(null);
+  const cloneOpenRef = useRef(false);
+  const cloneBusyRef = useRef(false);
+  const cloneTokenRef = useRef(0);
+  const cloneMountedRef = useRef(true);
   const attachSeq = useRef(0);
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+  cloneOpenRef.current = cloneOpen;
   const slash = useSlashCompletion(input, commands);
   const mention = useMentionCompletion(
     input,
@@ -616,6 +630,57 @@ export function NewTaskView({
     setCategoryPage((p) => p + 1);
     setRefreshSpin(true);
     window.setTimeout(() => setRefreshSpin(false), 450);
+  };
+
+  useEffect(() => {
+    cloneMountedRef.current = true;
+    return () => {
+      cloneMountedRef.current = false;
+      cloneOpenRef.current = false;
+    };
+  }, []);
+
+  const openCloneDialog = () => {
+    cloneTokenRef.current += 1;
+    setCloneError("");
+    setCloneOpen(true);
+  };
+
+  const closeCloneDialog = () => {
+    cloneTokenRef.current += 1;
+    setCloneOpen(false);
+    setCloneError("");
+  };
+
+  const submitCloneUrl = async (rawUrl: string) => {
+    if (cloneBusyRef.current) return;
+    const parsed = parseCloneUrl(rawUrl);
+    if (!parsed.ok) {
+      setCloneError(t(parsed.reason));
+      return;
+    }
+    const name = repoNameFromUrl(parsed.url);
+    if (!name) {
+      setCloneError(t("无法从地址推断仓库名"));
+      return;
+    }
+    const token = cloneTokenRef.current;
+    cloneBusyRef.current = true;
+    setCloneBusy(true);
+    setCloneError("");
+    try {
+      await onCloneWorkspace(parsed.url);
+      if (cloneMountedRef.current && cloneOpenRef.current && cloneTokenRef.current === token) {
+        closeCloneDialog();
+      }
+    } catch (err) {
+      if (cloneMountedRef.current && cloneOpenRef.current && cloneTokenRef.current === token) {
+        setCloneError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      cloneBusyRef.current = false;
+      if (cloneMountedRef.current) setCloneBusy(false);
+    }
   };
 
   const selectGroup = (ws: string | null) => {
@@ -1013,6 +1078,7 @@ export function NewTaskView({
                         <button
                           type="button"
                           className={`nt-foot-btn ${workspace && !workspaceIsDefault ? "is-selected" : ""}`}
+                          data-workspace-picker-trigger="true"
                           onClick={() => setGroupOpen((v) => !v)}
                         >
                           <Folder size={15} />
@@ -1084,6 +1150,18 @@ export function NewTaskView({
                             >
                               <FolderOpen size={15} />
                               <span className="nt-group-name">{t("选择本地文件夹")}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="nt-group-item"
+                              data-clone-workspace-entry="true"
+                              onClick={() => {
+                                setGroupOpen(false);
+                                openCloneDialog();
+                              }}
+                            >
+                              <GitBranch size={15} />
+                              <span className="nt-group-name">{t("从 Git URL 克隆…")}</span>
                             </button>
                           </div>
                         )}
@@ -1281,6 +1359,17 @@ export function NewTaskView({
         </div>
 
       </div>
+
+      {cloneOpen && (
+        <CloneRepoDialog
+          workspaceRoot={workspaceRoot ?? ""}
+          busy={cloneBusy}
+          error={cloneError}
+          onClose={closeCloneDialog}
+          onClearError={() => setCloneError("")}
+          onSubmit={(url) => void submitCloneUrl(url)}
+        />
+      )}
 
       {dirtySwitch && (
         <BranchSwitchDialog

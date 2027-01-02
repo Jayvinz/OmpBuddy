@@ -5353,6 +5353,12 @@ code,
 .newgroup-desc { margin-top: 4px; font-size: 12px; line-height: 19px; color: var(--wb-text-tertiary); }
 .newgroup-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
 
+/* Clone repository dialog */
+.clone-dialog .dialog-input { margin-top: 10px; }
+.clone-dialog-desc { margin-top: 4px; font-size: 12px; line-height: 19px; color: var(--wb-text-tertiary); }
+.clone-dialog-target { margin-top: 4px; font-size: 12px; line-height: 19px; color: var(--wb-text-secondary); word-break: break-all; }
+.clone-dialog-submit { display: inline-flex; align-items: center; gap: 6px; }
+
 /* sidebar rhythm tuning to match WorkBuddy */
 .sidebar-head { padding: 14px 6px 10px; }
 .sidebar-section { padding-top: 20px; }

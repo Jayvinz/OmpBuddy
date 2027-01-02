@@ -3361,6 +3361,22 @@ export default function App() {
     }
   }, []);
 
+  const handleCloneWorkspace = useCallback(
+    async (url: string): Promise<string> => {
+      const res = await unwrap(api.cloneWorkspace(url));
+      setSettings(res.settings);
+      settingsRef.current = res.settings;
+      setPendingTrust({
+        workspace: res.folder,
+        isNew: true,
+        onConfirmed: () => handleSelectNewTaskWorkspace(res.folder),
+      });
+      pushToast("success", t("已克隆并添加工作区"));
+      return res.folder;
+    },
+    [handleSelectNewTaskWorkspace, pushToast],
+  );
+
   const handleToggleAsk = useCallback((enabled: boolean) => {
     setNewTaskAsk(enabled);
     newTaskAskRef.current = enabled;
@@ -4784,9 +4800,11 @@ export default function App() {
                 onAttachmentsChange={setNewTaskAttachments}
                 onInputChange={setNewTaskInput}
                 onSelectCategory={setNewTaskCategory}
+                workspaceRoot={appInfo?.workspaceRoot ?? ""}
                 onSelectWorkspace={handleSelectNewTaskWorkspace}
                 onPickFolder={handleNewTaskPickFolder}
                 onOpenCreateGroup={() => openCreateGroup(true)}
+                onCloneWorkspace={handleCloneWorkspace}
                 onToggleAsk={handleToggleAsk}
                 onChangeApproval={changeApproval}
                 onSend={handleNewTaskSend}

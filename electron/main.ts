@@ -18,6 +18,7 @@ import {
 import {
   checkoutGitBranch,
   cleanupWorktrees,
+  cloneGitRepo,
   commitGitChanges,
   createWorktree,
   discardGitFile,
@@ -36,6 +37,7 @@ import {
   type GitDirtyAction,
   type WorktreeCleanupCriteria,
 } from "./git";
+import { cloneDestination, parseCloneUrl, repoNameFromUrl } from "./git-clone";
 import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
 import { handleMediaRequest, registerMediaToken } from "./workspace-media";
@@ -1020,6 +1022,8 @@ function currentKernel(workspace: string): OmpKernel {
   return kernel;
 }
 
+let workspaceCloneQueue: Promise<unknown> = Promise.resolve();
+
 function registerIpc(): void {
   ipcMain.handle("ompbuddy:app-info", () =>
     ok({
@@ -1846,6 +1850,36 @@ function registerIpc(): void {
         return ok({ settings: next, folder });
       }
       return ok({ settings, folder: existing });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:workspaces:clone", async (event, rawUrl: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof rawUrl !== "string") return fail(t("请输入 Git 仓库地址"));
+      const parsed = parseCloneUrl(rawUrl);
+      if (!parsed.ok) return fail(t(parsed.reason));
+      const name = repoNameFromUrl(parsed.url);
+      if (!name) return fail(t("无法从地址推断仓库名"));
+      const base = path.resolve(APP_PATHS.workspaceRoot);
+      try {
+        cloneDestination(base, name);
+      } catch {
+        return fail(t("无效的目标目录"));
+      }
+      const task = workspaceCloneQueue.then(async () => {
+        const { folder } = await cloneGitRepo(parsed.url, base, name);
+        const settings = store.get();
+        const existing = settings.workspaces.find((ws) => sameWorkspacePath(ws, folder));
+        if (existing) return { settings, folder: existing };
+        const next = store.save({ workspaces: [...settings.workspaces, folder] });
+        return { settings: next, folder };
+      });
+      workspaceCloneQueue = task.catch(() => undefined);
+      const result = await task;
+      return ok(result);
     } catch (err) {
       return fail(err);
     }

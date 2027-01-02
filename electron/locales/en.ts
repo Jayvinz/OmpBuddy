@@ -505,6 +505,17 @@ const messages: Messages = {
   "授权 helper 返回了无效数据": "approval helper returned invalid data",
   "授权 helper 超时": "approval helper timed out",
   "选择受限文件夹": "Select restricted folder",
+  "请输入 Git 仓库地址": "Enter a Git repository URL",
+  "仓库地址过长（最多 2048 个字符）": "Repository URL is too long (maximum 2048 characters)",
+  "仓库地址不能以 - 开头": "Repository URL must not start with -",
+  "仓库地址不能包含空白或换行": "Repository URL must not contain whitespace or line breaks",
+  "不支持的 Git 仓库地址（仅支持 https / http / ssh / git / file 或 git@host:path）": "Unsupported Git repository URL (only https / http / ssh / git / file or git@host:path)",
+  "无效的 Git 仓库地址": "Invalid Git repository URL",
+  "无法从地址推断仓库名": "Could not infer a repository name from the URL",
+  "无效的目标目录": "Invalid destination folder",
+  "目标目录已存在": "Destination folder already exists",
+  "Git 克隆失败": "Git clone failed",
+  "无法创建工作区目录：{message}": "Failed to create workspace directory: {message}",
 };
 
 export default messages;

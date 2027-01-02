@@ -504,6 +504,17 @@ const zhCN = {
   "授权 helper 返回了无效数据": "授权 helper 返回了无效数据",
   "授权 helper 超时": "授权 helper 超时",
   "选择受限文件夹": "选择受限文件夹",
+  "请输入 Git 仓库地址": "请输入 Git 仓库地址",
+  "仓库地址过长（最多 2048 个字符）": "仓库地址过长（最多 2048 个字符）",
+  "仓库地址不能以 - 开头": "仓库地址不能以 - 开头",
+  "仓库地址不能包含空白或换行": "仓库地址不能包含空白或换行",
+  "不支持的 Git 仓库地址（仅支持 https / http / ssh / git / file 或 git@host:path）": "不支持的 Git 仓库地址（仅支持 https / http / ssh / git / file 或 git@host:path）",
+  "无效的 Git 仓库地址": "无效的 Git 仓库地址",
+  "无法从地址推断仓库名": "无法从地址推断仓库名",
+  "无效的目标目录": "无效的目标目录",
+  "目标目录已存在": "目标目录已存在",
+  "Git 克隆失败": "Git 克隆失败",
+  "无法创建工作区目录：{message}": "无法创建工作区目录：{message}",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;
