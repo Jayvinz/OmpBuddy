@@ -7314,3 +7314,29 @@ html[data-compact="true"] .chat-empty { padding-top: 36px; }
   justify-content: flex-start;
   padding: 4px 0 8px;
 }
+
+.storage-item {
+  align-items: center;
+}
+
+.storage-item-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.storage-meta {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--wb-text-secondary);
+}
+
+.storage-error {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--wb-text-danger);
+  word-break: break-all;
+}
+
+.storage-clear-btn {
+  flex-shrink: 0;
+}

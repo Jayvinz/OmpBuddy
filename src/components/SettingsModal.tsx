@@ -47,6 +47,7 @@ import type { ThemeMode } from "../lib/themes";
 import type { FontSizeLevel } from "../lib/appearanceScale";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { MemoryCenter } from "./MemoryCenter";
+import { StorageCleanupCard } from "./StorageCleanupCard";
 import { PersonalizationPanel } from "./PersonalizationPanel";
 import { ModelsSettingsPanelV2 } from "./models-v2/ModelsSettingsPanelV2";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
@@ -952,6 +953,12 @@ export function SettingsModal({
                    </button>
                  </div>
                </div>
+               <StorageCleanupCard
+                 userDataDir={appInfo?.userDataDir ?? ""}
+                 onToast={onToast}
+                 onOpenPath={onOpenPath}
+                 onCleared={() => setBackupStatsTick((tick) => tick + 1)}
+               />
                <div className="settings-group">
                  <div className="settings-group-title">{t("OmpBuddy 数据目录")}</div>
                 {onOpenSetupWizard && (

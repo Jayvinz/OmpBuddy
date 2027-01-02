@@ -8,6 +8,9 @@ import type {
   BackupReadResult,
   BackupRestoreResult,
   BackupStats,
+  StorageClearResult,
+  StorageItemId,
+  StorageUsage,
   CapabilityDetail,
   CapabilityMutationResult,
   CapabilityKind,
@@ -215,6 +218,8 @@ export interface OmpBuddyApi {
   restoreBackup(workspace: string, sessionId: string, id: string): Promise<IpcResult<BackupRestoreResult>>;
   clearBackups(sessionId?: string): Promise<IpcResult<null>>;
   backupStats(): Promise<IpcResult<BackupStats>>;
+  storageUsage(): Promise<IpcResult<StorageUsage>>;
+  clearStorage(id: StorageItemId): Promise<IpcResult<StorageClearResult>>;
   gitChanges(workspace: string): Promise<IpcResult<GitChangesInfo>>;
   gitFileDiff(workspace: string, filePath: string, staged?: boolean): Promise<IpcResult<GitFileDiff>>;
   gitStage(workspace: string, paths: string[]): Promise<IpcResult<GitChangesInfo>>;

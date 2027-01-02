@@ -51,6 +51,12 @@ import {
   restoreBackup,
   writeBackupConfig,
 } from "./backups";
+import {
+  clearStorageItem,
+  collectStorageUsage,
+  isStorageItemId,
+  type StoragePaths,
+} from "./storage";
 import { ensureOmpBuddyExtensions } from "./omp/extensions";
 import { t, resolveLanguage, setMainLanguage } from "./i18n";
 import {
@@ -323,6 +329,17 @@ const fail = (err: unknown): IpcResult<never> => {
 
 function worktreeRootDir(): string {
   return APP_PATHS.worktreesDir;
+}
+
+let storageClearQueue: Promise<unknown> = Promise.resolve();
+
+function storageCleanupPaths(): StoragePaths {
+  return {
+    userDataDir: store.userDataDir,
+    logsDir: APP_PATHS.logsDir,
+    ompRoot: store.ompRoot,
+    modelBackupsDir: store.modelBackupsDir,
+  };
 }
 
 function activeKernelPaths(): string[] {
@@ -2307,6 +2324,30 @@ function registerIpc(): void {
     } catch (err) {
       return fail(err);
     }
+  });
+
+  ipcMain.handle("ompbuddy:storage:usage", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(collectStorageUsage(storageCleanupPaths(), app.getPath("crashDumps")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:storage:clear", (event, rawId: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    if (!isStorageItemId(rawId)) return fail(t("无效的存储清理项"));
+    const id = rawId;
+    const run = storageClearQueue.then(() => {
+      try {
+        return ok(clearStorageItem(id, storageCleanupPaths(), app.getPath("crashDumps")));
+      } catch (err) {
+        return fail(err);
+      }
+    });
+    storageClearQueue = run.catch(() => undefined);
+    return run;
   });
 
   ipcMain.handle("ompbuddy:git:changes", async (event, workspace: string) => {

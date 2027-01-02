@@ -315,6 +315,32 @@ export interface BackupSettings {
   excludes?: string[];
 }
 
+export type StorageItemId = "logs" | "file-backups" | "model-backups" | "crash-dumps";
+
+export interface StorageItem {
+  id: StorageItemId;
+  label: string;
+  description: string;
+  path: string;
+  bytes: number;
+  files: number;
+  sessions?: number;
+  oldestMs?: number;
+  confirm: boolean;
+}
+
+export interface StorageUsage {
+  items: StorageItem[];
+  totalBytes: number;
+}
+
+export interface StorageClearResult {
+  id: StorageItemId;
+  removedFiles: number;
+  freedBytes: number;
+  errors?: string[];
+}
+
 export type GitChangeStatus =
   | "added"
   | "modified"

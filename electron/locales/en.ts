@@ -487,6 +487,15 @@ const messages: Messages = {
   "未知快捷键动作：{value}": "Unknown shortcut action: {value}",
   "快捷键绑定无效：{value}": "Invalid shortcut binding: {value}",
   "全局快捷键注册失败，可能被其他应用占用": "Failed to register the global shortcut; it may be in use by another app",
+  "旧日志": "Old logs",
+  "logs 目录中修改时间早于 7 天的日志文件；正在写入的日志不会被清理。": "Log files in the logs directory modified more than 7 days ago; logs currently being written are never cleared.",
+  "文件备份": "File backups",
+  "全部会话的文件备份（omp/backups）；清空后无法恢复，保留备份配置。": "File backups for all sessions (omp/backups); clearing is irreversible and keeps the backup config.",
+  "模型配置备份": "Model config backups",
+  "保留最新 3 份模型配置快照与 last-good.json，仅清理更早的备份。": "Keeps the newest 3 model config snapshots and last-good.json; clears only older backups.",
+  "崩溃转储": "Crash dumps",
+  "崩溃转储目录中修改时间早于 7 天的 .dmp 文件。": ".dmp files in the crash dumps directory modified more than 7 days ago.",
+  "无效的存储清理项": "Invalid storage cleanup item",
 };
 
 export default messages;

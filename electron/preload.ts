@@ -118,6 +118,8 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.invoke("ompbuddy:backups:restore", workspace, sessionId, id),
   clearBackups: (sessionId?: string) => ipcRenderer.invoke("ompbuddy:backups:clear", sessionId),
   backupStats: () => ipcRenderer.invoke("ompbuddy:backups:stats"),
+  storageUsage: () => ipcRenderer.invoke("ompbuddy:storage:usage"),
+  clearStorage: (id: string) => ipcRenderer.invoke("ompbuddy:storage:clear", id),
   gitChanges: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:changes", workspace),
   gitFileDiff: (workspace: string, filePath: string, staged?: boolean) =>
     ipcRenderer.invoke("ompbuddy:git:file-diff", workspace, filePath, staged === true),
