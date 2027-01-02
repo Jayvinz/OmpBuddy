@@ -3,6 +3,7 @@ import { AlertTriangle, Check, Loader2, RefreshCw, Search, Wrench } from "lucide
 import { api, unwrap } from "../bridge";
 import type { KernelModel, ModelPickerResult, PickerRow, ProviderHealthMap } from "../types";
 import { ModelVendorIcon } from "./ModelVendorIcon";
+import { effectiveZoom } from "../lib/menu";
 import { t } from "../lib/i18n";
 
 interface ModelPickerProps {
@@ -177,10 +178,13 @@ export function ModelPicker({
     const root = rootRef.current;
     if (!root || !el.isConnected) return;
     const key = rowKey(row);
+    const zoom = effectiveZoom(root);
     const rowRect = el.getBoundingClientRect();
     const rootRect = root.getBoundingClientRect();
-    const cardHeight = Math.min(300, window.innerHeight - 16);
-    const top = Math.max(6, Math.min(rowRect.top, window.innerHeight - cardHeight - 8) - rootRect.top);
+    const cardHeight = Math.min(300, window.innerHeight / zoom - 16);
+    const offsetTop = (rowRect.top - rootRect.top) / zoom;
+    const maxTop = Math.max(6, (window.innerHeight - rootRect.top) / zoom - cardHeight - 8);
+    const top = Math.max(6, Math.min(offsetTop, maxTop));
     const leftSpace = rootRect.left;
     const rightSpace = window.innerWidth - rootRect.right;
     const right = leftSpace < 262 && rightSpace > leftSpace;

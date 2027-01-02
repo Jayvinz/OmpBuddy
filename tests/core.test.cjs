@@ -405,6 +405,7 @@ const file = path.join(dir, "models.yml");
 const yml = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
 const capped = /"timeoutMs":1500/.test(yml);
 const kindAll = process.argv.includes("--kind") && process.argv.includes("all");
+if (process.env.PROBE_FILE) fs.writeFileSync(process.env.PROBE_FILE, JSON.stringify({ cwd: process.cwd(), untrusted: process.env.OMP_UNTRUSTED_PROJECT === "1" }));
 const models = [{ provider: "cand", id: "m1", name: capped ? "capped" : "uncapped", selector: "cand/m1" }];
 if (kindAll) models.push({ provider: "cand", id: "img-1", kind: "image" });
 console.log(JSON.stringify({ models }));`,
@@ -447,6 +448,17 @@ console.log(JSON.stringify({ models }));`,
     assert.equal(listedChat.models.some((model) => model.kind === "image"), false);
     const listedAll = await runOmpModels(options, { mode: "list", kind: "all" });
     assert.equal(listedAll.models.some((model) => model.kind === "image"), true);
+
+    const probeFile = path.join(dir, "probe.json");
+    const untrusted = await runOmpModels(
+      { ...options, untrusted: true, env: { ...options.env, PROBE_FILE: probeFile } },
+      { mode: "list" },
+    );
+    assert.equal(untrusted.ok, true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(probeFile, "utf8")), {
+      cwd: realAgentDir,
+      untrusted: true,
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -6,6 +6,8 @@ import * as crypto from "node:crypto";
 import * as yauzl from "yauzl";
 import { buildKernelEnv, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
+import { mintMcpToolNames, readPolicy, type ToolPolicyHelperOptions } from "./mcp-tool-policy";
+import { writeFileAtomicSync } from "./store";
 import { t } from "./i18n";
 import { detachedProcessOption, killProcessTree } from "./process-tree";
 
@@ -21,6 +23,7 @@ export interface HelperRequest {
   content?: string;
   name?: string;
   config?: unknown;
+  untrusted?: boolean;
 }
 
 export interface CapabilitiesDeps {
@@ -41,6 +44,7 @@ export interface CapabilitiesDepsOptions {
   ompRoot: string;
   env?: Record<string, string>;
   paths: KernelPaths;
+  untrusted?: boolean;
 }
 
 export interface CapabilityDirs {
@@ -103,6 +107,9 @@ export interface ConnectorAsset {
   description?: string;
   authNote?: string;
   installedAt?: number;
+  toolCount?: number;
+  disabledToolCount?: number;
+  toolsUpdatedAt?: number;
   warnings: string[];
 }
 
@@ -115,9 +122,27 @@ export interface CapabilitySnapshot {
   generatedAt: number;
 }
 
+export interface ConnectorToolInfo {
+  name: string;
+  description: string;
+}
+
+export interface ConnectorToolsCache {
+  tools: ConnectorToolInfo[];
+  updatedAt?: number;
+  toolNames?: Record<string, string>;
+}
+
+export interface ConnectorToolsResult {
+  tools: ConnectorToolInfo[];
+  updatedAt?: number;
+  disabledRaw: string[];
+  toolNames?: Record<string, string>;
+}
+
 export interface ConnectorTestResult {
   ok: boolean;
-  tools: Array<{ name: string; description: string }>;
+  tools: ConnectorToolInfo[];
   error?: string;
   authRequired: boolean;
   durationMs: number;
@@ -165,38 +190,49 @@ export interface RemoveCapabilityInput {
   name: string;
 }
 
+interface CapabilitySkillMeta {
+  source?: string;
+  installedAt?: number;
+  updatedAt?: number;
+  [key: string]: unknown;
+}
+
+interface CapabilityExpertMeta {
+  id?: string;
+  packageDir?: string;
+  source?: string;
+  installedAt?: number;
+  version?: string;
+  displayName?: string;
+  profession?: string;
+  quickPrompts?: string[];
+  defaultInitPrompt?: string;
+  avatar?: string;
+  ownedSkills?: string[];
+  agentFile?: string;
+  warnings?: string[];
+  [key: string]: unknown;
+}
+
+interface CapabilityConnectorMeta {
+  description?: string;
+  source?: string;
+  installedAt?: number;
+  ownedSkills?: string[];
+  authNote?: string;
+  pluginName?: string;
+  tools?: ConnectorToolInfo[];
+  toolsUpdatedAt?: number;
+  toolNames?: Record<string, string>;
+  [key: string]: unknown;
+}
+
 interface CapabilityMeta {
   version: 1;
-  skills: Record<string, { source?: string; installedAt?: number; updatedAt?: number }>;
-  experts: Record<
-    string,
-    {
-      id?: string;
-      packageDir?: string;
-      source?: string;
-      installedAt?: number;
-      version?: string;
-      displayName?: string;
-      profession?: string;
-      quickPrompts?: string[];
-      defaultInitPrompt?: string;
-      avatar?: string;
-      ownedSkills?: string[];
-      agentFile?: string;
-      warnings?: string[];
-    }
-  >;
-  connectors: Record<
-    string,
-    {
-      description?: string;
-      source?: string;
-      installedAt?: number;
-      ownedSkills?: string[];
-      authNote?: string;
-      pluginName?: string;
-    }
-  >;
+  skills: Record<string, CapabilitySkillMeta>;
+  experts: Record<string, CapabilityExpertMeta>;
+  connectors: Record<string, CapabilityConnectorMeta>;
+  [key: string]: unknown;
 }
 
 const HELPER_MARKER = "__OB_OMP_CAPABILITIES__";
@@ -303,13 +339,76 @@ function emptyMeta(): CapabilityMeta {
   return { version: 1, skills: {}, experts: {}, connectors: {} };
 }
 
+const META_KNOWN_FIELDS = ["version", "skills", "experts", "connectors"] as const;
+const SKILL_KNOWN_FIELDS = ["source", "installedAt", "updatedAt"] as const;
+const EXPERT_KNOWN_FIELDS = [
+  "id",
+  "packageDir",
+  "source",
+  "installedAt",
+  "version",
+  "displayName",
+  "profession",
+  "quickPrompts",
+  "defaultInitPrompt",
+  "avatar",
+  "ownedSkills",
+  "agentFile",
+  "warnings",
+] as const;
+const CONNECTOR_KNOWN_FIELDS = [
+  "description",
+  "source",
+  "installedAt",
+  "ownedSkills",
+  "authNote",
+  "pluginName",
+  "tools",
+  "toolsUpdatedAt",
+  "toolNames",
+] as const;
+
+function unknownFields(value: Record<string, unknown>, known: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const knownSet = new Set(known);
+  for (const [key, item] of Object.entries(value)) {
+    if (knownSet.has(key) || key === "__proto__" || key === "constructor" || key === "prototype") continue;
+    out[key] = item;
+  }
+  return out;
+}
+
+function normalizeToolsCache(raw: unknown): ConnectorToolInfo[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const tools: ConnectorToolInfo[] = [];
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const name = asString(item.name)?.trim();
+    if (!name) continue;
+    tools.push({ name, description: asString(item.description) ?? "" });
+  }
+  return tools;
+}
+
+function normalizeToolNamesCache(raw: unknown): Record<string, string> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [rawName, minted] of Object.entries(raw)) {
+    if (!rawName || typeof minted !== "string" || !minted) continue;
+    out[rawName] = minted;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function normalizeMeta(raw: unknown): CapabilityMeta {
   const meta = emptyMeta();
   if (!isRecord(raw)) return meta;
+  Object.assign(meta, unknownFields(raw, META_KNOWN_FIELDS));
   if (isRecord(raw.skills)) {
     for (const [name, value] of Object.entries(raw.skills)) {
       if (!isRecord(value)) continue;
       meta.skills[name] = {
+        ...unknownFields(value, SKILL_KNOWN_FIELDS),
         ...(asString(value.source) ? { source: asString(value.source) } : {}),
         ...(typeof value.installedAt === "number" ? { installedAt: value.installedAt } : {}),
         ...(typeof value.updatedAt === "number" ? { updatedAt: value.updatedAt } : {}),
@@ -320,6 +419,7 @@ function normalizeMeta(raw: unknown): CapabilityMeta {
     for (const [name, value] of Object.entries(raw.experts)) {
       if (!isRecord(value)) continue;
       meta.experts[name] = {
+        ...unknownFields(value, EXPERT_KNOWN_FIELDS),
         ...(asString(value.id) ? { id: asString(value.id) } : {}),
         ...(asString(value.packageDir) ? { packageDir: asString(value.packageDir) } : {}),
         ...(asString(value.source) ? { source: asString(value.source) } : {}),
@@ -339,13 +439,21 @@ function normalizeMeta(raw: unknown): CapabilityMeta {
   if (isRecord(raw.connectors)) {
     for (const [name, value] of Object.entries(raw.connectors)) {
       if (!isRecord(value)) continue;
+      const tools = normalizeToolsCache(value.tools);
+      const toolNames = normalizeToolNamesCache(value.toolNames);
       meta.connectors[name] = {
+        ...unknownFields(value, CONNECTOR_KNOWN_FIELDS),
         ...(asString(value.description) ? { description: asString(value.description) } : {}),
         ...(asString(value.source) ? { source: asString(value.source) } : {}),
         ...(typeof value.installedAt === "number" ? { installedAt: value.installedAt } : {}),
         ownedSkills: asStringArray(value.ownedSkills),
         ...(asString(value.authNote) ? { authNote: asString(value.authNote) } : {}),
         ...(asString(value.pluginName) ? { pluginName: asString(value.pluginName) } : {}),
+        ...(tools !== undefined ? { tools } : {}),
+        ...(typeof value.toolsUpdatedAt === "number" && Number.isFinite(value.toolsUpdatedAt)
+          ? { toolsUpdatedAt: value.toolsUpdatedAt }
+          : {}),
+        ...(toolNames ? { toolNames } : {}),
       };
     }
   }
@@ -380,11 +488,101 @@ function serializeCapabilityMutation<T>(run: () => Promise<T>): Promise<T> {
   return next;
 }
 
+function toolPolicyHelperOptions(deps: CapabilitiesDeps): ToolPolicyHelperOptions {
+  return {
+    ompRoot: deps.ompRoot,
+    agentDir: deps.agentDir,
+    paths: deps.paths,
+    ...(deps.env ? { env: deps.env } : {}),
+  };
+}
+
+async function writeMetaFile(deps: CapabilitiesDeps, meta: CapabilityMeta): Promise<void> {
+  writeFileAtomicSync(metaPath(deps), serializeMeta(meta));
+}
+
+async function cacheConnectorToolsUnlocked(
+  deps: CapabilitiesDeps,
+  name: string,
+  tools: readonly ConnectorToolInfo[],
+): Promise<void> {
+  const { meta } = await readMeta(deps, true);
+  const prev = meta.connectors[name] ?? {};
+  const normalized = tools.map((tool) => ({ name: tool.name, description: tool.description }));
+  let toolNames = prev.toolNames;
+  let mintFailed = false;
+  try {
+    toolNames = await mintMcpToolNames(toolPolicyHelperOptions(deps), name, normalized.map((tool) => tool.name));
+  } catch {
+    // The connection test still succeeds when the mint helper cannot run; the old raw->minted map stays.
+    mintFailed = true;
+  }
+  const entry: CapabilityConnectorMeta = { ...prev, tools: normalized, toolsUpdatedAt: Date.now() };
+  if (!mintFailed) {
+    if (toolNames && Object.keys(toolNames).length > 0) entry.toolNames = toolNames;
+    else delete entry.toolNames;
+  }
+  meta.connectors[name] = entry;
+  await writeMetaFile(deps, meta);
+}
+
+async function cacheConnectorTools(
+  deps: CapabilitiesDeps,
+  name: string,
+  tools: readonly ConnectorToolInfo[],
+): Promise<void> {
+  await serializeCapabilityMutation(() => cacheConnectorToolsUnlocked(deps, name, tools));
+}
+
+export async function cacheConnectorToolNames(
+  deps: CapabilitiesDeps,
+  name: string,
+  toolNames: Record<string, string>,
+): Promise<void> {
+  await serializeCapabilityMutation(async () => {
+    const { meta } = await readMeta(deps, true);
+    const prev = meta.connectors[name] ?? {};
+    const merged = { ...(prev.toolNames ?? {}), ...toolNames };
+    meta.connectors[name] = { ...prev, toolNames: merged };
+    await writeMetaFile(deps, meta);
+  });
+}
+
+export async function readConnectorTools(deps: CapabilitiesDeps, name: string): Promise<ConnectorToolsCache> {
+  const { meta } = await readMeta(deps, false);
+  const entry = meta.connectors[name];
+  const tools = Array.isArray(entry?.tools) ? entry.tools.map((tool) => ({ name: tool.name, description: tool.description })) : [];
+  return {
+    tools,
+    ...(entry?.toolsUpdatedAt !== undefined ? { updatedAt: entry.toolsUpdatedAt } : {}),
+    ...(entry?.toolNames && Object.keys(entry.toolNames).length > 0 ? { toolNames: { ...entry.toolNames } } : {}),
+  };
+}
+
+export async function getConnectorToolState(deps: CapabilitiesDeps, name: string): Promise<ConnectorToolsResult> {
+  const cached = await readConnectorTools(deps, name);
+  const policy = await readPolicy(deps.ompRoot);
+  const disabled = new Set(policy.disabled);
+  const disabledRaw = cached.toolNames
+    ? cached.tools.map((tool) => tool.name).filter((raw) => {
+        const minted = cached.toolNames?.[raw];
+        return !!minted && disabled.has(minted);
+      })
+    : [];
+  return {
+    tools: cached.tools,
+    ...(cached.updatedAt !== undefined ? { updatedAt: cached.updatedAt } : {}),
+    disabledRaw,
+    ...(cached.toolNames ? { toolNames: cached.toolNames } : {}),
+  };
+}
+
 interface HelperRunnerOptions {
   agentDir: string;
   ompRoot: string;
   env?: Record<string, string>;
   paths: KernelPaths;
+  untrusted?: boolean;
 }
 
 function runCapabilitiesHelperProcess(
@@ -393,9 +591,12 @@ function runCapabilitiesHelperProcess(
   request: HelperRequest,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
+    const env = buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env });
+    if (options.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
+    const payload = options.untrusted ? { ...request, untrusted: true } : request;
     const child = spawn(options.paths.bun, [HELPER_FILE, options.paths.cli], {
-      cwd,
-      env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
+      cwd: options.untrusted ? options.agentDir : cwd,
+      env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       ...detachedProcessOption,
@@ -444,7 +645,10 @@ function runCapabilitiesHelperProcess(
         }
       });
     });
-    child.stdin.end(JSON.stringify(request));
+    child.stdin.on("error", () => {
+      /* EPIPE after an early helper exit is handled by close/error listeners */
+    });
+    child.stdin.end(JSON.stringify(payload));
   });
 }
 
@@ -455,6 +659,7 @@ export function createCapabilitiesDeps(options: CapabilitiesDepsOptions): Capabi
     agentDir: options.agentDir,
     env: options.env,
     paths: options.paths,
+    untrusted: options.untrusted,
   };
   return {
     agentDir: options.agentDir,
@@ -934,6 +1139,8 @@ async function avatarDataUrl(deps: CapabilitiesDeps, fileName: string | undefine
 export async function listCapabilities(deps: CapabilitiesDeps): Promise<CapabilitySnapshot> {
   const payload = await helperList(deps);
   const { meta, warning: metaWarning } = await readMeta(deps, false);
+  const policy = await readPolicy(deps.ompRoot);
+  const disabledPolicy = new Set(policy.disabled);
   const skills: SkillAsset[] = asRecordArray(payload.skills).map((item) => {
     const name = asString(item.name) ?? "";
     const metaSkill = meta.skills[name];
@@ -981,6 +1188,16 @@ export async function listCapabilities(deps: CapabilitiesDeps): Promise<Capabili
     const metaConnector = meta.connectors[name];
     const transportRaw = asString(item.transport);
     const transport: ConnectorTransport = transportRaw === "http" || transportRaw === "sse" ? transportRaw : "stdio";
+    const hasToolsCache = Array.isArray(metaConnector?.tools);
+    const toolCount = hasToolsCache
+      ? metaConnector!.tools!.length
+      : metaConnector && typeof metaConnector.toolCount === "number" && Number.isFinite(metaConnector.toolCount)
+        ? Math.floor(metaConnector.toolCount)
+        : undefined;
+    const toolNames = metaConnector?.toolNames;
+    const disabledToolCount = hasToolsCache && toolNames
+      ? metaConnector!.tools!.reduce((count, tool) => count + (disabledPolicy.has(toolNames[tool.name]) ? 1 : 0), 0)
+      : 0;
     return {
       name,
       transport,
@@ -998,6 +1215,10 @@ export async function listCapabilities(deps: CapabilitiesDeps): Promise<Capabili
       ...(metaConnector?.description ? { description: metaConnector.description } : {}),
       ...(metaConnector?.authNote ? { authNote: metaConnector.authNote } : {}),
       ...(metaConnector?.installedAt ? { installedAt: metaConnector.installedAt } : {}),
+      ...(toolCount !== undefined ? { toolCount, disabledToolCount } : {}),
+      ...(typeof metaConnector?.toolsUpdatedAt === "number" && Number.isFinite(metaConnector.toolsUpdatedAt)
+        ? { toolsUpdatedAt: metaConnector.toolsUpdatedAt }
+        : {}),
     };
   });
   const warnings = [...asStringArray(payload.warnings)];
@@ -1733,12 +1954,16 @@ async function installConnector(deps: CapabilitiesDeps, sourcePath: string, over
       const existingMeta = meta.connectors[name];
       const owned = plugin ? stagedSkills.map((skill) => skill.name) : [];
       meta.connectors[name] = {
+        ...unknownFields(existingMeta ?? {}, CONNECTOR_KNOWN_FIELDS),
         ...(plugin?.description ? { description: plugin.description } : existingMeta?.description ? { description: existingMeta.description } : {}),
         source: plugin ? "plugin" : "imported",
         installedAt: existingMeta?.installedAt ?? Date.now(),
         ownedSkills: owned,
         ...(plugin?.authNote ? { authNote: plugin.authNote } : {}),
         ...(plugin?.id ? { pluginName: plugin.id } : {}),
+        ...(existingMeta?.tools !== undefined ? { tools: existingMeta.tools } : {}),
+        ...(existingMeta?.toolsUpdatedAt !== undefined ? { toolsUpdatedAt: existingMeta.toolsUpdatedAt } : {}),
+        ...(existingMeta?.toolNames !== undefined ? { toolNames: existingMeta.toolNames } : {}),
       };
     }
     for (const oldPluginId of oldPluginIds) {
@@ -1913,12 +2138,16 @@ async function saveConnector(deps: CapabilitiesDeps, input: SaveCapabilityInput)
     const { meta } = await readMeta(deps, true);
     const prev = meta.connectors[name];
     meta.connectors[name] = {
+      ...unknownFields(prev ?? {}, CONNECTOR_KNOWN_FIELDS),
       ...(input.description?.trim() || prev?.description ? { description: input.description?.trim() || prev?.description } : {}),
       source: prev?.source ?? "custom",
       installedAt: prev?.installedAt ?? Date.now(),
       ...(prev?.ownedSkills ? { ownedSkills: prev.ownedSkills } : {}),
       ...(prev?.authNote ? { authNote: prev.authNote } : {}),
       ...(prev?.pluginName ? { pluginName: prev.pluginName } : {}),
+      ...(prev?.tools !== undefined ? { tools: prev.tools } : {}),
+      ...(prev?.toolsUpdatedAt !== undefined ? { toolsUpdatedAt: prev.toolsUpdatedAt } : {}),
+      ...(prev?.toolNames !== undefined ? { toolNames: prev.toolNames } : {}),
     };
     await txn.writeFile(metaPath(deps), serializeMeta(meta));
     return finalizeMutation(deps, "restart");
@@ -2093,7 +2322,7 @@ async function cleanupExpertSettings(deps: CapabilitiesDeps, name: string): Prom
 
 export async function testConnector(deps: CapabilitiesDeps, name: string): Promise<ConnectorTestResult> {
   const payload = await deps.runHelper({ action: "mcp-test", cwd: deps.cwd, agentDir: deps.agentDir, name });
-  return {
+  const result: ConnectorTestResult = {
     ok: payload.ok === true,
     tools: asRecordArray(payload.tools).map((tool) => ({
       name: asString(tool.name) ?? "",
@@ -2104,6 +2333,8 @@ export async function testConnector(deps: CapabilitiesDeps, name: string): Promi
     durationMs: typeof payload.durationMs === "number" ? payload.durationMs : 0,
     testedAt: Date.now(),
   };
+  if (result.ok) await cacheConnectorTools(deps, name, result.tools);
+  return result;
 }
 
 /** Watch the managed capability locations and notify on external/own changes (debounced). */

@@ -109,9 +109,12 @@ export function getAutoresearchSnapshot(options: PluginsOptions, sessionFile?: s
   return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
+      const env = buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env });
+      if (options.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
+      const cwd = options.untrusted ? options.agentDir : options.cwd;
       child = spawn(options.paths.bun, [HELPER_FILE, options.paths.cli], {
-        cwd: options.cwd,
-        env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
+        cwd,
+        env,
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
         ...detachedProcessOption,
@@ -151,6 +154,11 @@ export function getAutoresearchSnapshot(options: PluginsOptions, sessionFile?: s
         }
       });
     });
-    child.stdin?.end(JSON.stringify({ cwd: options.cwd, sessionFile: sessionFile ?? undefined }));
+    child.stdin?.on("error", () => {
+      /* EPIPE after an early helper exit is handled by close/error listeners */
+    });
+    child.stdin?.end(
+      JSON.stringify({ cwd: options.untrusted ? options.agentDir : options.cwd, sessionFile: sessionFile ?? undefined }),
+    );
   });
 }

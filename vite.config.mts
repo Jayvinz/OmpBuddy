@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-src 'self' http: https: blob:;";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: ompbuddy-file:; connect-src 'self' ompbuddy-file:; font-src 'self' data:; frame-src 'self' http: https: blob: ompbuddy-file:;";
 
 export default defineConfig(() => {
   // Variant is independent of Vite's mode so renderer semantics stay production for both outputs.

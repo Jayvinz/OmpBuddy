@@ -24,6 +24,7 @@ interface HelperRequest {
   content?: string;
   name?: string;
   config?: unknown;
+  untrusted?: boolean;
 }
 
 function result(payload: unknown): void {
@@ -128,8 +129,8 @@ function classifyAuthError(omp: Awaited<ReturnType<typeof loadOmp>>, err: unknow
 
 async function handleList(omp: Awaited<ReturnType<typeof loadOmp>>, request: HelperRequest) {
   if (!request.cwd || !request.agentDir) throw new Error("missing cwd/agentDir");
-  const cwd = request.cwd;
   const agentDir = path.resolve(request.agentDir);
+  const cwd = request.untrusted ? agentDir : request.cwd;
   const settings = await omp.Settings.loadReadOnly({ cwd, agentDir });
   const release = omp.initializeWithSettings(settings);
   try {
@@ -325,11 +326,12 @@ async function handleValidate(omp: Awaited<ReturnType<typeof loadOmp>>, request:
 async function handleMcpTest(omp: Awaited<ReturnType<typeof loadOmp>>, request: HelperRequest) {
   if (!request.cwd || !request.agentDir || !request.name) throw new Error("missing cwd/agentDir/name");
   const startedAt = Date.now();
-  const settings = await omp.Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
+  const cwd = request.untrusted ? request.agentDir : request.cwd;
+  const settings = await omp.Settings.loadReadOnly({ cwd, agentDir: request.agentDir });
   const release = omp.initializeWithSettings(settings);
   let connection: any;
   try {
-    const loaded = await omp.loadAllMCPConfigs(request.cwd, {
+    const loaded = await omp.loadAllMCPConfigs(cwd, {
       settings,
       filterExa: false,
       filterBrowser: false,
@@ -348,7 +350,7 @@ async function handleMcpTest(omp: Awaited<ReturnType<typeof loadOmp>>, request: 
     if (!config) throw new Error(t("未找到连接器「{name}」的配置", { name: request.name }));
     const signal = AbortSignal.timeout(45_000);
     connection = await omp.connectToServer(request.name, config, {
-      cwd: request.cwd,
+      cwd,
       live: true,
       signal,
     });
@@ -385,6 +387,7 @@ async function main(): Promise<void> {
   const cliPath = process.argv[2];
   if (!cliPath) throw new Error("missing omp cli path");
   const request = JSON.parse(fs.readFileSync(0, "utf8")) as HelperRequest;
+  if (request.untrusted) process.env.OMP_UNTRUSTED_PROJECT = "1";
   const omp = await loadOmp(cliPath);
   if (request.action === "list") {
     result(await handleList(omp, request));

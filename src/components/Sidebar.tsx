@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Archive,
   Check,
   ChevronDown,
   Clock,
@@ -26,19 +27,23 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Shield,
+  ShieldCheck,
   Sparkles,
   SquarePen,
   Trash2,
 } from "lucide-react";
 import { api } from "../bridge";
 import { Logo } from "./Logo";
-import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast } from "../types";
+import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, Toast, WorkspaceTrust } from "../types";
 import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
-import { placeMenu, placeSubmenu } from "../lib/menu";
+import { isRestricted } from "../lib/workspaceTrust";
+import { effectiveZoom, placeMenu, placeSubmenu } from "../lib/menu";
+import { archivedSessions, filterVisibleSessions } from "../lib/sessionArchive";
 import { t } from "../lib/i18n";
 
-export type ViewMode = "chat" | "skills" | "automations";
+export type ViewMode = "chat" | "skills" | "automations" | "archived";
 
 const GROUP_PREVIEW_COUNT = 5;
 const SUBMENU_CLOSE_DELAY = 160;
@@ -61,8 +66,10 @@ interface SidebarProps {
   onOpenCreateGroup: () => void;
   onOpenRenameGroup: (workspace: string) => void;
   onRemoveWorkspace: (workspace: string) => Promise<void> | void;
+  onSetWorkspaceTrust: (workspace: string, trust: WorkspaceTrust) => Promise<void> | void;
   onRenameSession: (session: SessionInfo, title: string) => Promise<void> | void;
   onDeleteSessions: (sessions: SessionInfo[]) => Promise<void> | void;
+  onArchiveSessions: (sessions: SessionInfo[], archived: boolean) => Promise<void> | void;
   onMoveSession: (session: SessionInfo, groupCwd: string | null) => Promise<void> | void;
   onSavePreferences: (patch: Partial<Settings>) => Promise<void> | void;
   onSelectWorkspace: (workspace: string) => void;
@@ -80,6 +87,7 @@ type MenuState = MenuPayload & { left: number; top: number; bottom: number; abov
 
 type ConfirmState =
   | { kind: "group"; workspace: string; label: string; count: number }
+  | { kind: "trust"; workspace: string; label: string; next: WorkspaceTrust }
   | { kind: "session"; session: SessionInfo; running: boolean }
   | { kind: "batch"; sessions: SessionInfo[] };
 
@@ -101,8 +109,10 @@ export function Sidebar({
   onOpenCreateGroup,
   onOpenRenameGroup,
   onRemoveWorkspace,
+  onSetWorkspaceTrust,
   onRenameSession,
   onDeleteSessions,
+  onArchiveSessions,
   onMoveSession,
   onSavePreferences,
   onSelectWorkspace,
@@ -197,7 +207,8 @@ export function Sidebar({
     const el = menuRef.current;
     if (!el) return;
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const pos = placeMenu(menu, el.getBoundingClientRect(), viewport);
+    const zoom = effectiveZoom(el);
+    const pos = placeMenu(menu, el.getBoundingClientRect(), viewport, zoom);
     el.style.left = `${pos.left}px`;
     el.style.top = `${pos.top}px`;
 
@@ -209,6 +220,7 @@ export function Sidebar({
       item.getBoundingClientRect(),
       sub.getBoundingClientRect(),
       viewport,
+      zoom,
     );
     sub.style.left = `${subPos.left}px`;
     sub.style.top = `${subPos.top}px`;
@@ -224,6 +236,8 @@ export function Sidebar({
   }, [confirm, confirmBusy]);
 
   const hasActiveFilter = filter.status !== null || filter.date !== null;
+  const visibleSessions = useMemo(() => filterVisibleSessions(sessions), [sessions]);
+  const archivedCount = useMemo(() => archivedSessions(sessions).length, [sessions]);
   const statusDateFilteredSessions = useMemo(() => {
     const now = Date.now();
     const startOfToday = new Date();
@@ -236,12 +250,12 @@ export function Sidebar({
           : filter.date === "Last 30 days"
             ? now - 30 * 24 * 60 * 60 * 1000
             : 0;
-    return sessions.filter((session) => {
+    return visibleSessions.filter((session) => {
       if (filter.status && session.status !== filter.status) return false;
       if (minUpdatedAt > 0 && session.updatedAt < minUpdatedAt) return false;
       return true;
     });
-  }, [sessions, filter]);
+  }, [visibleSessions, filter]);
   const workspaces = settings?.workspaces ?? [];
   // The default workspace is implicit: its tasks render as flat (first-level) rows, never as a group.
   const groupWorkspaces = useMemo(() => listGroupWorkspaces(settings), [settings]);
@@ -333,6 +347,8 @@ export function Sidebar({
   }, [pinnedItems, groupWorkspaces, hasActiveFilter, sessionsByWorkspace, sessionById]);
 
   const isSessionRunning = (session: SessionInfo) => running && samePath(session.file, currentFile);
+  const isSessionArchivable = (session: SessionInfo) =>
+    session.status !== "working" && !isSessionRunning(session);
   const selectableSessions = useMemo(
     () => statusDateFilteredSessions.filter((s) => !(running && samePath(s.file, currentFile))),
     [statusDateFilteredSessions, running, currentFile],
@@ -356,6 +372,13 @@ export function Sidebar({
       icon: <Clock size={16} />,
       badge: automationWaitingCount > 0 ? String(automationWaitingCount) : undefined,
       action: () => onSetView("automations"),
+    },
+    {
+      id: "archived",
+      label: t("已归档"),
+      icon: <Archive size={16} />,
+      badge: archivedCount > 0 ? String(archivedCount) : undefined,
+      action: () => onSetView("archived"),
     },
   ];
 
@@ -518,6 +541,14 @@ export function Sidebar({
     setBatchSelected(Object.fromEntries(ids.map((id) => [id, true])));
   };
 
+  const archiveSelected = () => {
+    if (selectedSessions.length === 0) return;
+    const targets = selectedSessions;
+    void Promise.resolve(onArchiveSessions(targets, true))
+      .then(() => exitBatchMode())
+      .catch(() => undefined);
+  };
+
   const batchTogglePin = () => {
     if (selectedSessions.length === 0) return;
     const selectedIds = new Set(selectedSessions.map((s) => s.id));
@@ -615,6 +646,8 @@ export function Sidebar({
     try {
       if (target.kind === "group") {
         await onRemoveWorkspace(target.workspace);
+      } else if (target.kind === "trust") {
+        await onSetWorkspaceTrust(target.workspace, target.next);
       } else if (target.kind === "session") {
         await onDeleteSessions([target.session]);
       } else {
@@ -867,6 +900,15 @@ export function Sidebar({
         >
           <span className="group-icon">{isCollapsed ? <Folder size={16} /> : <FolderOpen size={16} />}</span>
           <span className="group-name">{label}</span>
+          {isRestricted(settings, ws) && (
+            <span
+              className="group-trust-icon"
+              title={t("受限模式 · 已忽略项目配置，Bash 已禁用")}
+              aria-label={t("受限模式")}
+            >
+              <Shield size={13} />
+            </span>
+          )}
           <span className="group-actions" onClick={(event) => event.stopPropagation()}>
             <button
               type="button"
@@ -1066,6 +1108,15 @@ export function Sidebar({
             </button>
             <button
               type="button"
+              className="batch-action"
+              disabled={selectedSessions.length === 0}
+              onClick={archiveSelected}
+            >
+              <Archive size={14} />
+              <span>{t("归档")}</span>
+            </button>
+            <button
+              type="button"
               className="batch-action is-danger"
               disabled={selectedSessions.length === 0}
               onClick={() => {
@@ -1123,6 +1174,24 @@ export function Sidebar({
                 {isPinnedGroup(menu.workspace) ? <PinOff size={15} /> : <Pin size={15} />}
                 <span>{isPinnedGroup(menu.workspace) ? t("取消置顶") : t("置顶分组")}</span>
               </button>
+              <button
+                type="button"
+                className="sidebar-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  const workspace = menu.workspace;
+                  const next: WorkspaceTrust = isRestricted(settings, workspace) ? "trusted" : "restricted";
+                  setMenu(null);
+                  if (running && samePath(workspace, activeWorkspace)) {
+                    setConfirm({ kind: "trust", workspace, label: menu.label, next });
+                  } else {
+                    void Promise.resolve(onSetWorkspaceTrust(workspace, next)).catch(() => undefined);
+                  }
+                }}
+              >
+                {isRestricted(settings, menu.workspace) ? <ShieldCheck size={15} /> : <Shield size={15} />}
+                <span>{isRestricted(settings, menu.workspace) ? t("解除受限模式") : t("切换为受限模式")}</span>
+              </button>
               <div className="sidebar-menu-divider" />
               <button
                 type="button"
@@ -1161,6 +1230,21 @@ export function Sidebar({
               >
                 <Pencil size={15} />
                 <span>{t("重命名")}</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-menu-item"
+                role="menuitem"
+                disabled={!isSessionArchivable(menu.session)}
+                title={!isSessionArchivable(menu.session) ? t("运行中的任务无法归档") : undefined}
+                onClick={() => {
+                  const session = menu.session;
+                  setMenu(null);
+                  void Promise.resolve(onArchiveSessions([session], true)).catch(() => undefined);
+                }}
+              >
+                <Archive size={15} />
+                <span>{t("归档")}</span>
               </button>
               <button
                 type="button"
@@ -1367,22 +1451,26 @@ export function Sidebar({
             <div className="confirm-card-title">
               {confirm.kind === "group"
                 ? t("移除分组")
-                : confirm.kind === "batch"
-                  ? t("永久删除选中的 {length} 项任务？", { length: confirm.sessions.length })
-                  : confirm.running
-                    ? t("停止并删除？")
-                    : t("永久删除该任务？")}
+                : confirm.kind === "trust"
+                  ? t("切换工作区信任模式？")
+                  : confirm.kind === "batch"
+                    ? t("永久删除选中的 {length} 项任务？", { length: confirm.sessions.length })
+                    : confirm.running
+                      ? t("停止并删除？")
+                      : t("永久删除该任务？")}
             </div>
             <div className="confirm-card-text">
               {confirm.kind === "group"
                 ? confirm.count > 0
                   ? t("该分组下有 {count} 个任务。移除分组后这些任务将保留，可在「最近」中继续查看。", { count: confirm.count })
                   : t("确认后将从列表中移除该分组，请确认是否移除？")
-                : confirm.kind === "batch"
-                  ? t("删除后，这些任务将从本地移除，且无法恢复。")
-                  : confirm.running
-                    ? t("该任务正在执行中，删除将立即终止运行，且无法恢复。")
-                    : t("删除后，该任务将从本地移除，且无法恢复。")}
+                : confirm.kind === "trust"
+                  ? t("当前任务正在运行，切换后将重启内核并中止当前回合。继续？")
+                  : confirm.kind === "batch"
+                    ? t("删除后，这些任务将从本地移除，且无法恢复。")
+                    : confirm.running
+                      ? t("该任务正在执行中，删除将立即终止运行，且无法恢复。")
+                      : t("删除后，该任务将从本地移除，且无法恢复。")}
             </div>
             <div className="confirm-card-actions">
               <button type="button" className="ghost-btn" disabled={confirmBusy} onClick={() => setConfirm(null)}>
@@ -1392,9 +1480,13 @@ export function Sidebar({
                   ? t("处理中…")
                   : confirm.kind === "group"
                     ? t("确认移除")
-                    : confirm.kind === "session" && confirm.running
-                      ? t("停止并删除")
-                      : t("删除")}
+                    : confirm.kind === "trust"
+                      ? confirm.next === "restricted"
+                        ? t("切换为受限模式")
+                        : t("解除受限模式")
+                      : confirm.kind === "session" && confirm.running
+                        ? t("停止并删除")
+                        : t("删除")}
               </button>
             </div>
           </div>

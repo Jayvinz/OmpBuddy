@@ -54,6 +54,7 @@ export interface OmpSettingsOptions {
   agentDir: string;
   env?: Record<string, string>;
   paths: KernelPaths;
+  untrusted?: boolean;
 }
 
 const MARKER = "__OB_OMP_SETTINGS__";
@@ -77,9 +78,13 @@ function runHelper(
   requireSnapshot: boolean,
 ): Promise<OmpSettingsSnapshot | null> {
   return new Promise((resolve, reject) => {
+    const env = buildKernelEnv(opts);
+    // Must stay after buildKernelEnv so a user-level settings.env entry cannot override trust.
+    if (opts.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
+    const payload = opts.untrusted ? { ...request, untrusted: true } : request;
     const child = spawn(opts.paths.bun, [HELPER, opts.paths.cli], {
-      cwd: opts.cwd,
-      env: buildKernelEnv(opts),
+      cwd: opts.untrusted ? opts.agentDir : opts.cwd,
+      env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       ...detachedProcessOption,
@@ -141,7 +146,7 @@ function runHelper(
       /* EPIPE after an early helper exit is handled by close/error listeners */
     });
     try {
-      child.stdin.end(JSON.stringify(request));
+      child.stdin.end(JSON.stringify(payload));
     } catch (err) {
       finish(() =>
         reject(new Error(`failed to send request to omp settings helper: ${err instanceof Error ? err.message : String(err)}`)),

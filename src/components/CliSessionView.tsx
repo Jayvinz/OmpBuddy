@@ -42,6 +42,7 @@ import type { SessionMeta, SessionMode, Toast } from "../types";
 import { ModeToggle } from "./ModeToggle";
 import { CliTerminalContextMenu } from "./CliTerminalContextMenu";
 import { CliTerminalSearch } from "./CliTerminalSearch";
+import { effectiveZoom } from "../lib/menu";
 import { t } from "../lib/i18n";
 
 export interface CliRuntimeState {
@@ -617,13 +618,16 @@ function CliTerminal({
     const wrap = wrapRef.current;
     const tip = linkTipRef.current;
     if (!wrap || !tip) return;
+    const zoom = effectiveZoom(wrap);
     const wrapRect = wrap.getBoundingClientRect();
     const tipRect = tip.getBoundingClientRect();
-    const relX = linkTip.x - wrapRect.left;
-    const relY = linkTip.y - wrapRect.top;
-    const left = Math.max(8, Math.min(relX - tipRect.width / 2, wrapRect.width - tipRect.width - 8));
-    const above = relY - tipRect.height - 8;
-    const maxTop = Math.max(8, wrapRect.height - tipRect.height - 8);
+    const relX = (linkTip.x - wrapRect.left) / zoom;
+    const relY = (linkTip.y - wrapRect.top) / zoom;
+    const tipWidth = tipRect.width / zoom;
+    const tipHeight = tipRect.height / zoom;
+    const left = Math.max(8, Math.min(relX - tipWidth / 2, wrapRect.width / zoom - tipWidth - 8));
+    const above = relY - tipHeight - 8;
+    const maxTop = Math.max(8, wrapRect.height / zoom - tipHeight - 8);
     const top = Math.max(8, Math.min(above >= 8 ? above : relY + 18, maxTop));
     setLinkTipPos((prev) => (prev && prev.left === left && prev.top === top ? prev : { left, top }));
   }, [linkTip]);

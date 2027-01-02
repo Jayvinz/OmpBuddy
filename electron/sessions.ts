@@ -26,6 +26,7 @@ export interface SessionMetaEntry {
   groupCwd?: string;
   worktree?: SessionWorktreeInfo;
   mode?: SessionMode;
+  archivedAt?: number;
   createdAt: number;
 }
 export type SessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
@@ -76,6 +77,7 @@ export interface SessionInfo {
   createdAt: number;
   updatedAt: number;
   worktree?: SessionWorktreeInfo;
+  archivedAt?: number;
   status: SessionStatus;
   mode: SessionMode;
 }
@@ -346,7 +348,7 @@ function normalizeWorktreeInfo(raw: unknown): SessionWorktreeInfo | null {
   };
 }
 
-function normalizeMetaEntry(raw: unknown): SessionMetaEntry | null {
+export function normalizeMetaEntry(raw: unknown): SessionMetaEntry | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   const sessionId = typeof rec.sessionId === "string" ? rec.sessionId.trim() : "";
@@ -355,13 +357,18 @@ function normalizeMetaEntry(raw: unknown): SessionMetaEntry | null {
   const rawGroupCwd = rec.groupCwd;
   const hasGroup = typeof rawGroupCwd === "string";
   const mode = isSessionMode(rec.mode) ? rec.mode : undefined;
-  if (!worktree && !hasGroup && !mode) return null;
+  const archivedAt =
+    typeof rec.archivedAt === "number" && Number.isInteger(rec.archivedAt) && rec.archivedAt > 0
+      ? rec.archivedAt
+      : undefined;
+  if (!worktree && !hasGroup && !mode && archivedAt === undefined) return null;
   const groupCwd = typeof rawGroupCwd === "string" ? (rawGroupCwd.trim() ? path.resolve(rawGroupCwd) : "") : undefined;
   return {
     sessionId,
     ...(hasGroup ? { groupCwd } : {}),
     ...(worktree ? { worktree } : {}),
     ...(mode ? { mode } : {}),
+    ...(archivedAt !== undefined ? { archivedAt } : {}),
     createdAt: typeof rec.createdAt === "number" && Number.isFinite(rec.createdAt) ? rec.createdAt : Date.now(),
   };
 }
@@ -452,6 +459,33 @@ export function setSessionGroup(
   });
 }
 
+export function setSessionArchived(
+  userDataDir: string,
+  sessionId: string,
+  archived: boolean,
+): Promise<void> {
+  const id = sessionId.trim();
+  if (!id) return Promise.reject(new Error(t("无效的会话 ID")));
+  return withMetaLock(async () => {
+    const map = await readSessionMeta(userDataDir);
+    const existing = map[id];
+    if (archived) {
+      map[id] = {
+        ...(existing ?? { sessionId: id, createdAt: Date.now() }),
+        sessionId: id,
+        archivedAt: existing?.archivedAt ?? Date.now(),
+      };
+    } else {
+      if (!existing) return;
+      const next: SessionMetaEntry = { ...existing };
+      delete next.archivedAt;
+      if (typeof next.groupCwd === "string" || next.worktree || next.mode) map[id] = next;
+      else delete map[id];
+    }
+    await writeMetaMap(userDataDir, map);
+  });
+}
+
 function removeSessionMeta(userDataDir: string, sessionId: string): Promise<void> {
   return withMetaLock(async () => {
     const map = await readSessionMeta(userDataDir);
@@ -497,6 +531,7 @@ export async function listSessions(
           createdAt: Number.isFinite(createdAt) ? createdAt : stat.birthtimeMs,
           updatedAt: stat.mtimeMs,
           ...(meta?.worktree ? { worktree: meta.worktree } : {}),
+          ...(meta?.archivedAt !== undefined ? { archivedAt: meta.archivedAt } : {}),
           status,
           mode: meta?.mode ?? "chat",
         });

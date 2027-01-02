@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ensureUnixPath } from "../platform-env";
 import { detachedProcessOption, killProcessTree } from "../process-tree";
+import { buildKernelTrustArgs } from "../workspace-trust";
 
 export interface KernelPaths {
   bun: string;
@@ -18,6 +19,8 @@ export interface KernelConfig {
   env?: Record<string, string>;
   paths: KernelPaths;
   logDir?: string;
+  untrustedProject?: boolean;
+  configOverlayPath?: string;
 }
 
 export interface KernelEnvConfig {
@@ -204,11 +207,14 @@ export class OmpKernel extends EventEmitter {
   }
 
   private spawnChild(): void {
-    const { paths, workspace, ompRoot, agentDir, approvalMode } = this.config;
+    const { paths, workspace, ompRoot, agentDir, approvalMode, untrustedProject } = this.config;
     const args = [paths.cli, "--mode", "rpc-ui"];
     if (approvalMode) args.push("--approval-mode", approvalMode);
+    args.push(...buildKernelTrustArgs(workspace, untrustedProject === true, this.config.configOverlayPath ?? ""));
 
     const env = buildKernelEnv(this.config);
+    // Must stay after buildKernelEnv so a user-level settings.env entry cannot override trust.
+    if (untrustedProject) env.OMP_UNTRUSTED_PROJECT = "1";
 
     if (this.config.logDir) {
       try {
@@ -222,7 +228,7 @@ export class OmpKernel extends EventEmitter {
     let child: ChildProcessWithoutNullStreams;
     try {
       child = spawn(paths.bun, args, {
-        cwd: workspace,
+        cwd: untrustedProject ? agentDir : workspace,
         env,
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
@@ -323,7 +329,11 @@ export class OmpKernel extends EventEmitter {
         clearTimeout(pending.timer);
         this.pending.delete(responseId);
         if (frame.success) pending.resolve(frame.data);
-        else pending.reject(new Error(errorMessage(frame.error ?? "command failed")));
+        else {
+          const err = new Error(errorMessage(frame.error ?? "command failed")) as Error & { code?: string };
+          if (typeof frame.code === "string") err.code = frame.code;
+          pending.reject(err);
+        }
         return;
       }
       // Late response after admission (e.g. prompt failure) or unsolicited response: surface to UI.

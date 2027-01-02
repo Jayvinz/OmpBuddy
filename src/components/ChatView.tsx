@@ -6,10 +6,13 @@ import {
   Copy,
   Download,
   GitFork,
+  History,
   Info,
   Loader2,
   Menu,
   PanelRightOpen,
+  RefreshCw,
+  RotateCcw,
   Share2,
 } from "lucide-react";
 import type {
@@ -46,6 +49,7 @@ import {
   thinkingOfBlocks,
 } from "../lib/messages";
 import { localizeOmpText } from "../lib/ompText";
+import { confirmDialog } from "../lib/confirm";
 import {
   collectEditResolutions,
   collectResolvedConflictIds,
@@ -65,6 +69,7 @@ import { SessionMenu } from "./SessionMenu";
 import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 import { TtsrEventCard } from "./TtsrEventCard";
+import { WorkspaceTrustBanner } from "./WorkspaceTrustBanner";
 import { getLanguage, t } from "../lib/i18n";
 import { getLoadingTips } from "../lib/loadingTips";
 import { formatNumber } from "../lib/locale";
@@ -79,6 +84,9 @@ interface ChatViewProps {
   sessionActionBusy?: SessionActionBusy | null;
   sessionExport?: string | null;
   sessionShare?: SessionShareResult | null;
+  branchEntryIds?: Record<string, string>;
+  onRewindMessage?: (entryId: string, mode: "rewind" | "resend") => Promise<void> | void;
+  onForkFromMessage?: (entryId: string) => Promise<void> | void;
   onForkSession?: () => Promise<void> | void;
   onExportSession?: () => Promise<void> | void;
   onShareSession?: () => Promise<void> | void;
@@ -106,6 +114,7 @@ interface ChatViewProps {
   onToggleSessionMenu: () => void;
   onOpenSessionInfo: () => void;
   onCloseSessionInfo: () => void;
+  onOpenFileVersions?: () => void;
   onToggleMode: (mode: SessionMode) => void;
   modeBusy?: boolean;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -117,6 +126,8 @@ interface ChatViewProps {
   chatSearchSeed?: { keyword: string; nonce: number } | null;
   subagentDock?: ReactNode;
   subagentPanel?: ReactNode;
+  restrictedWorkspace?: boolean;
+  onClearWorkspaceRestriction?: () => Promise<void> | void;
   children?: ReactNode;
 }
 
@@ -677,6 +688,9 @@ export function ChatView({
   sessionActionBusy = null,
   sessionExport = null,
   sessionShare = null,
+  branchEntryIds = {},
+  onRewindMessage,
+  onForkFromMessage,
   onForkSession,
   onExportSession,
   onShareSession,
@@ -704,6 +718,7 @@ export function ChatView({
   onToggleSessionMenu,
   onOpenSessionInfo,
   onCloseSessionInfo,
+  onOpenFileVersions,
   onToggleMode,
   modeBusy,
   onToast,
@@ -715,6 +730,8 @@ export function ChatView({
   chatSearchSeed,
   subagentDock,
   subagentPanel,
+  restrictedWorkspace = false,
+  onClearWorkspaceRestriction,
   children,
 }: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -811,6 +828,8 @@ export function ChatView({
     return "";
   }, [messages]);
   const showEmpty = !loading && messages.length === 0 && !running;
+  const messageActionDisabled = kernelStatus !== "ready" || running || !!sessionActionBusy || !onRewindMessage || !onForkFromMessage;
+  const messageActionDisabledTitle = kernelStatus !== "ready" ? t("会话未就绪") : t("任务运行中，无法回退");
   const todos = state?.todoPhases ?? [];
   const usage = state?.contextUsage;
   const advisor = advisorSummary(state);
@@ -859,6 +878,9 @@ export function ChatView({
             </span>
           )}
         </div>
+        {restrictedWorkspace && onClearWorkspaceRestriction && (
+          <WorkspaceTrustBanner onClearRestriction={onClearWorkspaceRestriction} />
+        )}
         <div className="chat-header-actions">
           <ModeToggle mode="chat" disabled={modeBusy} onChange={onToggleMode} />
           {showAdvisor && (
@@ -1074,6 +1096,14 @@ export function ChatView({
               <div className="inspector-label">{t("会话文件")}</div>
               <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
             </div>
+            {onOpenFileVersions && (
+              <div className="inspector-field">
+                <div className="inspector-label">{t("文件版本")}</div>
+                <button type="button" className="ghost-btn" onClick={onOpenFileVersions}>
+                  <History size={14} /> {t("查看文件版本")}
+                </button>
+              </div>
+            )}
           </SessionInfoPopover>
         </div>
       </header>
@@ -1145,8 +1175,92 @@ export function ChatView({
                   .map((b) => (b.type === "text" ? (b as TextBlock).text : ""))
                   .filter(Boolean)
                   .join("\n");
+                const entryId = branchEntryIds[item.msg.key];
                 return (
                   <div className="msg-user-row" key={item.msg.key}>
+                    {entryId && (
+                      <div className="msg-user-actions" role="group" aria-label={t("消息操作")}>
+                        <button
+                          type="button"
+                          className="msg-action-btn"
+                          data-action="rewind"
+                          title={messageActionDisabled ? messageActionDisabledTitle : t("回退")}
+                          aria-label={t("回退")}
+                          disabled={messageActionDisabled}
+                          onClick={async (event) => {
+                            event.stopPropagation();
+                            if (messageActionDisabled) return;
+                            const confirmed = await confirmDialog({
+                              title: t("回退"),
+                              message: t(
+                                "回退到此消息之前？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
+                              ),
+                              danger: true,
+                            });
+                            if (!confirmed) return;
+                            void onRewindMessage?.(entryId, "rewind");
+                          }}
+                        >
+                          {sessionActionBusy === "rewind" ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <RotateCcw size={13} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="msg-action-btn"
+                          data-action="resend"
+                          title={messageActionDisabled ? messageActionDisabledTitle : t("重新生成")}
+                          aria-label={t("重新生成")}
+                          disabled={messageActionDisabled}
+                          onClick={async (event) => {
+                            event.stopPropagation();
+                            if (messageActionDisabled) return;
+                            const confirmed = await confirmDialog({
+                              title: t("重新生成"),
+                              message: t(
+                                "回退到此消息并重新发送？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
+                              ),
+                              danger: true,
+                            });
+                            if (!confirmed) return;
+                            void onRewindMessage?.(entryId, "resend");
+                          }}
+                        >
+                          {sessionActionBusy === "resend" ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <RefreshCw size={13} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="msg-action-btn"
+                          data-action="fork"
+                          title={messageActionDisabled ? messageActionDisabledTitle : t("分叉")}
+                          aria-label={t("分叉")}
+                          disabled={messageActionDisabled}
+                          onClick={async (event) => {
+                            event.stopPropagation();
+                            if (messageActionDisabled) return;
+                            const confirmed = await confirmDialog({
+                              title: t("分叉"),
+                              message: t("将基于到此消息为止的历史创建一个新会话，继续？"),
+                              danger: true,
+                            });
+                            if (!confirmed) return;
+                            void onForkFromMessage?.(entryId);
+                          }}
+                        >
+                          {sessionActionBusy === "forkMessage" ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <GitFork size={13} />
+                          )}
+                        </button>
+                      </div>
+                    )}
                     <div className="msg-user-bubble">
                       <ImageThumbs blocks={blocks} onOpenImage={onOpenImage} />
                        {text && (

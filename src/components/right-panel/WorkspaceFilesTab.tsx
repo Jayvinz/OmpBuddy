@@ -12,6 +12,8 @@ import {
 } from "lucide-react";
 import { api, unwrap } from "../../bridge";
 import type { FsEntry, Toast } from "../../types";
+import { RenameDialog } from "./RenameDialog";
+import { effectiveZoom } from "../../lib/menu";
 import { t } from "../../lib/i18n";
 
 interface WorkspaceFilesTabProps {
@@ -20,6 +22,10 @@ interface WorkspaceFilesTabProps {
   fsRevision: number;
   onOpenFile: (path: string) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+  onPathRenamed: (from: string, to: string) => void;
+  isFileDirty: (path: string) => boolean;
+  onSaveFile: (path: string) => Promise<boolean>;
+  onDiscardFile: (path: string) => void;
 }
 
 const CODE_EXTS: Record<string, true> = {
@@ -93,13 +99,25 @@ function iconForEntry(entry: FsEntry, expanded: boolean) {
   return <File size={15} />;
 }
 
-export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, onToast }: WorkspaceFilesTabProps) {
+export function WorkspaceFilesTab({
+  workspace,
+  active,
+  fsRevision,
+  onOpenFile,
+  onToast,
+  onPathRenamed,
+  isFileDirty,
+  onSaveFile,
+  onDiscardFile,
+}: WorkspaceFilesTabProps) {
   const [children, setChildren] = useState<Record<string, FsEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState<Set<string>>(new Set());
   const [truncated, setTruncated] = useState<Record<string, boolean>>({});
   const [rootError, setRootError] = useState("");
   const [rootLoading, setRootLoading] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+  const [renameTarget, setRenameTarget] = useState<string | null>(null);
   const requestSeq = useRef(0);
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
@@ -178,6 +196,17 @@ export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, o
     if (active && fsRevision > 0) void refresh();
   }, [fsRevision, active, refresh]);
 
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    window.addEventListener("click", close);
+    window.addEventListener("contextmenu", close);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("contextmenu", close);
+    };
+  }, [contextMenu]);
+
   const toggleDir = useCallback(
     (path: string) => {
       setExpanded((prev) => {
@@ -215,6 +244,13 @@ export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, o
                 className="rp-tree-row"
                 style={{ paddingLeft: 8 + depth * 14 }}
                 onClick={() => (isDir ? toggleDir(entry.path) : onOpenFile(entry.path))}
+                onContextMenu={(event) => {
+                  if (isDir) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const zoom = effectiveZoom(event.currentTarget);
+                  setContextMenu({ path: entry.path, x: event.clientX / zoom, y: event.clientY / zoom });
+                }}
                 title={entry.path}
               >
                 {isDir ? (
@@ -255,6 +291,35 @@ export function WorkspaceFilesTab({ workspace, active, fsRevision, onOpenFile, o
 
   return (
     <div className="rp-files">
+      {renameTarget && (
+        <RenameDialog
+          workspace={workspace}
+          path={renameTarget}
+          dirty={isFileDirty(renameTarget)}
+          onSave={() => onSaveFile(renameTarget)}
+          onDiscard={() => onDiscardFile(renameTarget)}
+          onPathRenamed={onPathRenamed}
+          onClose={() => setRenameTarget(null)}
+          onToast={onToast}
+        />
+      )}
+      {contextMenu && (
+        <div
+          className="rp-tree-context"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setRenameTarget(contextMenu.path);
+              setContextMenu(null);
+            }}
+          >
+            {t("重命名")}
+          </button>
+        </div>
+      )}
       <div className="rp-toolbar">
         <span className="rp-toolbar-title" title={workspace}>
           {t("工作空间")}</span>

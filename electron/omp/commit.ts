@@ -58,9 +58,11 @@ export function runCommitSuggestion(options: PluginsOptions): Promise<CommitSugg
 
     let child: ChildProcess;
     try {
+      const env = buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env });
+      if (options.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
       child = spawn(options.paths.bun, [options.paths.cli, "commit", "--dry-run", "--no-changelog"], {
         cwd: options.cwd,
-        env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
+        env,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
         ...detachedProcessOption,

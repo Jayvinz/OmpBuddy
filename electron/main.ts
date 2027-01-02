@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, safeStorage, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, net, Notification, protocol, safeStorage, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -18,6 +18,7 @@ import {
 import {
   checkoutGitBranch,
   cleanupWorktrees,
+  cloneGitRepo,
   commitGitChanges,
   createGitBranch,
   createWorktree,
@@ -37,15 +38,53 @@ import {
   type GitDirtyAction,
   type WorktreeCleanupCriteria,
 } from "./git";
+import { cloneDestination, discardClonedWorkspace, parseCloneUrl, repoNameFromUrl } from "./git-clone";
 import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
+import { handleMediaRequest, registerMediaToken } from "./workspace-media";
+import {
+  backupPathsForSession,
+  backupStats,
+  clearSessionBackups,
+  isValidBackupId,
+  isValidSessionId,
+  normalizeRelPath,
+  readBackupConfig,
+  readBackupContent,
+  readSessionBackups,
+  restoreBackup,
+  writeBackupConfig,
+} from "./backups";
+import {
+  clearStorageItem,
+  collectStorageUsage,
+  isStorageItemId,
+  type StoragePaths,
+} from "./storage";
+import { ensureOmpBuddyExtensions } from "./omp/extensions";
 import { t, resolveLanguage, setMainLanguage } from "./i18n";
+import {
+  readPersonalization,
+  resetPersonalizationFile,
+  validatePersonalizationText,
+  writePersonalizationFile,
+  type PersonalizationKind,
+} from "./personalization";
 import { checkForUpdates, downloadReleaseFile, parseReleaseDownload } from "./update";
-import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
+import {
+  listWorkspaceDir,
+  MAX_TEXT_BYTES,
+  readWorkspaceFile,
+  renameWorkspacePath,
+  writeWorkspaceFile,
+  type FsMediaResult,
+} from "./workspace-fs-core";
 import { invalidateMentionSearchCache, searchMentionFiles } from "./mention-search";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { ensureVendorWorkspaceLinks } from "./omp/vendorLinks";
 import { AutomationService } from "./automations";
+import { createDesktopController, resolveWindowCloseAction, type DesktopController, type DesktopStatus } from "./desktop";
+import { createGlobalShortcutController, type GlobalShortcutController } from "./shortcuts";
 import { OmpCli } from "./omp/cli";
 import {
   applyOmpSettings,
@@ -63,6 +102,7 @@ import { parseModelsYmlWithOmp } from "./omp/models-io";
 import { startTerminalLogin, type TerminalLoginSession } from "./omp/terminal-login";
 import { getPluginSnapshot, parsePluginAction, runPluginAction } from "./omp/plugins";
 import { getAutoresearchSnapshot } from "./omp/autoresearch";
+import { clearApprovalGrants, listApprovalGrants } from "./security";
 import { runCommitSuggestion } from "./omp/commit";
 import { SearchService } from "./search";
 import {
@@ -76,6 +116,7 @@ import {
   renameSession,
   sessionFilePath,
   SessionStatusStore,
+  setSessionArchived,
   setSessionGroup,
   setSessionMode,
   setSessionWorktree,
@@ -107,6 +148,12 @@ import {
 import { workspaceIdFor } from "./remote/protocol";
 import { RemoteService } from "./remote/service";
 import {
+  ensureRestrictedOverlay,
+  isRestricted,
+  isWorkspaceTrust,
+  setTrustMap,
+} from "./workspace-trust";
+import {
   CURRENT_SETUP_VERSION,
   closeSetupWizard,
   localDateKey,
@@ -115,11 +162,14 @@ import {
   writeSetupState,
 } from "./setup-state";
 import {
+  cacheConnectorToolNames,
   createCapabilitiesDeps,
+  getConnectorToolState,
   installCapability,
   invalidateCapabilitiesCache,
   listCapabilities,
   readCapabilityDetail,
+  readConnectorTools,
   recoverCapabilityTransactions,
   removeCapability,
   saveCapability,
@@ -132,6 +182,17 @@ import {
   type SaveCapabilityInput,
   type ToggleCapabilityInput,
 } from "./capabilities";
+import { readPolicy, setConnectorDisabledTools } from "./mcp-tool-policy";
+import {
+  flushCapabilityUsage,
+  getCapabilityUsageSnapshot,
+  initCapabilityUsage,
+  invalidateCapabilityUsageNames,
+  recordFrameUsage,
+  recordPromptUsage,
+  setCapabilityUsageSource,
+  warmCapabilityUsageNames,
+} from "./capability-usage";
 
 const APP_NAME = "OmpBuddy";
 const APP_ID = "com.ompbuddy.app";
@@ -155,6 +216,7 @@ if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 // Must run before requestSingleInstanceLock() and any session/window creation.
 app.setPath("userData", APP_PATHS.userDataDir);
 app.setPath("sessionData", APP_PATHS.userDataDir);
+initCapabilityUsage(APP_PATHS.userDataDir);
 
 /** Dev-server URL is only honored when scripts/dev.mjs launched us and the host is local. */
 function resolveDevUrl(): string | undefined {
@@ -210,7 +272,33 @@ let rendererReloadEpoch = 0;
 const updateDownloads = new Map<number, AbortController>();
 let screenshotService: ScreenshotService | null = null;
 let automationService: AutomationService | null = null;
+let desktop: DesktopController | null = null;
+let globalShortcuts: GlobalShortcutController | null = null;
 let remoteService: RemoteService | null = null;
+let isQuitting = false;
+let promptingClose = false;
+let shortcutCaptureActive = false;
+
+function appBusy(): boolean {
+  return kernelBusyKeys.size > 0 || automationService?.hasActiveRuns() === true;
+}
+
+function syncPowerSaveState(): void {
+  desktop?.syncPowerSave();
+}
+
+function desktopStatusSnapshot(): DesktopStatus {
+  if (desktop) return desktop.status();
+  const s = store.get();
+  return {
+    trayAvailable: false,
+    trayVisible: false,
+    autoLaunch: s.autoLaunch === true,
+    autoLaunchEffective: false,
+    preventSleepActive: false,
+    closeBehavior: s.closeBehavior === "tray" ? "tray" : "quit",
+  };
+}
 
 function terminalManager(): PtyManager {
   if (!ptyManager) {
@@ -226,7 +314,9 @@ function isMainSender(event: { sender: Electron.WebContents }): boolean {
   return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
 }
 
-type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
+type IpcResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: string; data?: Record<string, unknown> };
 
 const SAFE_OPEN_EXTENSIONS: Record<string, true> = {
   ".html": true,
@@ -241,16 +331,42 @@ const SAFE_OPEN_EXTENSIONS: Record<string, true> = {
   ".gif": true,
   ".webp": true,
   ".pdf": true,
+  ".mp3": true,
+  ".wav": true,
+  ".ogg": true,
+  ".m4a": true,
+  ".flac": true,
+  ".aac": true,
+  ".opus": true,
+  ".mp4": true,
+  ".webm": true,
+  ".mov": true,
+  ".m4v": true,
 };
 
 const ok = <T>(data: T): IpcResult<T> => ({ ok: true, data });
-const fail = (err: unknown): IpcResult<never> => ({
-  ok: false,
-  error: err instanceof Error ? err.message : String(err),
-});
+const fail = (err: unknown): IpcResult<never> => {
+  const error = err instanceof Error ? err.message : String(err);
+  if (err && typeof err === "object" && "code" in err && typeof err.code === "string" && err.code) {
+    const data = "data" in err && err.data && typeof err.data === "object" ? (err.data as Record<string, unknown>) : undefined;
+    return { ok: false, error, code: err.code, ...(data ? { data } : {}) };
+  }
+  return { ok: false, error };
+};
 
 function worktreeRootDir(): string {
   return APP_PATHS.worktreesDir;
+}
+
+let storageClearQueue: Promise<unknown> = Promise.resolve();
+
+function storageCleanupPaths(): StoragePaths {
+  return {
+    userDataDir: store.userDataDir,
+    logsDir: APP_PATHS.logsDir,
+    ompRoot: store.ompRoot,
+    modelBackupsDir: store.modelBackupsDir,
+  };
 }
 
 function activeKernelPaths(): string[] {
@@ -345,6 +461,7 @@ function capabilityDeps(workspace?: string) {
     ompRoot: store.ompRoot,
     env: settings.env,
     paths: kernelPaths(),
+    untrusted: isRestricted(settings, cwd),
   });
 }
 
@@ -408,6 +525,16 @@ function existingDirectory(candidates: Array<string | undefined>): string | unde
   return undefined;
 }
 
+function pickRestrictedOverlay(): string {
+  try {
+    return ensureRestrictedOverlay(APP_PATHS.userDataDir);
+  } catch (err) {
+    throw new Error(
+      t("无法写入受限模式覆盖层：{error}", { error: err instanceof Error ? err.message : String(err) }),
+    );
+  }
+}
+
 function ompSettingsOptions(workspace?: string, envOverride?: Record<string, string>): OmpSettingsOptions {
   store.ensureDirs();
   const settings = store.get();
@@ -418,6 +545,7 @@ function ompSettingsOptions(workspace?: string, envOverride?: Record<string, str
     agentDir: store.agentDir,
     env: envOverride ?? settings.env,
     paths: kernelPaths(),
+    untrusted: isRestricted(settings, candidate),
   };
 }
 
@@ -760,7 +888,14 @@ function buildKernel(workspace: string): OmpKernel {
   const resolved = path.resolve(workspace);
   store.ensureDirs();
   store.writeOmpConfig();
+  try {
+    ensureOmpBuddyExtensions(store.agentDir);
+  } catch (err) {
+    console.warn(`[ompbuddy] 安装 omp 扩展失败：${err instanceof Error ? err.message : String(err)}`);
+  }
   const settings = store.get();
+  const restricted = isRestricted(settings, resolved);
+  const configOverlayPath = restricted ? pickRestrictedOverlay() : undefined;
   // The packaged vendor tree omits workspace links to stay small; rebuild them
   // before Bun resolves @oh-my-pi/* imports (no-op when links already exist).
   ensureVendorWorkspaceLinks(
@@ -774,6 +909,8 @@ function buildKernel(workspace: string): OmpKernel {
     env: settings.env,
     paths: kernelPaths(),
     logDir: APP_PATHS.logsDir,
+    untrustedProject: restricted,
+    ...(configOverlayPath ? { configOverlayPath } : {}),
   });
 }
 
@@ -796,9 +933,19 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   kernel.on("frame", (frame: unknown) => {
     if (kernels.get(key) !== kernel) return;
     if (isRecordValue(frame)) {
-      if (frame.type === "agent_start") kernelBusyKeys.add(key);
-      else if (frame.type === "agent_end" || frame.type === "prompt_result" || frame.type === "session_settled") {
+      if (frame.type === "tool_execution_start") {
+        try {
+          recordFrameUsage(frame);
+        } catch {
+          /* usage recording must never break frame delivery */
+        }
+      }
+      if (frame.type === "agent_start") {
+        kernelBusyKeys.add(key);
+        syncPowerSaveState();
+      } else if (frame.type === "agent_end" || frame.type === "prompt_result" || frame.type === "session_settled") {
         kernelBusyKeys.delete(key);
+        syncPowerSaveState();
         if (kernelPendingSyncKeys.has(key)) {
           kernelPendingSyncKeys.delete(key);
           kernel.kill();
@@ -816,6 +963,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   kernel.on("exit", (code: number | null, signal: string | null) => {
     if (kernels.get(key) === kernel) kernels.delete(key);
     kernelBusyKeys.delete(key);
+    syncPowerSaveState();
     kernelPendingSyncKeys.delete(key);
     try {
       remoteService?.handleKernelExit(resolved, code, signal);
@@ -911,6 +1059,8 @@ function currentKernel(workspace: string): OmpKernel {
   return kernel;
 }
 
+let workspaceCloneQueue: Promise<unknown> = Promise.resolve();
+
 function registerIpc(): void {
   ipcMain.handle("ompbuddy:app-info", () =>
     ok({
@@ -922,6 +1072,7 @@ function registerIpc(): void {
       configFile: APP_PATHS.configFile,
       ompRoot: store.ompRoot,
       agentDir: store.agentDir,
+      backupDir: path.join(store.ompRoot, "backups"),
       userDataDir: store.userDataDir,
       worktreesDir: APP_PATHS.worktreesDir,
       workspaceRoot: APP_PATHS.workspaceRoot,
@@ -1027,6 +1178,11 @@ function registerIpc(): void {
         store.backupModelsConfig();
       }
       const next = store.save(storedPatch);
+      try {
+        writeBackupConfig(store.ompRoot, next.backup);
+      } catch (err) {
+        console.warn(`[ompbuddy] 写入文件备份配置失败：${err instanceof Error ? err.message : String(err)}`);
+      }
       setMainLanguage(resolveLanguage(next.language, app.getLocale()));
       if (before.approvalMode !== next.approvalMode) {
         try {
@@ -1043,6 +1199,14 @@ function registerIpc(): void {
         pendingModelRollback = { settings: JSON.parse(JSON.stringify(before)) as OmpBuddySettings };
       }
       if (before.approvalMode !== next.approvalMode || providersChanged || envChanged) await disposeKernel();
+      if (desktop) {
+        if (before.closeBehavior !== next.closeBehavior) desktop.syncTray();
+        if (before.autoLaunch !== next.autoLaunch) desktop.syncAutoLaunch();
+        if (before.preventSleepWhileRunning !== next.preventSleepWhileRunning) desktop.syncPowerSave();
+      }
+      if (JSON.stringify(before.shortcuts ?? {}) !== JSON.stringify(next.shortcuts ?? {})) {
+        globalShortcuts?.register(next.shortcuts);
+      }
       return ok(next);
     } catch (err) {
       return fail(err);
@@ -1276,6 +1440,23 @@ function registerIpc(): void {
 
   ipcMain.handle("ompbuddy:runtime:busy", () => ok({ busy: kernelBusyKeys.size > 0, count: kernelBusyKeys.size }));
 
+  ipcMain.handle("ompbuddy:desktop:status", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    return ok(desktopStatusSnapshot());
+  });
+
+  ipcMain.handle("ompbuddy:shortcuts:status", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    return ok(globalShortcuts ? globalShortcuts.status() : { toggleWindow: { registered: false } });
+  });
+
+  ipcMain.handle("ompbuddy:shortcuts:set-capturing", (event, active: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    shortcutCaptureActive = active === true;
+    setupApplicationMenu();
+    return ok(null);
+  });
+
   ipcMain.handle("ompbuddy:omp-auth:login-providers", async (_event, workspace: string) => {
     try {
       const data = await currentKernel(workspace).send({ type: "get_login_providers" }, 60_000);
@@ -1330,6 +1511,37 @@ function registerIpc(): void {
       if (!Array.isArray(changes) || changes.length === 0) return fail(t("没有需要校验的 omp 设置"));
       await validateOmpSettings(ompSettingsOptions(workspace), changes);
       return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:personalization:get", async (event, workspace?: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(readPersonalization(store.agentDir, String(workspace ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:personalization:write-file", async (event, kind: unknown, content: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (kind !== "personality" && kind !== "append") return fail(t("非法的个性化文件类型"));
+      const validation = validatePersonalizationText(content);
+      if (validation) return fail(validation);
+      return ok(writePersonalizationFile(store.agentDir, kind as PersonalizationKind, content));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:personalization:reset-file", async (event, kind: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (kind !== "personality" && kind !== "append") return fail(t("非法的个性化文件类型"));
+      return ok(resetPersonalizationFile(store.agentDir, kind as PersonalizationKind));
     } catch (err) {
       return fail(err);
     }
@@ -1493,6 +1705,22 @@ function registerIpc(): void {
       await setSessionGroup(store.userDataDir, String(sessionId ?? ""), groupCwd ? path.resolve(groupCwd) : null);
       searchService?.invalidate();
       return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:sessions:set-archived", async (event, sessionId: string, archived: boolean) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof archived !== "boolean") return fail(t("无效的归档状态"));
+      const id = String(sessionId ?? "").trim();
+      if (!id) return fail(t("无效的会话 ID"));
+      await setSessionArchived(store.userDataDir, id, archived);
+      searchService?.invalidate();
+      const meta = await readSessionMeta(store.userDataDir);
+      const archivedAt = meta[id]?.archivedAt;
+      return ok(archivedAt !== undefined ? { sessionId: id, archivedAt } : { sessionId: id });
     } catch (err) {
       return fail(err);
     }
@@ -1701,6 +1929,81 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("ompbuddy:workspaces:clone", async (event, rawUrl: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof rawUrl !== "string") return fail(t("请输入 Git 仓库地址"));
+      const parsed = parseCloneUrl(rawUrl);
+      if (!parsed.ok) return fail(t(parsed.reason));
+      const name = repoNameFromUrl(parsed.url);
+      if (!name) return fail(t("无法从地址推断仓库名"));
+      const base = path.resolve(APP_PATHS.workspaceRoot);
+      try {
+        cloneDestination(base, name);
+      } catch {
+        return fail(t("无效的目标目录"));
+      }
+      const task = workspaceCloneQueue.then(async () => {
+        const { folder } = await cloneGitRepo(parsed.url, base, name);
+        const settings = store.get();
+        const existing = settings.workspaces.find((ws) => sameWorkspacePath(ws, folder));
+        if (existing) return { settings, folder: existing };
+        const next = store.save({ workspaces: [...settings.workspaces, folder] });
+        return { settings: next, folder };
+      });
+      workspaceCloneQueue = task.catch(() => undefined);
+      const result = await task;
+      return ok(result);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:workspaces:discard-clone", (event, rawFolder: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof rawFolder !== "string" || !path.isAbsolute(rawFolder)) return fail(t("无效的目标目录"));
+      const folder = path.resolve(rawFolder);
+      if (store.get().workspaces.some((ws) => sameWorkspacePath(ws, folder))) return fail(t("无效的目标目录"));
+      const key = kernelKey(folder);
+      if (kernels.get(key)?.isAlive || kernelStarts.has(key) || (activeCli && !activeCli.isExited && kernelKey(activeCli.workspace) === key)) {
+        return fail(t("任务运行中，无法恢复文件"));
+      }
+      discardClonedWorkspace(APP_PATHS.workspaceRoot, folder);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:workspaces:set-trust", async (event, rawWorkspace: unknown, rawTrust: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const workspaceInput = typeof rawWorkspace === "string" ? rawWorkspace.trim() : "";
+      if (!workspaceInput || !path.isAbsolute(workspaceInput)) return fail(t("工作区必须是绝对路径"));
+      if (!isWorkspaceTrust(rawTrust)) {
+        return fail(t("无效的信任模式：{value}", { value: String(rawTrust) }));
+      }
+      const requested = path.resolve(workspaceInput);
+      const before = store.get();
+      const workspace =
+        before.workspaces.find((ws) => sameWorkspacePath(ws, requested)) ??
+        (sameWorkspacePath(before.defaultWorkspace, requested) ? before.defaultWorkspace : undefined);
+      if (!workspace) return fail(t("工作区不存在：{workspace}", { workspace: requested }));
+      const settings = store.save({
+        workspaceTrust: setTrustMap(before.workspaceTrust, workspace, rawTrust),
+      });
+      const key = workspacePathKey(workspace);
+      if (activeCli && !activeCli.isExited && workspacePathKey(activeCli.workspace) === key) {
+        await activeCli.stop();
+      }
+      await disposeKernel(workspace);
+      return ok({ settings });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("ompbuddy:workspaces:generate-task-dir", async (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
@@ -1728,6 +2031,15 @@ function registerIpc(): void {
   ipcMain.handle("ompbuddy:capabilities:list", async (_event, workspace?: string) => {
     try {
       return ok(await listCapabilities(capabilityDeps(typeof workspace === "string" ? workspace : undefined)));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:capabilities:usage", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok({ usage: getCapabilityUsageSnapshot() });
     } catch (err) {
       return fail(err);
     }
@@ -1832,6 +2144,51 @@ function registerIpc(): void {
     try {
       if (typeof name !== "string" || !name.trim()) return fail(t("无效的连接器名称"));
       return ok(await testConnector(capabilityDeps(workspace), name.trim()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:capabilities:tools", async (event, connector: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof connector !== "string" || !connector.trim()) return fail(t("无效的连接器名称"));
+      return ok(await getConnectorToolState(capabilityDeps(), connector.trim()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:capabilities:tool-policy:get", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await readPolicy(store.ompRoot));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:capabilities:tool-policy:set", async (event, connector: string, rawDisabled: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof connector !== "string" || !connector.trim()) return fail(t("无效的连接器名称"));
+      if (!Array.isArray(rawDisabled) || rawDisabled.some((item) => typeof item !== "string")) {
+        return fail(t("无效的工具参数"));
+      }
+      const disabledRawTools = rawDisabled.map((item) => String(item).trim()).filter(Boolean);
+      if (disabledRawTools.length > 500) return fail(t("工具策略条目不能超过 500 个"));
+      const name = connector.trim();
+      const deps = capabilityDeps();
+      const cached = await readConnectorTools(deps, name);
+      const result = await setConnectorDisabledTools(deps.ompRoot, deps.agentDir, deps.paths, name, disabledRawTools, {
+        env: deps.env,
+        allRawTools: cached.tools.map((tool) => tool.name),
+        toolNames: cached.toolNames,
+      });
+      if (Object.keys(result.names).length > 0) {
+        await cacheConnectorToolNames(deps, name, result.names).catch(() => undefined);
+      }
+      return ok({ version: 1, disabled: result.disabled });
     } catch (err) {
       return fail(err);
     }
@@ -1942,6 +2299,39 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("ompbuddy:files:pick-directory", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: t("选择受限文件夹"),
+        properties: ["openDirectory"],
+      };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true });
+      return ok({ canceled: false, folder: path.resolve(result.filePaths[0]) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:security:grants:list", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await listApprovalGrants(ompSettingsOptions()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:security:grants:clear", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await clearApprovalGrants(ompSettingsOptions()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("ompbuddy:kernel:ensure", async (_event, workspace: string) => {
     try {
       await ensureKernel(workspace);
@@ -1954,6 +2344,9 @@ function registerIpc(): void {
   ipcMain.handle("ompbuddy:kernel:command", async (_event, workspace: string, command: Record<string, unknown>) => {
     try {
       const kernel = currentKernel(workspace);
+      if (command && command.type === "prompt" && typeof command.message === "string") {
+        void recordPromptUsage(command.message);
+      }
       const timeoutMs = command.type === "get_available_models" ? 120_000 : 90_000;
       const data = await kernel.send(command, timeoutMs);
       void remoteService?.handleKernelCommand(workspace, command, data ?? null).catch((err) => {
@@ -2113,6 +2506,42 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("ompbuddy:fs:media-url", (event, workspace: string, relPath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const { token, media, mime } = registerMediaToken(String(workspace ?? ""), String(relPath ?? ""));
+      return ok<FsMediaResult>({ url: `ompbuddy-file://media/${token}`, media, mime });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle(
+    "ompbuddy:fs:write",
+    (event, workspace: string, relPath: string, content: unknown, expectedMtimeMs?: unknown) => {
+      if (!isMainSender(event)) return fail("unauthorized");
+      try {
+        if (typeof content !== "string") return fail(t("文件内容格式不正确"));
+        if (Buffer.byteLength(content, "utf8") > MAX_TEXT_BYTES) return fail(t("文件过大，无法保存"));
+        const expected =
+          typeof expectedMtimeMs === "number" && Number.isFinite(expectedMtimeMs) ? expectedMtimeMs : undefined;
+        return ok(writeWorkspaceFile(String(workspace ?? ""), String(relPath ?? ""), content, expected));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  ipcMain.handle("ompbuddy:fs:rename", (event, workspace: string, fromRel: unknown, toRel: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof fromRel !== "string" || typeof toRel !== "string") return fail(t("非法路径"));
+      return ok(renameWorkspacePath(String(workspace ?? ""), fromRel, toRel));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("ompbuddy:fs:reveal", async (event, workspace: string, relPath: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
@@ -2144,6 +2573,119 @@ function registerIpc(): void {
     } catch (err) {
       return fail(err);
     }
+  });
+
+  ipcMain.handle("ompbuddy:backups:list", (event, rawSessionId: unknown, rawPath?: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+      let entries = readSessionBackups(store.ompRoot, rawSessionId);
+      if (rawPath !== undefined && rawPath !== null && String(rawPath).trim() !== "") {
+        const relPath = normalizeRelPath(rawPath);
+        if (!relPath) return fail(t("非法路径"));
+        entries = entries.filter((entry) => entry.relPath === relPath);
+      }
+      return ok({ entries });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:read", (event, rawSessionId: unknown, rawId: unknown, rawWorkspace?: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+      if (!isValidBackupId(rawId)) return fail(t("无效的备份 ID"));
+      let workspace: string | undefined;
+      if (rawWorkspace !== undefined && rawWorkspace !== null && String(rawWorkspace).trim() !== "") {
+        if (typeof rawWorkspace !== "string" || !path.isAbsolute(rawWorkspace)) return fail(t("工作区必须是绝对路径"));
+        workspace = path.resolve(rawWorkspace);
+      }
+      const limit = readBackupConfig(store.ompRoot).maxFileBytes;
+      return ok(readBackupContent(store.ompRoot, rawSessionId, rawId, limit, workspace));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:restore", (event, rawWorkspace: unknown, rawSessionId: unknown, rawId: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof rawWorkspace !== "string" || !rawWorkspace.trim() || !path.isAbsolute(rawWorkspace)) {
+        return fail(t("工作区必须是绝对路径"));
+      }
+      if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+      if (!isValidBackupId(rawId)) return fail(t("无效的备份 ID"));
+      const workspace = path.resolve(rawWorkspace);
+      const key = kernelKey(workspace);
+      if (kernelBusyKeys.has(key) || (activeCli && !activeCli.isExited && kernelKey(activeCli.workspace) === key)) {
+        return fail(t("任务运行中，无法恢复文件"));
+      }
+      const result = restoreBackup(workspace, store.ompRoot, rawSessionId, rawId);
+      mainWindow?.webContents.send("ompbuddy:fs:changed", { workspace });
+      return ok(result);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:clear", (event, rawSessionId?: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      let sessionId: string | undefined;
+      if (rawSessionId !== undefined && rawSessionId !== null && rawSessionId !== "") {
+        if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+        sessionId = rawSessionId;
+      }
+      clearSessionBackups(store.ompRoot, sessionId);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:stats", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(backupStats(store.ompRoot));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:paths", (event, rawSessionId: unknown, rawScope: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+    if (rawScope !== "session" && rawScope !== "lastTurn") return fail(t("无效的变更范围"));
+    try {
+      return ok({ paths: backupPathsForSession(store.ompRoot, rawSessionId, rawScope) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:storage:usage", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(collectStorageUsage(storageCleanupPaths(), app.getPath("crashDumps")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:storage:clear", (event, rawId: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    if (!isStorageItemId(rawId)) return fail(t("无效的存储清理项"));
+    const id = rawId;
+    const run = storageClearQueue.then(() => {
+      try {
+        return ok(clearStorageItem(id, storageCleanupPaths(), app.getPath("crashDumps")));
+      } catch (err) {
+        return fail(err);
+      }
+    });
+    storageClearQueue = run.catch(() => undefined);
+    return run;
   });
 
   ipcMain.handle("ompbuddy:git:changes", async (event, workspace: string) => {
@@ -2316,6 +2858,8 @@ function registerIpc(): void {
         theme && !settings.env.COLORFGBG
           ? { ...settings.env, COLORFGBG: theme === "dark" ? "15;0" : "0;15" }
           : settings.env;
+      const restricted = isRestricted(settings, workspace);
+      const configOverlayPath = restricted ? pickRestrictedOverlay() : undefined;
       const cli = new OmpCli({
         workspace,
         sessionId,
@@ -2329,6 +2873,8 @@ function registerIpc(): void {
         thinkingLevel: settings.thinkingLevel,
         cols: Number(raw.cols) || 120,
         rows: Number(raw.rows) || 36,
+        untrustedProject: restricted,
+        ...(configOverlayPath ? { configOverlayPath } : {}),
       });
       const send = (channel: string, payload: unknown) => {
         mainWindow?.webContents.send(channel, payload);
@@ -2482,6 +3028,7 @@ function registerIpc(): void {
 
   ipcMain.handle("ompbuddy:window-control", (event, action: "minimize" | "toggle-maximize" | "close" | "quit") => {
     if (action === "quit") {
+      isQuitting = true;
       app.quit();
       return ok(null);
     }
@@ -2676,7 +3223,8 @@ function registerAutomationIpc(): void {
 }
 
 function setupApplicationMenu(): void {
-  if (process.platform !== "darwin") {
+  // While recording a shortcut, drop the native menu so Cmd+W/Cmd+Q reach the renderer keydown capture.
+  if (process.platform !== "darwin" || shortcutCaptureActive) {
     Menu.setApplicationMenu(null);
     return;
   }
@@ -2716,6 +3264,8 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: true,
+      // PDF viewer only; browser webviews stay plugin-free via hardenWebview.
+      plugins: true,
     },
   });
 
@@ -2758,7 +3308,64 @@ function createWindow(): void {
     rendererReloadEpoch += 1;
     if (activeCli && !activeCli.isExited) void activeCli.stop();
   });
+  mainWindow.on("close", (event) => {
+    const win = mainWindow;
+    if (!win || win.isDestroyed()) return;
+    const closeBehavior = store.get().closeBehavior === "tray" ? "tray" : "quit";
+    const action = resolveWindowCloseAction({ quitting: isQuitting, busy: appBusy(), closeBehavior });
+    if (action === "allow") return;
+    event.preventDefault();
+    if (action === "hide") {
+      if (desktop?.ensureTray()) {
+        win.hide();
+        desktop.syncTray();
+      } else {
+        win.minimize();
+      }
+      return;
+    }
+    if (promptingClose) return;
+    promptingClose = true;
+    console.log("[ompbuddy] close-prompt busy=true");
+    void dialog
+      .showMessageBox(win, {
+        type: "question",
+        title: t("任务正在运行"),
+        message: t("任务正在运行"),
+        detail: t("有任务正在运行。最小化到后台运行可继续执行任务，退出应用将停止当前任务。"),
+        buttons: [t("最小化到后台运行"), t("退出并停止任务"), t("取消")],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true,
+      })
+      .then(({ response }) => {
+        if (response === 0) {
+          console.log("[ompbuddy] close-prompt choice=background");
+          if (win.isDestroyed()) return;
+          if (desktop?.ensureTray()) {
+            win.hide();
+            desktop.syncTray();
+          } else {
+            win.minimize();
+          }
+        } else if (response === 1) {
+          console.log("[ompbuddy] close-prompt choice=quit");
+          isQuitting = true;
+          app.quit();
+        } else {
+          console.log("[ompbuddy] close-prompt choice=cancel");
+        }
+      })
+      .catch((err) => {
+        console.warn(`[ompbuddy] close-prompt failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        promptingClose = false;
+      });
+  });
   mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("show", () => desktop?.syncTray());
+  mainWindow.on("hide", () => desktop?.syncTray());
   mainWindow.on("closed", () => {
     mainWindow = null;
     screenshotService?.cancel();
@@ -2774,18 +3381,27 @@ function createWindow(): void {
   }
 }
 
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "ompbuddy-file",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+  },
+]);
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!mainWindow.isVisible()) mainWindow.show();
+    mainWindow.focus();
+    desktop?.syncTray();
   });
 
   app.whenReady().then(async () => {
+    protocol.handle("ompbuddy-file", (request) => handleMediaRequest(request));
     setupApplicationMenu();
     if (process.platform === "darwin") {
       app.setAboutPanelOptions({
@@ -2804,6 +3420,23 @@ if (!gotLock) {
     const startupLanguage = resolveLanguage(store.get().language, app.getLocale());
     setMainLanguage(startupLanguage);
     if (!store.get().language) store.save({ language: startupLanguage });
+    desktop = createDesktopController({
+      getWindow: () => mainWindow,
+      isQuitting: () => isQuitting,
+      isBusy: appBusy,
+      getSettings: () => store.get(),
+      setQuitting: () => {
+        isQuitting = true;
+      },
+      onNewTask: (win) => win.webContents.send("ompbuddy:tray:new-task"),
+      sourceRoot: SOURCE_ROOT,
+      appIconPath,
+    });
+    globalShortcuts = createGlobalShortcutController({
+      getWindow: () => mainWindow,
+      createWindow: () => createWindow(),
+      onWindowToggled: () => desktop?.syncTray(),
+    });
     applyWindowAppearance(normalizeTheme(store.get().theme));
     nativeTheme.on("updated", () => {
       if (themeSource(currentTheme) !== "system") return;
@@ -2816,8 +3449,22 @@ if (!gotLock) {
     } catch (err) {
       console.warn(`[ompbuddy] 写入 models.yml 失败：${err instanceof Error ? err.message : String(err)}`);
     }
+    try {
+      store.ensureDirs();
+      ensureOmpBuddyExtensions(store.agentDir);
+      writeBackupConfig(store.ompRoot, store.get().backup);
+    } catch (err) {
+      console.warn(`[ompbuddy] 初始化 omp 扩展/文件备份失败：${err instanceof Error ? err.message : String(err)}`);
+    }
     await migrateLegacyDefaultModel();
     await syncNativeApprovalMode();
+    try {
+      ensureRestrictedOverlay(APP_PATHS.userDataDir);
+    } catch (err) {
+      console.warn(
+        `[ompbuddy] ${t("无法写入受限模式覆盖层：{error}", { error: err instanceof Error ? err.message : String(err) })}`,
+      );
+    }
     fs.mkdirSync(APP_PATHS.logsDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.worktreesDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.workspaceRoot, { recursive: true });
@@ -2910,13 +3557,26 @@ if (!gotLock) {
       getDefaultModel: (workspace) => getNativeDefaultModel(workspace),
       statusStore: { set: (sessionId, status, reason) => statusStore.set(sessionId, status, reason) },
       onChange: () => {
+        desktop?.syncPowerSave();
         mainWindow?.webContents.send("ompbuddy:automations:changed");
         remoteService?.handleAutomationsChanged("changed");
       },
       notify: (notification) => {
+        desktop?.syncPowerSave();
         remoteService?.handleAutomationNotice(notification);
-        if (!Notification.isSupported()) return;
-        if (mainWindow && mainWindow.isFocused()) return;
+        if (store.get().notifications?.enabled === false) {
+          console.log("[ompbuddy] notification suppressed disabled");
+          return;
+        }
+        if (!Notification.isSupported()) {
+          console.log("[ompbuddy] notification skipped unsupported");
+          return;
+        }
+        if (mainWindow && mainWindow.isFocused()) {
+          console.log("[ompbuddy] notification skipped focused");
+          return;
+        }
+        console.log("[ompbuddy] notification shown");
         const popup = new Notification({ title: notification.title, body: notification.body });
         popup.on("click", () => {
           if (!mainWindow) return;
@@ -2929,6 +3589,14 @@ if (!gotLock) {
     });
     registerAutomationIpc();
     await recoverCapabilityTransactions(capabilityDeps());
+    setCapabilityUsageSource(async () => {
+      const snapshot = await listCapabilities(capabilityDeps());
+      return {
+        skills: snapshot.skills.map((item) => item.name),
+        connectors: snapshot.connectors.map((item) => item.name),
+      };
+    });
+    warmCapabilityUsageNames();
     setupBrowserSession((notice: BrowserNotice) => {
       mainWindow?.webContents.send("ompbuddy:browser:notice", notice);
     });
@@ -2940,15 +3608,28 @@ if (!gotLock) {
     });
     registerIpc();
     createWindow();
+    globalShortcuts?.register(store.get().shortcuts);
     remoteService?.start();
     automationService?.start();
+    desktop?.syncPowerSave();
+    if (store.get().closeBehavior === "tray") desktop?.syncTray();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
       invalidateCapabilitiesCache();
+      invalidateCapabilityUsageNames();
+      warmCapabilityUsageNames();
       mainWindow?.webContents.send("ompbuddy:capabilities:changed");
     });
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+        return;
+      }
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+      desktop?.syncTray();
     });
   });
 
@@ -2958,6 +3639,8 @@ if (!gotLock) {
   });
 
   app.on("before-quit", () => {
+    isQuitting = true;
+    flushCapabilityUsage();
     for (const session of terminalLogins.values()) session.stop();
     terminalLogins.clear();
     screenshotService?.dispose();
@@ -2971,5 +3654,13 @@ if (!gotLock) {
     ptyManager?.disposeAll();
     stopAllWorkspaceWatches();
     killAllKernelsSync();
+  });
+
+  app.on("will-quit", () => {
+    globalShortcut.unregisterAll();
+    globalShortcuts?.dispose();
+    globalShortcuts = null;
+    desktop?.dispose();
+    desktop = null;
   });
 }

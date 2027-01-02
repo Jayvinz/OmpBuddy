@@ -10,6 +10,7 @@ import {
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 import type { Toast, UiMessage } from "../types";
 import { t } from "../lib/i18n";
+import { effectiveZoom } from "../lib/menu";
 import { MODIFIER_SYMBOL } from "../lib/platform";
 
 const HIT_HIGHLIGHT = "ompbuddy-chat-search-hit";
@@ -216,7 +217,8 @@ function scrollRangeIntoView(range: Range, scroller: HTMLElement | null): void {
   const rect = range.getBoundingClientRect();
   if (scroller) {
     const scrollerRect = scroller.getBoundingClientRect();
-    const top = scroller.scrollTop + rect.top - scrollerRect.top - SCROLL_OFFSET;
+    const zoom = effectiveZoom(scroller);
+    const top = scroller.scrollTop + (rect.top - scrollerRect.top) / zoom - SCROLL_OFFSET;
     scroller.scrollTo({ top: Math.max(0, top), behavior: "instant" });
     return;
   }

@@ -16,14 +16,17 @@ import { GlobalSearch } from "./components/GlobalSearch";
 import { GoalLoopBar } from "./components/GoalLoopBar";
 import { AutoresearchPanel } from "./components/AutoresearchPanel";
 import { compactionEndMessage, parseQueueSnapshot, type QueueKind } from "./lib/contextQueue";
+import { normalizeRunningSendMode, queuedSendCommand } from "./lib/runningSendMode";
 import { localizeOmpText } from "./lib/ompText";
 import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
+import { WorkspaceTrustDialog } from "./components/WorkspaceTrustDialog";
 import { SettingsModal, isSettingsSection, type SettingsSection } from "./components/SettingsModal";
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { decideSetupAutoShow, initialOnboardingStep, type OnboardingStep } from "./lib/setupState";
 import { Sidebar, type ViewMode } from "./components/Sidebar";
+import { ArchivedView } from "./components/ArchivedView";
 import { SubagentDock } from "./components/SubagentDock";
 import { SubagentPanel } from "./components/SubagentPanel";
 import { TitleBar } from "./components/TitleBar";
@@ -50,6 +53,7 @@ import { buildSessionSummary, extractShareUrl } from "./lib/sessionOps";
 import type { EditResolution } from "./lib/editReview";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
+import { assignBranchEntryIds, filterBranchMessages, parseNavigateTreeResult, rewindErrorText } from "./lib/messageRewind";
 import { parseUiRequest } from "./lib/uiRequest";
 import { applyPresentationFrame, emptyPresentation, type ExtensionPresentationState } from "./lib/extensionPresentation";
 import { parseOpenUrlFrame } from "./lib/openUrl";
@@ -68,6 +72,9 @@ import {
 import { CliStartToken } from "./lib/cliStartToken";
 import { readTerminalTheme } from "./lib/terminalTheme";
 import { normalizeTheme, resolveTheme, rollbackTheme } from "./lib/themes";
+import { applyAppearanceDataset, normalizeFontSize, type FontSizeLevel } from "./lib/appearanceScale";
+import { PLATFORM } from "./lib/platform";
+import { SHORTCUT_ACTIONS, matchesShortcutEvent, parseBinding, resolveShortcuts } from "./lib/shortcuts";
 import {
   groupLabel,
   groupLabels,
@@ -76,12 +83,14 @@ import {
   shouldGenerateTaskDir,
   validateGroupName,
 } from "./lib/workspaces";
+import { isRestricted, trustForWorkspace } from "./lib/workspaceTrust";
 import type {
   AppInfo,
   ApprovalMode,
   AutoresearchSnapshot,
   AutomationDraft,
   AutomationSnapshot,
+  BranchMessage,
   CapabilityKind,
   CapabilityMutationResult,
   CapabilitySnapshot,
@@ -121,6 +130,7 @@ import type {
   TtsrRule,
   UiMessage,
   WorktreeCreateResult,
+  WorkspaceTrust,
 } from "./types";
 
 type KernelStatus = "idle" | "starting" | "ready" | "error";
@@ -152,6 +162,13 @@ interface GroupDialogState {
   workspace?: string;
   initialName: string;
   selectAfterCreate: boolean;
+}
+
+interface PendingTrustState {
+  workspace: string;
+  isNew: boolean;
+  discardOnCancel?: boolean;
+  onConfirmed?: () => void;
 }
 
 function errorText(err: unknown): string {
@@ -208,6 +225,16 @@ function parseMessages(data: unknown): RawMessage[] {
   for (const item of data.messages) {
     const msg = normalizeRawMessage(item);
     if (msg) out.push(msg);
+  }
+  return out;
+}
+
+function parseBranchMessages(data: unknown): BranchMessage[] {
+  if (!isRecord(data) || !Array.isArray(data.messages)) return [];
+  const out: BranchMessage[] = [];
+  for (const item of data.messages) {
+    if (!isRecord(item) || typeof item.entryId !== "string" || typeof item.text !== "string") continue;
+    out.push({ entryId: item.entryId, text: item.text });
   }
   return out;
 }
@@ -276,6 +303,7 @@ interface CurrentSession {
   id?: string;
   title: string;
   worktree?: SessionWorktreeInfo;
+  archivedAt?: number;
 }
 
 interface ActiveTurnStatus {
@@ -309,6 +337,7 @@ export default function App() {
   const [view, setView] = useState<ViewMode>("chat");
   const [current, setCurrent] = useState<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
   const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [branchEntryIds, setBranchEntryIds] = useState<Record<string, string>>({});
   const [kernelState, setKernelState] = useState<KernelState | null>(null);
   const [advisorCatchup, setAdvisorCatchup] = useState(false);
   const [ttsrEvents, setTtsrEvents] = useState<TtsrEvent[]>([]);
@@ -344,6 +373,7 @@ export default function App() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [chatSearchSeed, setChatSearchSeed] = useState<{ keyword: string; nonce: number } | null>(null);
   const [rightPanelOpenFileRequest, setRightPanelOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [rightPanelVersionsRequest, setRightPanelVersionsRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [autoresearchSnapshot, setAutoresearchSnapshot] = useState<AutoresearchSnapshot | null>(null);
   const [autoresearchLoading, setAutoresearchLoading] = useState(false);
   const [autoresearchError, setAutoresearchError] = useState("");
@@ -389,6 +419,8 @@ export default function App() {
   const [capabilitiesTab, setCapabilitiesTab] = useState<CapabilityTab>("skills");
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupBusy, setGroupBusy] = useState(false);
+  const [pendingTrust, setPendingTrust] = useState<PendingTrustState | null>(null);
+  const [trustBusy, setTrustBusy] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentEntry>>({});
   const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(null);
 
@@ -433,10 +465,20 @@ export default function App() {
   const capabilitiesRequestSeqRef = useRef(0);
   const themeRequestRef = useRef(0);
   const persistedThemeRef = useRef<ThemeId>("light");
+  const fontSizeRequestRef = useRef(0);
+  const persistedFontSizeRef = useRef<FontSizeLevel>(2);
+  const compactRequestRef = useRef(0);
+  const persistedCompactRef = useRef(false);
 
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
   }, [activeWorkspace]);
+  useEffect(() => {
+    return api.onFsChanged((payload) => {
+      if (!payload?.workspace) return;
+      setFsRevision((value) => value + 1);
+    });
+  }, []);
   useEffect(() => {
     currentRef.current = current;
   }, [current]);
@@ -546,6 +588,8 @@ export default function App() {
 
   const activeTheme = normalizeTheme(settings?.theme);
   const appearanceMode = resolveTheme(activeTheme, systemDark).mode;
+  const activeFontSize = normalizeFontSize(settings?.fontSize);
+  const compactMode = settings?.compactMode === true;
   const settingsLoaded = settings !== null;
 
   useEffect(() => {
@@ -564,6 +608,11 @@ export default function App() {
     root.style.colorScheme = appearanceMode;
     void api.setAppearance(activeTheme).catch(() => undefined);
   }, [settingsLoaded, activeTheme, appearanceMode]);
+
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    applyAppearanceDataset(document.documentElement, activeFontSize, compactMode);
+  }, [settingsLoaded, activeFontSize, compactMode]);
 
   const selectTheme = useCallback(
     async (nextTheme: ThemeId) => {
@@ -586,6 +635,68 @@ export default function App() {
         const current = settingsRef.current;
         if (current) {
           const reverted = rollbackTheme(current, persistedThemeRef.current);
+          settingsRef.current = reverted;
+          setSettings(reverted);
+        }
+        pushToast("error", errorText(err), t("保存外观失败"));
+      }
+    },
+    [pushToast],
+  );
+
+  const selectFontSize = useCallback(
+    async (nextFontSize: FontSizeLevel) => {
+      const level = normalizeFontSize(nextFontSize);
+      const prev = settingsRef.current;
+      if (!prev || normalizeFontSize(prev.fontSize) === level) return;
+      const requestId = ++fontSizeRequestRef.current;
+      const optimistic: Settings = { ...prev, fontSize: level };
+      settingsRef.current = optimistic;
+      setSettings(optimistic);
+      try {
+        const saved = await unwrap(api.saveSettings({ fontSize: level }));
+        persistedFontSizeRef.current = normalizeFontSize(saved.fontSize);
+        if (fontSizeRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        const merged: Settings = { ...(current ?? saved), fontSize: normalizeFontSize(saved.fontSize) };
+        settingsRef.current = merged;
+        setSettings(merged);
+      } catch (err) {
+        if (fontSizeRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        if (current) {
+          const reverted: Settings = { ...current, fontSize: persistedFontSizeRef.current };
+          settingsRef.current = reverted;
+          setSettings(reverted);
+        }
+        pushToast("error", errorText(err), t("保存外观失败"));
+      }
+    },
+    [pushToast],
+  );
+
+  const toggleCompact = useCallback(
+    async (enabled: boolean) => {
+      const next = enabled === true;
+      const prev = settingsRef.current;
+      if (!prev || (prev.compactMode === true) === next) return;
+      const requestId = ++compactRequestRef.current;
+      const optimistic: Settings = { ...prev, compactMode: next };
+      settingsRef.current = optimistic;
+      setSettings(optimistic);
+      try {
+        const saved = await unwrap(api.saveSettings({ compactMode: next }));
+        persistedCompactRef.current = saved.compactMode === true;
+        if (compactRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        const merged: Settings = { ...(current ?? saved), compactMode: saved.compactMode === true };
+        settingsRef.current = merged;
+        setSettings(merged);
+      } catch (err) {
+        if (compactRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        if (current) {
+          const reverted: Settings = { ...current, compactMode: persistedCompactRef.current };
           settingsRef.current = reverted;
           setSettings(reverted);
         }
@@ -1153,6 +1264,27 @@ export default function App() {
     };
   }, [cmd, current.id, current.workspace, backgroundJobs.length, isNewTaskView, kernelStatus, loadingSession, running, view]);
 
+  const refreshBranchEntryIds = useCallback(
+    async (ws: string, expectedSeq?: number) => {
+      try {
+        const [data, entriesData] = await Promise.all([
+          cmd(ws, { type: "get_branch_messages" }),
+          cmd(ws, { type: "get_entries" }).catch(() => null),
+        ]);
+        if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return;
+        const branchMessages = parseBranchMessages(data);
+        const filtered =
+          isRecord(entriesData) && Array.isArray(entriesData.entries)
+            ? filterBranchMessages(branchMessages, entriesData.entries, entriesData.leafId)
+            : branchMessages;
+        setBranchEntryIds(assignBranchEntryIds(messagesRef.current, filtered));
+      } catch {
+        /* branch mapping is optional; message actions stay hidden when unavailable */
+      }
+    },
+    [cmd],
+  );
+
   const loadSessionHistory = useCallback(
     async (ws: string, expectedSeq?: number) => {
       clearAllPresentation();
@@ -1160,10 +1292,13 @@ export default function App() {
       setSessionExport(null);
       setSessionShare(null);
       setEditResolutions({});
-      const [stData, msgData, cmdData] = await Promise.all([
+      setBranchEntryIds({});
+      const [stData, msgData, cmdData, branchData, entriesData] = await Promise.all([
         cmd(ws, { type: "get_state" }),
         cmd(ws, { type: "get_messages" }),
         cmd(ws, { type: "get_available_commands" }),
+        cmd(ws, { type: "get_branch_messages" }).catch(() => null),
+        cmd(ws, { type: "get_entries" }).catch(() => null),
       ]);
       if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return;
       const st = parseState(stData);
@@ -1172,6 +1307,12 @@ export default function App() {
       kernelStateRef.current = st;
       setMessages(list);
       messagesRef.current = list;
+      const branchMessages = parseBranchMessages(branchData);
+      const currentBranchMessages =
+        isRecord(entriesData) && Array.isArray(entriesData.entries)
+          ? filterBranchMessages(branchMessages, entriesData.entries, entriesData.leafId)
+          : branchMessages;
+      setBranchEntryIds(assignBranchEntryIds(list, currentBranchMessages));
       setCommands(parseCommands(cmdData));
       setToolStates({});
       setRunning(!!st?.isStreaming);
@@ -1302,6 +1443,8 @@ export default function App() {
     if (ws) cancelPendingUiForWorkspace(ws);
     clearAllPresentation();
     resetSubagents();
+    setBranchEntryIds({});
+    setSessionActionBusy(null);
     setInput("");
     setMessages([]);
     messagesRef.current = [];
@@ -1629,6 +1772,8 @@ export default function App() {
   const startNewTask = useCallback(
     async (requestedWorkspace?: string) => {
       switchSeqRef.current += 1;
+      setBranchEntryIds({});
+      setSessionActionBusy(null);
       modeBusyRef.current = false;
       setModeSwitching(false);
       setPendingModeSwitch(null);
@@ -1689,9 +1834,31 @@ export default function App() {
     [cancelPendingUiForWorkspace, clearAllPresentation, markDisposing, persistSessionStatus, resetSubagents, running, stopCli],
   );
 
+  const startNewTaskRef = useRef(startNewTask);
+  useEffect(() => {
+    startNewTaskRef.current = startNewTask;
+  }, [startNewTask]);
+  const startTaskWithPrompt = useCallback(
+    (text: string) => {
+      if (!isNewTaskViewRef.current) {
+        void startNewTask(activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "");
+      }
+      setNewTaskInput(text);
+      setView("chat");
+    },
+    [startNewTask],
+  );
+  useEffect(() => {
+    return api.onTrayNewTask(() => {
+      void startNewTaskRef.current(activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "");
+    });
+  }, []);
+
   const openSession = useCallback(
     async (info: SessionInfo) => {
       const seq = ++switchSeqRef.current;
+      setBranchEntryIds({});
+      setSessionActionBusy(null);
       modeBusyRef.current = false;
       setModeSwitching(false);
       setPendingModeSwitch(null);
@@ -1745,6 +1912,7 @@ export default function App() {
         id: info.id,
         title: info.title,
         worktree: info.worktree,
+        archivedAt: info.archivedAt,
       };
       setCurrent(target);
       currentRef.current = target;
@@ -2150,6 +2318,7 @@ export default function App() {
           scheduleSessionsRefresh();
           setFsRevision((value) => value + 1);
           void refreshState(ws, switchSeqRef.current).catch(() => {});
+          void refreshBranchEntryIds(ws, switchSeqRef.current);
           break;
         }
         case "session_settled":
@@ -2157,6 +2326,7 @@ export default function App() {
           scheduleSessionsRefresh();
           setFsRevision((value) => value + 1);
           void refreshState(ws, switchSeqRef.current).catch(() => {});
+          void refreshBranchEntryIds(ws, switchSeqRef.current);
           break;
         case "notice": {
           const message = typeof frame.message === "string" ? frame.message : "";
@@ -2268,6 +2438,7 @@ export default function App() {
     markAgentStarted,
     markSubagentsInterrupted,
     pushToast,
+    refreshBranchEntryIds,
     refreshState,
     scheduleAdvisorStateRefresh,
     scheduleSessionsRefresh,
@@ -2511,8 +2682,15 @@ export default function App() {
         }
         setAppInfo(info);
         if (info.settingsRecoveryWarning) pushToast("warning", info.settingsRecoveryWarning);
-        const normalizedSettings: Settings = { ...loadedSettings, theme: normalizeTheme(loadedSettings.theme) };
+        const normalizedSettings: Settings = {
+          ...loadedSettings,
+          theme: normalizeTheme(loadedSettings.theme),
+          fontSize: normalizeFontSize(loadedSettings.fontSize),
+          compactMode: loadedSettings.compactMode === true,
+        };
         persistedThemeRef.current = normalizedSettings.theme;
+        persistedFontSizeRef.current = normalizeFontSize(normalizedSettings.fontSize);
+        persistedCompactRef.current = normalizedSettings.compactMode === true;
         setSettings(normalizedSettings);
         settingsRef.current = normalizedSettings;
         setDefaultModel(defaultRes.defaultModel);
@@ -2627,6 +2805,21 @@ export default function App() {
       expectedSeq?: number,
     ): Promise<boolean> => {
       const cur = currentRef.current;
+      if (cur.archivedAt && cur.id) {
+        try {
+          await unwrap(api.setSessionArchived(cur.id, false));
+          setCurrent((prev) => {
+            const next = { ...prev };
+            delete next.archivedAt;
+            currentRef.current = next;
+            return next;
+          });
+          await refreshSessions();
+        } catch {
+          /* keep sending even if unarchiving fails */
+        }
+        if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
+      }
       if (isGoalCreateCommand(text)) {
         try {
           const changed = await ensureGoalRpcContinuation(ws);
@@ -2717,26 +2910,28 @@ export default function App() {
       loadSessionHistory,
       persistSessionStatus,
       pushToast,
+      refreshSessions,
       refreshState,
       scheduleSessionsRefresh,
     ],
   );
 
   const queuePrompt = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, images: ImageContentInput[] = []): Promise<boolean> => {
       const seq = switchSeqRef.current;
       const cur = currentRef.current;
       const ws = cur.workspace || activeWorkspaceRef.current;
-      if (!ws || !text.trim()) return false;
+      if (!ws || (!text.trim() && images.length === 0)) return false;
       const ready = await ensureKernel(ws);
       if (!ready || seq !== switchSeqRef.current) return false;
+      const mode = normalizeRunningSendMode(settingsRef.current?.runningSendMode);
       try {
-        await cmd(ws, { type: "follow_up", message: text });
+        await cmd(ws, queuedSendCommand(mode, text, images));
         if (seq !== switchSeqRef.current) return false;
         setInput("");
         return true;
       } catch (err) {
-        pushToast("error", errorText(err), t("排队失败"));
+        pushToast("error", errorText(err), mode === "steer" ? t("插话失败") : t("排队失败"));
         return false;
       }
     },
@@ -2968,6 +3163,7 @@ export default function App() {
         setCurrent(blank);
         currentRef.current = blank;
         setNewTaskActive(true);
+        setBranchEntryIds({});
         setMessages([]);
         messagesRef.current = [];
         setToolStates({});
@@ -3094,27 +3290,42 @@ export default function App() {
     ],
   );
 
-  const handleNewTaskPickFolder = useCallback(async () => {
-    try {
-      const res = await unwrap(api.addWorkspace());
-      setSettings(res.settings);
-      settingsRef.current = res.settings;
-      const folder = res.folder;
-      if (!res.canceled && folder) {
-        setNewTaskWorkspace(folder);
-        newTaskWorkspaceRef.current = folder;
-        setActiveWorkspace(folder);
-        activeWorkspaceRef.current = folder;
-        setCurrent((prev) => {
-          const next = { ...prev, workspace: folder, groupWorkspace: folder };
-          currentRef.current = next;
-          return next;
-        });
+  const addWorkspaceWithTrust = useCallback(
+    async (select: (folder: string) => void) => {
+      const prev = settingsRef.current;
+      try {
+        const res = await unwrap(api.addWorkspace());
+        if (res.canceled || !res.folder) return;
+        const folder = res.folder;
+        setSettings(res.settings);
+        settingsRef.current = res.settings;
+        const existed =
+          !!prev && (prev.workspaces.some((ws) => samePath(ws, folder)) || samePath(prev.defaultWorkspace, folder));
+        if (!existed) {
+          setPendingTrust({ workspace: folder, isNew: true, onConfirmed: () => select(folder) });
+          return;
+        }
+        select(folder);
+      } catch (err) {
+        pushToast("error", errorText(err));
       }
-    } catch (err) {
-      pushToast("error", errorText(err));
-    }
-  }, [pushToast]);
+    },
+    [pushToast],
+  );
+
+  const handleNewTaskPickFolder = useCallback(async () => {
+    await addWorkspaceWithTrust((folder) => {
+      setNewTaskWorkspace(folder);
+      newTaskWorkspaceRef.current = folder;
+      setActiveWorkspace(folder);
+      activeWorkspaceRef.current = folder;
+      setCurrent((prev) => {
+        const next = { ...prev, workspace: folder, groupWorkspace: folder };
+        currentRef.current = next;
+        return next;
+      });
+    });
+  }, [addWorkspaceWithTrust]);
 
   const openCreateGroup = useCallback((selectAfterCreate: boolean) => {
     setGroupDialog({ mode: "create", initialName: "", selectAfterCreate });
@@ -3139,10 +3350,12 @@ export default function App() {
           const s = settingsRef.current;
           const invalid = validateGroupName(name, groupLabels(s));
           if (invalid) throw new Error(invalid);
+          const selectAfterCreate = groupDialog.selectAfterCreate;
           const res = await unwrap(api.createWorkspace(name));
           setSettings(res.settings);
           settingsRef.current = res.settings;
-          if (groupDialog.selectAfterCreate) {
+          const finishCreate = () => {
+            if (!selectAfterCreate) return;
             setNewTaskWorkspace(res.folder);
             newTaskWorkspaceRef.current = res.folder;
             setActiveWorkspace(res.folder);
@@ -3152,8 +3365,17 @@ export default function App() {
               currentRef.current = next;
               return next;
             });
+          };
+          const selectNewGroup = () => {
+            finishCreate();
+            pushToast("success", t("已新建分组「{name}」", { name: name }));
+          };
+          const existed = !!s && s.workspaces.some((ws) => samePath(ws, res.folder));
+          if (!existed) {
+            setPendingTrust({ workspace: res.folder, isNew: true, onConfirmed: selectNewGroup });
+          } else {
+            selectNewGroup();
           }
-          pushToast("success", t("已新建分组「{name}」", { name: name }));
         } else {
           const ws = groupDialog.workspace;
           const s = settingsRef.current;
@@ -3197,6 +3419,23 @@ export default function App() {
       });
     }
   }, []);
+
+  const handleCloneWorkspace = useCallback(
+    async (url: string): Promise<string> => {
+      const res = await unwrap(api.cloneWorkspace(url));
+      setSettings(res.settings);
+      settingsRef.current = res.settings;
+      setPendingTrust({
+        workspace: res.folder,
+        isNew: true,
+        discardOnCancel: true,
+        onConfirmed: () => handleSelectNewTaskWorkspace(res.folder),
+      });
+      pushToast("success", t("已克隆并添加工作区"));
+      return res.folder;
+    },
+    [handleSelectNewTaskWorkspace, pushToast],
+  );
 
   const handleToggleAsk = useCallback((enabled: boolean) => {
     setNewTaskAsk(enabled);
@@ -3272,6 +3511,78 @@ export default function App() {
       pushToast("error", errorText(err), t("结束循环失败"));
     }
   }, [cmd, pushToast, refreshState]);
+
+  const rewindToMessage = useCallback(
+    async (entryId: string, mode: "rewind" | "resend") => {
+      const cur = currentRef.current;
+      const ws = cur.workspace || activeWorkspaceRef.current;
+      if (!ws || !entryId) return;
+      if (kernelStatusRef.current !== "ready" || runningRef.current || sessionActionBusy) return;
+      const seq = switchSeqRef.current;
+      setSessionActionBusy(mode === "resend" ? "resend" : "rewind");
+      try {
+        const response = await cmd(ws, { type: "navigate_tree", entryId });
+        if (seq !== switchSeqRef.current) return;
+        const result = parseNavigateTreeResult(response);
+        if (!result) throw new Error(t("omp 返回了无法识别的回退结果"));
+        if (result.cancelled || result.aborted) {
+          pushToast("info", t("操作已取消"));
+          return;
+        }
+        await loadSessionHistory(ws, seq);
+        if (seq !== switchSeqRef.current) return;
+        if (result.editorText) {
+          setInput(result.editorText);
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
+          });
+        }
+        if (mode === "resend") {
+          if (result.editorText) {
+            const sent = await sendPromptTo(ws, result.editorText, [], undefined, seq);
+            if (sent && seq === switchSeqRef.current) setInput("");
+          } else {
+            pushToast("info", t("当前消息没有可重新发送的文本"));
+          }
+        }
+      } catch (err) {
+        if (seq !== switchSeqRef.current) return;
+        pushToast("error", rewindErrorText(err), mode === "resend" ? t("重新生成失败") : t("回退失败"));
+      } finally {
+        if (seq === switchSeqRef.current) setSessionActionBusy(null);
+      }
+    },
+    [cmd, loadSessionHistory, pushToast, sendPromptTo, sessionActionBusy],
+  );
+
+  const forkFromMessage = useCallback(
+    async (entryId: string) => {
+      const cur = currentRef.current;
+      const ws = cur.workspace || activeWorkspaceRef.current;
+      if (!ws || !entryId) return;
+      if (kernelStatusRef.current !== "ready" || runningRef.current || sessionActionBusy) return;
+      const seq = switchSeqRef.current;
+      setSessionActionBusy("forkMessage");
+      try {
+        const response = await cmd(ws, { type: "fork", entryId });
+        if (seq !== switchSeqRef.current) return;
+        if (isRecord(response) && response.cancelled === true) {
+          pushToast("warning", t("操作已取消"));
+          return;
+        }
+        await loadSessionHistory(ws, seq);
+        if (seq !== switchSeqRef.current) return;
+        await refreshSessions();
+        if (seq === switchSeqRef.current) pushToast("success", t("已从此消息分叉"), t("分叉会话"));
+      } catch (err) {
+        if (seq !== switchSeqRef.current) return;
+        pushToast("error", errorText(err), t("分叉会话失败"));
+      } finally {
+        if (seq === switchSeqRef.current) setSessionActionBusy(null);
+      }
+    },
+    [cmd, loadSessionHistory, pushToast, refreshSessions, sessionActionBusy],
+  );
 
   const forkSession = useCallback(async () => {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -3590,6 +3901,8 @@ export default function App() {
       try {
         const saved = await unwrap(api.saveSettings(nextWithTheme));
         persistedThemeRef.current = normalizeTheme(saved.theme);
+        persistedFontSizeRef.current = normalizeFontSize(saved.fontSize);
+        persistedCompactRef.current = saved.compactMode === true;
         setSettings(saved);
         settingsRef.current = saved;
         const defaultChanged =
@@ -3728,29 +4041,132 @@ export default function App() {
     [pushToast, saveSettings],
   );
 
-  const handleAddWorkspace = useCallback(async () => {
-    try {
-      const res = await unwrap(api.addWorkspace());
-      setSettings(res.settings);
-      settingsRef.current = res.settings;
-      const folder = res.folder;
-      if (!res.canceled && folder) {
-        setActiveWorkspace(folder);
-        activeWorkspaceRef.current = folder;
-        if (isNewTaskViewRef.current) {
-          setNewTaskWorkspace(folder);
-          newTaskWorkspaceRef.current = folder;
-          setCurrent((prev) => {
-            const next = { ...prev, workspace: folder, groupWorkspace: folder };
-            currentRef.current = next;
-            return next;
-          });
+  const applyWorkspaceTrust = useCallback(
+    async (workspace: string, trust: WorkspaceTrust) => {
+      const prev = settingsRef.current;
+      if (!prev) throw new Error(t("设置尚未加载"));
+      if (trustForWorkspace(prev, workspace) === trust) return;
+      const activeWs = currentRef.current.workspace || activeWorkspaceRef.current;
+      const affectsCurrent = samePath(workspace, activeWs);
+      const key = normalizePath(workspace);
+      const cliId =
+        affectsCurrent && sessionModeRef.current === "cli" && cliRuntimeRef.current && !cliRuntimeRef.current.exited
+          ? cliRuntimeRef.current.id
+          : null;
+      if (affectsCurrent) {
+        markDisposing(key);
+        restartingRef.current = true;
+        if (cliId) cliStoppingRef.current.add(cliId);
+      }
+      try {
+        const res = await unwrap(api.setWorkspaceTrust(workspace, trust));
+        setSettings(res.settings);
+        settingsRef.current = res.settings;
+        if (affectsCurrent) {
+          setKernelStatus("idle");
+          kernelStatusRef.current = "idle";
+          setKernelState(null);
+          kernelStateRef.current = null;
+          finishTurn();
+          if (sessionModeRef.current === "cli") {
+            if (cliRuntimeRef.current && !cliRuntimeRef.current.exited) await restartCliSession();
+          } else if (!isNewTaskViewRef.current) {
+            const ok = await ensureKernel(workspace);
+            if (ok) await reopenCurrent(workspace);
+          }
+        }
+        pushToast("success", trust === "restricted" ? t("已切换为受限模式") : t("已解除受限模式"));
+      } catch (err) {
+        pushToast("error", errorText(err), t("切换信任模式失败"));
+        throw err;
+      } finally {
+        if (cliId) cliStoppingRef.current.delete(cliId);
+        if (affectsCurrent) {
+          window.setTimeout(() => {
+            restartingRef.current = false;
+          }, 600);
         }
       }
+    },
+    [ensureKernel, finishTurn, markDisposing, pushToast, reopenCurrent, restartCliSession],
+  );
+
+  const requestWorkspaceTrustChange = useCallback(
+    async (workspace: string, trust: WorkspaceTrust) => {
+      const prev = settingsRef.current;
+      if (!prev || trustForWorkspace(prev, workspace) === trust) return;
+      const activeWs = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (runningRef.current && samePath(workspace, activeWs)) {
+        const confirmed = await confirmDialog({
+          title: t("切换工作区信任模式？"),
+          message: t("当前任务正在运行，切换后将重启内核并中止当前回合。继续？"),
+          danger: true,
+        });
+        if (!confirmed) return;
+      }
+      await applyWorkspaceTrust(workspace, trust);
+    },
+    [applyWorkspaceTrust],
+  );
+
+  const confirmPendingTrust = useCallback(
+    async (trust: WorkspaceTrust) => {
+      const pending = pendingTrust;
+      if (!pending || trustBusy) return;
+      setTrustBusy(true);
+      try {
+        await applyWorkspaceTrust(pending.workspace, trust);
+        setPendingTrust(null);
+        pending.onConfirmed?.();
+      } catch {
+        /* applyWorkspaceTrust already surfaced the failure */
+      } finally {
+        setTrustBusy(false);
+      }
+    },
+    [applyWorkspaceTrust, pendingTrust, trustBusy],
+  );
+
+  const cancelPendingTrust = useCallback(async () => {
+    const pending = pendingTrust;
+    if (!pending || trustBusy) return;
+    setTrustBusy(true);
+    try {
+      if (pending.isNew) {
+        const saved = await unwrap(api.removeWorkspace(pending.workspace));
+        setSettings(saved);
+        settingsRef.current = saved;
+        if (pending.discardOnCancel) {
+          try {
+            await unwrap(api.discardClonedWorkspace(pending.workspace));
+          } catch (err) {
+            pushToast("error", errorText(err), t("操作失败"));
+          }
+        }
+      }
+      setPendingTrust(null);
     } catch (err) {
-      pushToast("error", errorText(err));
+      pushToast("error", errorText(err), t("操作失败"));
+    } finally {
+      setTrustBusy(false);
     }
-  }, [pushToast]);
+  }, [pendingTrust, trustBusy, pushToast]);
+
+  const handleAddWorkspace = useCallback(() => {
+    return addWorkspaceWithTrust((folder) => {
+      setActiveWorkspace(folder);
+      activeWorkspaceRef.current = folder;
+      if (isNewTaskViewRef.current) {
+        setNewTaskWorkspace(folder);
+        newTaskWorkspaceRef.current = folder;
+        setCurrent((prev) => {
+          const next = { ...prev, workspace: folder, groupWorkspace: folder };
+          currentRef.current = next;
+          return next;
+        });
+      }
+    });
+  }, [addWorkspaceWithTrust]);
 
   const handleSelectWorkspace = useCallback((ws: string) => {
     setActiveWorkspace(ws);
@@ -3885,6 +4301,56 @@ export default function App() {
       }
     },
     [cmd, finishTurn, pushToast, refreshSessions, running, startNewTask, stopCli],
+  );
+
+  const handleArchiveSessions = useCallback(
+    async (targets: SessionInfo[], archived: boolean) => {
+      if (targets.length === 0) return;
+      const isBlocked = (session: SessionInfo) =>
+        archived &&
+        (session.status === "working" || (running && samePath(session.file, currentRef.current.file)));
+      const blockedCount = targets.filter(isBlocked).length;
+      const allowed = targets.filter((session) => !isBlocked(session));
+      if (allowed.length === 0) {
+        if (blockedCount > 0) pushToast("info", t("已跳过 {count} 个运行中的任务", { count: blockedCount }));
+        return;
+      }
+      try {
+        for (const session of allowed) {
+          const result = await unwrap(api.setSessionArchived(session.id, archived));
+          setSessions((prev) =>
+            prev.map((s) => {
+              if (s.id !== session.id) return s;
+              if (archived && result.archivedAt !== undefined) return { ...s, archivedAt: result.archivedAt };
+              const next = { ...s };
+              delete next.archivedAt;
+              return next;
+            }),
+          );
+          if (samePath(currentRef.current.file, session.file)) {
+            setCurrent((prev) => {
+              const next = { ...prev };
+              if (archived && result.archivedAt !== undefined) next.archivedAt = result.archivedAt;
+              else delete next.archivedAt;
+              currentRef.current = next;
+              return next;
+            });
+          }
+        }
+        await refreshSessions();
+        if (archived) {
+          pushToast("success", t("已归档"));
+          if (blockedCount > 0) {
+            pushToast("info", t("已跳过 {count} 个运行中的任务", { count: blockedCount }));
+          }
+        }
+      } catch (err) {
+        await refreshSessions();
+        pushToast("error", errorText(err), archived ? t("归档失败") : t("取消归档失败"));
+        throw err;
+      }
+    },
+    [pushToast, refreshSessions, running],
   );
 
   const handleMoveSession = useCallback(
@@ -4085,30 +4551,6 @@ export default function App() {
     setGlobalSearchOpen(true);
   }, []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as Element | null;
-      if (target && typeof target.closest === "function" && target.closest(".xterm")) return;
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === "k") {
-        event.preventDefault();
-        openGlobalSearch();
-      } else if (key === "b") {
-        event.preventDefault();
-        setSidebarVisible((visible) => !visible);
-      } else if (key === ",") {
-        event.preventDefault();
-        openSettings("general");
-      } else if (key === "w" && !event.shiftKey) {
-        event.preventDefault();
-        void api.windowControl("close");
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [openGlobalSearch, openSettings]);
-
   const handleInsertCommand = useCallback((command: string) => {
     const goesToNewTask = isNewTaskViewRef.current;
     if (goesToNewTask) {
@@ -4139,6 +4581,32 @@ export default function App() {
     });
   }, []);
 
+  useEffect(() => {
+    const resolved = resolveShortcuts(settings?.shortcuts, PLATFORM);
+    const bindings = SHORTCUT_ACTIONS.filter((action) => action.scope === "app").map((action) => ({
+      id: action.id,
+      binding: parseBinding(resolved[action.id]),
+    }));
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const target = event.target as Element | null;
+      if (target && typeof target.closest === "function" && target.closest(".xterm")) return;
+      for (const item of bindings) {
+        if (!item.binding || !matchesShortcutEvent(event, item.binding, PLATFORM)) continue;
+        event.preventDefault();
+        if (item.id === "globalSearch") openGlobalSearch();
+        else if (item.id === "toggleSidebar") setSidebarVisible((visible) => !visible);
+        else if (item.id === "toggleRightPanel") toggleRightPanel();
+        else if (item.id === "openSettings") openSettings("general");
+        else if (item.id === "newTask") void startNewTask();
+        else if (item.id === "closeWindow") void api.windowControl("close");
+        return;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settings?.shortcuts, openGlobalSearch, openSettings, toggleRightPanel, startNewTask]);
+
   const toggleSessionMenu = useCallback(() => {
     setSessionMenuOpen((value) => !value);
     setSessionInfoOpen(false);
@@ -4162,6 +4630,14 @@ export default function App() {
   const closeRightPanel = useCallback(() => {
     setRightPanelOpen(false);
     window.localStorage.setItem("ompbuddy:rightPanelOpen", "0");
+  }, []);
+
+  const openFileVersionsPanel = useCallback(() => {
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(false);
+    setRightPanelOpen(true);
+    window.localStorage.setItem("ompbuddy:rightPanelOpen", "1");
+    setRightPanelVersionsRequest({ path: "", nonce: Date.now() });
   }, []);
 
   const openImageInPanel = useCallback((image: ImagePreviewInput) => {
@@ -4301,6 +4777,8 @@ export default function App() {
     [sessions, openSession, pushToast, handleSelectWorkspace, panelWorkspace, view, refreshCapabilities],
   );
 
+  const activeChatWorkspace = current.workspace || activeWorkspace || settings?.defaultWorkspace || "";
+
   return (
     <div
       className="app"
@@ -4348,8 +4826,10 @@ export default function App() {
             onOpenCreateGroup={() => openCreateGroup(false)}
             onOpenRenameGroup={openRenameGroup}
             onRemoveWorkspace={handleRemoveWorkspace}
+            onSetWorkspaceTrust={applyWorkspaceTrust}
             onRenameSession={handleRenameSession}
             onDeleteSessions={handleDeleteSessions}
+            onArchiveSessions={handleArchiveSessions}
             onMoveSession={handleMoveSession}
             onSavePreferences={savePreferences}
             onSelectWorkspace={handleSelectWorkspace}
@@ -4399,9 +4879,11 @@ export default function App() {
                 onAttachmentsChange={setNewTaskAttachments}
                 onInputChange={setNewTaskInput}
                 onSelectCategory={setNewTaskCategory}
+                workspaceRoot={appInfo?.workspaceRoot ?? ""}
                 onSelectWorkspace={handleSelectNewTaskWorkspace}
                 onPickFolder={handleNewTaskPickFolder}
                 onOpenCreateGroup={() => openCreateGroup(true)}
+                onCloneWorkspace={handleCloneWorkspace}
                 onToggleAsk={handleToggleAsk}
                 onChangeApproval={changeApproval}
                 onSend={handleNewTaskSend}
@@ -4416,6 +4898,7 @@ export default function App() {
                 onToggleSessionMenu={toggleSessionMenu}
                 onOpenSessionInfo={openSessionInfo}
                 onCloseSessionInfo={closeSessionInfo}
+                onOpenFileVersions={openFileVersionsPanel}
                 onToast={pushToast}
                 onRefreshSessions={async () => {
                   await refreshSessions();
@@ -4455,6 +4938,9 @@ export default function App() {
                 sessionActionBusy={sessionActionBusy}
                 sessionExport={sessionExport}
                 sessionShare={sessionShare}
+                branchEntryIds={branchEntryIds}
+                onRewindMessage={rewindToMessage}
+                onForkFromMessage={forkFromMessage}
                 onForkSession={forkSession}
                 onExportSession={exportSession}
                 onShareSession={shareSession}
@@ -4489,12 +4975,15 @@ export default function App() {
                 onToggleSessionMenu={toggleSessionMenu}
                 onOpenSessionInfo={openSessionInfo}
                 onCloseSessionInfo={closeSessionInfo}
+                onOpenFileVersions={openFileVersionsPanel}
                 onToggleMode={requestModeChange}
                 modeBusy={modeSwitching || cliStarting || loadingSession}
                 onToast={pushToast}
                 chatSearchSeed={chatSearchSeed}
                 loadingTipsEnabled={settings?.loadingTips !== false}
                 onDisableLoadingTips={disableLoadingTips}
+                restrictedWorkspace={isRestricted(settings, activeChatWorkspace)}
+                onClearWorkspaceRestriction={() => applyWorkspaceTrust(activeChatWorkspace, "trusted")}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
                 onSuggestion={handleSuggestion}
@@ -4573,6 +5062,7 @@ export default function App() {
                   }}
                   onToast={pushToast}
                   queuedMessages={kernelState?.queuedMessages}
+                  runningSendMode={normalizeRunningSendMode(settings?.runningSendMode)}
                   onQueue={queuePrompt}
                   onRemoveQueued={(queue, message) => void removeQueued(queue, message)}
                   onPromoteQueued={(message) => void promoteQueued(message)}
@@ -4580,6 +5070,15 @@ export default function App() {
                 <ExtensionPresentation state={currentPresentation} placement="below" />
               </ChatView>
             )
+          ) : view === "archived" ? (
+            <ArchivedView
+              sessions={sessions}
+              settings={settings}
+              onOpenSession={(session) => void openSession(session)}
+              onUnarchive={(targets) => handleArchiveSessions(targets, false)}
+              onDeleteSessions={handleDeleteSessions}
+              onToast={pushToast}
+            />
           ) : view === "skills" ? (
             <CapabilitiesView
               workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}
@@ -4598,6 +5097,7 @@ export default function App() {
                 )
               }
               onToast={pushToast}
+              onStartTaskWithPrompt={startTaskWithPrompt}
             />
           ) : (
             <AutomationsView
@@ -4649,6 +5149,8 @@ export default function App() {
           fsRevision={fsRevision}
           imageRequest={panelImageRequest}
           openFileRequest={rightPanelOpenFileRequest}
+          versionsRequest={rightPanelVersionsRequest}
+          sessionBusy={running}
           onClose={closeRightPanel}
           onWidthChange={updateRightPanelWidth}
           onToast={pushToast}
@@ -4671,6 +5173,8 @@ export default function App() {
           settings={settings}
           theme={activeTheme}
           effectiveMode={appearanceMode}
+          fontSize={activeFontSize}
+          compactMode={compactMode}
           appInfo={appInfo}
           defaultModel={defaultModel}
           kernelState={kernelState}
@@ -4679,6 +5183,8 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettings}
           onSelectTheme={selectTheme}
+          onSelectFontSize={selectFontSize}
+          onToggleCompact={toggleCompact}
           onSaveDefaultModel={async (selector) => {
             await applyDefaultModelFromSettings(selector);
           }}
@@ -4688,6 +5194,7 @@ export default function App() {
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}
           onOpenSetupWizard={() => void openSetupWizard()}
+          onClearWorkspaceRestriction={(workspace) => requestWorkspaceTrustChange(workspace, "trusted")}
         />
       )}
 
@@ -4728,6 +5235,15 @@ export default function App() {
             if (!groupBusy) setGroupDialog(null);
           }}
           onSubmit={(name) => void submitGroupDialog(name)}
+        />
+      )}
+
+      {pendingTrust && (
+        <WorkspaceTrustDialog
+          workspace={pendingTrust.workspace}
+          busy={trustBusy}
+          onCancel={() => void cancelPendingTrust()}
+          onConfirm={(trust) => void confirmPendingTrust(trust)}
         />
       )}
 

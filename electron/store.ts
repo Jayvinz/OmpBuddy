@@ -3,6 +3,22 @@ import * as path from "node:path";
 import { RESERVED_KERNEL_ENV } from "./omp/kernel";
 import { isAppLanguage, t, type AppLanguage, type MessageKey } from "./i18n";
 import { normalizeTheme, type ThemeId } from "./theme";
+import type { CloseBehavior } from "./desktop";
+import {
+  isWorkspaceTrust,
+  sameWorkspacePath,
+  workspacePathKey,
+  type WorkspaceTrust,
+} from "./workspace-trust";
+import {
+  MAX_BACKUP_FILE_BYTES,
+  MAX_BACKUP_SESSION_BYTES,
+  normalizeBackupSettings,
+  type BackupSettings,
+} from "./backups";
+import { isShortcutActionId, normalizeShortcuts, parseBinding, validateBinding } from "./shortcuts";
+export { sameWorkspacePath, workspacePathKey } from "./workspace-trust";
+export type { WorkspaceTrust } from "./workspace-trust";
 
 export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
 export const PROVIDER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -58,14 +74,6 @@ function normalizeWorkspacePath(value: unknown): string | null {
   return path.resolve(trimmed);
 }
 
-export function workspacePathKey(value: string): string {
-  const normalized = path.resolve(value).replace(/\\/g, "/").replace(/\/+$/, "");
-  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
-}
-
-export function sameWorkspacePath(a: string | undefined, b: string | undefined): boolean {
-  return !!a && !!b && workspacePathKey(a) === workspacePathKey(b);
-}
 export const PROVIDER_AUTH_MODES = ["apiKey", "none", "oauth"] as const;
 export const PROVIDER_CREDENTIAL_MODES = ["key", "env", "command", "none", "oauth"] as const;
 export const DISCOVERY_TYPES = [
@@ -166,6 +174,8 @@ export interface SettingsValidationResult {
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
 
+export type FontSizeLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface PinnedItem {
   kind: "session" | "group";
   id: string;
@@ -177,6 +187,7 @@ export interface OmpBuddySettings {
   theme: ThemeId;
   workspaces: string[];
   workspaceNames: Record<string, string>;
+  workspaceTrust?: Record<string, WorkspaceTrust>;
   pinnedItems: PinnedItem[];
   groupSortMode: "updatedAt" | "manual";
   groupOrder: string[];
@@ -187,11 +198,28 @@ export interface OmpBuddySettings {
   thinkingLevel?: string;
   /** Streaming status "欢迎语" tips; false hides them (user dismissed in chat or via settings). */
   loadingTips?: boolean;
+  /** Message behavior while a task is running: queue after current turn or steer immediately. */
+  runningSendMode?: "follow_up" | "steer";
+  /** Interface font size level 1..6; 2 is the default. */
+  fontSize?: FontSizeLevel;
+  /** Compact spacing and fewer decorations. */
+  compactMode?: boolean;
+  /** Window close behavior: quit the app or keep running in the tray. */
+  closeBehavior?: CloseBehavior;
+  /** Launch OmpBuddy when signing in to the OS. */
+  autoLaunch?: boolean;
+  /** Keep the system awake while tasks are running. */
+  preventSleepWhileRunning?: boolean;
+  /** Desktop notification preferences. */
+  notifications?: { enabled?: boolean };
+  /** Keyboard shortcut overrides (actionId -> binding text); only non-default entries are stored. */
+  shortcuts?: Record<string, string>;
   providers: CustomProvider[];
   env: Record<string, string>;
   /** Optional top-level models.yml keys; only written when explicitly set. */
   providerIcons?: Record<string, string>;
   fallbackImageCountBudget?: number | "off";
+  backup: BackupSettings;
   remoteEnabled?: boolean;
   remoteRelayUrl?: string;
 }
@@ -446,6 +474,12 @@ function normalizeProvider(rawProvider: CustomProvider): CustomProvider | null {
   return out;
 }
 
+function normalizeFontSizeValue(value: unknown): FontSizeLevel {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 6
+    ? (value as FontSizeLevel)
+    : 2;
+}
+
 export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined): OmpBuddySettings {
   const src = input ?? {};
   const workspaces: string[] = [];
@@ -501,6 +535,19 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     }
   }
   for (const ws of workspaces) if (!groupOrder.includes(ws)) groupOrder.push(ws);
+  const workspaceTrust: Record<string, WorkspaceTrust> = {};
+  if (src.workspaceTrust && typeof src.workspaceTrust === "object" && !Array.isArray(src.workspaceTrust)) {
+    const seenTrust = new Set<string>();
+    for (const [rawPath, rawTrust] of Object.entries(src.workspaceTrust)) {
+      if (rawTrust !== "restricted") continue;
+      const resolved = normalizeWorkspacePath(rawPath);
+      if (!resolved) continue;
+      const key = workspacePathKey(resolved);
+      if (seenTrust.has(key)) continue;
+      seenTrust.add(key);
+      workspaceTrust[resolved] = "restricted";
+    }
+  }
   const providers = Array.isArray(src.providers)
     ? src.providers.map((p) => normalizeProvider(p)).filter((p): p is CustomProvider => !!p)
     : [];
@@ -538,6 +585,9 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
           Number.isSafeInteger(Number(fallbackBudget)) && Number(fallbackBudget) > 0
         ? Number(fallbackBudget)
         : undefined;
+  const backup = normalizeBackupSettings(src.backup);
+  const notificationsInput = isPlainObject(src.notifications) ? src.notifications : undefined;
+  const shortcuts = normalizeShortcuts(src.shortcuts);
   let remoteRelayUrl: string | undefined;
   if (typeof src.remoteRelayUrl === "string" && src.remoteRelayUrl.trim()) {
     try {
@@ -557,6 +607,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     theme: normalizeTheme(src.theme),
     workspaces,
     workspaceNames,
+    ...(Object.keys(workspaceTrust).length > 0 ? { workspaceTrust } : {}),
     pinnedItems,
     groupSortMode,
     groupOrder,
@@ -565,10 +616,19 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     approvalMode,
     thinkingLevel,
     loadingTips: typeof src.loadingTips === "boolean" ? src.loadingTips : true,
+    runningSendMode: src.runningSendMode === "steer" ? "steer" : "follow_up",
+    fontSize: normalizeFontSizeValue(src.fontSize),
+    compactMode: src.compactMode === true,
+    closeBehavior: src.closeBehavior === "tray" ? "tray" : "quit",
+    autoLaunch: src.autoLaunch === true,
+    preventSleepWhileRunning: src.preventSleepWhileRunning === true,
+    notifications: { enabled: notificationsInput?.enabled !== false },
+    ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
     providers,
     env,
     ...(Object.keys(providerIcons).length > 0 ? { providerIcons } : {}),
     ...(fallbackImageCountBudget !== undefined ? { fallbackImageCountBudget } : {}),
+    backup,
     ...(typeof src.remoteEnabled === "boolean" ? { remoteEnabled: src.remoteEnabled } : {}),
     ...(remoteRelayUrl ? { remoteRelayUrl } : {}),
   };
@@ -594,6 +654,59 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
   const src = input ?? {};
   if (src.language !== undefined && !isAppLanguage(src.language)) {
     errors.push(t("界面语言无效"));
+  }
+  if (src.runningSendMode !== undefined && src.runningSendMode !== "follow_up" && src.runningSendMode !== "steer") {
+    errors.push(t("运行中发送方式无效"));
+  }
+  if (
+    src.fontSize !== undefined &&
+    (typeof src.fontSize !== "number" || !Number.isInteger(src.fontSize) || src.fontSize < 1 || src.fontSize > 6)
+  ) {
+    errors.push(t("界面字号无效"));
+  }
+  if (src.compactMode !== undefined && typeof src.compactMode !== "boolean") {
+    errors.push(t("简洁模式无效"));
+  }
+  if (src.closeBehavior !== undefined && src.closeBehavior !== "quit" && src.closeBehavior !== "tray") {
+    errors.push(t("关闭窗口行为无效"));
+  }
+  if (src.autoLaunch !== undefined && typeof src.autoLaunch !== "boolean") {
+    errors.push(t("开机自启设置无效"));
+  }
+  if (src.preventSleepWhileRunning !== undefined && typeof src.preventSleepWhileRunning !== "boolean") {
+    errors.push(t("运行任务时防止休眠设置无效"));
+  }
+  if (src.notifications !== undefined) {
+    if (!isPlainObject(src.notifications) || (src.notifications.enabled !== undefined && typeof src.notifications.enabled !== "boolean")) {
+      errors.push(t("桌面通知设置无效"));
+    }
+  }
+  if (src.shortcuts !== undefined) {
+    if (!isPlainObject(src.shortcuts)) {
+      errors.push(t("快捷键设置格式不正确"));
+    } else {
+      for (const [actionId, raw] of Object.entries(src.shortcuts)) {
+        if (!isShortcutActionId(actionId)) {
+          errors.push(t("未知快捷键动作：{value}", { value: actionId }));
+          continue;
+        }
+        const binding = typeof raw === "string" ? parseBinding(raw) : null;
+        if (!binding || !validateBinding(binding)) {
+          errors.push(t("快捷键绑定无效：{value}", { value: String(raw) }));
+        }
+      }
+    }
+  }
+  if (src.workspaceTrust !== undefined && src.workspaceTrust !== null) {
+    if (!isPlainObject(src.workspaceTrust)) {
+      errors.push(t("工作区信任配置格式不正确"));
+    } else {
+      for (const value of Object.values(src.workspaceTrust)) {
+        if (!isWorkspaceTrust(value)) {
+          errors.push(t("无效的信任模式：{value}", { value: String(value) }));
+        }
+      }
+    }
   }
   const providers = Array.isArray(src.providers) ? src.providers : [];
   const seenProviders = new Map<string, number>();
@@ -756,6 +869,36 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
     const budget = src.fallbackImageCountBudget;
     if (budget !== "off" && !(Number.isSafeInteger(Number(budget)) && Number(budget) > 0)) {
       errors.push(t("fallbackImageCountBudget 必须是正整数或 \"off\""));
+    }
+  }
+  if (src.backup !== undefined && src.backup !== null) {
+    if (!isPlainObject(src.backup)) {
+      errors.push(t("文件备份配置格式不正确"));
+    } else {
+      const backup = src.backup as Record<string, unknown>;
+      for (const key of ["maxFileBytes", "maxSessionBytes"] as const) {
+        const value = backup[key];
+        if (value === undefined || value === null) continue;
+        const num = typeof value === "number" ? value : Number(value);
+        const max = key === "maxFileBytes" ? MAX_BACKUP_FILE_BYTES : MAX_BACKUP_SESSION_BYTES;
+        if (!Number.isSafeInteger(num) || num <= 0 || num > max) {
+          errors.push(
+            key === "maxFileBytes"
+              ? t("单文件备份上限必须是正整数且不超过 100 MiB")
+              : t("单会话备份上限必须是正整数且不超过 500 MiB"),
+          );
+        }
+      }
+      const excludes = backup.excludes;
+      if (excludes !== undefined && excludes !== null) {
+        if (
+          !Array.isArray(excludes) ||
+          excludes.length > 100 ||
+          excludes.some((item) => typeof item !== "string" || !item.trim())
+        ) {
+          errors.push(t("排除规则必须是非空字符串数组，且不超过 100 条"));
+        }
+      }
     }
   }
   return { errors, warnings };

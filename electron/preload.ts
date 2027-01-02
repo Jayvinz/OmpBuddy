@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.invoke("ompbuddy:models:export-file", payload),
   modelsSecurityInfo: () => ipcRenderer.invoke("ompbuddy:models:security-info"),
   runtimeBusy: () => ipcRenderer.invoke("ompbuddy:runtime:busy"),
+  desktopStatus: () => ipcRenderer.invoke("ompbuddy:desktop:status"),
+  shortcutsStatus: () => ipcRenderer.invoke("ompbuddy:shortcuts:status"),
+  setShortcutCapture: (active: boolean) => ipcRenderer.invoke("ompbuddy:shortcuts:set-capturing", active),
   ompAuthLoginProviders: (workspace: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login-providers", workspace),
   ompAuthLogin: (workspace: string, providerId: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login", workspace, providerId),
   ompAuthLogoutAccounts: (workspace: string, providerId: string) =>
@@ -61,6 +64,10 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.invoke("ompbuddy:omp-settings:apply", workspace, changes),
   validateOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
     ipcRenderer.invoke("ompbuddy:omp-settings:validate", workspace, changes),
+  getPersonalization: (workspace: string) => ipcRenderer.invoke("ompbuddy:personalization:get", workspace),
+  writePersonalizationFile: (kind: string, content: string) =>
+    ipcRenderer.invoke("ompbuddy:personalization:write-file", kind, content),
+  resetPersonalizationFile: (kind: string) => ipcRenderer.invoke("ompbuddy:personalization:reset-file", kind),
   listSessions: () => ipcRenderer.invoke("ompbuddy:sessions:list"),
   searchQuery: (request: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:search:query", request),
   searchRecent: () => ipcRenderer.invoke("ompbuddy:search:recent"),
@@ -76,6 +83,8 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.invoke("ompbuddy:sessions:set-worktree", meta),
   setSessionGroup: (sessionId: string, groupCwd: string | null) =>
     ipcRenderer.invoke("ompbuddy:sessions:set-group", sessionId, groupCwd),
+  setSessionArchived: (sessionId: string, archived: boolean) =>
+    ipcRenderer.invoke("ompbuddy:sessions:set-archived", sessionId, archived),
   setSessionMode: (sessionId: string, mode: string) =>
     ipcRenderer.invoke("ompbuddy:sessions:set-mode", sessionId, mode),
   gitInfo: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:info", workspace),
@@ -97,9 +106,26 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   searchMentionFiles: (workspace: string, query: string, limit?: number) =>
     ipcRenderer.invoke("ompbuddy:fs:search-mention", workspace, query, limit),
   fsRead: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:read", workspace, relPath),
+  fsMediaUrl: (workspace: string, relPath: string) =>
+    ipcRenderer.invoke("ompbuddy:fs:media-url", workspace, relPath),
+  fsWrite: (workspace: string, relPath: string, content: string, expectedMtimeMs?: number) =>
+    ipcRenderer.invoke("ompbuddy:fs:write", workspace, relPath, content, expectedMtimeMs),
+  fsRename: (workspace: string, fromRel: string, toRel: string) =>
+    ipcRenderer.invoke("ompbuddy:fs:rename", workspace, fromRel, toRel),
   fsReveal: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:reveal", workspace, relPath),
   fsWatchStart: (workspace: string) => ipcRenderer.invoke("ompbuddy:fs:watch-start", workspace),
   fsWatchStop: (workspace: string) => ipcRenderer.invoke("ompbuddy:fs:watch-stop", workspace),
+  listBackups: (sessionId: string, path?: string) => ipcRenderer.invoke("ompbuddy:backups:list", sessionId, path),
+  readBackup: (sessionId: string, id: string, workspace?: string) =>
+    ipcRenderer.invoke("ompbuddy:backups:read", sessionId, id, workspace),
+  restoreBackup: (workspace: string, sessionId: string, id: string) =>
+    ipcRenderer.invoke("ompbuddy:backups:restore", workspace, sessionId, id),
+  clearBackups: (sessionId?: string) => ipcRenderer.invoke("ompbuddy:backups:clear", sessionId),
+  backupStats: () => ipcRenderer.invoke("ompbuddy:backups:stats"),
+  backupPaths: (sessionId: string, scope: "session" | "lastTurn") =>
+    ipcRenderer.invoke("ompbuddy:backups:paths", sessionId, scope),
+  storageUsage: () => ipcRenderer.invoke("ompbuddy:storage:usage"),
+  clearStorage: (id: string) => ipcRenderer.invoke("ompbuddy:storage:clear", id),
   gitChanges: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:changes", workspace),
   gitFileDiff: (workspace: string, filePath: string, staged?: boolean) =>
     ipcRenderer.invoke("ompbuddy:git:file-diff", workspace, filePath, staged === true),
@@ -139,11 +165,19 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   addWorkspace: () => ipcRenderer.invoke("ompbuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("ompbuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("ompbuddy:workspaces:create", name),
+  cloneWorkspace: (url: string) => ipcRenderer.invoke("ompbuddy:workspaces:clone", url),
+  discardClonedWorkspace: (folder: string) => ipcRenderer.invoke("ompbuddy:workspaces:discard-clone", folder),
+  setWorkspaceTrust: (workspace: string, trust: string) =>
+    ipcRenderer.invoke("ompbuddy:workspaces:set-trust", workspace, trust),
   generateTaskDir: () => ipcRenderer.invoke("ompbuddy:workspaces:generate-task-dir"),
   discardTaskDir: (target: string) => ipcRenderer.invoke("ompbuddy:workspaces:discard-task-dir", target),
   pickFiles: () => ipcRenderer.invoke("ompbuddy:files:pick"),
+  pickDirectory: () => ipcRenderer.invoke("ompbuddy:files:pick-directory"),
+  listApprovalGrants: () => ipcRenderer.invoke("ompbuddy:security:grants:list"),
+  clearApprovalGrants: () => ipcRenderer.invoke("ompbuddy:security:grants:clear"),
   captureScreenshot: () => ipcRenderer.invoke("ompbuddy:screenshot:capture"),
   listCapabilities: (workspace: string) => ipcRenderer.invoke("ompbuddy:capabilities:list", workspace),
+  capabilityUsage: () => ipcRenderer.invoke("ompbuddy:capabilities:usage"),
   readCapabilityDetail: (workspace: string, kind: string, name: string) =>
     ipcRenderer.invoke("ompbuddy:capabilities:detail", workspace, kind, name),
   pickCapabilitySource: (mode: "folder" | "zip") => ipcRenderer.invoke("ompbuddy:capabilities:pick-source", mode),
@@ -152,6 +186,10 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   toggleCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:toggle", input),
   removeCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:remove", input),
   testConnector: (workspace: string, name: string) => ipcRenderer.invoke("ompbuddy:capabilities:test", workspace, name),
+  connectorTools: (connector: string) => ipcRenderer.invoke("ompbuddy:capabilities:tools", connector),
+  getToolPolicy: () => ipcRenderer.invoke("ompbuddy:capabilities:tool-policy:get"),
+  setToolPolicy: (connector: string, disabledRawTools: string[]) =>
+    ipcRenderer.invoke("ompbuddy:capabilities:tool-policy:set", connector, disabledRawTools),
   syncCapabilityKernels: (activeWorkspace: string, mode: "reload" | "restart") =>
     ipcRenderer.invoke("ompbuddy:capabilities:sync-kernels", activeWorkspace, mode),
   commitSuggestion: (workspace?: string) => ipcRenderer.invoke("ompbuddy:commit:suggestion", workspace),
@@ -279,6 +317,11 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     const listener = () => callback();
     ipcRenderer.on("ompbuddy:automations:changed", listener);
     return () => ipcRenderer.removeListener("ompbuddy:automations:changed", listener);
+  },
+  onTrayNewTask: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("ompbuddy:tray:new-task", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:tray:new-task", listener);
   },
   onUpdateDownloadProgress: (callback: (payload: { received: number; total: number }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { received: number; total: number }) => callback(payload);

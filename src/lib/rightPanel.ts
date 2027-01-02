@@ -7,6 +7,7 @@ export type RightTab =
   | { id: string; kind: "files"; expanded: string[] }
   | { id: string; kind: "changes"; selectedPath?: string }
   | { id: string; kind: "file"; path: string }
+  | { id: string; kind: "versions"; path: string }
   | ({ id: string; kind: "image" } & ImagePreviewInput)
   | { id: string; kind: "browser"; url: string; title?: string }
   | { id: string; kind: "terminal"; termId: string; title: string }
@@ -32,6 +33,53 @@ export function panelStorageKey(workspace: string): string {
   return `${STORAGE_PREFIX}${workspace.replace(/\\/g, "/").toLowerCase()}`;
 }
 
+export const EDITOR_DRAFT_PREFIX = "ompbuddy:editorDraft:v1:";
+export const MAX_EDITOR_DRAFT_BYTES = 2 * 1024 * 1024;
+
+export function editorDraftKey(workspace: string, path: string): string {
+  return `${EDITOR_DRAFT_PREFIX}${workspace.replace(/\\/g, "/").toLowerCase()}:${path.replace(/\\/g, "/")}`;
+}
+
+export function readEditorDraft(workspace: string, path: string): string | null {
+  try {
+    return window.localStorage.getItem(editorDraftKey(workspace, path));
+  } catch {
+    return null;
+  }
+}
+
+export type EditorDraftWriteResult = "ok" | "too-large" | "failed";
+
+export function writeEditorDraft(workspace: string, path: string, content: string): EditorDraftWriteResult {
+  if (new TextEncoder().encode(content).length > MAX_EDITOR_DRAFT_BYTES) return "too-large";
+  try {
+    window.localStorage.setItem(editorDraftKey(workspace, path), content);
+    return "ok";
+  } catch {
+    return "failed";
+  }
+}
+
+export function clearEditorDraft(workspace: string, path: string): void {
+  try {
+    window.localStorage.removeItem(editorDraftKey(workspace, path));
+  } catch {
+    /* localStorage may be unavailable */
+  }
+}
+
+const WINDOWS_RESERVED_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+/** Mirrors electron/workspace-fs-core.ts validateRenameName for inline client validation. */
+export function validateRenameName(name: string): string | null {
+  if (!name || !name.trim()) return t("名称不能为空");
+  if (name.length > 255) return t("名称不能超过 255 个字符");
+  if (/[\\/:*?"<>|]/.test(name)) return t("名称包含非法字符");
+  if (name === "." || name === "..") return t("名称不能为 . 或 ..");
+  if (WINDOWS_RESERVED_NAME.test(name.split(".")[0])) return t("名称是系统保留名，无法使用");
+  return null;
+}
+
 function parseTab(raw: unknown): RightTab | null {
   if (!isRecord(raw) || typeof raw.id !== "string") return null;
   switch (raw.kind) {
@@ -51,6 +99,8 @@ function parseTab(raw: unknown): RightTab | null {
       };
     case "file":
       return typeof raw.path === "string" ? { id: raw.id, kind: "file", path: raw.path } : null;
+    case "versions":
+      return { id: raw.id, kind: "versions", path: typeof raw.path === "string" ? raw.path : "" };
     case "browser":
       return {
         id: raw.id,
@@ -115,6 +165,8 @@ export function tabLabel(tab: RightTab): string {
       return t("文件变更");
     case "file":
       return tab.path.split("/").pop() || tab.path;
+    case "versions":
+      return tab.path ? `${t("历史版本")} · ${tab.path.split("/").pop() || tab.path}` : t("历史版本");
     case "image":
       return tab.name || t("图片");
     case "browser":
@@ -136,6 +188,8 @@ export function tabIconKind(tab: RightTab): string {
       return "changes";
     case "file":
       return "file";
+    case "versions":
+      return "versions";
     case "image":
       return "image";
     case "browser":

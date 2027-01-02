@@ -1,6 +1,13 @@
 import type { AppLanguage } from "./lib/locale";
 
 export type { AppLanguage };
+export type {
+  ShortcutActionId,
+  ShortcutBinding,
+  ShortcutScope,
+  ShortcutRegistrationStatus,
+  ShortcutStatus,
+} from "./lib/shortcuts";
 
 export interface AppInfo {
   name: string;
@@ -11,6 +18,7 @@ export interface AppInfo {
   configFile: string;
   ompRoot: string;
   agentDir: string;
+  backupDir?: string;
   userDataDir: string;
   worktreesDir: string;
   workspaceRoot: string;
@@ -137,6 +145,13 @@ export interface PinnedItem {
   id: string;
 }
 
+export type WorkspaceTrust = "trusted" | "restricted";
+
+export interface CloneWorkspaceResult {
+  settings: Settings;
+  folder: string;
+}
+
 export interface SessionInfo {
   id: string;
   file: string;
@@ -149,6 +164,7 @@ export interface SessionInfo {
   status: SessionStatus;
   mode: SessionMode;
   worktree?: SessionWorktreeInfo;
+  archivedAt?: number;
 }
 
 export type SubagentStatus = "pending" | "running" | "completed" | "failed" | "aborted";
@@ -237,10 +253,104 @@ export interface FsMentionSearchResult {
 }
 
 export type FsReadResult =
-  | { kind: "text"; content: string; language: string; size: number }
-  | { kind: "image"; dataUrl: string; mime: string; size: number }
-  | { kind: "binary"; size: number }
-  | { kind: "too-large"; size: number; limit: number };
+  | { kind: "text"; content: string; language: string; size: number; encoding: "utf8" | "gb18030"; mtimeMs: number }
+  | { kind: "image"; dataUrl: string; mime: string; size: number; mtimeMs: number }
+  | { kind: "media"; media: "audio" | "video" | "pdf"; mime: string; size: number }
+  | { kind: "binary"; size: number; mtimeMs: number }
+  | { kind: "too-large"; size: number; limit: number; mtimeMs: number };
+
+export interface FsMediaResult {
+  url: string;
+  media: "audio" | "video" | "pdf";
+  mime: string;
+}
+
+export interface FsWriteResult {
+  mtimeMs: number;
+  size: number;
+}
+
+export interface FsRenameResult {
+  path: string;
+}
+
+export interface BackupEntry {
+  id: string;
+  ts: number;
+  turn: number;
+  round?: number;
+  toolCallId?: string;
+  toolName: string;
+  relPath: string;
+  existed: boolean;
+  size: number;
+  sha256?: string;
+  file?: string;
+  pruned: boolean;
+}
+
+export interface BackupReadResult {
+  entry: BackupEntry;
+  backupText?: string;
+  currentText?: string;
+  binary?: boolean;
+  tooLarge?: boolean;
+}
+
+export interface BackupRestoreResult {
+  relPath: string;
+  deleted: boolean;
+}
+
+export interface BackupSessionStats {
+  sessionId: string;
+  entries: number;
+  files: number;
+  bytes: number;
+}
+
+export interface BackupStats {
+  sessions: BackupSessionStats[];
+  totalBytes: number;
+}
+
+export interface BackupPathsResult {
+  paths: string[];
+}
+
+export type ChangeScope = "all" | "session" | "lastTurn";
+
+export interface BackupSettings {
+  maxFileBytes?: number;
+  maxSessionBytes?: number;
+  excludes?: string[];
+}
+
+export type StorageItemId = "logs" | "file-backups" | "model-backups" | "crash-dumps";
+
+export interface StorageItem {
+  id: StorageItemId;
+  label: string;
+  description: string;
+  path: string;
+  bytes: number;
+  files: number;
+  sessions?: number;
+  oldestMs?: number;
+  confirm: boolean;
+}
+
+export interface StorageUsage {
+  items: StorageItem[];
+  totalBytes: number;
+}
+
+export interface StorageClearResult {
+  id: StorageItemId;
+  removedFiles: number;
+  freedBytes: number;
+  errors?: string[];
+}
 
 export type GitChangeStatus =
   | "added"
@@ -743,6 +853,17 @@ export interface LogoutAccountInfo {
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
 
+export type CloseBehavior = "quit" | "tray";
+
+export interface DesktopStatus {
+  trayAvailable: boolean;
+  trayVisible: boolean;
+  autoLaunch: boolean;
+  autoLaunchEffective: boolean;
+  preventSleepActive: boolean;
+  closeBehavior: CloseBehavior;
+}
+
 export type ThemeId = "light" | "dark" | "system" | "bamboo-mist" | "warm-paper" | "sea-salt" | "deep-sea";
 
 export interface SetupState {
@@ -762,6 +883,7 @@ export interface Settings {
   theme: ThemeId;
   workspaces: string[];
   workspaceNames?: Record<string, string>;
+  workspaceTrust?: Record<string, WorkspaceTrust>;
   pinnedItems?: PinnedItem[];
   groupSortMode?: "updatedAt" | "manual";
   groupOrder?: string[];
@@ -771,10 +893,27 @@ export interface Settings {
   thinkingLevel?: string;
   /** Streaming status "欢迎语" tips; false hides them (user dismissed in chat or via settings). */
   loadingTips?: boolean;
+  /** Message behavior while a task is running: queue after current turn or steer immediately. */
+  runningSendMode?: "follow_up" | "steer";
+  /** Interface font size level 1..6; 2 is the default. */
+  fontSize?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Compact spacing and fewer decorations. */
+  compactMode?: boolean;
+  /** Window close behavior: quit the app or keep running in the tray. */
+  closeBehavior?: CloseBehavior;
+  /** Launch OmpBuddy when signing in to the OS. */
+  autoLaunch?: boolean;
+  /** Keep the system awake while tasks are running. */
+  preventSleepWhileRunning?: boolean;
+  /** Desktop notification preferences. */
+  notifications?: { enabled?: boolean };
+  /** Keyboard shortcut overrides (actionId -> binding text); only non-default entries are stored. */
+  shortcuts?: Record<string, string>;
   providers: CustomProvider[];
   env: Record<string, string>;
   providerIcons?: Record<string, string>;
   fallbackImageCountBudget?: number | "off";
+  backup?: BackupSettings;
   remoteEnabled?: boolean;
   remoteRelayUrl?: string;
 }
@@ -887,6 +1026,49 @@ export interface OmpSettingChange {
   value?: unknown;
 }
 
+export type ToolPolicy = "allow" | "prompt" | "deny";
+export type ToolPolicyChoice = ToolPolicy | "default";
+export type ToolApprovalRecord = Record<string, ToolPolicy>;
+
+export interface GrantRow {
+  key: string;
+  tool: string;
+  approvedAt: string;
+}
+
+export interface ApprovalGrant {
+  key: string;
+  tool: string;
+  subject: string;
+  approvedAt: string;
+}
+
+export interface PickDirectoryResult {
+  canceled: boolean;
+  folder?: string;
+}
+
+export type PersonalizationKind = "personality" | "append";
+
+export interface PersonalizationFileState {
+  exists: boolean;
+  content: string;
+  path: string;
+  tooLarge?: boolean;
+  error?: string;
+}
+
+export interface PersonalizationProjectState {
+  exists: boolean;
+  path: string;
+}
+
+export interface PersonalizationState {
+  personalityFile: PersonalizationFileState;
+  appendSystem: PersonalizationFileState;
+  appendSystemProject: PersonalizationProjectState;
+}
+
 export interface PickedFileItem {
   kind: "image" | "text";
   name: string;
@@ -896,6 +1078,24 @@ export interface PickedFileItem {
 }
 
 export type CapabilityKind = "skill" | "expert" | "connector";
+
+export type CapabilityTemplateKind = "skill" | "expert";
+
+export interface CapabilityTemplateContext {
+  agentDir: string;
+  skillsDir?: string;
+  agentsDir?: string;
+  expertsDir?: string;
+  workspace?: string;
+}
+
+export interface CapabilityTemplate {
+  id: string;
+  kind: CapabilityTemplateKind;
+  title: string;
+  description: string;
+  buildPrompt(ctx: CapabilityTemplateContext): string;
+}
 export type CapabilityReload = "none" | "reload" | "restart";
 
 export interface SkillAsset {
@@ -947,6 +1147,9 @@ export interface ConnectorAsset {
   description?: string;
   authNote?: string;
   installedAt?: number;
+  toolCount?: number;
+  disabledToolCount?: number;
+  toolsUpdatedAt?: number;
   warnings: string[];
 }
 
@@ -982,9 +1185,36 @@ export interface CapabilityMutationResult {
   warnings: string[];
 }
 
+export type CapabilityUsageMap = Record<string, number>;
+
+export interface IdleCapability {
+  kind: CapabilityKind;
+  name: string;
+  lastUsedAt: number;
+  idleDays: number;
+  neverUsed: boolean;
+}
+
+export interface ConnectorToolInfo {
+  name: string;
+  description: string;
+}
+
+export interface ConnectorToolsResult {
+  tools: ConnectorToolInfo[];
+  updatedAt?: number;
+  disabledRaw: string[];
+  toolNames?: Record<string, string>;
+}
+
+export interface McpToolPolicy {
+  version: 1;
+  disabled: string[];
+}
+
 export interface ConnectorTestResult {
   ok: boolean;
-  tools: Array<{ name: string; description: string }>;
+  tools: ConnectorToolInfo[];
   error?: string;
   authRequired: boolean;
   durationMs: number;
@@ -1468,7 +1698,18 @@ export interface Toast {
   action?: { label: string; onClick: () => void };
 }
 
-export type SessionActionBusy = "fork" | "export" | "share";
+export type SessionActionBusy = "fork" | "export" | "share" | "rewind" | "resend" | "forkMessage";
+
+export interface BranchMessage {
+  entryId: string;
+  text: string;
+}
+
+export interface NavigateTreeResult {
+  cancelled: boolean;
+  aborted: boolean;
+  editorText?: string;
+}
 
 export interface SessionShareResult {
   url: string;

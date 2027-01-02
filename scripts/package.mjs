@@ -97,6 +97,8 @@ const APP_ID = "com.ompbuddy.app";
 const iconIco = path.join(root, "brand", "icon.ico");
 const iconIcns = path.join(root, "brand", "icon.icns");
 const iconPng = path.join(root, "brand", "png", "icon-512.png");
+const trayIcon32 = path.join(root, "brand", "png", "icon-32.png");
+const trayIcon16 = path.join(root, "brand", "png", "icon-16.png");
 
 const appDir = path.join(root, "out", "prod");
 if (!fs.existsSync(path.join(appDir, "electron", "main.js")) || !fs.existsSync(path.join(appDir, "renderer", "index.html"))) {
@@ -107,12 +109,11 @@ const sourcePkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "u
 
 const packagerIcon =
   platform === "win32" ? iconIco : platform === "darwin" && fs.existsSync(iconIcns) ? iconIcns : undefined;
-const extraResources =
-  platform === "win32"
-    ? [iconIco]
-    : platform === "linux"
-      ? [iconPng]
-      : [];
+const extraResources = [
+  ...(platform === "win32" ? [iconIco] : platform === "linux" ? [iconPng] : []),
+  trayIcon32,
+  trayIcon16,
+];
 
 function humanSize(bytes) {
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;

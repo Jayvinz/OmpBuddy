@@ -1,19 +1,34 @@
 import type {
   AppInfo,
+  GrantRow,
+  PickDirectoryResult,
   Automation,
   AutomationDraft,
   AutomationRun,
   AutomationSnapshot,
+  BackupEntry,
+  BackupPathsResult,
+  BackupReadResult,
+  BackupRestoreResult,
+  BackupStats,
+  StorageClearResult,
+  StorageItemId,
+  StorageUsage,
   CapabilityDetail,
   CapabilityMutationResult,
   CapabilityKind,
   CapabilitySnapshot,
+  CapabilityUsageMap,
+  ChangeScope,
   ConnectorTestResult,
+  ConnectorToolsResult,
+  McpToolPolicy,
   InstallCapabilityInput,
   RemoveCapabilityInput,
   SaveCapabilityInput,
   ToggleCapabilityInput,
   DiagnosticsReport,
+  DesktopStatus,
   BrowserFindResultEvent,
   BrowserNoticeEvent,
   BrowserOpenTabEvent,
@@ -24,8 +39,12 @@ import type {
   CliStartRequest,
   CliStartResult,
   CliStopResult,
+  CloneWorkspaceResult,
   EditCommand,
   FsListResult,
+  FsRenameResult,
+  FsMediaResult,
+  FsWriteResult,
   FsMentionSearchResult,
   FsReadResult,
   GitChangesInfo,
@@ -39,6 +58,9 @@ import type {
   OmpModelsRunResult,
   OmpSettingChange,
   OmpSettingsSnapshot,
+  PersonalizationFileState,
+  PersonalizationKind,
+  PersonalizationState,
   PickedFileItem,
   ProviderCatalogResult,
   ProviderHealthMap,
@@ -66,6 +88,7 @@ import type {
   RemoteStatus,
   RemoteUiResolvedPayload,
   Settings,
+  ShortcutStatus,
   SetupState,
   ThemeId,
   ScreenshotCaptureResult,
@@ -79,9 +102,12 @@ import type {
   WorktreeCleanupPreview,
   WorktreeCleanupResult,
   WorktreeCreateResult,
+  WorkspaceTrust,
 } from "./types";
 
-export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type IpcResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: string; data?: Record<string, unknown> };
 
 export interface FramePayload {
   workspace: string;
@@ -127,6 +153,9 @@ export interface OmpBuddyApi {
   modelsExportFile(payload: { filename?: string; content?: string }): Promise<IpcResult<{ saved: boolean; filePath?: string }>>;
   modelsSecurityInfo(): Promise<IpcResult<{ safeStorageAvailable: boolean; settingsFile: string; agentDir: string }>>;
   runtimeBusy(): Promise<IpcResult<{ busy: boolean; count: number }>>;
+  desktopStatus(): Promise<IpcResult<DesktopStatus>>;
+  shortcutsStatus(): Promise<IpcResult<ShortcutStatus>>;
+  setShortcutCapture(active: boolean): Promise<IpcResult<null>>;
   ompAuthLoginProviders(workspace: string): Promise<IpcResult<{ providers: LoginProviderInfo[] }>>;
   ompAuthLogin(workspace: string, providerId: string): Promise<IpcResult<{ providerId: string; refreshedKernels?: number; deferredKernels?: number }>>;
   ompAuthLogoutAccounts(workspace: string, providerId: string): Promise<IpcResult<{ accounts: LogoutAccountInfo[] }>>;
@@ -151,6 +180,9 @@ export interface OmpBuddyApi {
     workspace: string,
     changes: OmpSettingChange[],
   ): Promise<IpcResult<null>>;
+  getPersonalization(workspace: string): Promise<IpcResult<PersonalizationState>>;
+  writePersonalizationFile(kind: PersonalizationKind, content: string): Promise<IpcResult<PersonalizationFileState>>;
+  resetPersonalizationFile(kind: PersonalizationKind): Promise<IpcResult<PersonalizationFileState>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
   searchQuery(request: SearchRequest): Promise<IpcResult<SearchResponse>>;
   searchRecent(): Promise<IpcResult<SearchVisit[]>>;
@@ -163,6 +195,7 @@ export interface OmpBuddyApi {
   getSessionSubagentMessages(file: string): Promise<IpcResult<unknown[]>>;
   setSessionWorktree(meta: SessionWorktreeMeta): Promise<IpcResult<null>>;
   setSessionGroup(sessionId: string, groupCwd: string | null): Promise<IpcResult<null>>;
+  setSessionArchived(sessionId: string, archived: boolean): Promise<IpcResult<{ sessionId: string; archivedAt?: number }>>;
   setSessionMode(sessionId: string, mode: SessionMode): Promise<IpcResult<null>>;
   gitInfo(workspace: string): Promise<IpcResult<GitInfo>>;
   gitFetchBranches(workspace: string): Promise<IpcResult<GitInfo>>;
@@ -188,9 +221,20 @@ export interface OmpBuddyApi {
   fsList(workspace: string, relPath: string): Promise<IpcResult<FsListResult>>;
   searchMentionFiles(workspace: string, query: string, limit?: number): Promise<IpcResult<FsMentionSearchResult>>;
   fsRead(workspace: string, relPath: string): Promise<IpcResult<FsReadResult>>;
+  fsMediaUrl(workspace: string, relPath: string): Promise<IpcResult<FsMediaResult>>;
+  fsWrite(workspace: string, relPath: string, content: string, expectedMtimeMs?: number): Promise<IpcResult<FsWriteResult>>;
+  fsRename(workspace: string, fromRel: string, toRel: string): Promise<IpcResult<FsRenameResult>>;
   fsReveal(workspace: string, relPath: string): Promise<IpcResult<null>>;
   fsWatchStart(workspace: string): Promise<IpcResult<boolean>>;
   fsWatchStop(workspace: string): Promise<IpcResult<null>>;
+  listBackups(sessionId: string, path?: string): Promise<IpcResult<{ entries: BackupEntry[] }>>;
+  readBackup(sessionId: string, id: string, workspace?: string): Promise<IpcResult<BackupReadResult>>;
+  restoreBackup(workspace: string, sessionId: string, id: string): Promise<IpcResult<BackupRestoreResult>>;
+  clearBackups(sessionId?: string): Promise<IpcResult<null>>;
+  backupStats(): Promise<IpcResult<BackupStats>>;
+  backupPaths(sessionId: string, scope: Exclude<ChangeScope, "all">): Promise<IpcResult<BackupPathsResult>>;
+  storageUsage(): Promise<IpcResult<StorageUsage>>;
+  clearStorage(id: StorageItemId): Promise<IpcResult<StorageClearResult>>;
   gitChanges(workspace: string): Promise<IpcResult<GitChangesInfo>>;
   gitFileDiff(workspace: string, filePath: string, staged?: boolean): Promise<IpcResult<GitFileDiff>>;
   gitStage(workspace: string, paths: string[]): Promise<IpcResult<GitChangesInfo>>;
@@ -226,11 +270,18 @@ export interface OmpBuddyApi {
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
+  cloneWorkspace(url: string): Promise<IpcResult<CloneWorkspaceResult>>;
+  discardClonedWorkspace(folder: string): Promise<IpcResult<null>>;
+  setWorkspaceTrust(workspace: string, trust: WorkspaceTrust): Promise<IpcResult<{ settings: Settings }>>;
   generateTaskDir(): Promise<IpcResult<{ path: string }>>;
   discardTaskDir(target: string): Promise<IpcResult<null>>;
   pickFiles(): Promise<IpcResult<{ items: PickedFileItem[] }>>;
+  pickDirectory(): Promise<IpcResult<PickDirectoryResult>>;
+  listApprovalGrants(): Promise<IpcResult<{ grants: GrantRow[] }>>;
+  clearApprovalGrants(): Promise<IpcResult<{ cleared: number }>>;
   captureScreenshot(): Promise<IpcResult<ScreenshotCaptureResult>>;
   listCapabilities(workspace: string): Promise<IpcResult<CapabilitySnapshot>>;
+  capabilityUsage(): Promise<IpcResult<{ usage: CapabilityUsageMap }>>;
   readCapabilityDetail(workspace: string, kind: CapabilityKind, name: string): Promise<IpcResult<CapabilityDetail>>;
   pickCapabilitySource(mode: "folder" | "zip"): Promise<IpcResult<{ canceled: boolean; path?: string }>>;
   installCapability(input: InstallCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
@@ -238,6 +289,9 @@ export interface OmpBuddyApi {
   toggleCapability(input: ToggleCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
   removeCapability(input: RemoveCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
   testConnector(workspace: string, name: string): Promise<IpcResult<ConnectorTestResult>>;
+  connectorTools(connector: string): Promise<IpcResult<ConnectorToolsResult>>;
+  getToolPolicy(): Promise<IpcResult<McpToolPolicy>>;
+  setToolPolicy(connector: string, disabledRawTools: string[]): Promise<IpcResult<McpToolPolicy>>;
   syncCapabilityKernels(activeWorkspace: string, mode: "reload" | "restart"): Promise<IpcResult<null>>;
   commitSuggestion(workspace?: string): Promise<IpcResult<CommitSuggestionResult>>;
   autoresearchSnapshot(workspace?: string, sessionFile?: string): Promise<IpcResult<AutoresearchSnapshot>>;
@@ -277,6 +331,7 @@ export interface OmpBuddyApi {
   cancelAutomationRun(runId: string): Promise<IpcResult<{ run: AutomationRun }>>;
   automationUiResponse(runId: string, response: Record<string, unknown>): Promise<IpcResult<{ ok: true }>>;
   onAutomationsChanged(callback: () => void): () => void;
+  onTrayNewTask(callback: () => void): () => void;
   onUpdateDownloadProgress(callback: (payload: UpdateDownloadProgress) => void): () => void;
   remoteStatus(): Promise<IpcResult<RemoteStatus>>;
   remoteSetEnabled(enabled: boolean): Promise<IpcResult<RemoteStatus>>;
@@ -299,6 +354,11 @@ export const api: OmpBuddyApi = window.ompbuddy;
 
 export async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const result = await promise;
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) {
+    const error = new Error(result.error) as Error & { code?: string; data?: Record<string, unknown> };
+    if (result.code) error.code = result.code;
+    if (result.data) error.data = result.data;
+    throw error;
+  }
   return result.data;
 }

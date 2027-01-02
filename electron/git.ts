@@ -5,6 +5,7 @@ import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { promisify } from "node:util";
 import { t } from "./i18n";
+import { cloneDestination, sanitizeCloneError } from "./git-clone";
 
 const execFileAsync = promisify(execFile);
 const GIT_TIMEOUT_MS = 20_000;
@@ -137,6 +138,42 @@ async function runGit(cwd: string, args: string[], timeout = GIT_TIMEOUT_MS): Pr
     const stdout = String(e.stdout ?? "").trim();
     throw new Error(stderr || stdout || e.message || t("Git 命令执行失败"));
   }
+}
+
+export async function cloneGitRepo(
+  url: string,
+  baseDir: string,
+  name: string,
+  timeoutMs = 600_000,
+): Promise<{ folder: string }> {
+  const base = path.resolve(baseDir);
+  try {
+    fs.mkdirSync(base, { recursive: true });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error(t("无法创建工作区目录：{message}", { message }));
+  }
+  let target: string;
+  try {
+    target = cloneDestination(base, name);
+  } catch {
+    throw new Error(t("无效的目标目录"));
+  }
+  if (fs.existsSync(target)) throw new Error(t("目标目录已存在"));
+  try {
+    await runGit(base, ["clone", "--progress", "--", url, target], timeoutMs);
+  } catch (err) {
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+    } catch {
+      /* cleanup is best-effort; keep the original clone error */
+    }
+    if (err instanceof GitNotFoundError) throw err;
+    const raw = err instanceof Error ? err.message : String(err);
+    const summary = sanitizeCloneError(raw, url);
+    throw new Error(summary || t("Git 克隆失败"));
+  }
+  return { folder: target };
 }
 
 async function repoRootOf(workspace: string): Promise<string | null> {
