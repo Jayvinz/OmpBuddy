@@ -980,6 +980,28 @@ export interface OmpSettingChange {
   value?: unknown;
 }
 
+export type ToolPolicy = "allow" | "prompt" | "deny";
+export type ToolPolicyChoice = ToolPolicy | "default";
+export type ToolApprovalRecord = Record<string, ToolPolicy>;
+
+export interface GrantRow {
+  key: string;
+  tool: string;
+  approvedAt: string;
+}
+
+export interface ApprovalGrant {
+  key: string;
+  tool: string;
+  subject: string;
+  approvedAt: string;
+}
+
+export interface PickDirectoryResult {
+  canceled: boolean;
+  folder?: string;
+}
+
 export type PersonalizationKind = "personality" | "append";
 
 export interface PersonalizationFileState {

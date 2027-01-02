@@ -499,6 +499,12 @@ const messages: Messages = {
   "无效的工具参数": "Invalid tool parameters",
   "工具策略条目不能超过 500 个": "Tool policy cannot contain more than 500 entries",
   "无效的变更范围": "Invalid change scope",
+  "无法启动授权 helper：{value}": "Failed to start approval helper: {value}",
+  "授权 helper 未返回结果": "approval helper returned no result",
+  "授权 helper 返回了非法 JSON": "approval helper returned invalid JSON",
+  "授权 helper 返回了无效数据": "approval helper returned invalid data",
+  "授权 helper 超时": "approval helper timed out",
+  "选择受限文件夹": "Select restricted folder",
 };
 
 export default messages;

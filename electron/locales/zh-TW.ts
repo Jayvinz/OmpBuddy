@@ -499,6 +499,12 @@ const messages: Messages = {
   "无效的工具参数": "無效的工具參數",
   "工具策略条目不能超过 500 个": "工具策略項目不能超過 500 個",
   "无效的变更范围": "無效的變更範圍",
+  "无法启动授权 helper：{value}": "無法啟動授權 helper：{value}",
+  "授权 helper 未返回结果": "授權 helper 未傳回結果",
+  "授权 helper 返回了非法 JSON": "授權 helper 傳回了無效 JSON",
+  "授权 helper 返回了无效数据": "授權 helper 傳回了無效資料",
+  "授权 helper 超时": "授權 helper 逾時",
+  "选择受限文件夹": "選擇受限資料夾",
 };
 
 export default messages;

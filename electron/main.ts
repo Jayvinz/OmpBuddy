@@ -99,6 +99,7 @@ import { parseModelsYmlWithOmp } from "./omp/models-io";
 import { startTerminalLogin, type TerminalLoginSession } from "./omp/terminal-login";
 import { getPluginSnapshot, parsePluginAction, runPluginAction } from "./omp/plugins";
 import { getAutoresearchSnapshot } from "./omp/autoresearch";
+import { clearApprovalGrants, listApprovalGrants } from "./security";
 import { runCommitSuggestion } from "./omp/commit";
 import { SearchService } from "./search";
 import {
@@ -2159,6 +2160,39 @@ function registerIpc(): void {
         }
       }
       return ok({ items });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:files:pick-directory", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const options: Electron.OpenDialogOptions = {
+        title: t("选择受限文件夹"),
+        properties: ["openDirectory"],
+      };
+      const result = mainWindow ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+      if (result.canceled || result.filePaths.length === 0) return ok({ canceled: true });
+      return ok({ canceled: false, folder: path.resolve(result.filePaths[0]) });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:security:grants:list", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await listApprovalGrants(ompSettingsOptions()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:security:grants:clear", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await clearApprovalGrants(ompSettingsOptions()));
     } catch (err) {
       return fail(err);
     }

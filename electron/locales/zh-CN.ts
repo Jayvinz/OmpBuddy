@@ -498,6 +498,12 @@ const zhCN = {
   "无效的变更范围": "无效的变更范围",
   "无效的工具参数": "无效的工具参数",
   "工具策略条目不能超过 500 个": "工具策略条目不能超过 500 个",
+  "无法启动授权 helper：{value}": "无法启动授权 helper：{value}",
+  "授权 helper 未返回结果": "授权 helper 未返回结果",
+  "授权 helper 返回了非法 JSON": "授权 helper 返回了非法 JSON",
+  "授权 helper 返回了无效数据": "授权 helper 返回了无效数据",
+  "授权 helper 超时": "授权 helper 超时",
+  "选择受限文件夹": "选择受限文件夹",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

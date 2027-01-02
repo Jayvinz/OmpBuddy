@@ -1,5 +1,7 @@
 import type {
   AppInfo,
+  GrantRow,
+  PickDirectoryResult,
   Automation,
   AutomationDraft,
   AutomationRun,
@@ -264,6 +266,9 @@ export interface OmpBuddyApi {
   generateTaskDir(): Promise<IpcResult<{ path: string }>>;
   discardTaskDir(target: string): Promise<IpcResult<null>>;
   pickFiles(): Promise<IpcResult<{ items: PickedFileItem[] }>>;
+  pickDirectory(): Promise<IpcResult<PickDirectoryResult>>;
+  listApprovalGrants(): Promise<IpcResult<{ grants: GrantRow[] }>>;
+  clearApprovalGrants(): Promise<IpcResult<{ cleared: number }>>;
   captureScreenshot(): Promise<IpcResult<ScreenshotCaptureResult>>;
   listCapabilities(workspace: string): Promise<IpcResult<CapabilitySnapshot>>;
   readCapabilityDetail(workspace: string, kind: CapabilityKind, name: string): Promise<IpcResult<CapabilityDetail>>;

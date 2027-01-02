@@ -499,6 +499,12 @@ const messages: Messages = {
   "无效的工具参数": "잘못된 도구 인수",
   "工具策略条目不能超过 500 个": "도구 정책 항목은 500개를 초과할 수 없습니다",
   "无效的变更范围": "잘못된 변경 범위",
+  "无法启动授权 helper：{value}": "승인 helper를 시작할 수 없습니다: {value}",
+  "授权 helper 未返回结果": "승인 helper가 결과를 반환하지 않았습니다",
+  "授权 helper 返回了非法 JSON": "승인 helper가 잘못된 JSON을 반환했습니다",
+  "授权 helper 返回了无效数据": "승인 helper가 잘못된 데이터를 반환했습니다",
+  "授权 helper 超时": "승인 helper가 시간 초과되었습니다",
+  "选择受限文件夹": "제한 폴더 선택",
 };
 
 export default messages;

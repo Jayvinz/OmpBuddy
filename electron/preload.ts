@@ -166,6 +166,9 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   generateTaskDir: () => ipcRenderer.invoke("ompbuddy:workspaces:generate-task-dir"),
   discardTaskDir: (target: string) => ipcRenderer.invoke("ompbuddy:workspaces:discard-task-dir", target),
   pickFiles: () => ipcRenderer.invoke("ompbuddy:files:pick"),
+  pickDirectory: () => ipcRenderer.invoke("ompbuddy:files:pick-directory"),
+  listApprovalGrants: () => ipcRenderer.invoke("ompbuddy:security:grants:list"),
+  clearApprovalGrants: () => ipcRenderer.invoke("ompbuddy:security:grants:clear"),
   captureScreenshot: () => ipcRenderer.invoke("ompbuddy:screenshot:capture"),
   listCapabilities: (workspace: string) => ipcRenderer.invoke("ompbuddy:capabilities:list", workspace),
   readCapabilityDetail: (workspace: string, kind: string, name: string) =>

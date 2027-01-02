@@ -49,6 +49,7 @@ import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { MemoryCenter } from "./MemoryCenter";
 import { StorageCleanupCard } from "./StorageCleanupCard";
 import { PersonalizationPanel } from "./PersonalizationPanel";
+import { SecurityCenterPanel } from "./SecurityCenterPanel";
 import { ModelsSettingsPanelV2 } from "./models-v2/ModelsSettingsPanelV2";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
@@ -297,7 +298,7 @@ export function SettingsModal({
       setOmpError("");
       return;
     }
-    if (!isOmpSection && section !== "models" && section !== "personalization") return;
+    if (!isOmpSection && section !== "models" && section !== "personalization" && section !== "permissions") return;
     let canceled = false;
     setOmpLoading(true);
     setOmpError("");
@@ -810,24 +811,38 @@ export function SettingsModal({
             )}
 
             {section === "permissions" && (
-              <div className="settings-group">
-                <div className="settings-group-title">{t("工具审批模式")}</div>
-                {(Object.keys(APPROVAL_COPY) as ApprovalMode[]).map((mode) => (
-                  <button
-                    type="button"
-                    key={mode}
-                    className={`permission-card ${draft.approvalMode === mode ? "is-selected" : ""}`}
-                    onClick={() => patchDraft({ approvalMode: mode })}
-                  >
-                    <span className={`radio-dot ${draft.approvalMode === mode ? "is-on" : ""}`} />
-                    <span className="permission-card-body">
-                      <span className="permission-card-title">{APPROVAL_COPY[mode].label}</span>
-                      <span className="permission-card-desc">{APPROVAL_COPY[mode].description}</span>
-                    </span>
-                  </button>
-                ))}
-                <div className="settings-desc">{t("对应 omp 的")}{" "}<code>--approval-mode</code>{t("，修改后内核会自动重启。")}</div>
-              </div>
+              <>
+                <div className="settings-group">
+                  <div className="settings-group-title">{t("工具审批模式")}</div>
+                  {(Object.keys(APPROVAL_COPY) as ApprovalMode[]).map((mode) => (
+                    <button
+                      type="button"
+                      key={mode}
+                      className={`permission-card ${draft.approvalMode === mode ? "is-selected" : ""}`}
+                      onClick={() => patchDraft({ approvalMode: mode })}
+                    >
+                      <span className={`radio-dot ${draft.approvalMode === mode ? "is-on" : ""}`} />
+                      <span className="permission-card-body">
+                        <span className="permission-card-title">{APPROVAL_COPY[mode].label}</span>
+                        <span className="permission-card-desc">{APPROVAL_COPY[mode].description}</span>
+                      </span>
+                    </button>
+                  ))}
+                  <div className="settings-desc">{t("对应 omp 的")}{" "}<code>--approval-mode</code>{t("，修改后内核会自动重启。")}</div>
+                </div>
+                <SecurityCenterPanel
+                  ompSnapshot={ompSnapshot}
+                  ompLoading={ompLoading}
+                  ompError={ompError}
+                  onSaveOmp={async (changes) => {
+                    const snapshot = await onSaveOmp(changes);
+                    setOmpSnapshot(snapshot);
+                    return snapshot;
+                  }}
+                  onToast={onToast}
+                  onRefreshSnapshot={() => setOmpReload((n) => n + 1)}
+                />
+              </>
             )}
 
             {section === "data" && (
