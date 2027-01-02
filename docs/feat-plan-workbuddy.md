@@ -1,6 +1,6 @@
 # WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
 
-- 状态：进行中（R1–R6 merged，下一步 R7）
+- 状态：进行中（R1–R7 merged，下一步 R8）
 - 创建：2027-01-02
 - 分支：`Jayvinz/more-func`；每轮完成后提交并推送当前分支（`main` 工作树存在用户未提交改动时不直接合入 main，最终交付时统一说明）
 - 调研：`docs/research-workbuddy-features.md`
@@ -32,7 +32,7 @@
 | R4 | 应用内文件编辑 / 保存 / 重命名 | P0 | merged | §3 R4 + §5 第 7 条 | `970faa52` / `f7b80d96` | 实机 A–F 通过：编辑/原始-修改切换/Tab 缩进/Ctrl+S 保存、mtime 冲突覆盖与重新加载、标签切换 dirty 三键确认、草稿跨重载恢复/丢弃、树右键与预览重命名校验/重名/保存并重命名/放弃并重命名、文件+历史版本标签同步与目录展开保持、GB18030/二进制/超大禁用原因、IPC 越界/超限/冲突 code+data/重名/跨目录拒绝；偏差：冲突当前 mtime 放于 `data.currentMtimeMs`（遵循 §5 第 7 条），重名内联校验基于对话框打开时 fsList 快照且不调用 fsRename，关闭面板/切会话以 localStorage 草稿保留替代确认 |
 | R5 | 消息级回退 / 重放 | P1 | merged | §3 R5 | `2c74ff78` | 实机 A–D 通过：3 轮用户消息操作按钮与映射、确认取消保持历史、回退到 U2 后仅 U1/A1 且输入框写入聚焦与 leaf 上移、回退分支重发重复文本 U3 后重新生成仅作用于当前分支并生成 A3_PRIME、运行中全部按钮禁用与 spinner、从此消息分叉新会话历史到 U3 且原会话保留、慢回合/未知 entryId 的 session_busy/entry_not_found 错误码；偏差：实测 omp `get_branch_messages` 返回整棵会话树条目而非当前分支，新增 `get_entries` leaf 父链过滤避免重复文本误绑旧分支；无法映射消息隐藏操作；忙/未知错误码实机以原始 RPC 验证，UI 映射由单测覆盖 |
 | R6 | 个性化中心 | P1 | merged | §3 R6 | `4dce4c27` | 实机通过：4 档风格卡片即时写 config.yml 且下一轮 systemPrompt 切换 friendly/pragmatic/default/none（none 无风格块）、自定义指令 APPEND_SYSTEM.md 标记写入/清空、自定义风格 PERSONALITY.md 覆盖预设与恢复默认、项目级 APPEND 提示与路径、欢迎语开关持久化 settings.json、非法 kind/超 64 KiB 写入拒绝与超限读取标记；偏差：APPEND_SYSTEM.md/PERSONALITY.md 变更需新开会话（或提示词重建）才进入 systemPrompt，toast 已按 PRD 风险文案提示「如未生效请新开会话」；omp 发现顺序项目级 APPEND 覆盖用户级，实机按此验证；欢迎语通过 onSave 全量设置同步 |
-| R7 | 发送模式设置 | P1 | pending | §3 R7 | — | — |
+| R7 | 发送模式设置 | P1 | merged | §3 R7 | `92531a62` | 实机通过：默认 follow_up 运行中 Enter 排队出现 followUp chip、当前回合不打断且无提前请求、chip 移除有效、回合结束后插话/排队消息作为下一次请求送达；设置→通用两张单选卡片切换 steer 保存后 settings.json 持久化、重载后仍生效；steer 模式运行中按钮文案/title 变「插话/插话（立即注入当前任务）」、Shift+Enter 不触发排队、点击按钮出现 steering chip 且下一请求包含插话文本、回合不误结束；空闲 Enter 仍走普通 prompt；单测覆盖 normalize/命令/文案/store 归一化与校验；偏差：无（实机慢 mock 使用非重复文本避免 omp thinking_loop_detected 额外续写请求） |
 | R8 | 预览格式补齐 | P1 | pending | §3 R8 | — | — |
 | R9 | 字号 + 简洁模式 | P1 | pending | §3 R9 | — | — |
 | R10 | 桌面常驻 | P1 | pending | §3 R10 | — | — |
@@ -135,6 +135,9 @@
 | 2027-01-02 | R6 | Gate 3 | 工程师子代理完成实现；`npm run typecheck`、`npm test`（367 pass）、`npm run build:debug`、`npm run build:prod` 通过 | — |
 | 2027-01-02 | R6 | Gate 4 | 隔离 `OB_HOME` + mock SSE + CDP 实机：4 风格卡片与 systemPrompt 热更新、APPEND/PERSONALITY 标记在新会话 systemPrompt 生效与恢复、欢迎语开关、项目级 APPEND 提示、IPC 非法 kind/超限/大文件读取；截图确认个性化面板/关闭风格/覆盖提示/欢迎语 | — |
 | 2027-01-02 | R6 | Gate 5 | 自审确认白名单路径/64 KiB 校验/原子写/错误保留草稿与 >64 KiB 仅可重置；记录提示词重建与项目覆盖偏差；复跑四项检查与实机通过；提交 `4dce4c27` | `4dce4c27` |
+| 2027-01-02 | R7 | Gate 3 | 实现 runningSendMode 设置、纯逻辑 helpers、Composer 运行中按钮/Enter、App queuePrompt 模式命令、通用设置单选卡片与 14 份语言；`npm run typecheck`、`npm test`（371 pass）、`npm run build:debug`、`npm run build:prod` 通过 | — |
+| 2027-01-02 | R7 | Gate 4 | 隔离 `OB_HOME` + mock SSE + CDP 实机：默认 follow_up Enter/按钮排队与移除、回合不打断、回合后送达；设置切 steer 持久化并重载；steer 按钮点击 chip 与模型收到插话、Shift+Enter 不排队、空闲 Enter 正常；截图确认通用设置卡片与 steering chip | — |
+| 2027-01-02 | R7 | Gate 5 | 自审确认空输入/内核未就绪不发送、失败保留输入、菜单/IME/Shift+Enter 优先路径、队列 chip 既有逻辑不回归；复跑检查与实机通过；提交 `92531a62` | `92531a62` |
 
 ## 7. 中断恢复说明
 
