@@ -4,8 +4,11 @@ import { Copy, FilePenLine, FolderOpen, History, Loader2, Pencil } from "lucide-
 import { api, unwrap } from "../../bridge";
 import type { FsReadResult, Toast } from "../../types";
 import { ImageCanvas } from "./ImagePreviewTab";
+import { MediaPreview, PreviewFallback } from "./MediaPreview";
 import { RenameDialog } from "./RenameDialog";
+import { Markdown } from "../Markdown";
 import { clearEditorDraft, readEditorDraft, writeEditorDraft } from "../../lib/rightPanel";
+import { formatBytes, previewKindFor } from "../../lib/filePreview";
 import { t } from "../../lib/i18n";
 
 export interface FileTabActions {
@@ -22,12 +25,6 @@ interface FilePreviewTabProps {
   onDirtyChange?: (path: string, dirty: boolean) => void;
   onRegisterActions?: (path: string, actions: FileTabActions | null) => void;
   onPathRenamed?: (from: string, to: string) => void;
-}
-
-function formatBytes(size: number): string {
-  if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
-  return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function isEditableText(result: FsReadResult | null): result is Extract<FsReadResult, { kind: "text" }> {
@@ -50,6 +47,7 @@ export function FilePreviewTab({
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState(false);
   const [view, setView] = useState<"modified" | "original">("modified");
+  const [previewView, setPreviewView] = useState<"preview" | "source">("preview");
   const [editorText, setEditorText] = useState("");
   const [conflict, setConflict] = useState<{ currentMtimeMs?: number } | null>(null);
   const [draftBanner, setDraftBanner] = useState<string | null>(null);
@@ -64,6 +62,7 @@ export function FilePreviewTab({
   const discardRef = useRef<() => void>(() => undefined);
 
   const editable = isEditableText(result);
+  const previewKind = result ? previewKindFor(path, result) : null;
   const dirty = editing && result?.kind === "text" && editorText !== result.content;
   editingRef.current = editing;
 
@@ -79,6 +78,7 @@ export function FilePreviewTab({
     setConflict(null);
     setEditing(false);
     setView("modified");
+    setPreviewView("preview");
     setRenameOpen(false);
     setDraftBanner(null);
     setResult(null);
@@ -318,6 +318,24 @@ export function FilePreviewTab({
         </span>
         {!editing ? (
           <>
+            {result?.kind === "text" && (previewKind === "markdown" || previewKind === "html") && (
+              <div className="rp-view-toggle rp-preview-toggle" role="group" aria-label={t("预览")}>
+                <button
+                  type="button"
+                  className={previewView === "preview" ? "is-active" : ""}
+                  onClick={() => setPreviewView("preview")}
+                >
+                  {t("预览")}
+                </button>
+                <button
+                  type="button"
+                  className={previewView === "source" ? "is-active" : ""}
+                  onClick={() => setPreviewView("source")}
+                >
+                  {t("源码")}
+                </button>
+              </div>
+            )}
             <button type="button" className="rp-icon-btn" title={copied ? t("已复制") : t("复制文件路径")} onClick={() => void copyPath()}>
               <Copy size={14} />
             </button>
@@ -485,6 +503,12 @@ export function FilePreviewTab({
                 onChange={(event) => handleEditorChange(event.target.value)}
                 onKeyDown={handleEditorKeyDown}
               />
+            ) : !editing && previewView === "preview" && previewKind === "markdown" ? (
+              <div className="rp-markdown-preview">
+                <Markdown text={result.content} workspace={workspace} onToast={onToast} />
+              </div>
+            ) : !editing && previewView === "preview" && previewKind === "html" ? (
+              <iframe sandbox="" srcDoc={result.content} title={path} className="rp-html-frame" />
             ) : (
               <pre className="rp-code">
                 <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} />
@@ -498,12 +522,24 @@ export function FilePreviewTab({
             <ImageCanvas src={result.dataUrl} alt={path} />
           </>
         )}
+        {!loading && result?.kind === "media" && (
+          <MediaPreview workspace={workspace} path={path} result={result} onToast={onToast} />
+        )}
         {!loading && result?.kind === "binary" && (
-          <div className="rp-empty">{t("这是二进制文件，无法以文本方式预览（")}{formatBytes(result.size)}{t("）。")}</div>
+          <PreviewFallback
+            workspace={workspace}
+            path={path}
+            reason={`${formatBytes(result.size)} · ${t("二进制文件")}`}
+            onToast={onToast}
+          />
         )}
         {!loading && result?.kind === "too-large" && (
-          <div className="rp-empty">
-            {t("文件过大（")}{formatBytes(result.size)}{t("，上限")}{" "}{formatBytes(result.limit)}{t("），请在系统中打开查看。")}</div>
+          <PreviewFallback
+            workspace={workspace}
+            path={path}
+            reason={`${formatBytes(result.size)} · ${t("文件过大")}`}
+            onToast={onToast}
+          />
         )}
       </div>
     </div>

@@ -26,11 +26,20 @@ export interface FsListResult {
 
 export type TextEncoding = "utf8" | "gb18030";
 
+export type MediaKind = "audio" | "video" | "pdf";
+
 export type FsReadResult =
   | { kind: "text"; content: string; language: string; size: number; encoding: TextEncoding; mtimeMs: number }
   | { kind: "image"; dataUrl: string; mime: string; size: number; mtimeMs: number }
+  | { kind: "media"; media: MediaKind; mime: string; size: number }
   | { kind: "binary"; size: number; mtimeMs: number }
   | { kind: "too-large"; size: number; limit: number; mtimeMs: number };
+
+export interface FsMediaResult {
+  url: string;
+  media: MediaKind;
+  mime: string;
+}
 
 export interface FsWriteResult {
   mtimeMs: number;
@@ -57,6 +66,21 @@ export function validateRenameName(name: string): string | null {
   if (WINDOWS_RESERVED_NAME.test(value.split(".")[0])) return t("名称是系统保留名，无法使用");
   return null;
 }
+
+const MEDIA_INFO: Record<string, { media: MediaKind; mime: string }> = {
+  ".mp3": { media: "audio", mime: "audio/mpeg" },
+  ".wav": { media: "audio", mime: "audio/wav" },
+  ".ogg": { media: "audio", mime: "audio/ogg" },
+  ".m4a": { media: "audio", mime: "audio/mp4" },
+  ".flac": { media: "audio", mime: "audio/flac" },
+  ".aac": { media: "audio", mime: "audio/aac" },
+  ".opus": { media: "audio", mime: "audio/opus" },
+  ".mp4": { media: "video", mime: "video/mp4" },
+  ".webm": { media: "video", mime: "video/webm" },
+  ".mov": { media: "video", mime: "video/quicktime" },
+  ".m4v": { media: "video", mime: "video/mp4" },
+  ".pdf": { media: "pdf", mime: "application/pdf" },
+};
 
 const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png",
@@ -240,6 +264,14 @@ export function imageMimeForExt(ext: string): string | undefined {
   return IMAGE_MIME[ext.toLowerCase()];
 }
 
+export function mediaKindForExt(ext: string): MediaKind | undefined {
+  return MEDIA_INFO[ext.toLowerCase()]?.media;
+}
+
+export function mediaMimeForExt(ext: string): string | undefined {
+  return MEDIA_INFO[ext.toLowerCase()]?.mime;
+}
+
 export function readWorkspaceFile(workspace: string, rel: string): FsReadResult {
   const root = path.resolve(workspace);
   const target = resolveWorkspacePath(root, rel);
@@ -253,6 +285,10 @@ export function readWorkspaceFile(workspace: string, rel: string): FsReadResult 
     if (stat.size > MAX_IMAGE_BYTES) return { kind: "too-large", size: stat.size, limit: MAX_IMAGE_BYTES, mtimeMs };
     const buffer = fs.readFileSync(target);
     return { kind: "image", dataUrl: `data:${mime};base64,${buffer.toString("base64")}`, mime, size: stat.size, mtimeMs };
+  }
+  const media = mediaKindForExt(ext);
+  if (media) {
+    return { kind: "media", media, mime: mediaMimeForExt(ext) as string, size: stat.size };
   }
   if (stat.size > MAX_TEXT_BYTES) return { kind: "too-large", size: stat.size, limit: MAX_TEXT_BYTES, mtimeMs };
   const buffer = fs.readFileSync(target);

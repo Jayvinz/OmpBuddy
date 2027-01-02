@@ -31,6 +31,7 @@ import type {
   EditCommand,
   FsListResult,
   FsRenameResult,
+  FsMediaResult,
   FsWriteResult,
   FsMentionSearchResult,
   FsReadResult,
@@ -199,6 +200,7 @@ export interface OmpBuddyApi {
   fsList(workspace: string, relPath: string): Promise<IpcResult<FsListResult>>;
   searchMentionFiles(workspace: string, query: string, limit?: number): Promise<IpcResult<FsMentionSearchResult>>;
   fsRead(workspace: string, relPath: string): Promise<IpcResult<FsReadResult>>;
+  fsMediaUrl(workspace: string, relPath: string): Promise<IpcResult<FsMediaResult>>;
   fsWrite(workspace: string, relPath: string, content: string, expectedMtimeMs?: number): Promise<IpcResult<FsWriteResult>>;
   fsRename(workspace: string, fromRel: string, toRel: string): Promise<IpcResult<FsRenameResult>>;
   fsReveal(workspace: string, relPath: string): Promise<IpcResult<null>>;

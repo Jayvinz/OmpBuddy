@@ -2384,6 +2384,12 @@ const messages: Messages = {
   "立即插话：注入当前运行的任务（可能打断正在执行的步骤）": "Interject now: inject into the running task (may interrupt the current step)",
   "插话（立即注入当前任务）": "Interject (inject into the current task now)",
   "插话失败": "Failed to interject",
+  "源码": "Source",
+  "二进制文件": "Binary file",
+  "文件过大": "File too large",
+  "媒体加载失败": "Media failed to load",
+  "PDF 加载失败": "PDF failed to load",
+  "无法在应用内预览此文件（{reason}）。": "Unable to preview this file in the app ({reason}).",
 };
 
 export default messages;

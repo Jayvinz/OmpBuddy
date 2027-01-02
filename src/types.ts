@@ -243,8 +243,15 @@ export interface FsMentionSearchResult {
 export type FsReadResult =
   | { kind: "text"; content: string; language: string; size: number; encoding: "utf8" | "gb18030"; mtimeMs: number }
   | { kind: "image"; dataUrl: string; mime: string; size: number; mtimeMs: number }
+  | { kind: "media"; media: "audio" | "video" | "pdf"; mime: string; size: number }
   | { kind: "binary"; size: number; mtimeMs: number }
   | { kind: "too-large"; size: number; limit: number; mtimeMs: number };
+
+export interface FsMediaResult {
+  url: string;
+  media: "audio" | "video" | "pdf";
+  mime: string;
+}
 
 export interface FsWriteResult {
   mtimeMs: number;

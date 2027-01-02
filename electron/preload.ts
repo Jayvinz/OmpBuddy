@@ -100,6 +100,8 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   searchMentionFiles: (workspace: string, query: string, limit?: number) =>
     ipcRenderer.invoke("ompbuddy:fs:search-mention", workspace, query, limit),
   fsRead: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:read", workspace, relPath),
+  fsMediaUrl: (workspace: string, relPath: string) =>
+    ipcRenderer.invoke("ompbuddy:fs:media-url", workspace, relPath),
   fsWrite: (workspace: string, relPath: string, content: string, expectedMtimeMs?: number) =>
     ipcRenderer.invoke("ompbuddy:fs:write", workspace, relPath, content, expectedMtimeMs),
   fsRename: (workspace: string, fromRel: string, toRel: string) =>

@@ -467,6 +467,7 @@ const messages: Messages = {
   "文件超过 64 KiB，无法在界面中编辑，请恢复默认或手动编辑": "File exceeds 64 KiB and cannot be edited in the UI; reset to default or edit it manually",
   "读取文件失败：{error}": "Failed to read file: {error}",
   "运行中发送方式无效": "Invalid running send mode",
+  "不支持的文件类型": "Unsupported file type",
 };
 
 export default messages;

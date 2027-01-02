@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, safeStorage, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, protocol, safeStorage, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -38,6 +38,7 @@ import {
 } from "./git";
 import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
+import { handleMediaRequest, registerMediaToken } from "./workspace-media";
 import {
   backupStats,
   clearSessionBackups,
@@ -66,6 +67,7 @@ import {
   readWorkspaceFile,
   renameWorkspacePath,
   writeWorkspaceFile,
+  type FsMediaResult,
 } from "./workspace-fs-core";
 import { invalidateMentionSearchCache, searchMentionFiles } from "./mention-search";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
@@ -269,6 +271,17 @@ const SAFE_OPEN_EXTENSIONS: Record<string, true> = {
   ".gif": true,
   ".webp": true,
   ".pdf": true,
+  ".mp3": true,
+  ".wav": true,
+  ".ogg": true,
+  ".m4a": true,
+  ".flac": true,
+  ".aac": true,
+  ".opus": true,
+  ".mp4": true,
+  ".webm": true,
+  ".mov": true,
+  ".m4v": true,
 };
 
 const ok = <T>(data: T): IpcResult<T> => ({ ok: true, data });
@@ -2103,6 +2116,16 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("ompbuddy:fs:media-url", (event, workspace: string, relPath: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const { token, media, mime } = registerMediaToken(String(workspace ?? ""), String(relPath ?? ""));
+      return ok<FsMediaResult>({ url: `ompbuddy-file://media/${token}`, media, mime });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle(
     "ompbuddy:fs:write",
     (event, workspace: string, relPath: string, content: unknown, expectedMtimeMs?: unknown) => {
@@ -2809,6 +2832,8 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: true,
+      // PDF viewer only; browser webviews stay plugin-free via hardenWebview.
+      plugins: true,
     },
   });
 
@@ -2867,6 +2892,13 @@ function createWindow(): void {
   }
 }
 
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "ompbuddy-file",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+  },
+]);
+
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
@@ -2879,6 +2911,7 @@ if (!gotLock) {
   });
 
   app.whenReady().then(async () => {
+    protocol.handle("ompbuddy-file", (request) => handleMediaRequest(request));
     setupApplicationMenu();
     if (process.platform === "darwin") {
       app.setAboutPanelOptions({
