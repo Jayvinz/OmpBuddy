@@ -1,6 +1,6 @@
 # OmpBuddy 远程控制（Android v1）调研与实现方案
 
-- 状态：调研版；详细需求见 `docs/prd-remote-control.md`，三端实现文档见 `docs/impl-remote-relay.md`、`docs/impl-remote-desktop.md`、`docs/impl-remote-android.md`
+- 状态：调研版；详细需求见 `docs/prd-remote-control.md`，桌面端实现见 `docs/impl-remote-desktop.md`；中继服务端与 Android 客户端已拆分至独立仓库（https://github.com/Jayvinz/OmpBuddy-Relay 、https://github.com/Jayvinz/OmpBuddy-Android）
 - 日期：2027-01-02
 - 范围：Android app 远控桌面 OmpBuddy；第一版只做「会话列表 / 读会话 / 发消息 / 停止 / 审批交互」，不做远程桌面、终端、文件管理、设置修改
 - 部署目标：一台香港 VPS（4 核 / 8 GB / 4 Mbps），自建轻量中继

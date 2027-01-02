@@ -11,14 +11,4 @@ dist-electron/
 vendor/runtime/bun/bun
 vendor/runtime/bun/pi_natives.*.node
 vendor/runtime/bun/downloads/
-android/.gradle/
-android/local.properties
-android/**/build/
-android/.idea/
-android/*.iml
-relay/relay
-relay/relay.exe
-relay/ompbuddy-relay
-relay/ompbuddy-relay.exe
-relay/.env
 vendor/runtime/bun/bun-node/

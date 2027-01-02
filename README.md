@@ -35,6 +35,13 @@ The interface is built for desktop workflows. It keeps terminal-grade agent capa
 - **Local and isolated** — one omp kernel per workspace, isolated config/profile directories, atomic settings writes with backups, and no access to the host `~/.omp` profile.
 - **Appearance and language** — light, dark, system, and named themes; seven UI languages including right-to-left Arabic.
 
+## Remote control
+
+OmpBuddy supports remote control from an Android phone through an end-to-end encrypted relay. The desktop-side implementation and protocol specification live in this repository (`electron/remote/`, `docs/prd-remote-control.md`); the relay server and Android client are maintained in separate repositories:
+
+- [OmpBuddy-Relay](https://github.com/Jayvinz/OmpBuddy-Relay) — Go WebSocket relay server
+- [OmpBuddy-Android](https://github.com/Jayvinz/OmpBuddy-Android) — Kotlin Multiplatform + Jetpack Compose Android client
+
 ## Quick start
 
 Requirements:

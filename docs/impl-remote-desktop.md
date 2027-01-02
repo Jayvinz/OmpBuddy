@@ -1,6 +1,7 @@
 # 桌面端（Electron）实现文档
 
 - 关联需求：`docs/prd-remote-control.md`（协议/加密契约见 §4，必须逐条实现）
+- 关联仓库：中继服务端 https://github.com/Jayvinz/OmpBuddy-Relay ；Android 客户端 https://github.com/Jayvinz/OmpBuddy-Android
 - 目标：在主进程内实现远程服务与设置 UI，复用现有 `OmpKernel`/`sessions.ts`/`store.ts`/`App.tsx`，不改变桌面现有行为。
 - 约束：不引入原生模块；不修改 `vendor/oh-my-pi`；保持 `IpcResult<T>`、`ompbuddy:*`、`window.ompbuddy`、中文 UI 字符串约定。
 
