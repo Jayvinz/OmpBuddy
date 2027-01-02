@@ -85,7 +85,11 @@ function loadModule(rel, resolver) {
   return module.exports;
 }
 
-const htmlForm = loadModule("src/lib/htmlForm.ts", () => undefined);
+const sharedHtmlForm = require("../out/debug/electron/shared/html-form.js");
+const htmlForm = loadModule("src/lib/htmlForm.ts", (id) => {
+  if (id === "../../electron/shared/html-form") return sharedHtmlForm;
+  return undefined;
+});
 const a11y = loadModule("src/components/models-v2/a11y.ts", (id) => {
   if (id === "react") return require("react");
   return undefined;

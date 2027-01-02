@@ -12,7 +12,7 @@ import {
   type RemoteUiMessage,
   type RemoteUiRequest,
 } from "./normalize";
-import { hasFormContent, parseFormHtmlForRemote } from "./html-form";
+import { fitFormForRemote, hasFormContent, parseFormHtmlForRemote } from "./html-form";
 import {
   base64urlDecodeStrict,
   ChunkAssembler,
@@ -1256,7 +1256,10 @@ export class RemoteService {
     if (!request) return;
     if (request.method === "form" && typeof frame.html === "string") {
       const form = parseFormHtmlForRemote(frame.html);
-      if (hasFormContent(form)) request.form = form;
+      if (hasFormContent(form)) {
+        const fitted = fitFormForRemote(form);
+        if (fitted) request.form = fitted;
+      }
     }
     if (request.planFilePath) {
       const content = this.readPlanFile(request.planFilePath);

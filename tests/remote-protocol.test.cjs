@@ -336,6 +336,15 @@ test("parseFormHtmlForRemote extracts fields, sections, hidden inputs and cards"
   assert.equal(flags.options.length, 2);
   assert.equal(formParser.hasFormContent(form), true);
   assert.equal(formParser.hasFormContent(formParser.parseFormHtmlForRemote("")), false);
+
+  const big = formParser.parseFormHtmlForRemote(
+    `<form><label>Notes <textarea name="notes">${"x".repeat(10000)}</textarea></label></form>`,
+  );
+  const fitted = formParser.fitFormForRemote(big);
+  assert.equal(fitted.fields[0].value.length, 4001);
+  assert.equal(fitted.fields[0].value.endsWith("…"), true);
+  const tooManyFields = `<form>${Array.from({ length: 200 }, (_, i) => `<label>F${i}<input name="f${i}" value="${"x".repeat(5000)}"></label>`).join("")}</form>`;
+  assert.equal(formParser.fitFormForRemote(formParser.parseFormHtmlForRemote(tooManyFields)), null);
 });
 
 test("parseUiRequestForRemote filters methods and truncates fields", () => {

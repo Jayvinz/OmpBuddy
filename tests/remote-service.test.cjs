@@ -728,6 +728,24 @@ test("form requests carry structured fields and plan approvals carry capped plan
     data: { token: "t", name: "Ada", flag: ["yes"] },
   });
 
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "formBig",
+    method: "form",
+    html: `<form><label>Notes <textarea name="notes">${"x".repeat(3 * 1024 * 1024)}</textarea></label></form>`,
+  });
+  await waitFor(() => phone.eventsOf("ui.request").some((event) => event.data.request.id === "formBig"));
+  const bigRequest = phone.eventsOf("ui.request").find((event) => event.data.request.id === "formBig").data.request;
+  assert.equal(bigRequest.form.fields[0].value.length, 4001);
+  assert.equal(bigRequest.form.fields[0].value.endsWith("…"), true);
+  const bigOk = await phone.request("c-form-big", "ui.respond", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    requestId: "formBig",
+    response: { data: { notes: "ok" } },
+  });
+  assert.deepEqual(bigOk.result, { ok: true });
+
   const planPath = path.join(env.tmp, "plan.md");
   fs.writeFileSync(planPath, "# Plan\n\n1. Do the thing\n");
   env.service.handleKernelFrame(env.workspace, {
