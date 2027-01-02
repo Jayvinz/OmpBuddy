@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-export const OMPBUDDY_EXTENSION_FILES = ["ompbuddy-backup.js"] as const;
+export const OMPBUDDY_EXTENSION_FILES = ["ompbuddy-backup.js", "ompbuddy-tool-policy.js"] as const;
 
 /** Install bundled user-level omp extensions into `<agentDir>/extensions`, rewriting only changed files. */
 export function ensureOmpBuddyExtensions(agentDir: string): void {

@@ -153,11 +153,14 @@ import {
   writeSetupState,
 } from "./setup-state";
 import {
+  cacheConnectorToolNames,
   createCapabilitiesDeps,
+  getConnectorToolState,
   installCapability,
   invalidateCapabilitiesCache,
   listCapabilities,
   readCapabilityDetail,
+  readConnectorTools,
   recoverCapabilityTransactions,
   removeCapability,
   saveCapability,
@@ -170,6 +173,7 @@ import {
   type SaveCapabilityInput,
   type ToggleCapabilityInput,
 } from "./capabilities";
+import { readPolicy, setConnectorDisabledTools } from "./mcp-tool-policy";
 
 const APP_NAME = "OmpBuddy";
 const APP_ID = "com.ompbuddy.app";
@@ -2005,6 +2009,51 @@ function registerIpc(): void {
     try {
       if (typeof name !== "string" || !name.trim()) return fail(t("无效的连接器名称"));
       return ok(await testConnector(capabilityDeps(workspace), name.trim()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:capabilities:tools", async (event, connector: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof connector !== "string" || !connector.trim()) return fail(t("无效的连接器名称"));
+      return ok(await getConnectorToolState(capabilityDeps(), connector.trim()));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:capabilities:tool-policy:get", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(await readPolicy(store.ompRoot));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:capabilities:tool-policy:set", async (event, connector: string, rawDisabled: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof connector !== "string" || !connector.trim()) return fail(t("无效的连接器名称"));
+      if (!Array.isArray(rawDisabled) || rawDisabled.some((item) => typeof item !== "string")) {
+        return fail(t("无效的工具参数"));
+      }
+      const disabledRawTools = rawDisabled.map((item) => String(item).trim()).filter(Boolean);
+      if (disabledRawTools.length > 500) return fail(t("工具策略条目不能超过 500 个"));
+      const name = connector.trim();
+      const deps = capabilityDeps();
+      const cached = await readConnectorTools(deps, name);
+      const result = await setConnectorDisabledTools(deps.ompRoot, deps.agentDir, deps.paths, name, disabledRawTools, {
+        env: deps.env,
+        allRawTools: cached.tools.map((tool) => tool.name),
+        toolNames: cached.toolNames,
+      });
+      if (Object.keys(result.names).length > 0) {
+        await cacheConnectorToolNames(deps, name, result.names).catch(() => undefined);
+      }
+      return ok({ version: 1, disabled: result.disabled });
     } catch (err) {
       return fail(err);
     }

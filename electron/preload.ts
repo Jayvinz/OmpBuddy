@@ -176,6 +176,10 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   toggleCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:toggle", input),
   removeCapability: (input: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:capabilities:remove", input),
   testConnector: (workspace: string, name: string) => ipcRenderer.invoke("ompbuddy:capabilities:test", workspace, name),
+  connectorTools: (connector: string) => ipcRenderer.invoke("ompbuddy:capabilities:tools", connector),
+  getToolPolicy: () => ipcRenderer.invoke("ompbuddy:capabilities:tool-policy:get"),
+  setToolPolicy: (connector: string, disabledRawTools: string[]) =>
+    ipcRenderer.invoke("ompbuddy:capabilities:tool-policy:set", connector, disabledRawTools),
   syncCapabilityKernels: (activeWorkspace: string, mode: "reload" | "restart") =>
     ipcRenderer.invoke("ompbuddy:capabilities:sync-kernels", activeWorkspace, mode),
   commitSuggestion: (workspace?: string) => ipcRenderer.invoke("ompbuddy:commit:suggestion", workspace),

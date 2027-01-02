@@ -496,6 +496,8 @@ const messages: Messages = {
   "崩溃转储": "Crash dumps",
   "崩溃转储目录中修改时间早于 7 天的 .dmp 文件。": ".dmp files in the crash dumps directory modified more than 7 days ago.",
   "无效的存储清理项": "Invalid storage cleanup item",
+  "无效的工具参数": "Invalid tool parameters",
+  "工具策略条目不能超过 500 个": "Tool policy cannot contain more than 500 entries",
   "无效的变更范围": "Invalid change scope",
 };
 

@@ -18,6 +18,8 @@ import type {
   CapabilitySnapshot,
   ChangeScope,
   ConnectorTestResult,
+  ConnectorToolsResult,
+  McpToolPolicy,
   InstallCapabilityInput,
   RemoveCapabilityInput,
   SaveCapabilityInput,
@@ -271,6 +273,9 @@ export interface OmpBuddyApi {
   toggleCapability(input: ToggleCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
   removeCapability(input: RemoveCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;
   testConnector(workspace: string, name: string): Promise<IpcResult<ConnectorTestResult>>;
+  connectorTools(connector: string): Promise<IpcResult<ConnectorToolsResult>>;
+  getToolPolicy(): Promise<IpcResult<McpToolPolicy>>;
+  setToolPolicy(connector: string, disabledRawTools: string[]): Promise<IpcResult<McpToolPolicy>>;
   syncCapabilityKernels(activeWorkspace: string, mode: "reload" | "restart"): Promise<IpcResult<null>>;
   commitSuggestion(workspace?: string): Promise<IpcResult<CommitSuggestionResult>>;
   autoresearchSnapshot(workspace?: string, sessionFile?: string): Promise<IpcResult<AutoresearchSnapshot>>;

@@ -22,6 +22,7 @@ import type {
   CapabilitySnapshot,
   ConnectorAsset,
   ConnectorTestResult,
+  ConnectorToolInfo,
   ExpertAsset,
   SaveCapabilityInput,
   SkillAsset,
@@ -29,6 +30,7 @@ import type {
 } from "../types";
 import { ExtensionsPanel } from "./ExtensionsPanel";
 import { t } from "../lib/i18n";
+import { summarizeMcpToolUsage } from "../lib/mcpToolPolicy";
 
 export type CapabilityTab = "skills" | "experts" | "connectors" | "extensions";
 
@@ -72,6 +74,15 @@ interface ConflictState {
   title: string;
   message: string;
   retry: () => Promise<void>;
+}
+
+interface ToolPanelState {
+  name: string;
+  loading: boolean;
+  tools: ConnectorToolInfo[];
+  updatedAt?: number;
+  disabledRaw: string[];
+  error: string;
 }
 
 interface DeleteState {
@@ -158,6 +169,8 @@ export function CapabilitiesView({
   const [confirmedTests, setConfirmedTests] = useState<Record<string, boolean>>({});
   const [extensionsRefresh, setExtensionsRefresh] = useState(0);
   const [extensionsCount, setExtensionsCount] = useState<number | null>(null);
+  const [toolPanel, setToolPanel] = useState<ToolPanelState | null>(null);
+  const [toolBusy, setToolBusy] = useState(false);
 
   useEffect(() => {
     setTab(focusTab);
@@ -176,6 +189,9 @@ export function CapabilitiesView({
   const skills = snapshot?.skills ?? [];
   const experts = snapshot?.experts ?? [];
   const connectors = snapshot?.connectors ?? [];
+  const toolUsage = useMemo(() => summarizeMcpToolUsage(connectors), [connectors]);
+  const detailConnector =
+    detail && detail.kind === "connector" ? connectors.find((item) => item.name === detail.name) : undefined;
 
   const filteredSkills = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -262,6 +278,54 @@ export function CapabilitiesView({
     [workspace, applyMutation, handleFailure],
   );
 
+  const loadConnectorTools = useCallback(async (name: string) => {
+    setToolPanel((prev) =>
+      prev && prev.name === name
+        ? { ...prev, loading: true, error: "" }
+        : { name, loading: true, tools: [], disabledRaw: [], error: "" },
+    );
+    try {
+      const [state, policy] = await Promise.all([unwrap(api.connectorTools(name)), unwrap(api.getToolPolicy())]);
+      const disabledSet = new Set(policy.disabled);
+      const disabledRaw = state.tools
+        .map((tool) => tool.name)
+        .filter((raw) => {
+          const minted = state.toolNames?.[raw];
+          return minted ? disabledSet.has(minted) : state.disabledRaw.includes(raw);
+        });
+      setToolPanel((prev) => {
+        if (prev && prev.name !== name) return prev;
+        return {
+          name,
+          loading: false,
+          tools: state.tools,
+          ...(state.updatedAt !== undefined ? { updatedAt: state.updatedAt } : {}),
+          disabledRaw,
+          error: "",
+        };
+      });
+    } catch (err) {
+      setToolPanel((prev) => (prev && prev.name === name ? { ...prev, loading: false, error: errorMessage(err) } : prev));
+    }
+  }, []);
+
+  const updateToolPolicy = useCallback(
+    async (name: string, disabledRaw: string[]) => {
+      setToolBusy(true);
+      try {
+        await unwrap(api.setToolPolicy(name, disabledRaw));
+        setToolPanel((prev) => (prev && prev.name === name ? { ...prev, disabledRaw } : prev));
+        await onRefresh();
+        onToast("success", t("下一个回合生效"), t("工具开关已更新"));
+      } catch (err) {
+        handleFailure(err, undefined, t("保存工具策略失败"));
+      } finally {
+        setToolBusy(false);
+      }
+    },
+    [onRefresh, handleFailure, onToast],
+  );
+
   const importSource = useCallback(
     async (kind: CapabilityKind, mode: "folder" | "zip") => {
       try {
@@ -319,6 +383,16 @@ export function CapabilitiesView({
     },
     [workspace, handleFailure],
   );
+
+  const detailConnectorName = detail && detail.kind === "connector" ? detail.name : "";
+  const detailTestStamp = detailConnectorName ? (testResults[detailConnectorName]?.testedAt ?? 0) : 0;
+  useEffect(() => {
+    if (!detailConnectorName) {
+      setToolPanel(null);
+      return;
+    }
+    void loadConnectorTools(detailConnectorName);
+  }, [detailConnectorName, detailTestStamp, loadConnectorTools]);
 
   const handledFocusRequestRef = useRef<number | null>(null);
   useEffect(() => {
@@ -463,23 +537,26 @@ export function CapabilitiesView({
   }, [connectorForm, workspace, applyMutation, handleFailure, onToast]);
 
   const runTest = useCallback(
-    async (name: string) => {
+    async (name: string): Promise<ConnectorTestResult | null> => {
       setTesting(name);
       try {
         const result = await unwrap(api.testConnector(workspace, name));
         setTestResults((prev) => ({ ...prev, [name]: result }));
         if (result.ok) {
+          await onRefresh();
           onToast("success", t("连接成功，发现 {length} 个工具", { length: result.tools.length }), t("连接器测试"));
         } else {
           onToast("error", result.authRequired ? t("需要认证：{value}", { value: result.error ?? "" }) : (result.error ?? t("连接失败")), t("连接器测试"));
         }
+        return result;
       } catch (err) {
         onToast("error", errorMessage(err), t("连接器测试失败"));
+        return null;
       } finally {
         setTesting("");
       }
     },
-    [workspace, onToast],
+    [workspace, onRefresh, onToast],
   );
 
   const requestTest = useCallback(
@@ -646,6 +723,16 @@ export function CapabilitiesView({
               <span className="cap-badge cap-badge-muted">{t("未启用")}</span>
             )}
             {connector.authNote && <span className="cap-badge cap-badge-warn">{t("需要本地凭据")}</span>}
+            {connector.toolCount !== undefined && (
+              <span className="cap-badge" data-connector-tool-count={connector.toolCount}>
+                {t("{length} 个工具", { length: connector.toolCount })}
+              </span>
+            )}
+            {connector.toolCount !== undefined && (connector.disabledToolCount ?? 0) > 0 && (
+              <span className="cap-badge cap-badge-warn" data-disabled-tools-badge>
+                {t("已禁用 {count} / {total}", { count: connector.disabledToolCount ?? 0, total: connector.toolCount })}
+              </span>
+            )}
           </div>
           <div className="cap-row-desc">{connector.description || summary || t("（无配置摘要）")}</div>
           <div className="cap-row-sub">
@@ -718,6 +805,20 @@ export function CapabilitiesView({
 
   const currentList =
     tab === "skills" ? filteredSkills.length : tab === "experts" ? filteredExperts.length : filteredConnectors.length;
+
+  const setToolEnabled = (rawName: string, enabled: boolean) => {
+    if (!toolPanel || toolBusy) return;
+    const disabled = new Set(toolPanel.disabledRaw);
+    if (enabled) disabled.delete(rawName);
+    else disabled.add(rawName);
+    const next = toolPanel.tools.map((tool) => tool.name).filter((name) => disabled.has(name));
+    void updateToolPolicy(toolPanel.name, next);
+  };
+
+  const setAllToolsEnabled = (enabled: boolean) => {
+    if (!toolPanel || toolBusy) return;
+    void updateToolPolicy(toolPanel.name, enabled ? [] : toolPanel.tools.map((tool) => tool.name));
+  };
   const detailTest = detail && detail.kind === "connector" ? testResults[detail.name] : undefined;
 
   return (
@@ -847,6 +948,27 @@ export function CapabilitiesView({
             </div>
           )}
 
+          {tab === "connectors" && snapshot && (
+            <div
+              className={`cap-tool-stats ${toolUsage.warning ? "is-warn" : ""}`}
+              data-mcp-tool-stats
+              data-mcp-tool-warning={toolUsage.warning ? "true" : undefined}
+              data-mcp-tool-unknown={toolUsage.unknown ? "true" : undefined}
+            >
+              {toolUsage.warning ? <AlertTriangle size={14} /> : <Wrench size={14} />}
+              <span>
+                {toolUsage.warning
+                  ? t(
+                      "已启用 MCP 工具 {length} 个，占用上下文较多；建议关闭不用的工具或服务器（omp 设置 → 工具 → MCP 命名空间阈值可合并过多工具）",
+                      { length: toolUsage.enabledCount },
+                    )
+                  : toolUsage.unknown
+                    ? t("部分连接器尚未获取工具列表")
+                    : t("已启用 MCP 工具 {length} 个", { length: toolUsage.enabledCount })}
+              </span>
+            </div>
+          )}
+
           {loading && !snapshot ? (
             <div className="cap-state">{t("正在扫描技能、专家与连接器…")}</div>
           ) : currentList === 0 ? (
@@ -934,15 +1056,79 @@ export function CapabilitiesView({
                       })()}
                     </div>
                   )}
-                  {detailTest && detailTest.tools.length > 0 && (
-                    <div className="cap-tools-box">
-                      <div className="cap-detail-label">{t("工具列表")}</div>
-                      {detailTest.tools.map((tool) => (
-                        <div className="cap-tool-row" key={tool.name}>
-                          <span className="cap-mono">{tool.name}</span>
-                          <span>{tool.description}</span>
+                  {detail.kind === "connector" && (
+                    <div className="cap-tool-policy" data-connector-tools>
+                      <div className="cap-tool-head">
+                        <div className="cap-detail-label">
+                          {t("工具（{length}）", {
+                            length: toolPanel?.name === detail.name ? toolPanel.tools.length : (detailConnector?.toolCount ?? 0),
+                          })}
                         </div>
-                      ))}
+                        <div className="cap-tool-actions">
+                          <button
+                            type="button"
+                            className="cap-text-btn"
+                            data-connector-tools-refresh
+                            disabled={testing === detail.name || toolPanel?.loading}
+                            onClick={() => void runTest(detail.name)}
+                          >
+                            <RefreshCw size={13} />
+                            {testing === detail.name ? t("刷新中…") : t("刷新工具列表")}
+                          </button>
+                          <button
+                            type="button"
+                            className="cap-text-btn"
+                            data-tool-policy-enable-all
+                            disabled={!toolPanel || toolPanel.loading || toolBusy || toolPanel.disabledRaw.length === 0}
+                            onClick={() => setAllToolsEnabled(true)}
+                          >
+                            {t("全部启用")}
+                          </button>
+                          <button
+                            type="button"
+                            className="cap-text-btn"
+                            data-tool-policy-disable-all
+                            disabled={!toolPanel || toolPanel.loading || toolBusy || toolPanel.tools.length === 0}
+                            onClick={() => setAllToolsEnabled(false)}
+                          >
+                            {t("全部禁用")}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="cap-tool-note">
+                        {t("禁用的工具不会出现在模型工具列表中，也不会被调用；下一个回合生效。")}
+                      </div>
+                      {toolPanel?.error && <div className="cap-row-warn">{toolPanel.error}</div>}
+                      {!toolPanel || (toolPanel.loading && toolPanel.tools.length === 0) ? (
+                        <div className="cap-tool-empty">{t("加载中…")}</div>
+                      ) : toolPanel.tools.length === 0 && toolPanel.updatedAt === undefined ? (
+                        <div className="cap-tool-empty" data-connector-tools-empty>
+                          {t("尚未获取工具列表")}
+                        </div>
+                      ) : toolPanel.tools.length === 0 ? (
+                        <div className="cap-tool-empty">{t("未发现工具")}</div>
+                      ) : (
+                        <div className="cap-tool-list">
+                          {toolPanel.tools.map((tool) => {
+                            const disabled = toolPanel.disabledRaw.includes(tool.name);
+                            return (
+                              <label className={`cap-tool-item ${disabled ? "is-disabled" : ""}`} key={tool.name}>
+                                <input
+                                  type="checkbox"
+                                  data-connector-tool={tool.name}
+                                  checked={!disabled}
+                                  disabled={toolBusy}
+                                  onChange={(event) => setToolEnabled(tool.name, event.target.checked)}
+                                />
+                                <span className="cap-mono cap-tool-name">{tool.name}</span>
+                                <span className="cap-tool-desc" title={tool.description}>
+                                  {tool.description}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                   {detail.data.content !== undefined && (

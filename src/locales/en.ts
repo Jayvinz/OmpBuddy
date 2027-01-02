@@ -2467,6 +2467,21 @@ const messages: Messages = {
   "上一轮暂无代理文件改动": "No agent file changes in the last round",
   "会话开始后可用": "Available after the session starts",
   "仅统计代理通过 write/edit 写入的文件；Bash 或手动改动不计入。": "Only files written by the agent via write/edit are counted; Bash or manual changes are excluded.",
+  "已启用 MCP 工具 {length} 个": "{length} MCP tools enabled",
+  "已启用 MCP 工具 {length} 个，占用上下文较多；建议关闭不用的工具或服务器（omp 设置 → 工具 → MCP 命名空间阈值可合并过多工具）": "{length} MCP tools enabled — this takes up a lot of context. Consider disabling unused tools or servers (omp Settings → Tools → MCP namespace threshold can merge excess tools).",
+  "部分连接器尚未获取工具列表": "Some connectors have not fetched their tool list yet",
+  "工具（{length}）": "Tools ({length})",
+  "{length} 个工具": "{length} tools",
+  "已禁用 {count} / {total}": "{count} / {total} disabled",
+  "刷新工具列表": "Refresh tool list",
+  "全部启用": "Enable all",
+  "全部禁用": "Disable all",
+  "尚未获取工具列表": "Tool list not fetched yet",
+  "未发现工具": "No tools found",
+  "禁用的工具不会出现在模型工具列表中，也不会被调用；下一个回合生效。": "Disabled tools are hidden from the model's tool list and cannot be called; changes take effect on the next turn.",
+  "下一个回合生效": "Takes effect on the next turn",
+  "工具开关已更新": "Tool switches updated",
+  "保存工具策略失败": "Failed to save tool policy",
 };
 
 export default messages;

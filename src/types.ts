@@ -1061,6 +1061,9 @@ export interface ConnectorAsset {
   description?: string;
   authNote?: string;
   installedAt?: number;
+  toolCount?: number;
+  disabledToolCount?: number;
+  toolsUpdatedAt?: number;
   warnings: string[];
 }
 
@@ -1096,9 +1099,26 @@ export interface CapabilityMutationResult {
   warnings: string[];
 }
 
+export interface ConnectorToolInfo {
+  name: string;
+  description: string;
+}
+
+export interface ConnectorToolsResult {
+  tools: ConnectorToolInfo[];
+  updatedAt?: number;
+  disabledRaw: string[];
+  toolNames?: Record<string, string>;
+}
+
+export interface McpToolPolicy {
+  version: 1;
+  disabled: string[];
+}
+
 export interface ConnectorTestResult {
   ok: boolean;
-  tools: Array<{ name: string; description: string }>;
+  tools: ConnectorToolInfo[];
   error?: string;
   authRequired: boolean;
   durationMs: number;
