@@ -104,6 +104,8 @@ import {
   type ApprovalMode,
   type OmpBuddySettings,
 } from "./store";
+import { workspaceIdFor } from "./remote/protocol";
+import { RemoteService } from "./remote/service";
 import {
   CURRENT_SETUP_VERSION,
   closeSetupWizard,
@@ -208,6 +210,7 @@ let rendererReloadEpoch = 0;
 const updateDownloads = new Map<number, AbortController>();
 let screenshotService: ScreenshotService | null = null;
 let automationService: AutomationService | null = null;
+let remoteService: RemoteService | null = null;
 
 function terminalManager(): PtyManager {
   if (!ptyManager) {
@@ -803,12 +806,22 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
         }
       }
     }
+    try {
+      remoteService?.handleKernelFrame(resolved, isRecordValue(frame) ? frame : {});
+    } catch (err) {
+      console.warn(`[ompbuddy] remote frame hook failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
     mainWindow?.webContents.send("ompbuddy:frame", { workspace: resolved, frame });
   });
   kernel.on("exit", (code: number | null, signal: string | null) => {
     if (kernels.get(key) === kernel) kernels.delete(key);
     kernelBusyKeys.delete(key);
     kernelPendingSyncKeys.delete(key);
+    try {
+      remoteService?.handleKernelExit(resolved, code, signal);
+    } catch (err) {
+      console.warn(`[ompbuddy] remote exit hook failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
     mainWindow?.webContents.send("ompbuddy:kernel-exit", { workspace: resolved, code, signal });
   });
   kernels.set(key, kernel);
@@ -982,9 +995,13 @@ function registerIpc(): void {
     try {
       const before = store.get();
       const rawPatch = patch && typeof patch === "object" && !Array.isArray(patch) ? patch : {};
-      const validationInput = validateSettingsInputDetailed({ ...before, ...rawPatch });
+      // Remote settings are owned by the remote IPC handlers; a stale settings modal draft must not overwrite them.
+      const storedPatch: Partial<OmpBuddySettings> = { ...rawPatch };
+      delete storedPatch.remoteEnabled;
+      delete storedPatch.remoteRelayUrl;
+      const validationInput = validateSettingsInputDetailed({ ...before, ...storedPatch });
       if (validationInput.errors.length > 0) return fail(t("设置校验失败：\n{value}", { value: validationInput.errors.join("\n") }));
-      const candidate = normalizeSettings({ ...before, ...rawPatch });
+      const candidate = normalizeSettings({ ...before, ...storedPatch });
       const providersChanged = JSON.stringify(before.providers) !== JSON.stringify(candidate.providers);
       const envChanged = JSON.stringify(before.env) !== JSON.stringify(candidate.env);
       if (providersChanged) {
@@ -1009,7 +1026,7 @@ function registerIpc(): void {
         }
         store.backupModelsConfig();
       }
-      const next = store.save(rawPatch);
+      const next = store.save(storedPatch);
       setMainLanguage(resolveLanguage(next.language, app.getLocale()));
       if (before.approvalMode !== next.approvalMode) {
         try {
@@ -1939,6 +1956,9 @@ function registerIpc(): void {
       const kernel = currentKernel(workspace);
       const timeoutMs = command.type === "get_available_models" ? 120_000 : 90_000;
       const data = await kernel.send(command, timeoutMs);
+      void remoteService?.handleKernelCommand(workspace, command, data ?? null).catch((err) => {
+        console.warn(`[ompbuddy] remote command hook failed: ${err instanceof Error ? err.message : String(err)}`);
+      });
       return ok(data ?? null);
     } catch (err) {
       return fail(err);
@@ -1948,6 +1968,14 @@ function registerIpc(): void {
   ipcMain.handle("ompbuddy:kernel:ui-response", (_event, workspace: string, response: Record<string, unknown>) => {
     try {
       currentKernel(workspace).respondUi(response);
+      try {
+        remoteService?.handleUiResponseFromDesktop(
+          workspace,
+          isRecordValue(response) && typeof response.id === "string" ? response.id : "",
+        );
+      } catch (err) {
+        console.warn(`[ompbuddy] remote ui-response hook failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
       return ok(null);
     } catch (err) {
       return fail(err);
@@ -1958,6 +1986,98 @@ function registerIpc(): void {
     try {
       await disposeKernel(workspace);
       return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:remote:status", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!remoteService) throw new Error("remote service unavailable");
+      return ok(remoteService.getStatus());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:remote:set-enabled", (event, enabled: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!remoteService) throw new Error("remote service unavailable");
+      if (typeof enabled !== "boolean") throw new Error("enabled must be boolean");
+      store.save({ remoteEnabled: enabled });
+      remoteService.applySettings();
+      return ok(remoteService.getStatus());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:remote:set-config", (event, payload: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!remoteService) throw new Error("remote service unavailable");
+      if (payload !== undefined && !isRecordValue(payload)) throw new Error("invalid config payload");
+      const patch = isRecordValue(payload) ? payload : {};
+      if (patch.relayUrl !== undefined) {
+        if (typeof patch.relayUrl !== "string") throw new Error("中继地址无效");
+        const trimmed = patch.relayUrl.trim();
+        if (!trimmed) {
+          store.save({ remoteRelayUrl: "" });
+        } else {
+          let normalized: string;
+          try {
+            const url = new URL(trimmed);
+            if (url.protocol === "http:") url.protocol = "ws:";
+            else if (url.protocol === "https:") url.protocol = "wss:";
+            if ((url.protocol !== "ws:" && url.protocol !== "wss:") || !url.hostname) throw new Error("bad protocol");
+            normalized = `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+          } catch {
+            throw new Error("中继地址无效");
+          }
+          store.save({ remoteRelayUrl: normalized });
+        }
+      }
+      if (patch.registrationKey !== undefined) {
+        if (typeof patch.registrationKey !== "string") throw new Error("invalid registration key");
+        remoteService.setRegistrationKey(patch.registrationKey);
+      }
+      remoteService.applySettings();
+      return ok(remoteService.getStatus());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:remote:pairing:create", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!remoteService) throw new Error("remote service unavailable");
+      return ok(await remoteService.createPairing());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:remote:devices:revoke", (event, deviceId: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!remoteService) throw new Error("remote service unavailable");
+      if (typeof deviceId !== "string" || !deviceId.trim()) throw new Error("invalid device id");
+      remoteService.revokeDevice(deviceId.trim());
+      return ok(remoteService.getStatus());
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:remote:regenerate", async (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!remoteService) throw new Error("remote service unavailable");
+      await remoteService.regenerate();
+      return ok(remoteService.getStatus());
     } catch (err) {
       return fail(err);
     }
@@ -2495,11 +2615,13 @@ function registerIpc(): void {
   });
 }
 
+function requireAutomationService(): AutomationService {
+  if (!automationService) throw new Error(t("自动化服务尚未就绪"));
+  return automationService;
+}
+
 function registerAutomationIpc(): void {
-  const service = (): AutomationService => {
-    if (!automationService) throw new Error(t("自动化服务尚未就绪"));
-    return automationService;
-  };
+  const service = requireAutomationService;
   ipcMain.handle("ompbuddy:automations:list", () => {
     try {
       return ok(service().snapshot());
@@ -2705,13 +2827,94 @@ if (!gotLock) {
       fs.mkdirSync(APP_PATHS.defaultWorkspace, { recursive: true });
     }
     statusStore = new SessionStatusStore(store.userDataDir);
+    const devPairFile =
+      !app.isPackaged && process.env.OB_REMOTE_PAIR_FILE && path.isAbsolute(process.env.OB_REMOTE_PAIR_FILE)
+        ? process.env.OB_REMOTE_PAIR_FILE
+        : undefined;
+    remoteService = new RemoteService(
+      {
+        userDataDir: store.userDataDir,
+        agentDir: store.agentDir,
+        appVersion: app.getVersion(),
+        desktopName: (os.hostname() || "").trim().slice(0, 64) || "OmpBuddy Desktop",
+        getSettings: () => store.get(),
+        listWorkspaces: () => {
+          const settings = store.get();
+          return settings.workspaces.map((ws) => ({
+            id: workspaceIdFor(ws),
+            path: ws,
+            name: settings.workspaceNames[ws] || path.basename(ws) || ws,
+          }));
+        },
+        listSessions: () => listSessions(store.agentDir, store.userDataDir, (sessionId) => statusStore.get(sessionId)),
+        ensureKernel: async (workspace) => {
+          await ensureKernel(workspace);
+        },
+        currentKernel: (workspace) => {
+          const kernel = kernels.get(kernelKey(workspace));
+          return kernel?.isAlive ? kernel : null;
+        },
+        getKernelState: async (workspace) => {
+          try {
+            const kernel = kernels.get(kernelKey(workspace));
+            if (!kernel?.isAlive) return null;
+            const state = await kernel.send({ type: "get_state" }, 15_000);
+            return isRecordValue(state) ? state : null;
+          } catch {
+            return null;
+          }
+        },
+        sendKernelCommand: async (workspace, command, timeoutMs) => {
+          const kernel = kernels.get(kernelKey(workspace));
+          if (!kernel?.isAlive) throw new Error("omp kernel is not running for this workspace");
+          const data = await kernel.send(
+            command,
+            timeoutMs ?? (command.type === "get_available_models" ? 120_000 : 90_000),
+          );
+          return data ?? null;
+        },
+        respondUi: (workspace, response) => {
+          const kernel = kernels.get(kernelKey(workspace));
+          if (!kernel?.isAlive) throw new Error("omp kernel is not running for this workspace");
+          kernel.respondUi(response);
+        },
+        automations: {
+          snapshot: () => requireAutomationService().snapshot(),
+          setStatus: (id, status) => requireAutomationService().setStatus(id, status),
+          runNow: (id) => requireAutomationService().runNow(id),
+          cancelRun: (runId) => requireAutomationService().cancelRun(runId),
+          uiResponse: (runId, response) => requireAutomationService().uiResponse(runId, response),
+        },
+        getSessionStatus: (sessionId) => statusStore.get(sessionId),
+        setSessionStatus: (sessionId, status, reason) => statusStore.set(sessionId, status, reason),
+        notifyRenderer: (channel, payload) => {
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+        },
+        log: (message) => console.log(`[remote] ${message}`),
+      },
+      devPairFile ? { pairFile: devPairFile } : {},
+    );
+    remoteService.onChanged = (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("ompbuddy:remote:changed", status);
+    };
+    if (!app.isPackaged && (process.env.OB_REMOTE_ENABLED === "1" || process.env.OB_REMOTE_RELAY_URL)) {
+      remoteService.setDevOverride({
+        enabled: true,
+        relayUrl: process.env.OB_REMOTE_RELAY_URL || store.get().remoteRelayUrl,
+        registrationKey: process.env.OB_REMOTE_REGISTRATION_KEY,
+      });
+    }
     automationService = new AutomationService({
       userDataDir: store.userDataDir,
       kernelFactory: (workspace) => buildKernel(workspace),
       getDefaultModel: (workspace) => getNativeDefaultModel(workspace),
       statusStore: { set: (sessionId, status, reason) => statusStore.set(sessionId, status, reason) },
-      onChange: () => mainWindow?.webContents.send("ompbuddy:automations:changed"),
+      onChange: () => {
+        mainWindow?.webContents.send("ompbuddy:automations:changed");
+        remoteService?.handleAutomationsChanged("changed");
+      },
       notify: (notification) => {
+        remoteService?.handleAutomationNotice(notification);
         if (!Notification.isSupported()) return;
         if (mainWindow && mainWindow.isFocused()) return;
         const popup = new Notification({ title: notification.title, body: notification.body });
@@ -2737,6 +2940,7 @@ if (!gotLock) {
     });
     registerIpc();
     createWindow();
+    remoteService?.start();
     automationService?.start();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
       invalidateCapabilitiesCache();
@@ -2759,6 +2963,8 @@ if (!gotLock) {
     screenshotService?.dispose();
     screenshotService = null;
     stopCapabilitiesWatcher?.();
+    remoteService?.stop();
+    remoteService = null;
     automationService?.stop();
     activeCli?.kill();
     activeCli = null;

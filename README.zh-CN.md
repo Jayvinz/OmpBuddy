@@ -35,6 +35,13 @@ OmpBuddy 是 [oh-my-pi](https://github.com/can1357/oh-my-pi)（`omp`）编程智
 - **本地与隔离** —— 每个工作区一个 omp 内核，独立的配置/档案目录，带备份的原子设置写入，且无法访问宿主的 `~/.omp` 档案。
 - **外观与语言** —— 浅色、深色、跟随系统和命名主题；七种界面语言，含从右到左的阿拉伯语。
 
+## 远程控制
+
+OmpBuddy 支持通过端到端加密中继从 Android 手机远程控制桌面端。桌面端实现与协议规范位于本仓库（`electron/remote/`、`docs/prd-remote-control.md`）；中继服务端与 Android 客户端分别维护在独立仓库：
+
+- [OmpBuddy-Relay](https://github.com/Jayvinz/OmpBuddy-Relay) —— Go WebSocket 中继服务端
+- [OmpBuddy-Android](https://github.com/Jayvinz/OmpBuddy-Android) —— Kotlin Multiplatform + Jetpack Compose Android 客户端
+
 ## 快速开始
 
 环境要求：

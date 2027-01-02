@@ -4,9 +4,11 @@ out/
 release/
 .dev-data/
 .tmp-*.pid
+.env.official
 dist/
 dist-electron/
 *.log
 vendor/runtime/bun/bun
 vendor/runtime/bun/pi_natives.*.node
 vendor/runtime/bun/downloads/
+vendor/runtime/bun/bun-node/

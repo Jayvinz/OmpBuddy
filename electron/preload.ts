@@ -285,4 +285,27 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.on("ompbuddy:update:download-progress", listener);
     return () => ipcRenderer.removeListener("ompbuddy:update:download-progress", listener);
   },
+  remoteStatus: () => ipcRenderer.invoke("ompbuddy:remote:status"),
+  remoteSetEnabled: (enabled: boolean) => ipcRenderer.invoke("ompbuddy:remote:set-enabled", enabled),
+  remoteSetConfig: (payload: { relayUrl?: string; registrationKey?: string }) =>
+    ipcRenderer.invoke("ompbuddy:remote:set-config", payload),
+  remoteCreatePairing: () => ipcRenderer.invoke("ompbuddy:remote:pairing:create"),
+  remoteRevokeDevice: (deviceId: string) => ipcRenderer.invoke("ompbuddy:remote:devices:revoke", deviceId),
+  remoteRegenerate: () => ipcRenderer.invoke("ompbuddy:remote:regenerate"),
+  onRemoteChanged: (callback: (payload: Record<string, unknown>) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: Record<string, unknown>) => callback(payload);
+    ipcRenderer.on("ompbuddy:remote:changed", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:remote:changed", listener);
+  },
+  onRemoteUiResolved: (callback: (payload: { workspace: string; requestId: string }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { workspace: string; requestId: string }) => callback(payload);
+    ipcRenderer.on("ompbuddy:remote:ui-resolved", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:remote:ui-resolved", listener);
+  },
+  onRemoteSessionOpened: (callback: (payload: { workspace: string; session: Record<string, unknown> }) => void) => {
+    const listener = (_event: IpcRendererEvent, payload: { workspace: string; session: Record<string, unknown> }) =>
+      callback(payload);
+    ipcRenderer.on("ompbuddy:remote:session-opened", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:remote:session-opened", listener);
+  },
 });

@@ -1819,6 +1819,30 @@ export default function App() {
     ],
   );
 
+  useEffect(() => {
+    const offResolved = api.onRemoteUiResolved(({ requestId }) => {
+      updatePendingUi((prev) => prev.filter((item) => item.request.id !== requestId));
+    });
+    const offOpened = api.onRemoteSessionOpened(({ workspace, session }) => {
+      const currentSession = currentRef.current;
+      const sameWorkspace = samePath(currentSession.workspace, session.cwd);
+      const sameSession = currentSession.id === session.id;
+      if (!sameWorkspace || !sameSession) {
+        if (runningRef.current) {
+          pushToast("info", t("远程已切换会话"));
+          return;
+        }
+        void openSession(session);
+        return;
+      }
+      void loadSessionHistory(workspace || session.cwd, switchSeqRef.current);
+    });
+    return () => {
+      offResolved();
+      offOpened();
+    };
+  }, [loadSessionHistory, openSession, pushToast, updatePendingUi]);
+
   const finishTurn = useCallback(() => {
     setRunning(false);
     const start = turnStartRef.current;
