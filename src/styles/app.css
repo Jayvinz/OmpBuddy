@@ -3699,6 +3699,12 @@ code,
   min-width: 180px;
 }
 
+.settings-row-column {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
 .settings-row-column .settings-input {
   width: 100%;
 }

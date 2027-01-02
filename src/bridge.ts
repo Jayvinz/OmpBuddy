@@ -4,6 +4,10 @@ import type {
   AutomationDraft,
   AutomationRun,
   AutomationSnapshot,
+  BackupEntry,
+  BackupReadResult,
+  BackupRestoreResult,
+  BackupStats,
   CapabilityDetail,
   CapabilityMutationResult,
   CapabilityKind,
@@ -187,6 +191,11 @@ export interface OmpBuddyApi {
   fsReveal(workspace: string, relPath: string): Promise<IpcResult<null>>;
   fsWatchStart(workspace: string): Promise<IpcResult<boolean>>;
   fsWatchStop(workspace: string): Promise<IpcResult<null>>;
+  listBackups(sessionId: string, path?: string): Promise<IpcResult<{ entries: BackupEntry[] }>>;
+  readBackup(sessionId: string, id: string, workspace?: string): Promise<IpcResult<BackupReadResult>>;
+  restoreBackup(workspace: string, sessionId: string, id: string): Promise<IpcResult<BackupRestoreResult>>;
+  clearBackups(sessionId?: string): Promise<IpcResult<null>>;
+  backupStats(): Promise<IpcResult<BackupStats>>;
   gitChanges(workspace: string): Promise<IpcResult<GitChangesInfo>>;
   gitFileDiff(workspace: string, filePath: string, staged?: boolean): Promise<IpcResult<GitFileDiff>>;
   gitStage(workspace: string, paths: string[]): Promise<IpcResult<GitChangesInfo>>;

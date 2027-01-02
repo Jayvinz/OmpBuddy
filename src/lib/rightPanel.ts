@@ -7,6 +7,7 @@ export type RightTab =
   | { id: string; kind: "files"; expanded: string[] }
   | { id: string; kind: "changes"; selectedPath?: string }
   | { id: string; kind: "file"; path: string }
+  | { id: string; kind: "versions"; path: string }
   | ({ id: string; kind: "image" } & ImagePreviewInput)
   | { id: string; kind: "browser"; url: string; title?: string }
   | { id: string; kind: "terminal"; termId: string; title: string }
@@ -51,6 +52,8 @@ function parseTab(raw: unknown): RightTab | null {
       };
     case "file":
       return typeof raw.path === "string" ? { id: raw.id, kind: "file", path: raw.path } : null;
+    case "versions":
+      return { id: raw.id, kind: "versions", path: typeof raw.path === "string" ? raw.path : "" };
     case "browser":
       return {
         id: raw.id,
@@ -115,6 +118,8 @@ export function tabLabel(tab: RightTab): string {
       return t("文件变更");
     case "file":
       return tab.path.split("/").pop() || tab.path;
+    case "versions":
+      return tab.path ? `${t("历史版本")} · ${tab.path.split("/").pop() || tab.path}` : t("历史版本");
     case "image":
       return tab.name || t("图片");
     case "browser":
@@ -136,6 +141,8 @@ export function tabIconKind(tab: RightTab): string {
       return "changes";
     case "file":
       return "file";
+    case "versions":
+      return "versions";
     case "image":
       return "image";
     case "browser":

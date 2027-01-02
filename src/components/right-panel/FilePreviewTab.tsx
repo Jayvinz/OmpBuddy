@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import hljs from "highlight.js/lib/common";
-import { Copy, FolderOpen, Loader2 } from "lucide-react";
+import { Copy, FolderOpen, History, Loader2 } from "lucide-react";
 import { api, unwrap } from "../../bridge";
 import type { FsReadResult, Toast } from "../../types";
 import { ImageCanvas } from "./ImagePreviewTab";
@@ -9,6 +9,8 @@ import { t } from "../../lib/i18n";
 interface FilePreviewTabProps {
   workspace: string;
   path: string;
+  fsRevision?: number;
+  onOpenVersions?: (path: string) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
 
@@ -18,7 +20,7 @@ function formatBytes(size: number): string {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function FilePreviewTab({ workspace, path, onToast }: FilePreviewTabProps) {
+export function FilePreviewTab({ workspace, path, fsRevision = 0, onOpenVersions, onToast }: FilePreviewTabProps) {
   const [result, setResult] = useState<FsReadResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -43,7 +45,7 @@ export function FilePreviewTab({ workspace, path, onToast }: FilePreviewTabProps
     return () => {
       canceled = true;
     };
-  }, [workspace, path]);
+  }, [workspace, path, fsRevision]);
 
   const highlighted = useMemo(() => {
     if (!result || result.kind !== "text") return "";
@@ -87,6 +89,15 @@ export function FilePreviewTab({ workspace, path, onToast }: FilePreviewTabProps
         </button>
         <button type="button" className="rp-icon-btn" title={t("在资源管理器中显示")} onClick={() => void reveal()}>
           <FolderOpen size={14} />
+        </button>
+        <button
+          type="button"
+          className="rp-icon-btn"
+          title={t("历史版本")}
+          aria-label={t("历史版本")}
+          onClick={() => onOpenVersions?.(path)}
+        >
+          <History size={14} />
         </button>
       </div>
       <div className="rp-file-body">

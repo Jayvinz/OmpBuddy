@@ -438,6 +438,18 @@ const messages: Messages = {
   "无效的信任模式：{value}": "Invalid trust mode: {value}",
   "工作区信任配置格式不正确": "Invalid workspace trust configuration",
   "无法写入受限模式覆盖层：{error}": "Failed to write the restricted mode overlay: {error}",
+  "无效的备份 ID": "Invalid backup ID",
+  "备份不存在": "Backup not found",
+  "备份已清理，无法查看": "Backup was pruned and cannot be viewed",
+  "备份文件不存在或已被清理": "Backup file is missing or was pruned",
+  "备份已清理，无法恢复": "Backup was pruned and cannot be restored",
+  "备份文件过大，无法恢复": "Backup file is too large to restore",
+  "写入文件失败": "Failed to write file",
+  "任务运行中，无法恢复文件": "Cannot restore files while a task is running",
+  "文件备份配置格式不正确": "Invalid file backup configuration format",
+  "单文件备份上限必须是正整数且不超过 100 MiB": "Per-file backup limit must be a positive integer no more than 100 MiB",
+  "单会话备份上限必须是正整数且不超过 500 MiB": "Per-session backup limit must be a positive integer no more than 500 MiB",
+  "排除规则必须是非空字符串数组，且不超过 100 条": "Exclude patterns must be an array of non-empty strings with at most 100 entries",
 };
 
 export default messages;

@@ -350,6 +350,7 @@ export default function App() {
   const [globalSearchOpen, setGlobalSearchOpen] = useState(false);
   const [chatSearchSeed, setChatSearchSeed] = useState<{ keyword: string; nonce: number } | null>(null);
   const [rightPanelOpenFileRequest, setRightPanelOpenFileRequest] = useState<{ path: string; nonce: number } | null>(null);
+  const [rightPanelVersionsRequest, setRightPanelVersionsRequest] = useState<{ path: string; nonce: number } | null>(null);
   const [autoresearchSnapshot, setAutoresearchSnapshot] = useState<AutoresearchSnapshot | null>(null);
   const [autoresearchLoading, setAutoresearchLoading] = useState(false);
   const [autoresearchError, setAutoresearchError] = useState("");
@@ -445,6 +446,12 @@ export default function App() {
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
   }, [activeWorkspace]);
+  useEffect(() => {
+    return api.onFsChanged((payload) => {
+      if (!payload?.workspace) return;
+      setFsRevision((value) => value + 1);
+    });
+  }, []);
   useEffect(() => {
     currentRef.current = current;
   }, [current]);
@@ -4237,6 +4244,14 @@ export default function App() {
     window.localStorage.setItem("ompbuddy:rightPanelOpen", "0");
   }, []);
 
+  const openFileVersionsPanel = useCallback(() => {
+    setSessionMenuOpen(false);
+    setSessionInfoOpen(false);
+    setRightPanelOpen(true);
+    window.localStorage.setItem("ompbuddy:rightPanelOpen", "1");
+    setRightPanelVersionsRequest({ path: "", nonce: Date.now() });
+  }, []);
+
   const openImageInPanel = useCallback((image: ImagePreviewInput) => {
     const workspace = currentRef.current.workspace || activeWorkspaceRef.current || "";
     if (!workspace) return;
@@ -4492,6 +4507,7 @@ export default function App() {
                 onToggleSessionMenu={toggleSessionMenu}
                 onOpenSessionInfo={openSessionInfo}
                 onCloseSessionInfo={closeSessionInfo}
+                onOpenFileVersions={openFileVersionsPanel}
                 onToast={pushToast}
                 onRefreshSessions={async () => {
                   await refreshSessions();
@@ -4565,6 +4581,7 @@ export default function App() {
                 onToggleSessionMenu={toggleSessionMenu}
                 onOpenSessionInfo={openSessionInfo}
                 onCloseSessionInfo={closeSessionInfo}
+                onOpenFileVersions={openFileVersionsPanel}
                 onToggleMode={requestModeChange}
                 modeBusy={modeSwitching || cliStarting || loadingSession}
                 onToast={pushToast}
@@ -4727,6 +4744,8 @@ export default function App() {
           fsRevision={fsRevision}
           imageRequest={panelImageRequest}
           openFileRequest={rightPanelOpenFileRequest}
+          versionsRequest={rightPanelVersionsRequest}
+          sessionBusy={running}
           onClose={closeRightPanel}
           onWidthChange={updateRightPanelWidth}
           onToast={pushToast}

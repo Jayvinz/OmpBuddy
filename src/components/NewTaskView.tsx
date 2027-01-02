@@ -25,6 +25,7 @@ import {
   FolderPlus,
   GitBranch,
   GitFork,
+  History,
   House,
   Info,
   Loader2,
@@ -125,6 +126,7 @@ interface NewTaskViewProps {
   onToggleSessionMenu: () => void;
   onOpenSessionInfo: () => void;
   onCloseSessionInfo: () => void;
+  onOpenFileVersions?: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   onRefreshSessions: () => void | Promise<void>;
 }
@@ -187,6 +189,7 @@ export function NewTaskView({
   onToggleSessionMenu,
   onOpenSessionInfo,
   onCloseSessionInfo,
+  onOpenFileVersions,
   onToast,
   onRefreshSessions,
 }: NewTaskViewProps) {
@@ -793,6 +796,14 @@ export function NewTaskView({
               {cliMode ? t("启动后进入内嵌 CLI 终端") : kernelState?.model ? t("已就绪") : t("首次发送时启动")}
             </div>
           </div>
+          {onOpenFileVersions && (
+            <div className="inspector-field">
+              <div className="inspector-label">{t("文件版本")}</div>
+              <button type="button" className="ghost-btn" onClick={onOpenFileVersions}>
+                <History size={14} /> {t("查看文件版本")}
+              </button>
+            </div>
+          )}
         </SessionInfoPopover>
       </div>
 

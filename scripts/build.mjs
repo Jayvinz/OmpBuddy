@@ -27,6 +27,10 @@ export function buildElectron(variant) {
   const args = [tscBin, "-p", "tsconfig.electron.json", "--outDir", outDir];
   if (variant === "debug") args.push("--sourceMap");
   execFileSync(process.execPath, args, { cwd: root, stdio: "inherit" });
+  const extensionsSrc = path.join(root, "electron", "omp", "extensions-src");
+  if (fs.existsSync(extensionsSrc)) {
+    fs.cpSync(extensionsSrc, path.join(outDir, "omp", "extensions-src"), { recursive: true });
+  }
   writeBundleMetadata(variant);
 }
 

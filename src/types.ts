@@ -11,6 +11,7 @@ export interface AppInfo {
   configFile: string;
   ompRoot: string;
   agentDir: string;
+  backupDir?: string;
   userDataDir: string;
   worktreesDir: string;
   workspaceRoot: string;
@@ -243,6 +244,52 @@ export type FsReadResult =
   | { kind: "image"; dataUrl: string; mime: string; size: number }
   | { kind: "binary"; size: number }
   | { kind: "too-large"; size: number; limit: number };
+
+export interface BackupEntry {
+  id: string;
+  ts: number;
+  turn: number;
+  round?: number;
+  toolCallId?: string;
+  toolName: string;
+  relPath: string;
+  existed: boolean;
+  size: number;
+  sha256?: string;
+  file?: string;
+  pruned: boolean;
+}
+
+export interface BackupReadResult {
+  entry: BackupEntry;
+  backupText?: string;
+  currentText?: string;
+  binary?: boolean;
+  tooLarge?: boolean;
+}
+
+export interface BackupRestoreResult {
+  relPath: string;
+  deleted: boolean;
+}
+
+export interface BackupSessionStats {
+  sessionId: string;
+  entries: number;
+  files: number;
+  bytes: number;
+}
+
+export interface BackupStats {
+  sessions: BackupSessionStats[];
+  totalBytes: number;
+}
+
+export interface BackupSettings {
+  maxFileBytes?: number;
+  maxSessionBytes?: number;
+  excludes?: string[];
+}
 
 export type GitChangeStatus =
   | "added"
@@ -774,6 +821,7 @@ export interface Settings {
   env: Record<string, string>;
   providerIcons?: Record<string, string>;
   fallbackImageCountBudget?: number | "off";
+  backup?: BackupSettings;
 }
 
 export interface ImportedModelsYml {

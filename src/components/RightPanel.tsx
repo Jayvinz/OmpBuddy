@@ -5,6 +5,7 @@ import {
   FileDiff,
   Folder,
   Globe,
+  History,
   Image as ImageIcon,
   Maximize2,
   MessageSquareDashed,
@@ -19,6 +20,7 @@ import type { ImagePreviewInput, Toast } from "../types";
 import { BrowserTab } from "./right-panel/BrowserTab";
 import { ChangesTab } from "./right-panel/ChangesTab";
 import { FilePreviewTab } from "./right-panel/FilePreviewTab";
+import { FileVersionsTab } from "./right-panel/FileVersionsTab";
 import { ImagePreviewTab } from "./right-panel/ImagePreviewTab";
 import { NewTabPage, type NewTabAction } from "./right-panel/NewTabPage";
 import { TempChatTab } from "./right-panel/TempChatTab";
@@ -42,6 +44,8 @@ interface RightPanelProps {
   fsRevision: number;
   imageRequest: PanelImageRequest | null;
   openFileRequest?: { path: string; nonce: number } | null;
+  versionsRequest?: { path: string; nonce: number } | null;
+  sessionBusy?: boolean;
   onClose: () => void;
   onWidthChange: (width: number) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -57,6 +61,8 @@ function tabIcon(tab: RightTab) {
       return <FileDiff size={14} />;
     case "file":
       return <FileCode size={14} />;
+    case "versions":
+      return <History size={14} />;
     case "image":
       return <ImageIcon size={14} />;
     case "browser":
@@ -78,6 +84,8 @@ interface PanelWorkspaceProps {
   fsRevision: number;
   imageRequest: PanelImageRequest | null;
   openFileRequest?: { path: string; nonce: number } | null;
+  versionsRequest?: { path: string; nonce: number } | null;
+  sessionBusy?: boolean;
   onClose: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
@@ -92,6 +100,8 @@ function PanelWorkspace({
   fsRevision,
   imageRequest,
   openFileRequest,
+  versionsRequest,
+  sessionBusy,
   onClose,
   onToast,
 }: PanelWorkspaceProps) {
@@ -295,6 +305,40 @@ function PanelWorkspace({
     openFile(openFileRequest.path);
   }, [active, openFileRequest, openFile]);
 
+  const openVersions = useCallback(
+    (versionsPath: string) => {
+      const existing = tabsRef.current.find((tab) => tab.kind === "versions" && tab.path === versionsPath);
+      if (existing) {
+        const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
+        if (activeTab?.kind === "newTab") {
+          setTabs(tabsRef.current.filter((tab) => tab.id !== activeTab.id));
+        }
+        setActiveTabId(existing.id);
+        return;
+      }
+      const current = tabsRef.current;
+      const activeId = activeTabIdRef.current;
+      const activeTab = current.find((item) => item.id === activeId);
+      const tab: RightTab = { id: createTabId(), kind: "versions", path: versionsPath };
+      if (activeTab?.kind === "newTab") {
+        setTabs(current.map((item) => (item.id === activeTab.id ? tab : item)));
+        setActiveTabId(tab.id);
+        return;
+      }
+      setTabs([...current, tab]);
+      setActiveTabId(tab.id);
+    },
+    [],
+  );
+
+  const handledVersionsRequestRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!active || !versionsRequest) return;
+    if (handledVersionsRequestRef.current === versionsRequest.nonce) return;
+    handledVersionsRequestRef.current = versionsRequest.nonce;
+    openVersions(versionsRequest.path);
+  }, [active, versionsRequest, openVersions]);
+
   const handleNewTabAction = useCallback(
     async (action: NewTabAction) => {
       if (action === "browser") {
@@ -425,7 +469,27 @@ function PanelWorkspace({
           />
         );
       case "file":
-        return <FilePreviewTab workspace={workspace} path={tab.path} onToast={onToast} />;
+        return (
+          <FilePreviewTab
+            workspace={workspace}
+            path={tab.path}
+            fsRevision={fsRevision}
+            onOpenVersions={openVersions}
+            onToast={onToast}
+          />
+        );
+      case "versions":
+        return (
+          <FileVersionsTab
+            workspace={workspace}
+            sessionId={sessionId}
+            path={tab.path}
+            active={isActive}
+            fsRevision={fsRevision}
+            busy={sessionBusy}
+            onToast={onToast}
+          />
+        );
       case "image":
         return <ImagePreviewTab src={tab.src} name={tab.name} />;
       case "browser":
@@ -602,6 +666,8 @@ export function RightPanel({
   fsRevision,
   imageRequest,
   openFileRequest,
+  versionsRequest,
+  sessionBusy,
   onClose,
   onWidthChange,
   onToast,
@@ -668,6 +734,8 @@ export function RightPanel({
           fsRevision={ws === workspace ? fsRevision : 0}
           imageRequest={imageRequest && imageRequest.workspace === ws ? imageRequest : null}
           openFileRequest={ws === workspace ? openFileRequest : null}
+          versionsRequest={ws === workspace ? versionsRequest : null}
+          sessionBusy={ws === workspace ? sessionBusy : false}
           onClose={onClose}
           onToast={onToast}
         />

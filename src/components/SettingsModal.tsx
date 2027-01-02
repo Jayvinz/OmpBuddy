@@ -14,6 +14,7 @@ import {
   Settings2,
   ShieldCheck,
   Terminal,
+  Trash2,
   Wrench,
   X,
 } from "lucide-react";
@@ -28,6 +29,8 @@ import type {
   OmpSettingsSnapshot,
   RoleMatrixData,
   Settings,
+  BackupSettings,
+  BackupStats,
   ThemeId,
   Toast,
 } from "../types";
@@ -43,6 +46,12 @@ import { isRestricted } from "../lib/workspaceTrust";
 import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
 import { getLanguage, setLanguage, t } from "../lib/i18n";
 import { isImeComposing } from "../lib/cliTerminal";
+import {
+  DEFAULT_BACKUP_EXCLUDES,
+  DEFAULT_BACKUP_MAX_FILE_BYTES,
+  DEFAULT_BACKUP_MAX_SESSION_BYTES,
+  formatBackupBytes,
+} from "../lib/fileVersions";
 
 function settingsDifferOnlyByWorkspaceTrust(previous: Settings, next: Settings): boolean {
   const { workspaceTrust: _prevTrust, ...prevRest } = previous;
@@ -152,6 +161,10 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<Settings | null>(null);
   const [clearingTrust, setClearingTrust] = useState<string | null>(null);
+  const [backupStats, setBackupStats] = useState<BackupStats | null>(null);
+  const [backupStatsLoading, setBackupStatsLoading] = useState(false);
+  const [backupStatsTick, setBackupStatsTick] = useState(0);
+  const [clearingBackups, setClearingBackups] = useState(false);
   const [envEntries, setEnvEntries] = useState<EnvEntry[]>([]);
   const [providerDrafts, setProviderDrafts] = useState<CustomProvider[]>([]);
   const [defaultModelDraft, setDefaultModelDraft] = useState("");
@@ -200,6 +213,25 @@ export function SettingsModal({
     setModelErrors([]);
     setDisabledProvidersDraft(null);
   }, [open, settings, defaultModel]);
+
+  useEffect(() => {
+    if (!open || section !== "data") return;
+    let canceled = false;
+    setBackupStatsLoading(true);
+    unwrap(api.backupStats())
+      .then((stats) => {
+        if (!canceled) setBackupStats(stats);
+      })
+      .catch(() => {
+        if (!canceled) setBackupStats(null);
+      })
+      .finally(() => {
+        if (!canceled) setBackupStatsLoading(false);
+      });
+    return () => {
+      canceled = true;
+    };
+  }, [open, section, backupStatsTick]);
 
   useEffect(() => {
     if (!open) {
@@ -271,6 +303,28 @@ export function SettingsModal({
     "";
   const ompPendingCount = Object.keys(ompChanges).length + (disabledProvidersDraft !== null ? 1 : 0);
   const patchDraft = (patch: Partial<Settings>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
+  const backupDraft: BackupSettings = draft.backup ?? {};
+  const backupMaxFileBytes = backupDraft.maxFileBytes ?? DEFAULT_BACKUP_MAX_FILE_BYTES;
+  const backupMaxSessionBytes = backupDraft.maxSessionBytes ?? DEFAULT_BACKUP_MAX_SESSION_BYTES;
+  const backupExcludes = backupDraft.excludes ?? DEFAULT_BACKUP_EXCLUDES;
+  const patchBackup = (patch: Partial<BackupSettings>) =>
+    patchDraft({ backup: { ...backupDraft, ...patch } });
+  const backupDir = appInfo?.backupDir || (appInfo ? `${appInfo.ompRoot}${appInfo.ompRoot.includes("\\") ? "\\" : "/"}backups` : "");
+  const backupTotalFiles = backupStats ? backupStats.sessions.reduce((sum, item) => sum + item.files, 0) : 0;
+  const clearAllBackups = async () => {
+    if (clearingBackups) return;
+    if (!window.confirm(t("清空全部文件备份？所有会话的文件备份将被删除，且无法恢复。"))) return;
+    setClearingBackups(true);
+    try {
+      await unwrap(api.clearBackups());
+      setBackupStatsTick((tick) => tick + 1);
+      onToast("success", t("已清空全部文件备份"));
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err), t("清空备份失败"));
+    } finally {
+      setClearingBackups(false);
+    }
+  };
   const applyImportedSettings = async (patch: Partial<Settings>): Promise<boolean> => {
     if (saving) return false;
     if (section === "models") {
@@ -680,8 +734,104 @@ export function SettingsModal({
                   ))
                 )}
               </div>
-              <div className="settings-group">
-                <div className="settings-group-title">{t("OmpBuddy 数据目录")}</div>
+               <div className="settings-group">
+                 <div className="settings-group-title">{t("文件备份")}</div>
+                 <div className="settings-desc">{t("代理通过 write/edit 修改文件前会自动备份到用户数据目录，不写入工作区。")}</div>
+                 <div className="settings-row">
+                   <div className="settings-row-label">
+                     <div className="settings-label">{t("单文件上限（MB）")}</div>
+                     <div className="settings-desc">{t("超过该大小的文件不备份，范围 0.5–20。")}</div>
+                   </div>
+                   <input
+                     type="number"
+                     className="settings-input"
+                     min={0.5}
+                     max={20}
+                     step={0.5}
+                     value={Math.round((backupMaxFileBytes / 1024 / 1024) * 100) / 100}
+                     onChange={(e) => {
+                       const mb = Number(e.target.value);
+                       patchBackup({ maxFileBytes: Number.isFinite(mb) && mb > 0 ? Math.round(mb * 1024 * 1024) : 0 });
+                     }}
+                   />
+                 </div>
+                 <div className="settings-row">
+                   <div className="settings-row-label">
+                     <div className="settings-label">{t("单会话上限（MB）")}</div>
+                     <div className="settings-desc">{t("超过后自动清理最旧的备份，范围 10–500。")}</div>
+                   </div>
+                   <input
+                     type="number"
+                     className="settings-input"
+                     min={10}
+                     max={500}
+                     step={10}
+                     value={Math.round((backupMaxSessionBytes / 1024 / 1024) * 100) / 100}
+                     onChange={(e) => {
+                       const mb = Number(e.target.value);
+                       patchBackup({ maxSessionBytes: Number.isFinite(mb) && mb > 0 ? Math.round(mb * 1024 * 1024) : 0 });
+                     }}
+                   />
+                 </div>
+                 <div className="settings-row settings-row-column">
+                   <div className="settings-row-label">
+                     <div className="settings-label">{t("排除规则")}</div>
+                     <div className="settings-desc">{t("每行一条 Glob 规则，匹配的文件修改前不备份。")}</div>
+                   </div>
+                   <textarea
+                     className="settings-textarea"
+                     rows={5}
+                     value={backupExcludes.join("\n")}
+                     onChange={(e) =>
+                       patchBackup({
+                         excludes: e.target.value
+                           .split(/\r?\n/)
+                           .map((line) => line.trim())
+                           .filter(Boolean),
+                       })
+                     }
+                   />
+                 </div>
+                 <div className="path-row">
+                   <div>
+                     <div className="settings-label">{t("当前占用")}</div>
+                     <div className="settings-desc">
+                       {backupStatsLoading
+                         ? t("正在统计…")
+                         : backupStats
+                           ? t("{sessions} 个会话 · {files} 个文件 · {bytes}", {
+                               sessions: backupStats.sessions.length,
+                               files: backupTotalFiles,
+                               bytes: formatBackupBytes(backupStats.totalBytes),
+                             })
+                           : t("暂无备份")}
+                     </div>
+                   </div>
+                   <button
+                     type="button"
+                     className="ghost-btn"
+                     disabled={!backupDir}
+                     onClick={() => backupDir && onOpenPath(backupDir)}
+                   >
+                     <FolderOpen size={14} /> {t("打开备份目录")}
+                   </button>
+                 </div>
+                 <div className="path-row">
+                   <div>
+                     <div className="settings-desc">{t("清空会删除全部会话的备份文件与记录，且无法恢复。")}</div>
+                   </div>
+                   <button
+                     type="button"
+                     className="ghost-btn"
+                     disabled={clearingBackups || (backupStats?.sessions.length ?? 0) === 0}
+                     onClick={() => void clearAllBackups()}
+                   >
+                     <Trash2 size={14} /> {clearingBackups ? t("清空中…") : t("清空全部备份")}
+                   </button>
+                 </div>
+               </div>
+               <div className="settings-group">
+                 <div className="settings-group-title">{t("OmpBuddy 数据目录")}</div>
                 {onOpenSetupWizard && (
                   <div className="path-row">
                     <div>

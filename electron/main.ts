@@ -38,6 +38,19 @@ import {
 } from "./git";
 import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
+import {
+  backupStats,
+  clearSessionBackups,
+  isValidBackupId,
+  isValidSessionId,
+  normalizeRelPath,
+  readBackupConfig,
+  readBackupContent,
+  readSessionBackups,
+  restoreBackup,
+  writeBackupConfig,
+} from "./backups";
+import { ensureOmpBuddyExtensions } from "./omp/extensions";
 import { t, resolveLanguage, setMainLanguage } from "./i18n";
 import { checkForUpdates, downloadReleaseFile, parseReleaseDownload } from "./update";
 import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
@@ -770,6 +783,11 @@ function buildKernel(workspace: string): OmpKernel {
   const resolved = path.resolve(workspace);
   store.ensureDirs();
   store.writeOmpConfig();
+  try {
+    ensureOmpBuddyExtensions(store.agentDir);
+  } catch (err) {
+    console.warn(`[ompbuddy] 安装 omp 扩展失败：${err instanceof Error ? err.message : String(err)}`);
+  }
   const settings = store.get();
   const restricted = isRestricted(settings, resolved);
   const configOverlayPath = restricted ? pickRestrictedOverlay() : undefined;
@@ -926,6 +944,7 @@ function registerIpc(): void {
       configFile: APP_PATHS.configFile,
       ompRoot: store.ompRoot,
       agentDir: store.agentDir,
+      backupDir: path.join(store.ompRoot, "backups"),
       userDataDir: store.userDataDir,
       worktreesDir: APP_PATHS.worktreesDir,
       workspaceRoot: APP_PATHS.workspaceRoot,
@@ -1012,6 +1031,11 @@ function registerIpc(): void {
         store.backupModelsConfig();
       }
       const next = store.save(rawPatch);
+      try {
+        writeBackupConfig(store.ompRoot, next.backup);
+      } catch (err) {
+        console.warn(`[ompbuddy] 写入文件备份配置失败：${err instanceof Error ? err.message : String(err)}`);
+      }
       setMainLanguage(resolveLanguage(next.language, app.getLocale()));
       if (before.approvalMode !== next.approvalMode) {
         try {
@@ -2045,6 +2069,81 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("ompbuddy:backups:list", (event, rawSessionId: unknown, rawPath?: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+      let entries = readSessionBackups(store.ompRoot, rawSessionId);
+      if (rawPath !== undefined && rawPath !== null && String(rawPath).trim() !== "") {
+        const relPath = normalizeRelPath(rawPath);
+        if (!relPath) return fail(t("非法路径"));
+        entries = entries.filter((entry) => entry.relPath === relPath);
+      }
+      return ok({ entries });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:read", (event, rawSessionId: unknown, rawId: unknown, rawWorkspace?: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+      if (!isValidBackupId(rawId)) return fail(t("无效的备份 ID"));
+      let workspace: string | undefined;
+      if (rawWorkspace !== undefined && rawWorkspace !== null && String(rawWorkspace).trim() !== "") {
+        if (typeof rawWorkspace !== "string" || !path.isAbsolute(rawWorkspace)) return fail(t("工作区必须是绝对路径"));
+        workspace = path.resolve(rawWorkspace);
+      }
+      const limit = readBackupConfig(store.ompRoot).maxFileBytes;
+      return ok(readBackupContent(store.ompRoot, rawSessionId, rawId, limit, workspace));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:restore", (event, rawWorkspace: unknown, rawSessionId: unknown, rawId: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof rawWorkspace !== "string" || !rawWorkspace.trim() || !path.isAbsolute(rawWorkspace)) {
+        return fail(t("工作区必须是绝对路径"));
+      }
+      if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+      if (!isValidBackupId(rawId)) return fail(t("无效的备份 ID"));
+      const workspace = path.resolve(rawWorkspace);
+      if (kernelBusyKeys.has(kernelKey(workspace))) return fail(t("任务运行中，无法恢复文件"));
+      const result = restoreBackup(workspace, store.ompRoot, rawSessionId, rawId);
+      mainWindow?.webContents.send("ompbuddy:fs:changed", { workspace });
+      return ok(result);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:clear", (event, rawSessionId?: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      let sessionId: string | undefined;
+      if (rawSessionId !== undefined && rawSessionId !== null && rawSessionId !== "") {
+        if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+        sessionId = rawSessionId;
+      }
+      clearSessionBackups(store.ompRoot, sessionId);
+      return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:stats", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(backupStats(store.ompRoot));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("ompbuddy:git:changes", async (event, workspace: string) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
@@ -2711,6 +2810,13 @@ if (!gotLock) {
       store.writeOmpConfig();
     } catch (err) {
       console.warn(`[ompbuddy] 写入 models.yml 失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+    try {
+      store.ensureDirs();
+      ensureOmpBuddyExtensions(store.agentDir);
+      writeBackupConfig(store.ompRoot, store.get().backup);
+    } catch (err) {
+      console.warn(`[ompbuddy] 初始化 omp 扩展/文件备份失败：${err instanceof Error ? err.message : String(err)}`);
     }
     await migrateLegacyDefaultModel();
     await syncNativeApprovalMode();

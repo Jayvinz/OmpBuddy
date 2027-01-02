@@ -9,6 +9,12 @@ import {
   workspacePathKey,
   type WorkspaceTrust,
 } from "./workspace-trust";
+import {
+  MAX_BACKUP_FILE_BYTES,
+  MAX_BACKUP_SESSION_BYTES,
+  normalizeBackupSettings,
+  type BackupSettings,
+} from "./backups";
 export { sameWorkspacePath, workspacePathKey } from "./workspace-trust";
 export type { WorkspaceTrust } from "./workspace-trust";
 
@@ -190,6 +196,7 @@ export interface OmpBuddySettings {
   /** Optional top-level models.yml keys; only written when explicitly set. */
   providerIcons?: Record<string, string>;
   fallbackImageCountBudget?: number | "off";
+  backup: BackupSettings;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -541,6 +548,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
           Number.isSafeInteger(Number(fallbackBudget)) && Number(fallbackBudget) > 0
         ? Number(fallbackBudget)
         : undefined;
+  const backup = normalizeBackupSettings(src.backup);
   return {
     version: 1,
     language,
@@ -560,6 +568,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     env,
     ...(Object.keys(providerIcons).length > 0 ? { providerIcons } : {}),
     ...(fallbackImageCountBudget !== undefined ? { fallbackImageCountBudget } : {}),
+    backup,
   };
 }
 
@@ -756,6 +765,36 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
     const budget = src.fallbackImageCountBudget;
     if (budget !== "off" && !(Number.isSafeInteger(Number(budget)) && Number(budget) > 0)) {
       errors.push(t("fallbackImageCountBudget 必须是正整数或 \"off\""));
+    }
+  }
+  if (src.backup !== undefined && src.backup !== null) {
+    if (!isPlainObject(src.backup)) {
+      errors.push(t("文件备份配置格式不正确"));
+    } else {
+      const backup = src.backup as Record<string, unknown>;
+      for (const key of ["maxFileBytes", "maxSessionBytes"] as const) {
+        const value = backup[key];
+        if (value === undefined || value === null) continue;
+        const num = typeof value === "number" ? value : Number(value);
+        const max = key === "maxFileBytes" ? MAX_BACKUP_FILE_BYTES : MAX_BACKUP_SESSION_BYTES;
+        if (!Number.isSafeInteger(num) || num <= 0 || num > max) {
+          errors.push(
+            key === "maxFileBytes"
+              ? t("单文件备份上限必须是正整数且不超过 100 MiB")
+              : t("单会话备份上限必须是正整数且不超过 500 MiB"),
+          );
+        }
+      }
+      const excludes = backup.excludes;
+      if (excludes !== undefined && excludes !== null) {
+        if (
+          !Array.isArray(excludes) ||
+          excludes.length > 100 ||
+          excludes.some((item) => typeof item !== "string" || !item.trim())
+        ) {
+          errors.push(t("排除规则必须是非空字符串数组，且不超过 100 条"));
+        }
+      }
     }
   }
   return { errors, warnings };

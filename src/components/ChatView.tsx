@@ -6,6 +6,7 @@ import {
   Copy,
   Download,
   GitFork,
+  History,
   Info,
   Loader2,
   Menu,
@@ -105,6 +106,7 @@ interface ChatViewProps {
   onToggleSessionMenu: () => void;
   onOpenSessionInfo: () => void;
   onCloseSessionInfo: () => void;
+  onOpenFileVersions?: () => void;
   onToggleMode: (mode: SessionMode) => void;
   modeBusy?: boolean;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
@@ -692,6 +694,7 @@ export function ChatView({
   onToggleSessionMenu,
   onOpenSessionInfo,
   onCloseSessionInfo,
+  onOpenFileVersions,
   onToggleMode,
   modeBusy,
   onToast,
@@ -1059,6 +1062,14 @@ export function ChatView({
               <div className="inspector-label">{t("会话文件")}</div>
               <div className="inspector-value mono break">{state?.sessionFile ?? sessionMeta.file ?? "—"}</div>
             </div>
+            {onOpenFileVersions && (
+              <div className="inspector-field">
+                <div className="inspector-label">{t("文件版本")}</div>
+                <button type="button" className="ghost-btn" onClick={onOpenFileVersions}>
+                  <History size={14} /> {t("查看文件版本")}
+                </button>
+              </div>
+            )}
           </SessionInfoPopover>
         </div>
       </header>
