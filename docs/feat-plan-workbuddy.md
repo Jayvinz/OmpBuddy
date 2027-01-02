@@ -1,8 +1,8 @@
 # WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
 
-- 状态：进行中（R1 起步）
+- 状态：进行中（R1 merged，下一步 R2）
 - 创建：2027-01-02
-- 分支：`Jayvinz/more-func`；每轮完成后 fast-forward 合入 `main` 并推送 `origin main`（若当前分支与 main 一致则直接提交并推送）
+- 分支：`Jayvinz/more-func`；每轮完成后提交并推送当前分支（`main` 工作树存在用户未提交改动时不直接合入 main，最终交付时统一说明）
 - 调研：`docs/research-workbuddy-features.md`
 - 需求基线：`docs/prd-workbuddy-replication.md`（审核修订见其 §5，与正文冲突以 §5 为准）
 - 本文件是**唯一进度真相源**：每完成一个 gate 立即更新 §2 进度表与 §6 进度日志；会话中断后按 §7 恢复。
@@ -26,7 +26,7 @@
 
 | ID | 需求点 | 优先级 | 状态 | PRD | 提交 | 备注 |
 |---|---|---|---|---|---|---|
-| R1 | 工作区授信 / 受限模式 | P0 | pending | `docs/prd-workbuddy-replication.md` §3 R1 | — | — |
+| R1 | 工作区授信 / 受限模式 | P0 | merged | `docs/prd-workbuddy-replication.md` §3 R1 | `fe8a47b` | 实机 A–F 通过：受限内核参数/AGENTS 排除/Bash 禁用/项目扩展不加载/设置无 project 覆盖、横幅+盾牌、解除恢复、信任弹窗默认受限与取消回滚、运行中确认且无残留内核 |
 | R2 | 编辑前自动备份 + 文件版本恢复 | P0 | pending | §3 R2 | — | — |
 | R3 | 会话归档 / 取消归档 | P0 | pending | §3 R3 | — | — |
 | R4 | 应用内文件编辑 / 保存 / 重命名 | P0 | pending | §3 R4 | — | — |
@@ -69,7 +69,7 @@
 
 1. 自审或派 `reviewer` 子代理：bug、数据丢失、安全（路径越界/任意读写/注入）、重复加载、可访问性、死代码与多余抽象；对照 PRD 验收逐条核对。
 2. 修复审查发现，重跑 Gate 3 检查与必要的 Gate 4 回归。
-3. 提交本轮相关文件与进度文档；合入 `main` 并推送 `origin main`；提交信息 `feat(workbuddy-<slug>): <摘要>`，正文列验证结果。
+3. 提交本轮相关文件与进度文档并推送当前分支（`git push origin HEAD`；`main` 合入策略见顶部）；提交信息 `feat(workbuddy-<slug>): <摘要>`，正文列验证结果。
 4. 更新本文件 §2 状态为 `merged`、记录提交 hash 与实测摘要；清理临时目录/mock 进程/截图。
 5. 进入下一轮；全部 `merged`（或明确 `degraded` 并记录）后停止循环。
 
@@ -111,6 +111,10 @@
 | 2027-01-02 | Gate 1 | 调研 | `docs/research-workbuddy-features.md` 落盘（WorkBuddy 5.14.3 静态解包调研） | — |
 | 2027-01-02 | Gate 1 | PRD | PM 子代理产出 `docs/prd-workbuddy-replication.md`（18 轮详细需求） | — |
 | 2027-01-02 | Gate 2 | 审核 | 主理人逐项复核 omp/OmpBuddy 契约，写入 PRD §5 审核修订（11 条）并同步修订 R1/R2/R3/R4/R8/R13/R15 正文；建立本进度文件 | — |
+| 2027-01-02 | R1 | Gate 3 | 开始实施工作区授信/受限模式 | — |
+| 2027-01-02 | R1 | Gate 3 | 工程师子代理完成实现；`npm run typecheck`、`npm test`（332 pass）、`npm run build:debug`、`npm run build:prod` 通过 | — |
+| 2027-01-02 | R1 | Gate 4 | 隔离 `OB_HOME` + mock SSE + CDP 实机：阶段 A–F 全过（受限内核 flags、AGENTS 排除、bash 禁用、项目扩展不加载、项目设置 provenance 为空、横幅/盾牌、解除限制恢复、新分组信任弹窗默认受限/取消回滚、运行中切换确认与无残留内核）；截图确认横幅布局完整 | — |
+| 2027-01-02 | R1 | Gate 5 | 自审修复：信任弹窗默认焦点、横幅解除确认 Escape/取消焦点、取消新建分组不再误弹成功 toast；复跑四项检查与实机 A–F 通过；提交 `fe8a47b` | `fe8a47b` |
 
 ## 7. 中断恢复说明
 
