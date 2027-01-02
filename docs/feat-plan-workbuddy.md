@@ -1,6 +1,6 @@
 # WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
 
-- 状态：进行中（R1–R2 merged，下一步 R3）
+- 状态：进行中（R1–R3 merged，下一步 R4）
 - 创建：2027-01-02
 - 分支：`Jayvinz/more-func`；每轮完成后提交并推送当前分支（`main` 工作树存在用户未提交改动时不直接合入 main，最终交付时统一说明）
 - 调研：`docs/research-workbuddy-features.md`
@@ -28,7 +28,7 @@
 |---|---|---|---|---|---|---|
 | R1 | 工作区授信 / 受限模式 | P0 | merged | `docs/prd-workbuddy-replication.md` §3 R1 | `fe8a47b` | 实机 A–F 通过：受限内核参数/AGENTS 排除/Bash 禁用/项目扩展不加载/设置无 project 覆盖、横幅+盾牌、解除恢复、信任弹窗默认受限与取消回滚、运行中确认且无残留内核 |
 | R2 | 编辑前自动备份 + 文件版本恢复 | P0 | merged | §3 R2 | `7bfcb33` | 实机 A–F 通过：write/edit 前后备份清单与副本、新文件 existed:false 恢复删除、历史版本列表/diff/恢复与预览刷新、运行中拒绝且按钮禁用、排除/超大跳过/会话清理标记已清理、设置清空全部；偏差：单会话上限校验 500 MiB 对齐 UI，扩展安装为 `.js`，实测用 omp 默认 sloppy edit 头 |
-| R3 | 会话归档 / 取消归档 | P0 | pending | §3 R3 | — | — |
+| R3 | 会话归档 / 取消归档 | P0 | merged | §3 R3 | `3d3a206` | 实机 A–F 通过：右键归档/取消归档、主列表与分组计数隐藏、已归档视图与搜索、重启持久化、打开已归档并发送自动取消归档、运行中菜单禁用、批量归档跳过工作项 toast、永久删除清文件/meta 与空态 |
 | R4 | 应用内文件编辑 / 保存 / 重命名 | P0 | pending | §3 R4 | — | — |
 | R5 | 消息级回退 / 重放 | P1 | pending | §3 R5 | — | — |
 | R6 | 个性化中心 | P1 | pending | §3 R6 | — | — |
@@ -119,6 +119,10 @@
 | 2027-01-02 | R2 | Gate 3 | 工程师子代理完成实现；`npm run typecheck`、`npm test`（342 pass）、`npm run build:debug`、`npm run build:prod` 通过 | — |
 | 2027-01-02 | R2 | Gate 4 | 隔离 `OB_HOME` + mock SSE + CDP 实机：阶段 A–F 全过（扩展安装/默认 config、write/edit 备份 manifest 与 files、diff 与恢复覆盖/新文件删除及预览刷新、运行中恢复拒绝+按钮禁用、exclude/too-large/prune 标记、设置清空全部）；覆盖 omp 默认 sloppy edit 头；截图确认版本列表/diff/清理列表/设置卡片 | — |
 | 2027-01-02 | R2 | Gate 5 | 自审修复：单会话备份上限校验对齐 UI 500 MiB；已清理条目并发读取不再误弹错误 toast；复跑四项检查与实机 A–F 通过；提交 `7bfcb33` | `7bfcb33` |
+| 2027-01-02 | R3 | Gate 3 | 开始实施会话归档/取消归档（工程师子代理 EngineerR3） | — |
+| 2027-01-02 | R3 | Gate 3 | 工程师子代理完成实现；`npm run typecheck`、`npm test`（346 pass）、`npm run build:debug`、`npm run build:prod` 通过 | — |
+| 2027-01-02 | R3 | Gate 4 | 隔离 `OB_HOME` + mock SSE + CDP 实机：阶段 A–F 全过（右键归档、已归档视图与徽标计数、取消归档、重启持久化、打开已归档发送自动取消归档、运行中归档禁用 title、批量归档跳过 working 并 toast、永久删除与空态、非法 IPC 拒绝）；截图确认已归档页与禁用菜单 | — |
+| 2027-01-02 | R3 | Gate 5 | 自审通过：meta 保留/清理、运行过滤、自动取消归档、批量跳过与删除流程核对；复跑四项检查与实机 A–F 通过；提交 `3d3a206` | `3d3a206` |
 
 ## 7. 中断恢复说明
 
