@@ -1,6 +1,6 @@
 # WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
 
-- 状态：进行中（R1–R8 merged，下一步 R9）
+- 状态：进行中（R1–R9 merged，下一步 R10）
 - 创建：2027-01-02
 - 分支：`Jayvinz/more-func`；每轮完成后提交并推送当前分支（`main` 工作树存在用户未提交改动时不直接合入 main，最终交付时统一说明）
 - 调研：`docs/research-workbuddy-features.md`
@@ -34,7 +34,7 @@
 | R6 | 个性化中心 | P1 | merged | §3 R6 | `4dce4c27` | 实机通过：4 档风格卡片即时写 config.yml 且下一轮 systemPrompt 切换 friendly/pragmatic/default/none（none 无风格块）、自定义指令 APPEND_SYSTEM.md 标记写入/清空、自定义风格 PERSONALITY.md 覆盖预设与恢复默认、项目级 APPEND 提示与路径、欢迎语开关持久化 settings.json、非法 kind/超 64 KiB 写入拒绝与超限读取标记；偏差：APPEND_SYSTEM.md/PERSONALITY.md 变更需新开会话（或提示词重建）才进入 systemPrompt，toast 已按 PRD 风险文案提示「如未生效请新开会话」；omp 发现顺序项目级 APPEND 覆盖用户级，实机按此验证；欢迎语通过 onSave 全量设置同步 |
 | R7 | 发送模式设置 | P1 | merged | §3 R7 | `92531a62` | 实机通过：默认 follow_up 运行中 Enter 排队出现 followUp chip、当前回合不打断且无提前请求、chip 移除有效、回合结束后插话/排队消息作为下一次请求送达；设置→通用两张单选卡片切换 steer 保存后 settings.json 持久化、重载后仍生效；steer 模式运行中按钮文案/title 变「插话/插话（立即注入当前任务）」、Shift+Enter 不触发排队、点击按钮出现 steering chip 且下一请求包含插话文本、回合不误结束；空闲 Enter 仍走普通 prompt；单测覆盖 normalize/命令/文案/store 归一化与校验；偏差：无（实机慢 mock 使用非重复文本避免 omp thinking_loop_detected 额外续写请求） |
 | R8 | 预览格式补齐 | P1 | merged | §3 R8 + §5 第 8 条 | `1bab93dc` | 实机通过（debug 与 build:prod 双跑）：ompbuddy-file 协议 200/206/416/404、Range 0-9/后缀/越界/Content-Range/Accept-Ranges、token 越界与非法扩展拒绝、>2 MiB 媒体走 media 分支；Markdown 渲染标题/列表/代码块、预览/源码切换、编辑保存后重渲染；HTML sandbox=\"\" srcdoc 内联样式生效且脚本未执行（iframe title 保持 HTML FIXTURE、data-script 为 null、主页面标题不变）；WAV duration 0.5s/readyState 4、MP4 duration 0.6s/160x120、损坏 mp3 与超大假 mp3 兜底；PDF 在 plugins:true 下内嵌查看器正常渲染；二进制/过大统一兜底 + 在系统中打开；偏差：CSP 在 §5 第 8 条 media-src/frame-src 之外为 connect-src 追加 ompbuddy-file:（否则 CDP fetch Range 被 CSP 拦截）；PDF 内嵌查看器实测可用未走 4 秒兜底；二进制/过大提示改为统一兜底文案；新增预览样式放入 right-panel.css；HTML 语言标识沿用现有检测显示 xml 不影响预览 |
-| R9 | 字号 + 简洁模式 | P1 | pending | §3 R9 | — | — |
+| R9 | 字号 + 简洁模式 | P1 | merged | §3 R9 | `3a9b4a4f` | 实机通过：6 档字号 dataset/root zoom（0.9/1/1.08/1.16/1.16/1.16）与 chat-column 额外 zoom（5 档 1.1、6 档 1.2）逐档生效并写 settings.json、单选状态正确；简洁模式实测侧栏 nav 33→24、session 31→24、消息纵向 padding 34→16、工具体 24→12、工具卡 4→0、输入区 19→8、session 时间隐藏，关闭后全部恢复；1024 宽（CDP 模拟）6 档×简洁开关均无横向溢出且设置弹窗不溢出；zoom 1.16 下标题栏菜单/设置下拉/侧栏右键菜单/右栏文件树右键菜单均在视口内且锚定点击位置；保存失败注入（settings.json 占位目录）后字号与简洁开关均回滚并提示「保存外观失败」，清理后保存恢复；完整重启应用后 fontSize=4/compact=true 与 UI 选中保持；终端 xterm 在 zoom 1.16+简洁模式下尺寸适配、无横向溢出并可输入回显；偏差：侧栏紧凑通过高度/行高压缩（基础 padding 为 0）而非 padding；lead 补齐右栏文件树右键菜单坐标除以 effectiveZoom；`settingsDifferOnlyByAppearance` 让外观自动保存不重置弹窗草稿 |
 | R10 | 桌面常驻 | P1 | pending | §3 R10 | — | — |
 | R11 | 快捷键设置 + 全局快捷键 | P1 | pending | §3 R11 | — | — |
 | R12 | 存储清理 | P2 | pending | §3 R12 | — | — |
@@ -142,6 +142,10 @@
 | 2027-01-02 | R8 | Gate 3 | 工程师子代理完成实现（media 分支/协议/token/Range、CSP、plugins、预览组件与兜底、14 份语言、tests/file-preview）；typecheck、npm test（378 pass）、build:debug/prod 通过；lead 将样式移入 right-panel.css | — |
 | 2027-01-02 | R8 | Gate 4 | 隔离 OB_HOME + CDP 实机 debug 与 prod 双跑：协议 200/206/416/404 与 Range 头、Markdown 预览/源码/编辑保存、HTML 沙箱样式与脚本阻断（OOPIF 检查）、WAV/MP4 元数据、PDF 内嵌查看器、损坏/大媒体/二进制/过大兜底与系统打开按钮；截图确认 Markdown/HTML/视频/PDF；实测补 connect-src ompbuddy-file: | — |
 | 2027-01-02 | R8 | Gate 5 | 自审确认 token 路径/symlink 复验、TTL 滑动续期、流式 Response 背压、HTML 无 allow-scripts/allow-same-origin、webview 加固未改；复跑四项检查（378 pass）与 debug+prod 实机通过；提交 `1bab93dc` | `1bab93dc` |
+| 2027-01-02 | R9 | Gate 3 | 开始实施字号 + 简洁模式（工程师子代理 EngineerR9） | — |
+| 2027-01-02 | R9 | Gate 3 | 工程师子代理完成实现（settings 归一化/校验、appearanceScale、App 乐观保存回滚、AppearancePanel 控件、CSS zoom/compact、menu effectiveZoom 与 Sidebar/ModelPicker/CliSessionView 坐标、tests/appearance-scale）；typecheck、npm test（387 pass）、build:debug/prod 通过 | — |
+| 2027-01-02 | R9 | Gate 4 | 隔离 OB_HOME + mock 工具调用 + CDP 实机：6 档 zoom/持久化、简洁模式 5 类间距实测降幅与恢复、1024 无溢出、zoom 下标题栏/侧栏/右栏右键菜单定位、保存失败回滚与恢复、完整重启持久化、xterm 终端适配与输入回显；截图确认 6 档与简洁模式；发现并修复右栏文件树右键菜单坐标未除以 zoom | — |
+| 2027-01-02 | R9 | Gate 5 | 自审确认非法值回退/校验、请求序号防竞态、滚动/菜单/弹窗在 zoom 下不越界、xterm 回归；复跑四项检查（387 pass）与实机通过；提交 `3a9b4a4f` | `3a9b4a4f` |
 
 ## 7. 中断恢复说明
 
