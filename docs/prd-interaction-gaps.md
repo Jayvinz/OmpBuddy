@@ -434,6 +434,6 @@ export function parseOpenUrlFrame(frame: Record<string, unknown>): OpenUrlInfo |
 - U-1 `planFilePath` 在极少数情况下可能指向已被删除/移动的文件：默认 toast 错误并保留复制路径；P1 内嵌预览需新增受限 IPC（仅 `APP_PATHS.agentDir` 内 `.md`）。
 - U-2 扩展审批的 `prompt.full` 标题来自 omp（英文、多行），本轮直接展示不翻译；如要求中文审批标题需另立需求（不改变回传的精确选项 label）。
 - U-3 `LoginHelperOverlay` 订阅依赖帧中 `workspace` 与 props 的规范化比较；Windows 大小写/斜杠差异用一个共享规范化函数处理（已有路径比较逻辑可复用）。
-- U-4 `ExtensionDialog` 的完整焦点陷阱未纳入（仅初始聚焦 + Escape + ARIA + 队列主对话框）；若无障碍审计要求严格 trap，可复用/抽取现有 `useDialogA11y`（`src/components/models-v2/a11y.ts`）作为后续小改。
+- U-4（已修复）：`ExtensionDialog` 与 `HtmlFormDialog` 已复用 `useDialogA11y`（`src/components/models-v2/a11y.ts`）补齐焦点陷阱与关闭后的焦点恢复；同时为其余旧弹窗的 Escape/Enter 处理补上 IME 组合态保护。
 
 **一致性自检**：本 PRD 与 `docs/prd-model-provider-v2.md`（open_url 复制/说明）、`docs/prd-automation.md`（按请求 id 响应、notify 忽略）口径一致；仅本文件新增/修改，未改动其他文档与代码。无冲突待确认项。

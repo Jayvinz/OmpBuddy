@@ -17,6 +17,12 @@ for (const key of ["MouseEvent", "KeyboardEvent", "Event", "HTMLElement", "Eleme
   }
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+Object.defineProperty(dom.window.HTMLElement.prototype, "offsetParent", {
+  configurable: true,
+  get() {
+    return this.isConnected ? this.parentElement : null;
+  },
+});
 
 const React = require("react");
 const { createRoot } = require("react-dom/client");
@@ -80,8 +86,13 @@ function loadModule(rel, resolver) {
 }
 
 const htmlForm = loadModule("src/lib/htmlForm.ts", () => undefined);
+const a11y = loadModule("src/components/models-v2/a11y.ts", (id) => {
+  if (id === "react") return require("react");
+  return undefined;
+});
 const { ExtensionDialog } = loadModule("src/components/ExtensionDialog.tsx", (id) => {
   if (id === "react/jsx-runtime" || id === "react") return require(id);
+  if (id === "./models-v2/a11y") return a11y;
   if (id === "../bridge") return bridgeStub;
   if (id === "../lib/i18n") return i18nStub;
   if (id === "../lib/htmlForm") return htmlForm;
@@ -163,6 +174,22 @@ test("ask and empty select dialogs move focus inside and handle window Escape", 
   );
   const firstOption = askView.container.querySelector(".ask-option-item .dialog-option");
   assert.equal(document.activeElement, firstOption);
+  const card = askView.container.querySelector(".dialog-card");
+  const focusables = Array.from(
+    card.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href]'),
+  );
+  const lastFocusable = focusables[focusables.length - 1];
+  lastFocusable.focus();
+  await act(async () => {
+    window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+  });
+  assert.equal(document.activeElement, focusables[0]);
+  focusables[0].focus();
+  await act(async () => {
+    window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Tab", shiftKey: true, bubbles: true }));
+  });
+  assert.equal(document.activeElement, lastFocusable);
+  firstOption.focus();
   const composingEscape = new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true });
   Object.defineProperty(composingEscape, "isComposing", { value: true });
   await act(async () => {
@@ -178,6 +205,7 @@ test("ask and empty select dialogs move focus inside and handle window Escape", 
   });
   assert.deepEqual(askResponses[0], { type: "extension_ui_response", id: "ask-focus", cancelled: true });
   askView.unmount();
+  assert.equal(document.activeElement, outside);
 
   outside.focus();
   const selectResponses = [];
@@ -201,6 +229,7 @@ test("ask and empty select dialogs move focus inside and handle window Escape", 
   });
   assert.deepEqual(selectResponses[0], { type: "extension_ui_response", id: "select-empty-focus", cancelled: true });
   selectView.unmount();
+  assert.equal(document.activeElement, outside);
   outside.remove();
 });
 

@@ -9,6 +9,7 @@ import type {
 } from "../types";
 import { getLanguage, t } from "../lib/i18n";
 import { formatDateTime } from "../lib/locale";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface WorktreeCleanupDialogProps {
   workspace: string;
@@ -58,7 +59,7 @@ export function WorktreeCleanupDialog({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
+      if (event.key === "Escape" && !busy && !isImeComposing(event)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

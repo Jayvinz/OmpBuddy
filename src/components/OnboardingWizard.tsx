@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowLeft, Check, ChevronRight, ExternalLink, RefreshCw, Search, Terminal, X } from "lucide-react";
 import { api, unwrap } from "../bridge";
 import { t, type MessageKey } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 import type { OnboardingStep } from "../lib/setupState";
 import type {
   LoginProviderInfo,
@@ -137,7 +138,7 @@ export function OnboardingWizard({
   useEffect(() => {
     headRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !loginTarget) {
+      if (event.key === "Escape" && !loginTarget && !isImeComposing(event)) {
         event.preventDefault();
         event.stopPropagation();
         void skipRef.current(false);

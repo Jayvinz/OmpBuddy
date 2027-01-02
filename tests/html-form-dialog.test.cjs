@@ -39,7 +39,9 @@ function loadRendererModule(rel, stubs = {}) {
 const Icon = () => null;
 const i18nStub = { t: (key) => key };
 const htmlForm = loadRendererModule("src/lib/htmlForm.ts");
+const a11y = loadRendererModule("src/components/models-v2/a11y.ts");
 const { HtmlFormDialog } = loadRendererModule("src/components/HtmlFormDialog.tsx", {
+  "./models-v2/a11y": a11y,
   "../lib/htmlForm": htmlForm,
   "../lib/i18n": i18nStub,
   "lucide-react": {
@@ -50,6 +52,26 @@ const { HtmlFormDialog } = loadRendererModule("src/components/HtmlFormDialog.tsx
     Pencil: Icon,
     X: Icon,
   },
+});
+
+test("form dialog restores focus to the previously focused element on unmount", () => {
+  const outside = document.createElement("button");
+  document.body.appendChild(outside);
+  outside.focus();
+  assert.equal(document.activeElement, outside);
+  const form = htmlForm.parseFormHtml("<form><fieldset><legend>Pick</legend><label><input type='radio' name='x' value='a'> A</label></fieldset></form>");
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  let root;
+  act(() => {
+    root = createRoot(container);
+    root.render(React.createElement(HtmlFormDialog, { form, busy: false, onSubmit() {}, onCancel() {} }));
+  });
+  assert.notEqual(document.activeElement, outside);
+  act(() => root.unmount());
+  assert.equal(document.activeElement, outside);
+  container.remove();
+  outside.remove();
 });
 
 test("form dialog renders radio choices, selects one and submits {data}", () => {

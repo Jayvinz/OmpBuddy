@@ -12,6 +12,7 @@ import { isRecord } from "../lib/messages";
 import { parseFormHtml, type ParsedHtmlForm } from "../lib/htmlForm";
 import { t } from "../lib/i18n";
 import { HtmlFormDialog } from "./HtmlFormDialog";
+import { useDialogA11y } from "./models-v2/a11y";
 
 interface ExtensionDialogProps {
   workspace: string;
@@ -94,7 +95,30 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
   const [askCustom, setAskCustom] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const optionButtonsRef = useRef<Array<HTMLButtonElement | null>>([]);
-  const cardRef = useRef<HTMLDivElement | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const isFormRequest = method === "form" && parsedForm !== null && hasFormContent(parsedForm);
+
+  const send = async (payload: Record<string, unknown>) => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const full = { type: "extension_ui_response", id: request.id, ...payload };
+      if (respond) await respond(full);
+      else await unwrap(api.uiResponse(workspace, full));
+      onDone(request.id);
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err));
+      setSubmitting(false);
+    }
+  };
+
+  const cancel = () => void send({ cancelled: true });
+
+  useDialogA11y(!isFormRequest, cancel, {
+    ref: cardRef,
+    initialFocus: false,
+    handleEscape: false,
+  });
 
   useEffect(() => {
     setSelected(clampIndex(request.initialIndex, selectOptions.length));
@@ -122,24 +146,8 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
     target?.focus();
   }, [method, request.id, selectOptions.length]);
 
-  const send = async (payload: Record<string, unknown>) => {
-    if (submitting) return;
-    setSubmitting(true);
-    try {
-      const full = { type: "extension_ui_response", id: request.id, ...payload };
-      if (respond) await respond(full);
-      else await unwrap(api.uiResponse(workspace, full));
-      onDone(request.id);
-    } catch (err) {
-      onToast("error", err instanceof Error ? err.message : String(err));
-      setSubmitting(false);
-    }
-  };
-
-  const cancel = () => void send({ cancelled: true });
-
   useEffect(() => {
-    if (method === "form" && parsedForm && hasFormContent(parsedForm)) return;
+    if (isFormRequest) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || submitting) return;
       event.preventDefault();
@@ -148,7 +156,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [method, request.id, submitting, parsedForm]);
+  }, [isFormRequest, request.id, submitting]);
 
   const openPlanPath = async (filePath: string) => {
     try {
@@ -520,7 +528,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
     );
   }
 
-  if (method === "form" && parsedForm && hasFormContent(parsedForm)) {
+  if (isFormRequest && parsedForm) {
     return (
       <HtmlFormDialog
         form={parsedForm}

@@ -11,6 +11,7 @@ import type {
   Toast,
 } from "../types";
 import { t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface ExtensionsPanelProps {
   workspace: string;
@@ -272,7 +273,7 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
                 placeholder={t("添加市场：owner/repo、URL 或本地目录")}
                 onChange={(event) => setMarketSource(event.target.value)}
                 onKeyDown={(event) => {
-                  if (event.key === "Enter") addMarketplace();
+                  if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) addMarketplace();
                 }}
               />
               <button type="button" className="primary-btn" disabled={disabled} onClick={addMarketplace}>

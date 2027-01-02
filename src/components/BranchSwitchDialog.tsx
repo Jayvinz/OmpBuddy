@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, X } from "lucide-react";
 import type { GitBranchInfo, GitDirtyAction, GitDirtyFile } from "../types";
 import { t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface BranchSwitchDialogProps {
   currentBranch: string;
@@ -50,7 +51,7 @@ export function BranchSwitchDialog({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onCancel();
+      if (event.key === "Escape" && !busy && !isImeComposing(event)) onCancel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

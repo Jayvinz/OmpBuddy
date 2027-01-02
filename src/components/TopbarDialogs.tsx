@@ -11,6 +11,7 @@ import type {
 } from "../types";
 import { getLanguage, t } from "../lib/i18n";
 import { formatDateTime } from "../lib/locale";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface DialogShellProps {
   title: string;
@@ -68,7 +69,7 @@ function formatUptime(seconds: number): string {
 function useEscapeClose(onClose: () => void) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !isImeComposing(event)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

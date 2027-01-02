@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface ModeSwitchDialogProps {
   onCancel: () => void;
@@ -9,7 +10,7 @@ interface ModeSwitchDialogProps {
 export function ModeSwitchDialog({ onCancel, onConfirm }: ModeSwitchDialogProps) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancel();
+      if (event.key === "Escape" && !isImeComposing(event)) onCancel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

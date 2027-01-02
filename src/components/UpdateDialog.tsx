@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { api } from "../bridge";
 import type { UpdateCheckResult } from "../types";
 import { t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 import { Logo } from "./Logo";
 
 export function UpdateDialog({ onClose }: { onClose: () => void }) {
@@ -40,7 +41,7 @@ export function UpdateDialog({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && !isImeComposing(event)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

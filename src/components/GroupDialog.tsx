@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { validateGroupName } from "../lib/workspaces";
 import { t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface GroupDialogProps {
   mode: "create" | "rename";
@@ -23,7 +24,7 @@ export function GroupDialog({ mode, initialName, existingNames, busy, onClose, o
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !busy) onClose();
+      if (event.key === "Escape" && !busy && !isImeComposing(event)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -66,7 +67,7 @@ export function GroupDialog({ mode, initialName, existingNames, busy, onClose, o
             setTouched(true);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
+            if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) {
               event.preventDefault();
               submit();
             }

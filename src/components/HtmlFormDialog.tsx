@@ -10,6 +10,7 @@ import {
   type ParsedHtmlForm,
 } from "../lib/htmlForm";
 import { t } from "../lib/i18n";
+import { useDialogA11y } from "./models-v2/a11y";
 
 interface HtmlFormDialogProps {
   form: ParsedHtmlForm;
@@ -54,6 +55,12 @@ export function HtmlFormDialog({ form, busy, onSubmit, onCancel }: HtmlFormDialo
   const fieldRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const cancelRef = useRef(onCancel);
   cancelRef.current = onCancel;
+
+  useDialogA11y(true, () => cancelRef.current(), {
+    ref: cardRef,
+    initialFocus: false,
+    handleEscape: false,
+  });
 
   const sections = form.sections.length > 0 ? form.sections : [EMPTY_SECTION];
   const currentPage = Math.min(page, sections.length - 1);

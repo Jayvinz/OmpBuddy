@@ -41,6 +41,7 @@ import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } fro
 import { samePath } from "../lib/workspaces";
 import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
 import { getLanguage, setLanguage, t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 
 const BASE_SECTIONS = ["appearance", "general", "models", "permissions", "data", "about"] as const;
 
@@ -223,7 +224,7 @@ export function SettingsModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || isImeComposing(e)) return;
       if (dirty && !window.confirm(t("有未保存的设置，确定放弃修改吗？"))) return;
       onClose();
     };

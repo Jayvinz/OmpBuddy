@@ -14,6 +14,7 @@ import {
   type ScheduleFormState,
 } from "../lib/automations";
 import { t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface WorkspaceOption {
   path: string;
@@ -114,7 +115,7 @@ export function AutomationDialog({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !saving) onClose();
+      if (event.key === "Escape" && !saving && !isImeComposing(event)) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

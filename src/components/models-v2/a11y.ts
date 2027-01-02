@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 
 /** Debounce a search value (FR-64: <= 120ms). */
 export function useDebouncedValue<T>(value: T, delayMs = 120): T {
@@ -12,9 +12,22 @@ export function useDebouncedValue<T>(value: T, delayMs = 120): T {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+interface DialogA11yOptions<T extends HTMLElement> {
+  ref?: RefObject<T>;
+  initialFocus?: boolean;
+  handleEscape?: boolean;
+}
+
 /** Focus trap + Esc + focus restore for modal dialogs and drawers (FR-63). */
-export function useDialogA11y(active: boolean, onClose: () => void) {
-  const ref = useRef<HTMLDivElement>(null);
+export function useDialogA11y<T extends HTMLElement = HTMLDivElement>(
+  active: boolean,
+  onClose: () => void,
+  options: DialogA11yOptions<T> = {},
+) {
+  const internalRef = useRef<T>(null);
+  const ref = options.ref ?? internalRef;
+  const initialFocus = options.initialFocus ?? true;
+  const handleEscape = options.handleEscape ?? true;
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -22,11 +35,13 @@ export function useDialogA11y(active: boolean, onClose: () => void) {
     if (!active) return;
     const prev = document.activeElement as HTMLElement | null;
     const root = ref.current;
-    const focusables = () => Array.from(root?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((el) => el.offsetParent !== null);
-    focusables()[0]?.focus();
+    const focusables = () =>
+      Array.from(root?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((el) => el.offsetParent !== null);
+    if (initialFocus) focusables()[0]?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
+        if (!handleEscape) return;
         event.preventDefault();
         closeRef.current();
         return;
@@ -36,10 +51,16 @@ export function useDialogA11y(active: boolean, onClose: () => void) {
       if (items.length === 0) return;
       const first = items[0]!;
       const last = items[items.length - 1]!;
-      if (event.shiftKey && document.activeElement === first) {
+      const activeElement = document.activeElement;
+      if (!root?.contains(activeElement)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey && activeElement === first) {
         event.preventDefault();
         last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
+      } else if (!event.shiftKey && activeElement === last) {
         event.preventDefault();
         first.focus();
       }
@@ -47,9 +68,10 @@ export function useDialogA11y(active: boolean, onClose: () => void) {
     window.addEventListener("keydown", onKey);
     return () => {
       window.removeEventListener("keydown", onKey);
-      prev?.focus?.();
+      const current = document.activeElement;
+      if (!current || current === document.body || root?.contains(current)) prev?.focus?.();
     };
-  }, [active]);
+  }, [active, initialFocus, handleEscape, ref]);
 
   return ref;
 }
