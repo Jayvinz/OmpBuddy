@@ -1488,7 +1488,18 @@ export interface Toast {
   action?: { label: string; onClick: () => void };
 }
 
-export type SessionActionBusy = "fork" | "export" | "share";
+export type SessionActionBusy = "fork" | "export" | "share" | "rewind" | "resend" | "forkMessage";
+
+export interface BranchMessage {
+  entryId: string;
+  text: string;
+}
+
+export interface NavigateTreeResult {
+  cancelled: boolean;
+  aborted: boolean;
+  editorText?: string;
+}
 
 export interface SessionShareResult {
   url: string;

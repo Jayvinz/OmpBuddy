@@ -2329,6 +2329,23 @@ const messages: Messages = {
   "新名称": "New name",
   "保存并重命名": "Save and rename",
   "放弃修改并重命名": "Discard changes and rename",
+  "会话正忙，请等待当前回合结束": "Session is busy; wait for the current turn to finish",
+  "消息节点不存在，请刷新会话后重试": "Message node not found; refresh the session and try again",
+  "操作已取消": "Action cancelled",
+  "已从此消息分叉": "Forked from this message",
+  "回退失败": "Rewind failed",
+  "重新生成失败": "Regenerate failed",
+  "omp 返回了无法识别的回退结果": "omp returned an unrecognized rewind result",
+  "当前消息没有可重新发送的文本": "This message has no text to resend",
+  "消息操作": "Message actions",
+  "回退": "Rewind",
+  "重新生成": "Regenerate",
+  "分叉": "Fork",
+  "任务运行中，无法回退": "A task is running; cannot rewind",
+  "会话未就绪": "Session not ready",
+  "回退到此消息之前？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？": "Rewind to before this message? Later replies will be hidden from the session (still kept in the session file tree), workspace files will not be restored automatically; use File versions to restore them. Continue?",
+  "回退到此消息并重新发送？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？": "Rewind to this message and resend? Later replies will be hidden from the session (still kept in the session file tree), workspace files will not be restored automatically; use File versions to restore them. Continue?",
+  "将基于到此消息为止的历史创建一个新会话，继续？": "Create a new session from the history up to this message? Continue?",
 };
 
 export default messages;

@@ -298,7 +298,11 @@ export class OmpKernel extends EventEmitter {
         clearTimeout(pending.timer);
         this.pending.delete(responseId);
         if (frame.success) pending.resolve(frame.data);
-        else pending.reject(new Error(errorMessage(frame.error ?? "command failed")));
+        else {
+          const err = new Error(errorMessage(frame.error ?? "command failed")) as Error & { code?: string };
+          if (typeof frame.code === "string") err.code = frame.code;
+          pending.reject(err);
+        }
         return;
       }
       // Late response after admission (e.g. prompt failure) or unsolicited response: surface to UI.

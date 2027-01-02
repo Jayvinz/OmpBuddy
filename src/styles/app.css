@@ -1211,7 +1211,62 @@ code,
 .msg-user-row {
   display: flex;
   justify-content: flex-end;
+  align-items: flex-start;
+  gap: 6px;
   padding: 8px 0 6px;
+}
+
+.msg-user-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.msg-user-row:hover .msg-user-actions,
+.msg-user-row:focus-within .msg-user-actions {
+  opacity: 1;
+}
+
+.msg-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--wb-text-tertiary);
+  cursor: pointer;
+}
+
+.msg-action-btn:hover:not(:disabled) {
+  background: var(--wb-bg-hover);
+  color: var(--wb-text-strong);
+}
+
+.msg-action-btn:focus-visible {
+  outline: 2px solid var(--wb-border-focus);
+  outline-offset: 1px;
+}
+
+.msg-action-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.msg-user-actions + .msg-user-bubble {
+  max-width: min(74%, calc(100% - 90px));
+}
+
+@media (max-width: 640px) {
+  .msg-user-actions {
+    opacity: 1;
+  }
 }
 
 .msg-user-bubble {

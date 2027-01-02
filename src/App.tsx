@@ -49,6 +49,7 @@ import { buildSessionSummary, extractShareUrl } from "./lib/sessionOps";
 import type { EditResolution } from "./lib/editReview";
 import { clampPanelWidth, RIGHT_PANEL_DEFAULT_WIDTH } from "./lib/rightPanel";
 import { deriveTitle, isRecord, normalizeRawMessage, todoPhasesFromFrame, toUiMessage } from "./lib/messages";
+import { assignBranchEntryIds, filterBranchMessages, parseNavigateTreeResult, rewindErrorText } from "./lib/messageRewind";
 import { parseUiRequest } from "./lib/uiRequest";
 import { applyPresentationFrame, emptyPresentation, type ExtensionPresentationState } from "./lib/extensionPresentation";
 import { parseOpenUrlFrame } from "./lib/openUrl";
@@ -82,6 +83,7 @@ import type {
   AutoresearchSnapshot,
   AutomationDraft,
   AutomationSnapshot,
+  BranchMessage,
   CapabilityKind,
   CapabilityMutationResult,
   CapabilitySnapshot,
@@ -219,6 +221,16 @@ function parseMessages(data: unknown): RawMessage[] {
   return out;
 }
 
+function parseBranchMessages(data: unknown): BranchMessage[] {
+  if (!isRecord(data) || !Array.isArray(data.messages)) return [];
+  const out: BranchMessage[] = [];
+  for (const item of data.messages) {
+    if (!isRecord(item) || typeof item.entryId !== "string" || typeof item.text !== "string") continue;
+    out.push({ entryId: item.entryId, text: item.text });
+  }
+  return out;
+}
+
 function parsePicker(data: unknown): ModelPickerResult {
   if (!isRecord(data) || !Array.isArray(data.rows)) return { rows: [], recent: 0, total: 0 };
   const rows: PickerRow[] = [];
@@ -317,6 +329,7 @@ export default function App() {
   const [view, setView] = useState<ViewMode>("chat");
   const [current, setCurrent] = useState<CurrentSession>({ workspace: "", groupWorkspace: "", title: "" });
   const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [branchEntryIds, setBranchEntryIds] = useState<Record<string, string>>({});
   const [kernelState, setKernelState] = useState<KernelState | null>(null);
   const [advisorCatchup, setAdvisorCatchup] = useState(false);
   const [ttsrEvents, setTtsrEvents] = useState<TtsrEvent[]>([]);
@@ -1170,6 +1183,27 @@ export default function App() {
     };
   }, [cmd, current.id, current.workspace, backgroundJobs.length, isNewTaskView, kernelStatus, loadingSession, running, view]);
 
+  const refreshBranchEntryIds = useCallback(
+    async (ws: string, expectedSeq?: number) => {
+      try {
+        const [data, entriesData] = await Promise.all([
+          cmd(ws, { type: "get_branch_messages" }),
+          cmd(ws, { type: "get_entries" }).catch(() => null),
+        ]);
+        if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return;
+        const branchMessages = parseBranchMessages(data);
+        const filtered =
+          isRecord(entriesData) && Array.isArray(entriesData.entries)
+            ? filterBranchMessages(branchMessages, entriesData.entries, entriesData.leafId)
+            : branchMessages;
+        setBranchEntryIds(assignBranchEntryIds(messagesRef.current, filtered));
+      } catch {
+        /* branch mapping is optional; message actions stay hidden when unavailable */
+      }
+    },
+    [cmd],
+  );
+
   const loadSessionHistory = useCallback(
     async (ws: string, expectedSeq?: number) => {
       clearAllPresentation();
@@ -1177,10 +1211,13 @@ export default function App() {
       setSessionExport(null);
       setSessionShare(null);
       setEditResolutions({});
-      const [stData, msgData, cmdData] = await Promise.all([
+      setBranchEntryIds({});
+      const [stData, msgData, cmdData, branchData, entriesData] = await Promise.all([
         cmd(ws, { type: "get_state" }),
         cmd(ws, { type: "get_messages" }),
         cmd(ws, { type: "get_available_commands" }),
+        cmd(ws, { type: "get_branch_messages" }).catch(() => null),
+        cmd(ws, { type: "get_entries" }).catch(() => null),
       ]);
       if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return;
       const st = parseState(stData);
@@ -1189,6 +1226,12 @@ export default function App() {
       kernelStateRef.current = st;
       setMessages(list);
       messagesRef.current = list;
+      const branchMessages = parseBranchMessages(branchData);
+      const currentBranchMessages =
+        isRecord(entriesData) && Array.isArray(entriesData.entries)
+          ? filterBranchMessages(branchMessages, entriesData.entries, entriesData.leafId)
+          : branchMessages;
+      setBranchEntryIds(assignBranchEntryIds(list, currentBranchMessages));
       setCommands(parseCommands(cmdData));
       setToolStates({});
       setRunning(!!st?.isStreaming);
@@ -1319,6 +1362,8 @@ export default function App() {
     if (ws) cancelPendingUiForWorkspace(ws);
     clearAllPresentation();
     resetSubagents();
+    setBranchEntryIds({});
+    setSessionActionBusy(null);
     setInput("");
     setMessages([]);
     messagesRef.current = [];
@@ -1646,6 +1691,8 @@ export default function App() {
   const startNewTask = useCallback(
     async (requestedWorkspace?: string) => {
       switchSeqRef.current += 1;
+      setBranchEntryIds({});
+      setSessionActionBusy(null);
       modeBusyRef.current = false;
       setModeSwitching(false);
       setPendingModeSwitch(null);
@@ -1709,6 +1756,8 @@ export default function App() {
   const openSession = useCallback(
     async (info: SessionInfo) => {
       const seq = ++switchSeqRef.current;
+      setBranchEntryIds({});
+      setSessionActionBusy(null);
       modeBusyRef.current = false;
       setModeSwitching(false);
       setPendingModeSwitch(null);
@@ -2144,6 +2193,7 @@ export default function App() {
           scheduleSessionsRefresh();
           setFsRevision((value) => value + 1);
           void refreshState(ws, switchSeqRef.current).catch(() => {});
+          void refreshBranchEntryIds(ws, switchSeqRef.current);
           break;
         }
         case "session_settled":
@@ -2151,6 +2201,7 @@ export default function App() {
           scheduleSessionsRefresh();
           setFsRevision((value) => value + 1);
           void refreshState(ws, switchSeqRef.current).catch(() => {});
+          void refreshBranchEntryIds(ws, switchSeqRef.current);
           break;
         case "notice": {
           const message = typeof frame.message === "string" ? frame.message : "";
@@ -2262,6 +2313,7 @@ export default function App() {
     markAgentStarted,
     markSubagentsInterrupted,
     pushToast,
+    refreshBranchEntryIds,
     refreshState,
     scheduleAdvisorStateRefresh,
     scheduleSessionsRefresh,
@@ -2957,6 +3009,7 @@ export default function App() {
         setCurrent(blank);
         currentRef.current = blank;
         setNewTaskActive(true);
+        setBranchEntryIds({});
         setMessages([]);
         messagesRef.current = [];
         setToolStates({});
@@ -3287,6 +3340,78 @@ export default function App() {
       pushToast("error", errorText(err), t("结束循环失败"));
     }
   }, [cmd, pushToast, refreshState]);
+
+  const rewindToMessage = useCallback(
+    async (entryId: string, mode: "rewind" | "resend") => {
+      const cur = currentRef.current;
+      const ws = cur.workspace || activeWorkspaceRef.current;
+      if (!ws || !entryId) return;
+      if (kernelStatusRef.current !== "ready" || runningRef.current || sessionActionBusy) return;
+      const seq = switchSeqRef.current;
+      setSessionActionBusy(mode === "resend" ? "resend" : "rewind");
+      try {
+        const response = await cmd(ws, { type: "navigate_tree", entryId });
+        if (seq !== switchSeqRef.current) return;
+        const result = parseNavigateTreeResult(response);
+        if (!result) throw new Error(t("omp 返回了无法识别的回退结果"));
+        if (result.cancelled || result.aborted) {
+          pushToast("info", t("操作已取消"));
+          return;
+        }
+        await loadSessionHistory(ws, seq);
+        if (seq !== switchSeqRef.current) return;
+        if (result.editorText) {
+          setInput(result.editorText);
+          requestAnimationFrame(() => {
+            document.querySelector<HTMLTextAreaElement>(".composer-input")?.focus();
+          });
+        }
+        if (mode === "resend") {
+          if (result.editorText) {
+            const sent = await sendPromptTo(ws, result.editorText, [], undefined, seq);
+            if (sent && seq === switchSeqRef.current) setInput("");
+          } else {
+            pushToast("info", t("当前消息没有可重新发送的文本"));
+          }
+        }
+      } catch (err) {
+        if (seq !== switchSeqRef.current) return;
+        pushToast("error", rewindErrorText(err), mode === "resend" ? t("重新生成失败") : t("回退失败"));
+      } finally {
+        if (seq === switchSeqRef.current) setSessionActionBusy(null);
+      }
+    },
+    [cmd, loadSessionHistory, pushToast, sendPromptTo, sessionActionBusy],
+  );
+
+  const forkFromMessage = useCallback(
+    async (entryId: string) => {
+      const cur = currentRef.current;
+      const ws = cur.workspace || activeWorkspaceRef.current;
+      if (!ws || !entryId) return;
+      if (kernelStatusRef.current !== "ready" || runningRef.current || sessionActionBusy) return;
+      const seq = switchSeqRef.current;
+      setSessionActionBusy("forkMessage");
+      try {
+        const response = await cmd(ws, { type: "fork", entryId });
+        if (seq !== switchSeqRef.current) return;
+        if (isRecord(response) && response.cancelled === true) {
+          pushToast("warning", t("操作已取消"));
+          return;
+        }
+        await loadSessionHistory(ws, seq);
+        if (seq !== switchSeqRef.current) return;
+        await refreshSessions();
+        if (seq === switchSeqRef.current) pushToast("success", t("已从此消息分叉"), t("分叉会话"));
+      } catch (err) {
+        if (seq !== switchSeqRef.current) return;
+        pushToast("error", errorText(err), t("分叉会话失败"));
+      } finally {
+        if (seq === switchSeqRef.current) setSessionActionBusy(null);
+      }
+    },
+    [cmd, loadSessionHistory, pushToast, refreshSessions, sessionActionBusy],
+  );
 
   const forkSession = useCallback(async () => {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
@@ -4617,6 +4742,9 @@ export default function App() {
                 sessionActionBusy={sessionActionBusy}
                 sessionExport={sessionExport}
                 sessionShare={sessionShare}
+                branchEntryIds={branchEntryIds}
+                onRewindMessage={rewindToMessage}
+                onForkFromMessage={forkFromMessage}
                 onForkSession={forkSession}
                 onExportSession={exportSession}
                 onShareSession={shareSession}

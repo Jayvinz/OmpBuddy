@@ -11,6 +11,8 @@ import {
   Loader2,
   Menu,
   PanelRightOpen,
+  RefreshCw,
+  RotateCcw,
   Share2,
 } from "lucide-react";
 import type {
@@ -79,6 +81,9 @@ interface ChatViewProps {
   sessionActionBusy?: SessionActionBusy | null;
   sessionExport?: string | null;
   sessionShare?: SessionShareResult | null;
+  branchEntryIds?: Record<string, string>;
+  onRewindMessage?: (entryId: string, mode: "rewind" | "resend") => Promise<void> | void;
+  onForkFromMessage?: (entryId: string) => Promise<void> | void;
   onForkSession?: () => Promise<void> | void;
   onExportSession?: () => Promise<void> | void;
   onShareSession?: () => Promise<void> | void;
@@ -667,6 +672,9 @@ export function ChatView({
   sessionActionBusy = null,
   sessionExport = null,
   sessionShare = null,
+  branchEntryIds = {},
+  onRewindMessage,
+  onForkFromMessage,
   onForkSession,
   onExportSession,
   onShareSession,
@@ -796,6 +804,8 @@ export function ChatView({
   };
 
   const showEmpty = !loading && messages.length === 0 && !running;
+  const messageActionDisabled = kernelStatus !== "ready" || running || !!sessionActionBusy || !onRewindMessage || !onForkFromMessage;
+  const messageActionDisabledTitle = kernelStatus !== "ready" ? t("会话未就绪") : t("任务运行中，无法回退");
   const todos = state?.todoPhases ?? [];
   const usage = state?.contextUsage;
   const advisor = advisorSummary(state);
@@ -1141,8 +1151,92 @@ export function ChatView({
                   .map((b) => (b.type === "text" ? (b as TextBlock).text : ""))
                   .filter(Boolean)
                   .join("\n");
+                const entryId = branchEntryIds[item.msg.key];
                 return (
                   <div className="msg-user-row" key={item.msg.key}>
+                    {entryId && (
+                      <div className="msg-user-actions" role="group" aria-label={t("消息操作")}>
+                        <button
+                          type="button"
+                          className="msg-action-btn"
+                          data-action="rewind"
+                          title={messageActionDisabled ? messageActionDisabledTitle : t("回退")}
+                          aria-label={t("回退")}
+                          disabled={messageActionDisabled}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (messageActionDisabled) return;
+                            if (
+                              !window.confirm(
+                                t(
+                                  "回退到此消息之前？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
+                                ),
+                              )
+                            )
+                              return;
+                            void onRewindMessage?.(entryId, "rewind");
+                          }}
+                        >
+                          {sessionActionBusy === "rewind" ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <RotateCcw size={13} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="msg-action-btn"
+                          data-action="resend"
+                          title={messageActionDisabled ? messageActionDisabledTitle : t("重新生成")}
+                          aria-label={t("重新生成")}
+                          disabled={messageActionDisabled}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (messageActionDisabled) return;
+                            if (
+                              !window.confirm(
+                                t(
+                                  "回退到此消息并重新发送？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
+                                ),
+                              )
+                            )
+                              return;
+                            void onRewindMessage?.(entryId, "resend");
+                          }}
+                        >
+                          {sessionActionBusy === "resend" ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <RefreshCw size={13} />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="msg-action-btn"
+                          data-action="fork"
+                          title={messageActionDisabled ? messageActionDisabledTitle : t("分叉")}
+                          aria-label={t("分叉")}
+                          disabled={messageActionDisabled}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            if (messageActionDisabled) return;
+                            if (
+                              !window.confirm(
+                                t("将基于到此消息为止的历史创建一个新会话，继续？"),
+                              )
+                            )
+                              return;
+                            void onForkFromMessage?.(entryId);
+                          }}
+                        >
+                          {sessionActionBusy === "forkMessage" ? (
+                            <Loader2 size={13} className="spin" />
+                          ) : (
+                            <GitFork size={13} />
+                          )}
+                        </button>
+                      </div>
+                    )}
                     <div className="msg-user-bubble">
                       <ImageThumbs blocks={blocks} onOpenImage={onOpenImage} />
                        {text && (
