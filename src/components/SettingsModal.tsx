@@ -13,6 +13,7 @@ import {
   Server,
   Settings2,
   ShieldCheck,
+  Smartphone,
   Terminal,
   Wrench,
   X,
@@ -37,13 +38,14 @@ import { settingsDifferOutsideTheme, type ThemeMode } from "../lib/themes";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { MemoryCenter } from "./MemoryCenter";
 import { ModelsSettingsPanelV2 } from "./models-v2/ModelsSettingsPanelV2";
+import { RemoteControlPanel } from "./RemoteControlPanel";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
 import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
 import { getLanguage, setLanguage, t } from "../lib/i18n";
 import { isImeComposing } from "../lib/cliTerminal";
 
-const BASE_SECTIONS = ["appearance", "general", "models", "permissions", "data", "about"] as const;
+const BASE_SECTIONS = ["appearance", "general", "remote", "models", "permissions", "data", "about"] as const;
 
 export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
 
@@ -98,6 +100,7 @@ const APPROVAL_COPY: Record<ApprovalMode, { label: string; description: string }
 const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
   { id: "appearance", label: t("外观"), icon: <Palette size={15} /> },
   { id: "general", label: t("通用"), icon: <Settings2 size={15} /> },
+  { id: "remote", label: t("远程控制"), icon: <Smartphone size={15} /> },
   { id: "models", label: t("模型与密钥"), icon: <Cpu size={15} /> },
   { id: "permissions", label: t("工具与权限"), icon: <ShieldCheck size={15} /> },
   { id: "data", label: t("数据与目录"), icon: <FolderOpen size={15} /> },
@@ -473,6 +476,7 @@ export function SettingsModal({
               )
             ) : (
               <>
+            {section === "remote" && <RemoteControlPanel onToast={onToast} />}
             {section === "general" && (
               <>
                 <div className="settings-group">
@@ -732,7 +736,7 @@ export function SettingsModal({
             )}
           </div>
 
-          {section !== "about" && section !== "appearance" && (
+          {section !== "about" && section !== "appearance" && section !== "remote" && (
             <div className="settings-foot">
               {ompPendingCount > 0 && <span className="settings-foot-note">{t("omp 设置：{count} 项待保存", { count: ompPendingCount })}</span>}
               {section === "models" && (dirty || ompPendingCount > 0) && (

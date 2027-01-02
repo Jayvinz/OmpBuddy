@@ -62,6 +62,9 @@ import type {
   SessionStatus,
   SessionSubagentTranscript,
   SessionWorktreeMeta,
+  RemoteSessionOpenedPayload,
+  RemoteStatus,
+  RemoteUiResolvedPayload,
   Settings,
   SetupState,
   ThemeId,
@@ -273,6 +276,15 @@ export interface OmpBuddyApi {
   automationUiResponse(runId: string, response: Record<string, unknown>): Promise<IpcResult<{ ok: true }>>;
   onAutomationsChanged(callback: () => void): () => void;
   onUpdateDownloadProgress(callback: (payload: UpdateDownloadProgress) => void): () => void;
+  remoteStatus(): Promise<IpcResult<RemoteStatus>>;
+  remoteSetEnabled(enabled: boolean): Promise<IpcResult<RemoteStatus>>;
+  remoteSetConfig(payload: { relayUrl?: string; registrationKey?: string }): Promise<IpcResult<RemoteStatus>>;
+  remoteCreatePairing(): Promise<IpcResult<{ url: string; expiresAt: number; qrDataUrl: string }>>;
+  remoteRevokeDevice(deviceId: string): Promise<IpcResult<RemoteStatus>>;
+  remoteRegenerate(): Promise<IpcResult<RemoteStatus>>;
+  onRemoteChanged(callback: (status: RemoteStatus) => void): () => void;
+  onRemoteUiResolved(callback: (payload: RemoteUiResolvedPayload) => void): () => void;
+  onRemoteSessionOpened(callback: (payload: RemoteSessionOpenedPayload) => void): () => void;
 }
 
 declare global {

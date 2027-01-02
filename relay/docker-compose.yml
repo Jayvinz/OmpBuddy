@@ -1,0 +1,33 @@
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    environment:
+      RELAY_ADDR: ":8787"
+      RELAY_REGISTRATION_KEY: "${RELAY_REGISTRATION_KEY:-}"
+      RELAY_TRUST_PROXY: "1"
+      RELAY_MAX_FRAME_BYTES: "${RELAY_MAX_FRAME_BYTES:-262144}"
+      RELAY_MAX_CLIENTS_PER_ROOM: "${RELAY_MAX_CLIENTS_PER_ROOM:-8}"
+      RELAY_MAX_QUEUE_FRAMES: "${RELAY_MAX_QUEUE_FRAMES:-64}"
+      RELAY_MAX_QUEUE_BYTES: "${RELAY_MAX_QUEUE_BYTES:-1048576}"
+      RELAY_PING_INTERVAL: "${RELAY_PING_INTERVAL:-20s}"
+      RELAY_PONG_TIMEOUT: "${RELAY_PONG_TIMEOUT:-60s}"
+      RELAY_REGISTER_TIMEOUT: "${RELAY_REGISTER_TIMEOUT:-10s}"
+      RELAY_CLIENT_RATE_LIMIT: "${RELAY_CLIENT_RATE_LIMIT:-60}"
+    expose: ["8787"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [relay]
+    ports: ["80:80", "443:443"]
+    environment:
+      RELAY_DOMAIN: "${RELAY_DOMAIN}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

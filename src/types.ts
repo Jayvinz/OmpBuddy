@@ -771,6 +771,43 @@ export interface Settings {
   env: Record<string, string>;
   providerIcons?: Record<string, string>;
   fallbackImageCountBudget?: number | "off";
+  remoteEnabled?: boolean;
+  remoteRelayUrl?: string;
+}
+
+export interface RemoteDeviceInfo {
+  id: string;
+  name: string;
+  pairedAt: number;
+  lastSeenAt?: number;
+}
+
+export interface RemotePairingInfo {
+  url: string;
+  expiresAt: number;
+  qrDataUrl: string;
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  relayUrl: string;
+  connected: boolean;
+  connecting: boolean;
+  lastError: string | null;
+  hasRegistrationKey: boolean;
+  devices: RemoteDeviceInfo[];
+  pairing: RemotePairingInfo | null;
+  desktopName: string;
+}
+
+export interface RemoteSessionOpenedPayload {
+  workspace: string;
+  session: SessionInfo;
+}
+
+export interface RemoteUiResolvedPayload {
+  workspace: string;
+  requestId: string;
 }
 
 export interface ImportedModelsYml {

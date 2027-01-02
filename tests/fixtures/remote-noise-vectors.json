@@ -1,0 +1,45 @@
+{
+  "protocol": "Noise_XX_25519_ChaChaPoly_SHA256",
+  "description": "Noise_XX_25519_ChaChaPoly_SHA256 deterministic cross-language vector. msg1/msg2/msg3 are full handshake messages; payloads are attached to msg1/msg2 (empty) and msg3 (JSON). Transport ciphertexts use nonce 0 (initiator->responder, responder->initiator) and nonce 1 (initiator->responder).",
+  "keys": {
+    "initiatorStaticPrivate": "8vAYldkllCsB4IBxW/GebVsUIzJxoWk8h2ZF8JYzuAw=",
+    "initiatorStaticPublic": "p8FTblBsTl2bqzFYSu0xplR/Ont1/XA+gdlrxzGM9CM=",
+    "responderStaticPrivate": "9ILvd0iEXRf54j1/z3XllAzFGhdhxLd3NI6JD9tRZUk=",
+    "responderStaticPublic": "yGiNc9rYHM0tUjuqQUoJfUcgphuWgFZ/0MkKdpLCiS4=",
+    "initiatorEphemeralPrivate": "vAq5zOHzZpVWy/OklWFS8rnqwNbImGWh0KsMaZUb6R0=",
+    "initiatorEphemeralPublic": "Ab4ljHoVrLwJtonSs8Gd1royF0zqOhuGBXXFSSanyEQ=",
+    "responderEphemeralPrivate": "n59ows/yO2D+t37keKPqbpceKK8qJLd30PkHDrmvzck=",
+    "responderEphemeralPublic": "D5hGu/kKwtGFGiP0XeY7lpJhiBmRZnmnTDTvjWU8AVE="
+  },
+  "handshake": {
+    "msg1": "Ab4ljHoVrLwJtonSs8Gd1royF0zqOhuGBXXFSSanyEQ=",
+    "msg2": "D5hGu/kKwtGFGiP0XeY7lpJhiBmRZnmnTDTvjWU8AVGL+j75uZDY/jVUrSES5N1BvoG5kyo6E35lRoyYsjpxdfxD71DWPVA654O4fMn2stt5GdV74CqwMrg90km6yRLR",
+    "msg3": "eQdAP3DmNJrIVn2bGbpvAaICpmFGGxyZaGptFSMQ/tDM8iNopU2S3PT7gog/8hi8CereilXuSx/bvjVUAXVizJyiLquShFkVCHls/AtOhpxJeAUr2wh/S5fi4oYPOT+Vh1rKYzlCD9z4+j67AYBC4Lv4UjA0ni8Sg6z3kwmhpy3tm2qhVMp6SHX99nFmoRtNGDWuPeccWW3jCj9R67ENAA==",
+    "msg3Payload": "{\"deviceName\":\"Pixel-Test\",\"pairSecret\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"proto\":1}",
+    "handshakeHash": "o/5UDaSTHhnhf44+qvvrSmZEmGp2EYcyfZIfQ+fKECk=",
+    "initiatorSendKey": "oYmirrrampGW68hO773zN80DpBxJ4cgRn18cgRwFvFg=",
+    "initiatorRecvKey": "021MS/5R3wt8Ui00XPOoMPivfZB6Dc48mFRWLxKzP78=",
+    "responderSendKey": "021MS/5R3wt8Ui00XPOoMPivfZB6Dc48mFRWLxKzP78=",
+    "responderRecvKey": "oYmirrrampGW68hO773zN80DpBxJ4cgRn18cgRwFvFg="
+  },
+  "transport": [
+    {
+      "direction": "initiator->responder",
+      "nonce": 0,
+      "plaintext": "hello from android",
+      "ciphertext": "TLER7fWajOMQRPD6T972NYvsnjXR04Hn+Hsf2z+8jxb9sQ=="
+    },
+    {
+      "direction": "responder->initiator",
+      "nonce": 0,
+      "plaintext": "hello from desktop",
+      "ciphertext": "uZv6QMjbenu7q0rxHYgcDmNMWPvVU7dazsiyc5lT5HSAAA=="
+    },
+    {
+      "direction": "initiator->responder",
+      "nonce": 1,
+      "plaintext": "second message from android",
+      "ciphertext": "FRZsq+DKrHyLbR+4WgYFNmZ0tK4XJDEwUQ5oxA1V8DB7Icn4p750ag9ccw=="
+    }
+  ]
+}

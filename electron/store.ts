@@ -189,6 +189,8 @@ export interface OmpBuddySettings {
   /** Optional top-level models.yml keys; only written when explicitly set. */
   providerIcons?: Record<string, string>;
   fallbackImageCountBudget?: number | "off";
+  remoteEnabled?: boolean;
+  remoteRelayUrl?: string;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -527,6 +529,19 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
           Number.isSafeInteger(Number(fallbackBudget)) && Number(fallbackBudget) > 0
         ? Number(fallbackBudget)
         : undefined;
+  let remoteRelayUrl: string | undefined;
+  if (typeof src.remoteRelayUrl === "string" && src.remoteRelayUrl.trim()) {
+    try {
+      const url = new URL(src.remoteRelayUrl.trim());
+      if (url.protocol === "http:") url.protocol = "ws:";
+      else if (url.protocol === "https:") url.protocol = "wss:";
+      if ((url.protocol === "ws:" || url.protocol === "wss:") && url.hostname) {
+        remoteRelayUrl = `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, "")}`;
+      }
+    } catch {
+      /* invalid relay URL is dropped */
+    }
+  }
   return {
     version: 1,
     language,
@@ -545,6 +560,8 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     env,
     ...(Object.keys(providerIcons).length > 0 ? { providerIcons } : {}),
     ...(fallbackImageCountBudget !== undefined ? { fallbackImageCountBudget } : {}),
+    ...(typeof src.remoteEnabled === "boolean" ? { remoteEnabled: src.remoteEnabled } : {}),
+    ...(remoteRelayUrl ? { remoteRelayUrl } : {}),
   };
 }
 

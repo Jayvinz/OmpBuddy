@@ -1,0 +1,1023 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+
+const noise = require("../out/debug/electron/remote/crypto.js");
+const protocol = require("../out/debug/electron/remote/protocol.js");
+const { RelayClient } = require("../out/debug/electron/remote/relay-client.js");
+const { RemoteService } = require("../out/debug/electron/remote/service.js");
+const { RemoteStore } = require("../out/debug/electron/remote/store.js");
+const { normalizeSettings } = require("../out/debug/electron/store.js");
+
+function frameFor(connId, payload) {
+  const id = Buffer.from(connId, "ascii");
+  const out = Buffer.alloc(2 + id.length + payload.length);
+  out[0] = 0x01;
+  out[1] = id.length;
+  id.copy(out, 2);
+  payload.copy(out, 2 + id.length);
+  return out;
+}
+
+async function waitFor(check, timeout = 1500) {
+  const started = Date.now();
+  for (;;) {
+    if (await check()) return;
+    if (Date.now() - started > timeout) throw new Error("waitFor timed out");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function makeRelayFactory() {
+  const relays = [];
+  const factory = (opts) => {
+    const relay = {
+      opts,
+      sent: [],
+      started: false,
+      stopped: false,
+      connected: false,
+      start() {
+        this.started = true;
+        this.connected = true;
+        opts.onStatus?.("registered");
+      },
+      stop() {
+        this.stopped = true;
+        this.connected = false;
+        opts.onStatus?.("disconnected");
+      },
+      reconfigure(patch) {
+        Object.assign(opts, patch);
+        this.started = true;
+        this.connected = true;
+        opts.onStatus?.("registered");
+      },
+      sendText(msg) {
+        this.sent.push({ type: "text", msg });
+        return true;
+      },
+      sendBinary(buf) {
+        this.sent.push({ type: "binary", buf: Buffer.from(buf) });
+        return true;
+      },
+      simulateOpen(connId) {
+        opts.onText(JSON.stringify({ t: "open", connId }));
+      },
+      simulateClose(connId) {
+        opts.onText(JSON.stringify({ t: "close", connId }));
+      },
+      simulateBinary(buf) {
+        opts.onBinary(Buffer.from(buf));
+      },
+    };
+    relays.push(relay);
+    return relay;
+  };
+  return { factory, relays };
+}
+
+function relayTexts(relay) {
+  return relay.sent.filter((item) => item.type === "text").map((item) => JSON.parse(item.msg));
+}
+
+function hasDrop(relay, connId, reason) {
+  return relayTexts(relay).some((msg) => msg.t === "drop" && msg.connId === connId && (!reason || msg.reason === reason));
+}
+
+class Phone {
+  constructor(env, connId, keys) {
+    this.env = env;
+    this.connId = connId;
+    this.keys = keys;
+    this.cursor = 0;
+    this.transport = null;
+    this.events = [];
+    this.assembler = new protocol.ChunkAssembler();
+  }
+
+  async connect(payload, expectReady = true) {
+    const relay = this.env.relay;
+    relay.simulateOpen(this.connId);
+    const initiator = noise.createInitiator(this.keys, {
+      ephemeralKeys: noise.generateKeyPair(),
+      payload: Buffer.from(JSON.stringify(payload), "utf8"),
+    });
+    relay.simulateBinary(frameFor(this.connId, initiator.msg1));
+    const msg2 = this.readNextRaw();
+    const m2 = initiator.processMessage2(msg2);
+    this.desktopStatic = m2.remoteStatic;
+    relay.simulateBinary(frameFor(this.connId, m2.msg3));
+    this.transport = initiator.finalize();
+    if (expectReady) {
+      await waitFor(() => {
+        this.pump();
+        return this.events.some((e) => e.kind === "evt" && e.event === "server.ready");
+      });
+    }
+  }
+
+  readNextRaw() {
+    const relay = this.env.relay;
+    const id = Buffer.from(this.connId, "ascii");
+    for (let i = this.cursor; i < relay.sent.length; i += 1) {
+      const item = relay.sent[i];
+      if (item.type !== "binary") continue;
+      const buf = item.buf;
+      if (buf.length <= 2 + id.length || buf[0] !== 0x01 || buf[1] !== id.length) continue;
+      if (!buf.subarray(2, 2 + id.length).equals(id)) continue;
+      this.cursor = i + 1;
+      return buf.subarray(2 + id.length);
+    }
+    throw new Error(`no frame for ${this.connId}`);
+  }
+
+  pump() {
+    const relay = this.env.relay;
+    const id = Buffer.from(this.connId, "ascii");
+    for (let i = this.cursor; i < relay.sent.length; i += 1) {
+      const item = relay.sent[i];
+      if (item.type !== "binary") continue;
+      const buf = item.buf;
+      if (buf.length <= 2 + id.length || buf[0] !== 0x01 || buf[1] !== id.length) continue;
+      if (!buf.subarray(2, 2 + id.length).equals(id)) continue;
+      this.cursor = i + 1;
+      if (!this.transport) continue;
+      let plain;
+      try {
+        plain = this.transport.decrypt(buf.subarray(2 + id.length));
+      } catch {
+        continue;
+      }
+      let envelope = protocol.parseEnvelope(plain);
+      if (envelope.kind === "chunk") {
+        const full = this.assembler.push(envelope);
+        if (!full) continue;
+        envelope = protocol.parseEnvelope(full);
+      }
+      this.events.push(envelope);
+    }
+  }
+
+  sendEnvelope(obj) {
+    const payload = Buffer.from(JSON.stringify(obj), "utf8");
+    this.env.relay.simulateBinary(frameFor(this.connId, this.transport.encrypt(payload)));
+  }
+
+  async request(id, method, params) {
+    this.sendEnvelope({ v: 1, kind: "req", id, method, params });
+    await waitFor(() => {
+      this.pump();
+      return this.events.some((e) => e.kind === "res" && e.id === id);
+    });
+    const index = this.events.findIndex((e) => e.kind === "res" && e.id === id);
+    const [res] = this.events.splice(index, 1);
+    return res;
+  }
+
+  eventsOf(name) {
+    this.pump();
+    return this.events.filter((e) => e.kind === "evt" && e.event === name);
+  }
+
+  clear() {
+    this.events = [];
+  }
+}
+
+function setupEnv(t, options = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-remote-test-"));
+  const workspace = path.join(tmp, "workspace");
+  const otherWorkspace = path.join(tmp, "other");
+  const workspaceId = protocol.workspaceIdFor(workspace);
+  const otherWorkspaceId = protocol.workspaceIdFor(otherWorkspace);
+  const { factory, relays } = makeRelayFactory();
+  const calls = { commands: [], statuses: [], renderer: [], respondUi: [], logs: [], ensured: 0 };
+  const runtime = {
+    state: {
+      sessionId: "s1",
+      sessionFile: path.join(tmp, "sessions", "s1.jsonl"),
+      isStreaming: false,
+      model: { provider: "openai", id: "gpt-5" },
+      queuedMessages: { steering: ["steer q"], followUp: ["follow q"] },
+      sessionName: "",
+    },
+    messages: [],
+    sessions: null,
+    onCommand: null,
+  };
+  const sessions = [
+    { id: "s1", file: path.join(tmp, "sessions", "s1.jsonl"), dir: path.join(tmp, "sessions"), cwd: workspace, groupCwd: workspace, title: "", createdAt: 1, updatedAt: 100, status: "completed", mode: "chat" },
+    { id: "s2", file: path.join(tmp, "sessions", "s2.jsonl"), dir: path.join(tmp, "sessions"), cwd: workspace, groupCwd: workspace, title: "Named", createdAt: 2, updatedAt: 200, status: "working", mode: "chat" },
+    { id: "scli", file: path.join(tmp, "sessions", "scli.jsonl"), dir: path.join(tmp, "sessions"), cwd: workspace, groupCwd: workspace, title: "CLI", createdAt: 3, updatedAt: 150, status: "completed", mode: "cli" },
+    { id: "sother", file: path.join(tmp, "sessions", "sother.jsonl"), dir: path.join(tmp, "sessions"), cwd: otherWorkspace, groupCwd: otherWorkspace, title: "Other", createdAt: 4, updatedAt: 50, status: "completed", mode: "chat" },
+  ];
+  runtime.sessions = sessions;
+  const settings = {
+    remoteEnabled: true,
+    remoteRelayUrl: "ws://127.0.0.1:8787",
+    workspaces: [workspace],
+    workspaceNames: { [workspace]: "Workspace" },
+    defaultWorkspace: workspace,
+  };
+  const deps = {
+    userDataDir: tmp,
+    agentDir: path.join(tmp, "agent"),
+    appVersion: "0.2.0",
+    desktopName: "Test Desktop",
+    getSettings: () => settings,
+    listWorkspaces: () => [{ id: workspaceId, path: workspace, name: "Workspace" }],
+    listSessions: async () => runtime.sessions,
+    ensureKernel: async () => {
+      calls.ensured += 1;
+    },
+    currentKernel: () => null,
+    getKernelState: async () => ({ ...runtime.state }),
+    sendKernelCommand: async (ws, command, timeoutMs) => {
+      calls.commands.push({ ws, command, timeoutMs });
+      if (runtime.onCommand) {
+        const custom = await runtime.onCommand(command);
+        if (custom !== undefined) return custom;
+      }
+      if (command.type === "get_messages") return { messages: runtime.messages };
+      if (command.type === "open_session") return {};
+      if (command.type === "new_session") {
+        runtime.state.sessionId = "snew";
+        runtime.state.sessionFile = path.join(tmp, "sessions", "snew.jsonl");
+        return {};
+      }
+      if (command.type === "set_session_name") {
+        runtime.state.sessionName = command.name;
+        return {};
+      }
+      if (command.type === "get_state") return { ...runtime.state };
+      return { ok: true };
+    },
+    respondUi: (ws, response) => calls.respondUi.push({ ws, response }),
+    getSessionStatus: () => undefined,
+    setSessionStatus: (id, status, reason) => calls.statuses.push({ id, status, reason }),
+    notifyRenderer: (channel, payload) => calls.renderer.push({ channel, payload }),
+    log: (message) => calls.logs.push(message),
+  };
+  const service = new RemoteService(deps, {
+    relayFactory: factory,
+    qrcodeToDataURL: async (text) => `data:image/png;base64,${Buffer.from(text).toString("base64")}`,
+    coalesceMs: options.coalesceMs ?? 20,
+    sessionsChangedThrottleMs: options.sessionsChangedThrottleMs ?? 0,
+    pairingTtlMs: options.pairingTtlMs,
+    now: options.now,
+  });
+  service.start();
+  const relay = relays[relays.length - 1];
+  const env = {
+    tmp,
+    workspace,
+    otherWorkspace,
+    workspaceId,
+    otherWorkspaceId,
+    deps,
+    settings,
+    service,
+    relay,
+    relays,
+    calls,
+    runtime,
+    now: options.now ?? Date.now,
+  };
+  t.after(() => {
+    try {
+      service.stop();
+    } catch {
+      /* already stopped */
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+  return env;
+}
+
+async function createOffer(env) {
+  const pairing = await env.service.createPairing();
+  const offer = protocol.parsePairingUrl(pairing.url, env.now());
+  return { pairing, offer };
+}
+
+async function pairPhone(env, connId = "client-conn-1", keys = noise.generateKeyPair()) {
+  const { pairing, offer } = await createOffer(env);
+  const phone = new Phone(env, connId, keys);
+  await phone.connect({ deviceName: "Pixel-Test", pairSecret: offer.pairSecret, proto: 1 });
+  return { phone, offer, pairing, keys };
+}
+
+async function attachSession(env, phone, sessionId = "s1") {
+  env.runtime.state.sessionId = sessionId;
+  const res = await phone.request(`attach-${sessionId}-${Date.now()}`, "session.open", {
+    workspaceId: env.workspaceId,
+    sessionId,
+  });
+  assert.equal(res.error, undefined);
+  phone.clear();
+}
+
+test("first pairing registers device, consumes offer, and whitelists reconnects", async (t) => {
+  let clock = 1_800_000_000_000;
+  const env = setupEnv(t, { now: () => clock });
+  const { phone, offer } = await pairPhone(env);
+  assert.deepEqual(phone.desktopStatic, Buffer.from(offer.desktopKey, "base64"));
+  const ready = phone.eventsOf("server.ready");
+  assert.equal(ready.length, 1);
+  assert.equal(ready[0].seq, undefined);
+  assert.equal(ready[0].data.proto, 1);
+  assert.equal(ready[0].data.desktopName, "Test Desktop");
+  assert.equal(ready[0].data.appVersion, "0.2.0");
+  assert.deepEqual(ready[0].data.workspaces, [{ id: env.workspaceId, name: "Workspace" }]);
+  let status = env.service.getStatus();
+  assert.equal(status.connected, true);
+  assert.equal(status.enabled, true);
+  assert.equal(status.pairing, null);
+  assert.equal(status.devices.length, 1);
+  assert.equal(status.devices[0].name, "Pixel-Test");
+  assert.equal(status.devices[0].id.length, 22);
+
+  // Same offer cannot be reused by a second device.
+  const second = new Phone(env, "client-conn-2", noise.generateKeyPair());
+  await second.connect({ deviceName: "Other", pairSecret: offer.pairSecret, proto: 1 }, false);
+  await waitFor(() => hasDrop(env.relay, "client-conn-2", "auth"));
+  assert.equal(env.service.getStatus().devices.length, 1);
+
+  // Offer expiry: a fresh offer used after 5 minutes is rejected.
+  const fresh = await createOffer(env);
+  clock += 5 * 60 * 1000 + 1;
+  const late = new Phone(env, "client-conn-3", noise.generateKeyPair());
+  await late.connect({ deviceName: "Late", pairSecret: fresh.offer.pairSecret, proto: 1 }, false);
+  await waitFor(() => hasDrop(env.relay, "client-conn-3", "auth"));
+
+  // Whitelisted device reconnects without pairSecret.
+  const reconnect = new Phone(env, "client-conn-4", phone.keys);
+  await reconnect.connect({ deviceName: "Pixel-Test", proto: 1 });
+  assert.equal(reconnect.eventsOf("server.ready").length, 1);
+  status = env.service.getStatus();
+  assert.equal(status.devices.length, 1);
+  assert.equal(status.devices[0].lastSeenAt, clock);
+
+  // Unknown device without a valid offer is rejected.
+  const stranger = new Phone(env, "client-conn-5", noise.generateKeyPair());
+  await stranger.connect({ deviceName: "Stranger", proto: 1 }, false);
+  await waitFor(() => hasDrop(env.relay, "client-conn-5", "auth"));
+  // Wrong proto is rejected too.
+  const badProto = new Phone(env, "client-conn-6", phone.keys);
+  await badProto.connect({ deviceName: "Pixel-Test", proto: 2 }, false);
+  await waitFor(() => hasDrop(env.relay, "client-conn-6", "auth"));
+});
+
+test("creating a new pairing offer invalidates the previous one", async (t) => {
+  const env = setupEnv(t);
+  const first = await createOffer(env);
+  const second = await createOffer(env);
+  assert.notEqual(first.offer.pairSecret, second.offer.pairSecret);
+  const stale = new Phone(env, "client-conn-1", noise.generateKeyPair());
+  await stale.connect({ deviceName: "Old", pairSecret: first.offer.pairSecret, proto: 1 }, false);
+  await waitFor(() => hasDrop(env.relay, "client-conn-1", "auth"));
+  const phone = new Phone(env, "client-conn-2", noise.generateKeyPair());
+  await phone.connect({ deviceName: "New", pairSecret: second.offer.pairSecret, proto: 1 });
+  assert.equal(env.service.getStatus().devices.length, 1);
+});
+
+test("revoking a device drops its connection and blocks reconnect", async (t) => {
+  const env = setupEnv(t);
+  const { phone, keys } = await pairPhone(env);
+  const deviceId = env.service.getStatus().devices[0].id;
+  env.service.revokeDevice(deviceId);
+  assert.equal(hasDrop(env.relay, phone.connId, "revoked"), true);
+  assert.equal(env.service.getStatus().devices.length, 0);
+  const reconnect = new Phone(env, "client-conn-9", keys);
+  await reconnect.connect({ deviceName: "Pixel-Test", proto: 1 }, false);
+  await waitFor(() => hasDrop(env.relay, "client-conn-9", "auth"));
+  assert.equal(env.service.getStatus().devices.length, 0);
+});
+
+test("sessions.list maps workspaces, running state and ordering", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  const res = await phone.request("c-1", "sessions.list", {});
+  assert.equal(res.kind, "res");
+  assert.ok(res.result.sessions.length === 4);
+  assert.deepEqual(res.result.sessions.map((s) => s.id), ["s2", "scli", "s1", "sother"]);
+  const s2 = res.result.sessions[0];
+  assert.deepEqual(s2, { id: "s2", workspaceId: env.workspaceId, title: "Named", status: "working", mode: "chat", updatedAt: 200, running: true });
+  assert.equal(res.result.sessions[1].mode, "cli");
+  assert.equal(res.result.sessions[1].running, false);
+  assert.equal(res.result.sessions[3].workspaceId, env.otherWorkspaceId);
+  const ws = await phone.request("c-2", "workspaces.list", {});
+  assert.deepEqual(ws.result.workspaces, [{ id: env.workspaceId, name: "Workspace" }]);
+  const ping = await phone.request("c-3", "ping", {});
+  assert.equal(ping.result.pong, true);
+  assert.equal(typeof ping.result.ts, "number");
+  const unknownMethod = await phone.request("c-4", "evil.method", {});
+  assert.equal(unknownMethod.error.code, "BAD_REQUEST");
+  const badParams = await phone.request("c-5", "session.send", { workspaceId: env.workspaceId, sessionId: "s1", text: "   " });
+  assert.equal(badParams.error.code, "BAD_REQUEST");
+});
+
+test("session.open returns paged snapshot, switches sessions and enforces limits", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  env.runtime.messages = Array.from({ length: 35 }, (_, i) => ({ role: "user", content: `msg-${i}` }));
+  const res = await phone.request("c-1", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(res.error, undefined);
+  const snap = res.result;
+  assert.equal(snap.session.id, "s1");
+  assert.equal(snap.session.workspaceId, env.workspaceId);
+  assert.equal(snap.session.title, "");
+  assert.equal(snap.session.status, "completed");
+  assert.equal(snap.session.mode, "chat");
+  assert.equal(snap.session.updatedAt, 100);
+  assert.equal(snap.running, false);
+  assert.equal(snap.model, "openai/gpt-5");
+  assert.equal(snap.messages.length, 30);
+  assert.equal(snap.messages[0].key, "hist:5");
+  assert.equal(snap.messages[29].key, "hist:34");
+  assert.equal(snap.messages[0].content[0].text, "msg-5");
+  assert.equal(snap.hasMore, true);
+  assert.equal(snap.nextBefore, 30);
+  assert.deepEqual(snap.queue, { steering: ["steer q"], followUp: ["follow q"] });
+  assert.deepEqual(snap.pendingUi, []);
+  assert.equal(snap.lastSeq, 0);
+  assert.equal(env.calls.commands.some((c) => c.command.type === "open_session"), false);
+  assert.equal(env.calls.renderer.length, 0);
+
+  // Switching from another current session sends open_session and notifies the renderer.
+  env.runtime.state.sessionId = "s2";
+  const switched = await phone.request("c-2", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(switched.error, undefined);
+  const openCall = env.calls.commands.find((c) => c.command.type === "open_session");
+  assert.deepEqual(openCall.command, { type: "open_session", sessionDir: path.join(env.tmp, "sessions"), sessionId: "s1" });
+  assert.equal(openCall.timeoutMs, 30000);
+  const opened = env.calls.renderer.find((r) => r.channel === "ompbuddy:remote:session-opened");
+  assert.equal(opened.payload.workspace, env.workspace);
+  assert.equal(opened.payload.session.id, "s1");
+
+  // CLI sessions are unsupported.
+  const cli = await phone.request("c-3", "session.open", { workspaceId: env.workspaceId, sessionId: "scli" });
+  assert.equal(cli.error.code, "UNSUPPORTED_SESSION");
+  // Unknown session / workspace mismatch.
+  const unknown = await phone.request("c-4", "session.open", { workspaceId: env.workspaceId, sessionId: "sother" });
+  assert.equal(unknown.error.code, "NOT_FOUND");
+  const noWs = await phone.request("c-5", "session.open", { workspaceId: "missing", sessionId: "s1" });
+  assert.equal(noWs.error.code, "NOT_FOUND");
+  // Busy when kernel streams another session.
+  env.runtime.state.isStreaming = true;
+  env.runtime.state.sessionId = "s2";
+  const busy = await phone.request("c-6", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(busy.error.code, "BUSY");
+});
+
+test("session.history paginates from the end", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  env.runtime.messages = Array.from({ length: 35 }, (_, i) => ({ role: "user", content: `msg-${i}` }));
+  env.runtime.state.sessionId = "s1";
+  const page1 = await phone.request("c-1", "session.history", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(page1.result.messages.length, 30);
+  assert.equal(page1.result.messages[0].key, "hist:5");
+  assert.equal(page1.result.nextBefore, 30);
+  const page2 = await phone.request("c-2", "session.history", { workspaceId: env.workspaceId, sessionId: "s1", beforeIndex: 30, limit: 10 });
+  assert.equal(page2.result.messages.length, 5);
+  assert.equal(page2.result.messages[0].key, "hist:0");
+  assert.equal(page2.result.nextBefore, null);
+  const page3 = await phone.request("c-3", "session.history", { workspaceId: env.workspaceId, sessionId: "s1", beforeIndex: 10, limit: 10 });
+  assert.deepEqual(page3.result.messages.map((m) => m.key), ["hist:15", "hist:16", "hist:17", "hist:18", "hist:19", "hist:20", "hist:21", "hist:22", "hist:23", "hist:24"]);
+  assert.equal(page3.result.nextBefore, 20);
+  const bad = await phone.request("c-4", "session.history", { workspaceId: env.workspaceId, sessionId: "s1", limit: 51 });
+  assert.equal(bad.error.code, "BAD_REQUEST");
+  const cli = await phone.request("c-5", "session.history", { workspaceId: env.workspaceId, sessionId: "scli" });
+  assert.equal(cli.error.code, "UNSUPPORTED_SESSION");
+});
+
+test("session.send maps modes, derives title on first message and reports failures", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  env.runtime.state.sessionId = "s1";
+  env.runtime.state.sessionName = "";
+  env.runtime.sessions[0].title = "";
+  await attachSession(env, phone, "s1");
+  const sent = await phone.request("c-1", "session.send", { workspaceId: env.workspaceId, sessionId: "s1", text: "  hello world  " });
+  assert.deepEqual(sent.result, { accepted: true });
+  const renameCall = env.calls.commands.find((c) => c.command.type === "set_session_name");
+  assert.equal(renameCall.command.name, "hello world");
+  const promptCall = env.calls.commands.find((c) => c.command.type === "prompt");
+  assert.deepEqual(promptCall.command, { type: "prompt", message: "hello world" });
+  assert.equal(promptCall.timeoutMs, 90000);
+  assert.equal(env.calls.statuses[0].status, "pending");
+  assert.equal(env.calls.statuses[0].reason, "remote_send");
+  const titleEvents = phone.eventsOf("session.title");
+  assert.equal(titleEvents.length, 1);
+  assert.equal(titleEvents[0].seq, 1);
+  assert.equal(titleEvents[0].data.title, "hello world");
+  assert.equal(phone.eventsOf("sessions.changed").length, 1);
+  assert.equal(env.runtime.sessions[0].title, "");
+
+  // Named session skips rename; followUp/steer map to kernel commands.
+  env.runtime.sessions[0].title = "Existing";
+  await phone.request("c-2", "session.send", { workspaceId: env.workspaceId, sessionId: "s1", text: "q", mode: "followUp" });
+  assert.deepEqual(env.calls.commands.at(-1).command, { type: "follow_up", message: "q" });
+  await phone.request("c-3", "session.send", { workspaceId: env.workspaceId, sessionId: "s1", text: "s", mode: "steer" });
+  assert.deepEqual(env.calls.commands.at(-1).command, { type: "steer", message: "s" });
+  assert.equal(env.calls.commands.filter((c) => c.command.type === "set_session_name").length, 1);
+
+  // Failure maps to INTERNAL and marks the session failed.
+  env.runtime.onCommand = (command) => {
+    if (command.type === "prompt") throw new Error("kernel rejected prompt");
+  };
+  const failed = await phone.request("c-4", "session.send", { workspaceId: env.workspaceId, sessionId: "s1", text: "boom" });
+  assert.equal(failed.error.code, "INTERNAL");
+  assert.equal(failed.error.message, "kernel rejected prompt");
+  assert.equal(env.calls.statuses.at(-1).status, "failed");
+  assert.equal(env.calls.statuses.at(-1).reason, "remote_send_failed");
+  env.runtime.onCommand = null;
+
+  // Busy kernel on another session is rejected.
+  env.runtime.state.isStreaming = true;
+  env.runtime.state.sessionId = "s2";
+  const busy = await phone.request("c-5", "session.send", { workspaceId: env.workspaceId, sessionId: "s1", text: "x" });
+  assert.equal(busy.error.code, "BUSY");
+});
+
+test("session.new creates a session, notifies renderer and returns snapshot", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  env.runtime.messages = [{ role: "user", content: "fresh" }];
+  const res = await phone.request("c-1", "session.new", { workspaceId: env.workspaceId, title: "New Chat" });
+  assert.equal(res.error, undefined);
+  assert.equal(res.result.session.id, "snew");
+  assert.equal(res.result.session.title, "New Chat");
+  assert.equal(res.result.session.mode, "chat");
+  assert.equal(res.result.session.cwd, undefined);
+  assert.equal(res.result.messages.length, 1);
+  const cmds = env.calls.commands.map((c) => c.command.type);
+  assert.deepEqual(cmds.slice(0, 2), ["new_session", "set_session_name"]);
+  const opened = env.calls.renderer.find((r) => r.channel === "ompbuddy:remote:session-opened");
+  assert.equal(opened.payload.session.id, "snew");
+  assert.equal(opened.payload.session.file, path.join(env.tmp, "sessions", "snew.jsonl"));
+  assert.equal(opened.payload.session.dir, path.join(env.tmp, "sessions"));
+  // Empty new sessions are hidden by listSessions until the first message; the service must still
+  // resolve them from its cache for session.send/sessions.list.
+  const listed = await phone.request("c-2", "sessions.list", {});
+  assert.ok(listed.result.sessions.some((s) => s.id === "snew"));
+  const sent = await phone.request("c-3", "session.send", {
+    workspaceId: env.workspaceId,
+    sessionId: "snew",
+    text: "first message",
+  });
+  assert.equal(sent.error, undefined);
+  assert.equal(sent.result.accepted, true);
+  // Busy refuses creating a new session.
+  env.runtime.state.isStreaming = true;
+  const busy = await phone.request("c-2", "session.new", { workspaceId: env.workspaceId });
+  assert.equal(busy.error.code, "BUSY");
+});
+
+test("session.abort requires the current session mapping", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  const res = await phone.request("c-1", "session.abort", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.deepEqual(res.result, { aborted: true });
+  assert.equal(env.calls.commands.at(-1).command.type, "abort");
+  assert.equal(env.calls.commands.at(-1).timeoutMs, 30000);
+  env.runtime.state.sessionId = "s2";
+  const stale = await phone.request("c-2", "session.abort", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(stale.error.code, "NOT_FOUND");
+});
+
+test("ui.respond validates pending requests, allowed fields and desktop/cancel sync", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  phone.clear();
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "ui1",
+    method: "confirm",
+    title: "Run?",
+    message: "ls",
+    raw: { secret: "hidden" },
+  });
+  await waitFor(() => phone.eventsOf("ui.request").length === 1);
+  const requestEvent = phone.eventsOf("ui.request")[0];
+  assert.equal(requestEvent.data.workspaceId, env.workspaceId);
+  assert.equal(requestEvent.data.sessionId, "s1");
+  assert.equal(requestEvent.data.request.id, "ui1");
+  assert.equal(requestEvent.data.request.method, "confirm");
+  assert.equal(requestEvent.data.request.title, "Run?");
+  assert.equal(requestEvent.data.request.raw, undefined);
+
+  const snap = await phone.request("c-snap", "session.open", { workspaceId: env.workspaceId, sessionId: "s1" });
+  assert.equal(snap.result.pendingUi.length, 1);
+  assert.equal(snap.result.pendingUi[0].id, "ui1");
+
+  const ok = await phone.request("c-1", "ui.respond", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    requestId: "ui1",
+    response: { confirmed: true },
+  });
+  assert.deepEqual(ok.result, { ok: true });
+  assert.deepEqual(env.calls.respondUi[0], {
+    ws: env.workspace,
+    response: { type: "extension_ui_response", id: "ui1", confirmed: true },
+  });
+  assert.deepEqual(env.calls.renderer.find((r) => r.channel === "ompbuddy:remote:ui-resolved").payload, {
+    workspace: env.workspace,
+    requestId: "ui1",
+  });
+  await waitFor(() => phone.eventsOf("ui.resolved").some((e) => e.data.by === "mobile"));
+  const resolved = phone.eventsOf("ui.resolved").find((e) => e.data.by === "mobile");
+  assert.equal(resolved.data.requestId, "ui1");
+
+  // Already answered -> NOT_FOUND.
+  const again = await phone.request("c-2", "ui.respond", {
+    workspaceId: env.workspaceId,
+    requestId: "ui1",
+    response: { confirmed: true },
+  });
+  assert.equal(again.error.code, "NOT_FOUND");
+
+  // Forbidden response field is rejected without consuming the pending request.
+  env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", id: "ui2", method: "select", options: ["a", "b"] });
+  const forbidden = await phone.request("c-3", "ui.respond", {
+    workspaceId: env.workspaceId,
+    requestId: "ui2",
+    response: { value: "a", evil: true },
+  });
+  assert.equal(forbidden.error.code, "BAD_REQUEST");
+  const mismatch = await phone.request("c-4", "ui.respond", {
+    workspaceId: env.workspaceId,
+    sessionId: "s2",
+    requestId: "ui2",
+    response: { value: "a" },
+  });
+  assert.equal(mismatch.error.code, "NOT_FOUND");
+  const valid = await phone.request("c-5", "ui.respond", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    requestId: "ui2",
+    response: { value: "b" },
+  });
+  assert.deepEqual(valid.result, { ok: true });
+
+  // Kernel cancel resolves pending UI.
+  env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", id: "ui3", method: "input", message: "name?" });
+  await waitFor(() => phone.eventsOf("ui.request").length === 3);
+  env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", method: "cancel", targetId: "ui3" });
+  await waitFor(() => phone.eventsOf("ui.resolved").some((e) => e.data.requestId === "ui3" && e.data.by === "cancelled"));
+
+  // Desktop-side response resolves pending UI for remote clients.
+  env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", id: "ui4", method: "confirm", message: "ok?" });
+  await waitFor(() => phone.eventsOf("ui.request").some((e) => e.data.request.id === "ui4"));
+  env.service.handleUiResponseFromDesktop(env.workspace, "ui4");
+  await waitFor(() => phone.eventsOf("ui.resolved").some((e) => e.data.requestId === "ui4" && e.data.by === "desktop"));
+
+  // Non-UI presentations are ignored.
+  const before = phone.events.length;
+  env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", id: "x", method: "setStatus", status: "hi" });
+  phone.pump();
+  assert.equal(phone.events.length, before);
+});
+
+test("kernel frames map to session events with coalescing", async (t) => {
+  const env = setupEnv(t, { coalesceMs: 20 });
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  phone.clear();
+  const wsId = env.workspaceId;
+  const frame = (payload) => env.service.handleKernelFrame(env.workspace, payload);
+
+  frame({ type: "agent_start" });
+  await waitFor(() => phone.eventsOf("turn.started").length === 1);
+  assert.deepEqual(phone.eventsOf("turn.started")[0].data, { workspaceId: wsId, sessionId: "s1" });
+  assert.equal(env.calls.statuses.at(-1).status, "working");
+
+  frame({ type: "message_start", message: { role: "assistant", content: [{ type: "text", text: "hi" }] } });
+  await waitFor(() => phone.eventsOf("message").length === 1);
+  frame({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "hi there" }] } });
+  frame({ type: "message_update", message: { role: "assistant", content: [{ type: "text", text: "hi there!" }] } });
+  await delay(60);
+  phone.pump();
+  let msgs = phone.eventsOf("message");
+  assert.equal(msgs.length, 2);
+  assert.equal(msgs[1].data.phase, "update");
+  assert.equal(msgs[1].data.messageId, "m-1");
+  assert.equal(msgs[1].data.message.content[0].text, "hi there!");
+  assert.equal(msgs[1].data.message.streaming, true);
+  frame({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "final" }] } });
+  await waitFor(() => phone.eventsOf("message").length === 3);
+  await delay(60);
+  phone.pump();
+  msgs = phone.eventsOf("message");
+  assert.equal(msgs.length, 3);
+  assert.equal(msgs[2].data.phase, "end");
+  assert.equal(msgs[2].data.message.streaming, false);
+  assert.equal(msgs[2].data.message.content[0].text, "final");
+
+  frame({ type: "tool_execution_start", toolCallId: "t1", toolName: "bash", args: { command: "ls" } });
+  await waitFor(() => phone.eventsOf("tool").length === 1);
+  frame({ type: "tool_execution_update", toolCallId: "t1", toolName: "bash", partialResult: "a" });
+  frame({ type: "tool_execution_update", toolCallId: "t1", toolName: "bash", partialResult: "ab" });
+  await delay(60);
+  frame({ type: "tool_execution_end", toolCallId: "t1", toolName: "bash", result: "done", isError: false });
+  await waitFor(() => phone.eventsOf("tool").length === 3);
+  await delay(40);
+  phone.pump();
+  const tools = phone.eventsOf("tool");
+  assert.equal(tools.length, 3);
+  assert.equal(tools[0].data.phase, "start");
+  assert.deepEqual(tools[0].data.args, { command: "ls" });
+  assert.equal(tools[1].data.phase, "update");
+  assert.equal(tools[1].data.partialResult, "ab");
+  assert.equal(tools[2].data.phase, "end");
+  assert.equal(tools[2].data.result, "done");
+  assert.equal(tools[2].data.isError, false);
+
+  frame({ type: "queue_update", steering: ["a", 1], followUp: ["b"] });
+  await waitFor(() => phone.eventsOf("queue.updated").length === 1);
+  assert.deepEqual(phone.eventsOf("queue.updated")[0].data, { workspaceId: wsId, sessionId: "s1", steering: ["a"], followUp: ["b"] });
+
+  frame({ type: "notice", message: "heads up", level: "warning" });
+  frame({ type: "extension_error", error: "ext broke" });
+  await waitFor(() => phone.eventsOf("notice").length === 2);
+  assert.equal(phone.eventsOf("notice")[0].data.level, "warning");
+  assert.equal(phone.eventsOf("notice")[1].data.level, "error");
+  assert.equal(phone.eventsOf("notice")[1].data.message, "ext broke");
+
+  frame({ type: "session_info_update", title: "Renamed" });
+  await waitFor(() => phone.eventsOf("session.title").length === 1);
+  assert.equal(phone.eventsOf("session.title")[0].data.title, "Renamed");
+  assert.equal(phone.eventsOf("sessions.changed").length >= 1, true);
+
+  // prompt_result with sessionSettled=false waits for session_settled.
+  frame({ type: "agent_start" });
+  frame({ type: "prompt_result", status: "completed", sessionSettled: false });
+  await delay(20);
+  assert.equal(phone.eventsOf("turn.finished").length, 0);
+  frame({ type: "session_settled" });
+  await waitFor(() => phone.eventsOf("turn.finished").length === 1);
+  assert.equal(phone.eventsOf("turn.finished")[0].data.status, "completed");
+  frame({ type: "session_settled" });
+  await delay(20);
+  phone.pump();
+  assert.equal(phone.eventsOf("turn.finished").length, 1);
+
+  // error and aborted finish turns; text notification `notify` maps to notice.
+  frame({ type: "agent_start" });
+  frame({ type: "prompt_result", status: "error", error: { message: "model failed" } });
+  await waitFor(() => phone.eventsOf("turn.finished").length === 2);
+  assert.deepEqual(phone.eventsOf("turn.finished")[1].data, { workspaceId: wsId, sessionId: "s1", status: "failed", error: "model failed" });
+  frame({ type: "agent_start" });
+  frame({ type: "prompt_result", status: "aborted" });
+  await waitFor(() => phone.eventsOf("turn.finished").length === 3);
+  assert.equal(phone.eventsOf("turn.finished")[2].data.status, "aborted");
+
+  frame({ type: "extension_ui_request", method: "notify", message: "ping", notifyType: "error" });
+  await waitFor(() => phone.eventsOf("notice").some((e) => e.data.message === "ping"));
+  // Unmapped workspace frames are ignored except extension_ui_request (still drops without mapping).
+  env.service.handleKernelFrame(env.otherWorkspace, { type: "agent_start" });
+
+  const seqs = phone.events.filter((e) => typeof e.seq === "number").map((e) => e.seq);
+  for (let i = 1; i < seqs.length; i += 1) assert.ok(seqs[i] > seqs[i - 1], "seq must increase");
+});
+
+test("session.resume replays buffered events or falls back to a snapshot", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  env.runtime.messages = [{ role: "user", content: "one" }, { role: "assistant", content: "two" }];
+  env.runtime.state.sessionId = "s2";
+  const gap = await phone.request("c-1", "session.resume", { workspaceId: env.workspaceId, sessionId: "s2", lastSeq: 0 });
+  assert.equal(gap.result.mode, "snapshot");
+  assert.equal(gap.result.snapshot.session.id, "s2");
+  assert.equal(gap.result.snapshot.messages.length, 2);
+
+  await attachSession(env, phone, "s1");
+  env.service.handleKernelFrame(env.workspace, { type: "agent_start" });
+  env.service.handleKernelFrame(env.workspace, { type: "queue_update", steering: ["x"], followUp: [] });
+  env.service.handleKernelFrame(env.workspace, { type: "notice", message: "n1" });
+  const all = await phone.request("c-2", "session.resume", { workspaceId: env.workspaceId, sessionId: "s1", lastSeq: 0 });
+  assert.equal(all.result.mode, "events");
+  assert.deepEqual(all.result.events.map((e) => e.event), ["turn.started", "queue.updated", "notice"]);
+  assert.deepEqual(all.result.events.map((e) => e.seq), [1, 2, 3]);
+  const tail = await phone.request("c-3", "session.resume", { workspaceId: env.workspaceId, sessionId: "s1", lastSeq: 1 });
+  assert.deepEqual(tail.result.events.map((e) => e.seq), [2, 3]);
+  const none = await phone.request("c-4", "session.resume", { workspaceId: env.workspaceId, sessionId: "s1", lastSeq: 3 });
+  assert.deepEqual(none.result, { mode: "events", events: [] });
+});
+
+test("event buffer keeps the newest 1000 events and chunks large responses", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await env.service.handleKernelCommand(env.workspace, { type: "get_state" }, { sessionId: "s1" });
+  for (let i = 0; i < 1005; i += 1) {
+    env.service.handleKernelFrame(env.workspace, { type: "notice", message: `n${i}`, level: "info" });
+  }
+  const covered = await phone.request("c-1", "session.resume", { workspaceId: env.workspaceId, sessionId: "s1", lastSeq: 10 });
+  assert.equal(covered.result.mode, "events");
+  assert.equal(covered.result.events.length, 995);
+  assert.equal(covered.result.events[0].seq, 11);
+  assert.equal(covered.result.events.at(-1).seq, 1005);
+  assert.equal(covered.result.events.at(-1).data.message, "n1004");
+  const gap = await phone.request("c-2", "session.resume", { workspaceId: env.workspaceId, sessionId: "s1", lastSeq: 0 });
+  assert.equal(gap.result.mode, "snapshot");
+});
+
+test("malformed, tampered and unknown frames do not crash the service", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  env.service.handleRelayBinary(Buffer.from([0x01]));
+  env.service.handleRelayBinary(Buffer.from([0x02, 0x01, 0x41, 0x42]));
+  env.service.handleRelayBinary(frameFor("unknown-conn", Buffer.alloc(32, 1)));
+  env.service.handleRelayBinary(frameFor(phone.connId, Buffer.alloc(24, 9)));
+  await waitFor(() => hasDrop(env.relay, phone.connId, "auth"));
+  // Connection was cleaned up; further requests are ignored.
+  const before = env.relay.sent.length;
+  phone.sendEnvelope({ v: 1, kind: "req", id: "c-1", method: "ping", params: {} });
+  await delay(20);
+  assert.equal(env.relay.sent.length, before);
+});
+
+test("kernel commands and exit update mappings and notify clients", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  await env.service.handleKernelCommand(env.workspace, { type: "get_state" }, { sessionId: "s2" });
+  await waitFor(() => phone.eventsOf("session.changed").length === 1);
+  assert.deepEqual(phone.eventsOf("session.changed")[0].data, { workspaceId: env.workspaceId, sessionId: "s2", reason: "get_state" });
+  // Attach to s2 so session-scoped events reach this connection.
+  env.runtime.state.sessionId = "s2";
+  const attach = await phone.request("c-attach", "session.open", { workspaceId: env.workspaceId, sessionId: "s2" });
+  assert.equal(attach.error, undefined);
+  phone.clear();
+  await env.service.handleKernelCommand(env.workspace, { type: "open_session" }, {});
+  await waitFor(() => phone.eventsOf("session.changed").length === 1);
+  assert.deepEqual(phone.eventsOf("session.changed")[0].data, { workspaceId: env.workspaceId, sessionId: "s2", reason: "open_session" });
+  env.service.handleKernelExit(env.workspace, 1, null);
+  await waitFor(() => phone.eventsOf("turn.finished").some((e) => e.data.error === "kernel exited"));
+  assert.equal(phone.eventsOf("turn.finished").at(-1).data.status, "failed");
+  assert.equal(env.calls.statuses.at(-1).reason, "kernel_exit");
+  // Mapping was cleared: prompt command restores it from kernel state.
+  env.runtime.state.sessionId = "s1";
+  await env.service.handleKernelCommand(env.workspace, { type: "prompt" }, {});
+  env.service.handleKernelFrame(env.workspace, { type: "agent_start" });
+  const resumed = await phone.request("c-resume", "session.resume", { workspaceId: env.workspaceId, sessionId: "s1", lastSeq: 0 });
+  assert.equal(resumed.result.mode, "events");
+  assert.equal(resumed.result.events.some((e) => e.event === "turn.started" && e.data.sessionId === "s1"), true);
+});
+
+test("regenerate rotates identity, clears devices and reconnects relay", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  const oldRoom = JSON.parse(fs.readFileSync(path.join(env.tmp, "remote", "identity.json"), "utf8")).room;
+  await env.service.regenerate();
+  assert.equal(hasDrop(env.relay, phone.connId, "regenerated"), true);
+  const identity = JSON.parse(fs.readFileSync(path.join(env.tmp, "remote", "identity.json"), "utf8"));
+  assert.notEqual(identity.room, oldRoom);
+  assert.equal(env.service.getStatus().devices.length, 0);
+  assert.equal(env.relays.at(-1).opts.room, identity.room);
+});
+
+test("remote store persists identity/devices atomically and keeps registration key", (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-remote-store-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const store = new RemoteStore(tmp);
+  const identity = store.loadIdentity();
+  assert.equal(identity.v, 1);
+  assert.equal(identity.room.length, 43);
+  assert.equal(store.loadIdentity().room, identity.room);
+  const dir = path.join(tmp, "remote");
+  fs.writeFileSync(path.join(dir, "identity.json"), "{broken");
+  const regenerated = store.loadIdentity();
+  assert.notEqual(regenerated.room, identity.room);
+  assert.equal(
+    fs.readdirSync(dir).some((name) => name.startsWith("identity.json.corrupt-")),
+    true,
+  );
+  const pub = noise.generateKeyPair().publicKey.toString("base64");
+  store.saveDevices([
+    { id: "dev-a", name: "Old", publicKey: pub, pairedAt: 10 },
+    { id: "dev-a", name: "New", publicKey: pub, pairedAt: 20, lastSeenAt: 30 },
+  ]);
+  assert.deepEqual(store.loadDevices(), [{ id: "dev-a", name: "New", publicKey: pub, pairedAt: 20, lastSeenAt: 30 }]);
+  store.setRegistrationKey("reg-secret");
+  assert.equal(store.getRegistrationKey(), "reg-secret");
+  const reset = store.resetIdentityAndDevices();
+  assert.notEqual(reset.room, regenerated.room);
+  assert.deepEqual(store.loadDevices(), []);
+  assert.equal(store.getRegistrationKey(), "reg-secret");
+  store.setRegistrationKey("");
+  assert.equal(store.getRegistrationKey(), undefined);
+});
+
+test("settings normalization keeps remote fields and normalizes relay URLs", () => {
+  const settings = normalizeSettings({
+    remoteEnabled: true,
+    remoteRelayUrl: " https://relay.example.com/path/ ",
+  });
+  assert.equal(settings.remoteEnabled, true);
+  assert.equal(settings.remoteRelayUrl, "wss://relay.example.com/path");
+  assert.equal(normalizeSettings({ remoteRelayUrl: "http://localhost:8787/" }).remoteRelayUrl, "ws://localhost:8787");
+  assert.equal(normalizeSettings({ remoteRelayUrl: "ftp://x" }).remoteRelayUrl, undefined);
+  assert.equal(normalizeSettings({ remoteRelayUrl: "not a url" }).remoteRelayUrl, undefined);
+  assert.equal(normalizeSettings({ remoteEnabled: "yes" }).remoteEnabled, undefined);
+});
+
+test("relay client registers, forwards messages and handles close codes", async () => {
+  const sockets = [];
+  class FakeSocket {
+    constructor(url, opts) {
+      this.url = url;
+      this.opts = opts;
+      this.readyState = 0;
+      this.sent = [];
+      this.handlers = {};
+      sockets.push(this);
+    }
+    on(event, cb) {
+      (this.handlers[event] ||= []).push(cb);
+    }
+    emit(event, ...args) {
+      for (const cb of this.handlers[event] || []) cb(...args);
+    }
+    send(data) {
+      this.sent.push(data);
+    }
+    close(code, reason) {
+      if (this.readyState === 3) return;
+      this.readyState = 3;
+      this.emit("close", code || 1000, Buffer.from(reason || ""));
+    }
+    open() {
+      this.readyState = 1;
+      this.emit("open");
+    }
+  }
+  const events = { statuses: [], texts: [], binaries: [], closes: [] };
+  const client = new RelayClient({
+    url: "https://relay.example.com/",
+    room: "r".repeat(43),
+    registrationKey: "sekret",
+    WebSocketImpl: FakeSocket,
+    onText: (msg) => events.texts.push(msg),
+    onBinary: (data) => events.binaries.push(data),
+    onClose: (info) => events.closes.push(info),
+    onStatus: (status, error) => events.statuses.push({ status, error }),
+  });
+  client.start();
+  assert.equal(sockets.length, 1);
+  const socket = sockets[0];
+  assert.match(socket.url, /^wss:\/\/relay\.example\.com\/v1\/agent\?th=[0-9a-f]{64}$/);
+  assert.equal(socket.opts.perMessageDeflate, false);
+  assert.equal(client.connected, false);
+  assert.equal(client.sendText("early"), false);
+  socket.open();
+  assert.deepEqual(JSON.parse(socket.sent[0]), { t: "register", proto: 1, key: "sekret" });
+  socket.emit("message", Buffer.from(JSON.stringify({ t: "registered", proto: 1 })), false);
+  assert.equal(client.connected, true);
+  assert.equal(client.sendText("hello"), true);
+  assert.equal(client.sendBinary(Buffer.from([1, 2, 3])), true);
+  assert.equal(socket.sent[1], "hello");
+  assert.deepEqual(socket.sent[2], Buffer.from([1, 2, 3]));
+  socket.emit("message", Buffer.from('{"t":"open","connId":"abc"}'), false);
+  socket.emit("message", Buffer.from([9, 9]), true);
+  assert.deepEqual(events.texts, ['{"t":"open","connId":"abc"}']);
+  assert.deepEqual(events.binaries[0], Buffer.from([9, 9]));
+  // 4003 (bad registration key) stops automatic reconnect.
+  socket.close(4003, "auth");
+  assert.equal(client.connected, false);
+  assert.equal(events.closes.at(-1).code, 4003);
+  assert.equal(events.closes.at(-1).willReconnect, false);
+  assert.equal(events.statuses.at(-1).status, "error");
+  client.stop();
+
+  // 4000 (replaced) schedules a reconnect, cleaned by stop().
+  const second = new RelayClient({
+    url: "ws://127.0.0.1:8787",
+    room: "r".repeat(43),
+    WebSocketImpl: FakeSocket,
+    onText: () => {},
+    onBinary: () => {},
+    onClose: (info) => events.closes.push(info),
+    onStatus: () => {},
+  });
+  second.start();
+  const s2 = sockets.at(-1);
+  s2.open();
+  s2.emit("message", Buffer.from(JSON.stringify({ t: "registered", proto: 1 })), false);
+  s2.close(4000, "replaced");
+  assert.equal(events.closes.at(-1).code, 4000);
+  assert.equal(events.closes.at(-1).willReconnect, true);
+  second.stop();
+  assert.equal(sockets.length, 2);
+});
