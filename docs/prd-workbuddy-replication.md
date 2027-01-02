@@ -1641,3 +1641,4 @@ agent 通过 `write`/`edit` 改文件前，把目标文件当前内容备份到�
 | 9 | R15 授权清理容错 | `approval-cache.db` 存在但无 `grants` 表按 0 条成功处理，不报错。 |
 | 10 | 实测基座 | 沿用 `docs/feat-plan.md` §8：隔离 `OB_HOME` + `out/debug` Electron（`--remote-debugging-port=9223`）+ 本地 mock OpenAI SSE（`127.0.0.1:18080`）+ Node CDP 驱动；每轮结束清理临时进程/目录/截图。原生对话框（R10）、全局热键（R11）以 `computer-use`/系统输入 + 状态 IPC/日志辅助断言；R11 开发模式自启项实测后必须清理。 |
 | 11 | 进度与文档 | 新建 `docs/feat-plan-workbuddy.md` 作为 R1–R18 进度真相源（总览表 + 每轮日志 + 恢复说明）；PRD 不重写，偏差记入该文件与本节追加行。 |
+| 12 | R2 实施偏差（2027-01-02） | ① 单会话备份上限校验放宽至 500 MiB 以匹配 UI 范围 10–500（单文件仍 ≤100 MiB）；② `ensureOmpBuddyExtensions` 将 ESM 源写入 `<agentDir>/extensions/ompbuddy-backup.js`（不是正文所述 `.ts`），实测 omp 正常加载；③ `ompbuddy:backups:read` 增加可选 `workspace` 参数返回 `currentText` 供 Diff 使用；④ 实测 omp 默认 `edit.mode` 为 sloppy，`edit` 调用使用 `{input: "@@:open ..."}` 形式且扩展解析正常。 |
