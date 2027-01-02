@@ -2,6 +2,10 @@
 
 单进程、无状态的内存中继：桌面 agent 出站注册房间，Android client 出站连接，中继只校验并按 `connId` 转发 Noise 密文二进制帧，不解析载荷、不落盘、无数据库/Redis。协议契约见 `docs/prd-remote-control.md` §4.3，实现说明见 `docs/impl-remote-relay.md`。
 
+## 开源与密钥
+
+中继代码完全开源（本目录），不包含任何密钥或固定域名配置。`RELAY_REGISTRATION_KEY` 是部署方在 `.env` / 环境变量中设置的门禁共享密钥，仅用于阻止任意 agent 注册，不是消息加密密钥（端到端加密在桌面与手机之间完成，中继无法解密）。桌面端内置默认官方中继地址 `wss://ompbdc.atoken.tech`，用户可在设置页改为任意自部署地址。
+
 ## 端点
 
 | 端点 | 说明 |
@@ -73,7 +77,7 @@ curl http://127.0.0.1:8787/healthz
    curl https://relay.example.com/healthz
    ```
 
-3. 桌面端「远程控制」填写中继地址 `wss://relay.example.com` 与相同的注册密钥。
+3. 桌面端「远程控制」填写中继地址 `wss://relay.example.com` 与相同的注册密钥（官方默认地址 `wss://ompbdc.atoken.tech` 已内置，可覆盖为自部署地址）。
 
 Caddy 负责自动 TLS 与 WebSocket 反代（`flush_interval -1`），访问日志丢弃（`output discard`）；relay 不对公网暴露端口，仅 compose 内网 `expose: 8787`。
 

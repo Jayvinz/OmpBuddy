@@ -14,6 +14,7 @@ import {
   base64urlDecodeStrict,
   ChunkAssembler,
   createPairingOffer,
+  DEFAULT_REMOTE_RELAY_URL,
   deviceIdFor,
   encodeApplicationMessage,
   isRecord,
@@ -1377,8 +1378,10 @@ export class RemoteService {
   }
 
   private resolvedRelayUrl(): string {
-    if (this.devOverride?.relayUrl !== undefined) return normalizeRelayUrl(this.devOverride.relayUrl);
-    return normalizeRelayUrl(this.deps.getSettings().remoteRelayUrl);
+    if (this.devOverride?.relayUrl !== undefined) {
+      return normalizeRelayUrl(this.devOverride.relayUrl) || DEFAULT_REMOTE_RELAY_URL;
+    }
+    return normalizeRelayUrl(this.deps.getSettings().remoteRelayUrl) || DEFAULT_REMOTE_RELAY_URL;
   }
 
   private effectiveRegistrationKey(): string | undefined {

@@ -221,7 +221,7 @@ function setupEnv(t, options = {}) {
   runtime.sessions = sessions;
   const settings = {
     remoteEnabled: true,
-    remoteRelayUrl: "ws://127.0.0.1:8787",
+    remoteRelayUrl: options.relayUrl === null ? undefined : (options.relayUrl ?? "ws://127.0.0.1:8787"),
     workspaces: [workspace],
     workspaceNames: { [workspace]: "Workspace" },
     defaultWorkspace: workspace,
@@ -918,6 +918,24 @@ test("remote store persists identity/devices atomically and keeps registration k
   assert.equal(store.getRegistrationKey(), "reg-secret");
   store.setRegistrationKey("");
   assert.equal(store.getRegistrationKey(), undefined);
+});
+
+test("relay URL defaults to official endpoint, allows self-host override and falls back when cleared", async (t) => {
+  const env = setupEnv(t, { relayUrl: null });
+  assert.equal(env.service.getStatus().relayUrl, protocol.DEFAULT_REMOTE_RELAY_URL);
+  assert.equal(env.relay.opts.url, protocol.DEFAULT_REMOTE_RELAY_URL);
+  const { offer } = await createOffer(env);
+  assert.equal(offer.relay, protocol.DEFAULT_REMOTE_RELAY_URL);
+
+  env.settings.remoteRelayUrl = "wss://self-hosted.example.com";
+  env.service.applySettings();
+  assert.equal(env.service.getStatus().relayUrl, "wss://self-hosted.example.com");
+  assert.equal(env.relay.opts.url, "wss://self-hosted.example.com");
+
+  env.settings.remoteRelayUrl = "";
+  env.service.applySettings();
+  assert.equal(env.service.getStatus().relayUrl, protocol.DEFAULT_REMOTE_RELAY_URL);
+  assert.equal(env.relay.opts.url, protocol.DEFAULT_REMOTE_RELAY_URL);
 });
 
 test("settings normalization keeps remote fields and normalizes relay URLs", () => {

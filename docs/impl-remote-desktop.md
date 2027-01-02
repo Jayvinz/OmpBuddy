@@ -83,7 +83,7 @@ export interface NoiseTransport {
 ## 4. 协议模块 `electron/remote/protocol.ts`
 
 导出：
-- 常量：`REMOTE_PROTO = 1`、`PAIRING_TTL_MS = 5*60*1000`、`MAX_NOISE_PLAINTEXT = 65535`、`CHUNK_THRESHOLD = 48*1024`、`CHUNK_SIZE = 40*1024`、错误码表。
+- 常量：`REMOTE_PROTO = 1`、`DEFAULT_REMOTE_RELAY_URL = "wss://ompbdc.atoken.tech"`、`PAIRING_TTL_MS = 5*60*1000`、`MAX_NOISE_PLAINTEXT = 65535`、`CHUNK_THRESHOLD = 48*1024`、`CHUNK_SIZE = 40*1024`、错误码表。
 - `base64urlEncode/Buffer`、`base64urlDecodeStrict`、`isBase64UrlToken(value, bytes)`（43 字符 → 32 字节）。
 - `workspaceIdFor(workspace: string): string`：`sha256(workspacePathKey(workspace))` 前 12 字节 base64url；`workspacePathKey` 复刻 `electron/store.ts` 逻辑（`path.resolve`、`\`→`/`、去尾斜杠、win32 小写）。
 - `createPairingOffer(input): { url, code, offer, qrDataUrl? }` 与 `encodePairingUrl(offer)` / `parsePairingUrl(url)`（供测试；桌面只生成）。
@@ -167,7 +167,7 @@ export interface RemoteDeps {
 
 ### 8.2 生命周期与状态
 
-- 构造时加载 identity/devices；`start()`：若 settings `remoteEnabled` 且有 relayUrl 则连接；注册 `onChanged` 回调给 main 推 `ompbuddy:remote:changed`。
+- 构造时加载 identity/devices；`start()`：若 settings `remoteEnabled` 则连接中继（`resolvedRelayUrl()`：devOverride 或 settings `remoteRelayUrl` 合法则用，否则回退 `DEFAULT_REMOTE_RELAY_URL = "wss://ompbdc.atoken.tech"`；用户自部署地址保存在 `remoteRelayUrl`，清空保存回退默认）；注册 `onChanged` 回调给 main 推 `ompbuddy:remote:changed`。
 - `stop()`：关闭 relay 与所有连接状态；不删持久化数据。
 - `applySettings()`：设置变更后重连/断开；`setEnabled(enabled)`、`setConfig({relayUrl, registrationKey?})` 由 IPC 调用（main 保存 settings 后调用 `service.applySettings()`）。
 - 状态对象：
@@ -319,7 +319,7 @@ export interface RemoteUiResolvedPayload { workspace: string; requestId: string;
   - 挂载时 `api.remoteStatus()`；订阅 `api.onRemoteChanged(status)`；卸载取消。
   - 显示状态：已启用/未启用、中继连接状态（已连接/连接中/未连接）、最后错误。
   - 开关：调用 `remoteSetEnabled`，成功后更新 status。
-  - 中继地址输入框 + 保存按钮；注册密钥输入框（placeholder "已设置，留空保持不变" / 未设置） + 保存；调用 `remoteSetConfig`。
+  - 中继地址输入框 + 保存按钮：默认显示官方地址 `wss://ompbdc.atoken.tech`，可填写自部署地址并保存；清空保存回退默认。注册密钥输入框（placeholder "已设置，留空保持不变" / 未设置） + 保存；调用 `remoteSetConfig`。注册密钥是部署方的服务端配置，不写进开源源码。
   - 「配对新设备」按钮：调用 `remoteCreatePairing`，显示 QR（`<img src={pairing.qrDataUrl} alt="配对二维码" />`）、链接文本、复制按钮（`navigator.clipboard.writeText` 或现有 clipboard API）、倒计时（每秒刷新，过期隐藏/提示）；按钮禁用条件：未启用/无 relayUrl/connecting? 允许生成但提示先启用。
   - 设备列表：名称、deviceId 短码、配对时间、最近连接时间；每项「撤销」按钮（确认后调用 `remoteRevokeDevice`）。
   - 「重新生成配对信息」按钮（确认弹窗：将断开所有设备并更换房间）；调用 `remoteRegenerate`。

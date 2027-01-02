@@ -2,6 +2,7 @@ import * as crypto from "node:crypto";
 import * as path from "node:path";
 
 export const REMOTE_PROTO = 1;
+export const DEFAULT_REMOTE_RELAY_URL = "wss://ompbdc.atoken.tech";
 export const PAIRING_TTL_MS = 5 * 60 * 1000;
 export const MAX_NOISE_PLAINTEXT = 65535;
 export const CHUNK_THRESHOLD = 48 * 1024;
