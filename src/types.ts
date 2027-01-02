@@ -309,6 +309,12 @@ export interface BackupStats {
   totalBytes: number;
 }
 
+export interface BackupPathsResult {
+  paths: string[];
+}
+
+export type ChangeScope = "all" | "session" | "lastTurn";
+
 export interface BackupSettings {
   maxFileBytes?: number;
   maxSessionBytes?: number;

@@ -632,6 +632,23 @@
   flex-direction: column;
 }
 
+.rp-change-scope {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--wb-border-subtle);
+  background: var(--wb-bg-main);
+}
+
+.rp-change-scope-hint {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--wb-text-tertiary);
+}
+
 .rp-changes-body {
   flex: 1;
   min-height: 0;
@@ -825,6 +842,11 @@
 .rp-seg button.is-active {
   background: var(--wb-sidebar-active);
   color: var(--wb-text-primary);
+}
+
+.rp-seg button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 .rp-diff-body {

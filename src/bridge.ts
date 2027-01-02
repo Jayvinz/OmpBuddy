@@ -5,6 +5,7 @@ import type {
   AutomationRun,
   AutomationSnapshot,
   BackupEntry,
+  BackupPathsResult,
   BackupReadResult,
   BackupRestoreResult,
   BackupStats,
@@ -15,6 +16,7 @@ import type {
   CapabilityMutationResult,
   CapabilityKind,
   CapabilitySnapshot,
+  ChangeScope,
   ConnectorTestResult,
   InstallCapabilityInput,
   RemoveCapabilityInput,
@@ -218,6 +220,7 @@ export interface OmpBuddyApi {
   restoreBackup(workspace: string, sessionId: string, id: string): Promise<IpcResult<BackupRestoreResult>>;
   clearBackups(sessionId?: string): Promise<IpcResult<null>>;
   backupStats(): Promise<IpcResult<BackupStats>>;
+  backupPaths(sessionId: string, scope: Exclude<ChangeScope, "all">): Promise<IpcResult<BackupPathsResult>>;
   storageUsage(): Promise<IpcResult<StorageUsage>>;
   clearStorage(id: StorageItemId): Promise<IpcResult<StorageClearResult>>;
   gitChanges(workspace: string): Promise<IpcResult<GitChangesInfo>>;

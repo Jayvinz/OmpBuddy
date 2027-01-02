@@ -40,6 +40,7 @@ import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
 import { handleMediaRequest, registerMediaToken } from "./workspace-media";
 import {
+  backupPathsForSession,
   backupStats,
   clearSessionBackups,
   isValidBackupId,
@@ -2321,6 +2322,17 @@ function registerIpc(): void {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(backupStats(store.ompRoot));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:backups:paths", (event, rawSessionId: unknown, rawScope: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
+    if (rawScope !== "session" && rawScope !== "lastTurn") return fail(t("无效的变更范围"));
+    try {
+      return ok({ paths: backupPathsForSession(store.ompRoot, rawSessionId, rawScope) });
     } catch (err) {
       return fail(err);
     }

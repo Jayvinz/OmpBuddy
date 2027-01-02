@@ -496,6 +496,7 @@ const messages: Messages = {
   "崩溃转储": "Crash dumps",
   "崩溃转储目录中修改时间早于 7 天的 .dmp 文件。": ".dmp files in the crash dumps directory modified more than 7 days ago.",
   "无效的存储清理项": "Invalid storage cleanup item",
+  "无效的变更范围": "Invalid change scope",
 };
 
 export default messages;

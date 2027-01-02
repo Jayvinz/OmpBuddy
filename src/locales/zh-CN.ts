@@ -2459,6 +2459,12 @@ const zhCN = {
   "已清理 {item}，释放 {size}": "已清理 {item}，释放 {size}",
   "清理失败": "清理失败",
   "部分清理失败": "部分清理失败",
+  "本会话": "本会话",
+  "上一轮": "上一轮",
+  "本会话暂无代理文件改动（仅统计 write/edit）": "本会话暂无代理文件改动（仅统计 write/edit）",
+  "上一轮暂无代理文件改动": "上一轮暂无代理文件改动",
+  "会话开始后可用": "会话开始后可用",
+  "仅统计代理通过 write/edit 写入的文件；Bash 或手动改动不计入。": "仅统计代理通过 write/edit 写入的文件；Bash 或手动改动不计入。",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

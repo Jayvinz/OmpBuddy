@@ -298,6 +298,32 @@ export function readSessionBackups(ompRoot: string, sessionId: string): BackupEn
   return listBackupEntries(manifest.entries, manifest.prunedIds);
 }
 
+export type BackupPathsScope = "session" | "lastTurn";
+
+export function backupPathsForSession(ompRoot: string, sessionId: string, scope: BackupPathsScope): string[] {
+  if (scope !== "session" && scope !== "lastTurn") throw new Error(t("无效的变更范围"));
+  const entries = readManifest(sessionDir(ompRoot, sessionId)).entries;
+  let selected = entries;
+  if (scope === "lastTurn") {
+    let maxRound: number | undefined;
+    for (const entry of entries) {
+      if (typeof entry.round === "number" && Number.isFinite(entry.round) && (maxRound === undefined || entry.round > maxRound)) {
+        maxRound = entry.round;
+      }
+    }
+    if (maxRound === undefined) return [];
+    selected = entries.filter((entry) => entry.round === maxRound);
+  }
+  const paths: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of selected) {
+    if (seen.has(entry.relPath)) continue;
+    seen.add(entry.relPath);
+    paths.push(entry.relPath);
+  }
+  return paths;
+}
+
 function assertTargetInsideWorkspace(workspace: string, target: string): void {
   if (fs.existsSync(target)) {
     assertRealPathInside(workspace, target);

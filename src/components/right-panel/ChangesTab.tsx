@@ -17,9 +17,11 @@ import {
   X,
 } from "lucide-react";
 import { api, unwrap } from "../../bridge";
+import { CHANGE_FILTER_SCOPES, filterGitChanges } from "../../lib/changesFilter";
+import { PLATFORM } from "../../lib/platform";
 import { parseUnifiedDiff } from "../../lib/diff";
 import { parseCommitSuggestionOutput, type CommitSuggestion } from "../../lib/reviewCommit";
-import type { GitChangeFile, GitChangesInfo, GitFileDiff, Toast } from "../../types";
+import type { ChangeScope, GitChangeFile, GitChangesInfo, GitFileDiff, Toast } from "../../types";
 import { DiffView } from "./DiffView";
 import { t } from "../../lib/i18n";
 
@@ -27,6 +29,7 @@ interface ChangesTabProps {
   workspace: string;
   active: boolean;
   fsRevision: number;
+  sessionId: string | null;
   onOpenFile: (path: string) => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
 }
@@ -69,7 +72,7 @@ function statusLabel(file: GitChangeFile): string {
   }
 }
 
-export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast }: ChangesTabProps) {
+export function ChangesTab({ workspace, active, fsRevision, sessionId, onOpenFile, onToast }: ChangesTabProps) {
   const [info, setInfo] = useState<GitChangesInfo | null>(null);
   const [selectedPath, setSelectedPath] = useState("");
   const [diffSide, setDiffSide] = useState<"unstaged" | "staged">("unstaged");
@@ -87,21 +90,63 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
   const [suggestion, setSuggestion] = useState<CommitSuggestion | null>(null);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
+  const [scope, setScope] = useState<ChangeScope>("all");
+  const [scopedPaths, setScopedPaths] = useState<Record<"session" | "lastTurn", string[]>>({
+    session: [],
+    lastTurn: [],
+  });
   const infoSeq = useRef(0);
+  const pathsSeq = useRef(0);
   const diffSeq = useRef(0);
   const selectedRef = useRef("");
   selectedRef.current = selectedPath;
   const workspaceRef = useRef(workspace);
   workspaceRef.current = workspace;
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
+  const onToastRef = useRef(onToast);
+  onToastRef.current = onToast;
 
   useEffect(() => {
     setSuggestion(null);
     setSuggestionError("");
   }, [workspace]);
 
+  const loadPaths = useCallback(async () => {
+    const currentSessionId = sessionIdRef.current;
+    const seq = ++pathsSeq.current;
+    if (!currentSessionId) {
+      setScopedPaths({ session: [], lastTurn: [] });
+      return;
+    }
+    try {
+      const [sessionResult, lastTurnResult] = await Promise.all([
+        unwrap(api.backupPaths(currentSessionId, "session")),
+        unwrap(api.backupPaths(currentSessionId, "lastTurn")),
+      ]);
+      if (seq !== pathsSeq.current || sessionIdRef.current !== currentSessionId) return;
+      setScopedPaths({ session: sessionResult.paths, lastTurn: lastTurnResult.paths });
+    } catch (err) {
+      if (seq !== pathsSeq.current || sessionIdRef.current !== currentSessionId) return;
+      setScopedPaths({ session: [], lastTurn: [] });
+      setScope("all");
+      onToastRef.current("error", err instanceof Error ? err.message : String(err), t("操作失败"));
+    }
+  }, []);
+
+  const sessionFiles = useMemo(
+    () => (info ? filterGitChanges(info.files, scopedPaths.session, PLATFORM) : []),
+    [info, scopedPaths.session],
+  );
+  const lastTurnFiles = useMemo(
+    () => (info ? filterGitChanges(info.files, scopedPaths.lastTurn, PLATFORM) : []),
+    [info, scopedPaths.lastTurn],
+  );
+  const visibleFiles = scope === "all" ? info?.files ?? [] : scope === "session" ? sessionFiles : lastTurnFiles;
+
   const selectedFile = useMemo(
-    () => info?.files.find((file) => file.path === selectedPath) ?? null,
-    [info, selectedPath],
+    () => visibleFiles.find((file) => file.path === selectedPath) ?? null,
+    [visibleFiles, selectedPath],
   );
 
   const loadDiff = useCallback(
@@ -128,6 +173,23 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
     },
     [],
   );
+
+  useEffect(() => {
+    if (!info) return;
+    const current = selectedRef.current;
+    if (visibleFiles.length === 0) {
+      setSelectedPath("");
+      setDiff(null);
+      setDiffError("");
+      return;
+    }
+    if (visibleFiles.some((file) => file.path === current)) return;
+    const first = visibleFiles[0];
+    setSelectedPath(first.path);
+    const side: "unstaged" | "staged" = first.staged && !first.unstaged ? "staged" : "unstaged";
+    setDiffSide(side);
+    void loadDiff(first.path, side);
+  }, [info, visibleFiles, loadDiff]);
 
   const refresh = useCallback(
     async (showLoading = false) => {
@@ -171,16 +233,30 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
   }, [workspace, refresh]);
 
   useEffect(() => {
-    if (!active || !workspace) return;
-    void refresh();
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [active, workspace, refresh]);
+    setScope("all");
+    setScopedPaths({ session: [], lastTurn: [] });
+    pathsSeq.current += 1;
+    if (!workspace || !sessionId) return;
+    void loadPaths();
+  }, [workspace, sessionId, loadPaths]);
 
   useEffect(() => {
-    if (active && fsRevision > 0) void refresh();
-  }, [fsRevision, active, refresh]);
+    if (!active || !workspace) return;
+    void refresh();
+    const onFocus = () => {
+      void refresh();
+      void loadPaths();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [active, workspace, refresh, loadPaths]);
+
+  useEffect(() => {
+    if (active && fsRevision > 0) {
+      void refresh();
+      void loadPaths();
+    }
+  }, [fsRevision, active, refresh, loadPaths]);
 
   const selectFile = (file: GitChangeFile) => {
     setSelectedPath(file.path);
@@ -344,10 +420,48 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
         <span className="rp-toolbar-title">
           <GitBranch size={13} /> {info?.branch || t("文件变更")}
         </span>
-        <button type="button" className="rp-icon-btn" title={t("刷新")} onClick={() => void refresh(true)}>
+        <button
+          type="button"
+          className="rp-icon-btn"
+          title={t("刷新")}
+          onClick={() => {
+            void refresh(true);
+            void loadPaths();
+          }}
+        >
           <RefreshCw size={14} />
         </button>
       </div>
+      {info?.isGit && (
+        <div className="rp-change-scope">
+          <div className="rp-seg" role="tablist" aria-label={t("文件变更")}>
+            {CHANGE_FILTER_SCOPES.map((item) => {
+              const disabled = item.filterable && !sessionId;
+              const count =
+                item.value === "all" ? info.files.length : item.value === "session" ? sessionFiles.length : lastTurnFiles.length;
+              const label = item.value === "all" ? t("全部") : item.value === "session" ? t("本会话") : t("上一轮");
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={scope === item.value}
+                  data-change-scope={item.value}
+                  className={scope === item.value ? "is-active" : ""}
+                  disabled={disabled}
+                  title={disabled ? t("会话开始后可用") : undefined}
+                  onClick={() => setScope(item.value)}
+                >
+                  {label}{sessionId || item.value === "all" ? ` ${count}` : ""}
+                </button>
+              );
+            })}
+          </div>
+          {scope !== "all" && (
+            <div className="rp-change-scope-hint">{t("仅统计代理通过 write/edit 写入的文件；Bash 或手动改动不计入。")}</div>
+          )}
+        </div>
+      )}
       {loading && !info && (
         <div className="rp-empty">
           <Loader2 size={16} className="spin" /> {t("正在加载变更…")}</div>
@@ -358,10 +472,14 @@ export function ChangesTab({ workspace, active, fsRevision, onOpenFile, onToast 
         <>
           {info.files.length === 0 ? (
             <div className="rp-empty">{t("暂无文件变更")}</div>
+          ) : visibleFiles.length === 0 ? (
+            <div className="rp-empty rp-scope-empty">
+              {scope === "session" ? t("本会话暂无代理文件改动（仅统计 write/edit）") : t("上一轮暂无代理文件改动")}
+            </div>
           ) : (
             <div className="rp-changes-body">
               <div className="rp-change-list" role="listbox" aria-label={t("变更文件")}>
-                {info.files.map((file) => (
+                {visibleFiles.map((file) => (
                   <button
                     type="button"
                     key={file.path}

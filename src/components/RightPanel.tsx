@@ -648,6 +648,7 @@ function PanelWorkspace({
             workspace={workspace}
             active={isActive}
             fsRevision={fsRevision}
+            sessionId={sessionId}
             onOpenFile={openFile}
             onToast={onToast}
           />

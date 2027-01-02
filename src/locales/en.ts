@@ -2461,6 +2461,12 @@ const messages: Messages = {
   "已清理 {item}，释放 {size}": "Cleared {item}, freed {size}",
   "清理失败": "Cleanup failed",
   "部分清理失败": "Some items failed to clear",
+  "本会话": "This session",
+  "上一轮": "Last round",
+  "本会话暂无代理文件改动（仅统计 write/edit）": "No agent file changes in this session (only write/edit is counted)",
+  "上一轮暂无代理文件改动": "No agent file changes in the last round",
+  "会话开始后可用": "Available after the session starts",
+  "仅统计代理通过 write/edit 写入的文件；Bash 或手动改动不计入。": "Only files written by the agent via write/edit are counted; Bash or manual changes are excluded.",
 };
 
 export default messages;
