@@ -308,7 +308,11 @@ test("desktop controller auto-launch uses app path and power save tracks busy", 
   assert.deepEqual(state.login.args, ["G:/fake/out/debug"]);
   assert.equal(controller.status().autoLaunch, true);
   assert.equal(controller.status().autoLaunchEffective, true);
-  assert.deepEqual(state.loginQuery.args, ["G:/fake/out/debug"]);
+  if (process.platform === "win32") {
+    assert.deepEqual(state.loginQuery.args, ["G:/fake/out/debug"]);
+  } else {
+    assert.equal(state.loginQuery, undefined);
+  }
   settings.autoLaunch = false;
   controller.syncAutoLaunch();
   assert.equal(state.login.openAtLogin, false);
