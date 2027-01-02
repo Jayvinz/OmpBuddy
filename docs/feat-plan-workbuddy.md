@@ -1,6 +1,6 @@
 # WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
 
-- 状态：进行中（R1–R9 merged，下一步 R10）
+- 状态：进行中（R1–R10 merged，R11–R18 pending）
 - 创建：2027-01-02
 - 分支：`Jayvinz/more-func`；每轮完成后提交并推送当前分支（`main` 工作树存在用户未提交改动时不直接合入 main，最终交付时统一说明）
 - 调研：`docs/research-workbuddy-features.md`
@@ -35,7 +35,7 @@
 | R7 | 发送模式设置 | P1 | merged | §3 R7 | `92531a62` | 实机通过：默认 follow_up 运行中 Enter 排队出现 followUp chip、当前回合不打断且无提前请求、chip 移除有效、回合结束后插话/排队消息作为下一次请求送达；设置→通用两张单选卡片切换 steer 保存后 settings.json 持久化、重载后仍生效；steer 模式运行中按钮文案/title 变「插话/插话（立即注入当前任务）」、Shift+Enter 不触发排队、点击按钮出现 steering chip 且下一请求包含插话文本、回合不误结束；空闲 Enter 仍走普通 prompt；单测覆盖 normalize/命令/文案/store 归一化与校验；偏差：无（实机慢 mock 使用非重复文本避免 omp thinking_loop_detected 额外续写请求） |
 | R8 | 预览格式补齐 | P1 | merged | §3 R8 + §5 第 8 条 | `1bab93dc` | 实机通过（debug 与 build:prod 双跑）：ompbuddy-file 协议 200/206/416/404、Range 0-9/后缀/越界/Content-Range/Accept-Ranges、token 越界与非法扩展拒绝、>2 MiB 媒体走 media 分支；Markdown 渲染标题/列表/代码块、预览/源码切换、编辑保存后重渲染；HTML sandbox=\"\" srcdoc 内联样式生效且脚本未执行（iframe title 保持 HTML FIXTURE、data-script 为 null、主页面标题不变）；WAV duration 0.5s/readyState 4、MP4 duration 0.6s/160x120、损坏 mp3 与超大假 mp3 兜底；PDF 在 plugins:true 下内嵌查看器正常渲染；二进制/过大统一兜底 + 在系统中打开；偏差：CSP 在 §5 第 8 条 media-src/frame-src 之外为 connect-src 追加 ompbuddy-file:（否则 CDP fetch Range 被 CSP 拦截）；PDF 内嵌查看器实测可用未走 4 秒兜底；二进制/过大提示改为统一兜底文案；新增预览样式放入 right-panel.css；HTML 语言标识沿用现有检测显示 xml 不影响预览 |
 | R9 | 字号 + 简洁模式 | P1 | merged | §3 R9 | `3a9b4a4f` | 实机通过：6 档字号 dataset/root zoom（0.9/1/1.08/1.16/1.16/1.16）与 chat-column 额外 zoom（5 档 1.1、6 档 1.2）逐档生效并写 settings.json、单选状态正确；简洁模式实测侧栏 nav 33→24、session 31→24、消息纵向 padding 34→16、工具体 24→12、工具卡 4→0、输入区 19→8、session 时间隐藏，关闭后全部恢复；1024 宽（CDP 模拟）6 档×简洁开关均无横向溢出且设置弹窗不溢出；zoom 1.16 下标题栏菜单/设置下拉/侧栏右键菜单/右栏文件树右键菜单均在视口内且锚定点击位置；保存失败注入（settings.json 占位目录）后字号与简洁开关均回滚并提示「保存外观失败」，清理后保存恢复；完整重启应用后 fontSize=4/compact=true 与 UI 选中保持；终端 xterm 在 zoom 1.16+简洁模式下尺寸适配、无横向溢出并可输入回显；偏差：侧栏紧凑通过高度/行高压缩（基础 padding 为 0）而非 padding；lead 补齐右栏文件树右键菜单坐标除以 effectiveZoom；`settingsDifferOnlyByAppearance` 让外观自动保存不重置弹窗草稿 |
-| R10 | 桌面常驻 | P1 | pending | §3 R10 | — | — |
+| R10 | 桌面常驻 | P1 | merged | §3 R10 + §5 第 10 条 | `d32f3fe9` | 实机通过：设置→桌面与通知默认值与说明/托盘可用状态；关闭行为切换托盘立即创建托盘并写 settings.json，空闲关闭窗口隐藏到托盘、进程存活、second-instance 恢复；运行中关闭弹原生对话框（Orca UIA 实测标题/详情与三按钮）：取消保持窗口与任务运行、最小化到后台运行隐藏窗口且任务继续完成、退出并停止任务退出应用并清理内核进程；运行任务时防休眠 busy 期间 `preventSleepActive=true`/日志 active、任务结束 inactive；开机自启 UI 开关写真实 Windows Run 注册表项（`com.ompbuddy.app`，dev args 使用 `app.getAppPath()`）且状态 effective=true，关闭后注册表项清理、状态 false；关闭桌面通知后隐藏窗口运行自动化通知被抑制（日志 suppressed），开启后隐藏窗口自动化通知显示（日志 shown）；重启后 closeBehavior/autoLaunch/preventSleep/notifications 与托盘启动状态全部持久化；单测覆盖 close action 矩阵、tray 菜单显示/隐藏/新建任务/退出与 fallback 事件、托盘点击切换、auto-launch 参数、powerSave 启停、设置归一化/校验（395 pass）；偏差：设置面板即时保存并隐藏该分区底部保存栏（SettingsModal 同步 draft 字段，避免覆盖其他分区未保存修改）；托盘原生图标右键菜单未做 GUI 点击自动化（Windows 后台输入不可用），菜单行为由控制器单测 + 托盘创建/隐藏/恢复实机覆盖；托盘不可用回退最小化未在 Windows 实机触发；原生对话框三选项与通知门控通过 Orca UIA + 日志断言 |
 | R11 | 快捷键设置 + 全局快捷键 | P1 | pending | §3 R11 | — | — |
 | R12 | 存储清理 | P2 | pending | §3 R12 | — | — |
 | R13 | 按轮 / 本会话变更过滤 | P2 | pending | §3 R13 | — | — |
@@ -146,6 +146,11 @@
 | 2027-01-02 | R9 | Gate 3 | 工程师子代理完成实现（settings 归一化/校验、appearanceScale、App 乐观保存回滚、AppearancePanel 控件、CSS zoom/compact、menu effectiveZoom 与 Sidebar/ModelPicker/CliSessionView 坐标、tests/appearance-scale）；typecheck、npm test（387 pass）、build:debug/prod 通过 | — |
 | 2027-01-02 | R9 | Gate 4 | 隔离 OB_HOME + mock 工具调用 + CDP 实机：6 档 zoom/持久化、简洁模式 5 类间距实测降幅与恢复、1024 无溢出、zoom 下标题栏/侧栏/右栏右键菜单定位、保存失败回滚与恢复、完整重启持久化、xterm 终端适配与输入回显；截图确认 6 档与简洁模式；发现并修复右栏文件树右键菜单坐标未除以 zoom | — |
 | 2027-01-02 | R9 | Gate 5 | 自审确认非法值回退/校验、请求序号防竞态、滚动/菜单/弹窗在 zoom 下不越界、xterm 回归；复跑四项检查（387 pass）与实机通过；提交 `3a9b4a4f` | `3a9b4a4f` |
+| 2027-01-02 | R10 | Gate 3 | 开始实施桌面常驻（工程师子代理 EngineerR10） | — |
+| 2027-01-02 | R10 | Gate 3 | 工程师子代理完成实现（electron/desktop 控制器、main 关闭拦截/原生对话框/托盘/自启/防休眠/通知门控、store 设置与校验、DesktopSettingsPanel、preload/bridge/types、14 份语言、tests/desktop-resident、package 托盘图标）；typecheck、npm test（393 pass）、build:debug/prod 通过 | — |
+| 2027-01-02 | R10 | Gate 3 | 自审修复：DesktopSettingsPanel 改为接收已保存 settings 且 SettingsModal 同步桌面字段到 draft（防止覆盖其他分区未保存修改/开关回弹）；dev 开机自启参数由 process.argv[1] 改为 app.getAppPath()（修复带 Chromium 开关启动时注册表写入错误路径）；补充通知门控/托盘新建任务日志；新增控制器假 Electron 运行时单测；typecheck、npm test（395 pass）、build:debug/prod 通过 | — |
+| 2027-01-02 | R10 | Gate 4 | 隔离 OB_HOME + mock SSE + CDP 实机（r10-live.mjs，原生对话框用 Orca computer UIA 点击）：设置面板控件/状态、closeBehavior=quit 空闲退出、托盘创建/隐藏/second-instance 恢复、auto-launch 注册表写入与清理及 effective 状态、防休眠 active/inactive、原生关闭提示三选项（取消/最小化后台/退出并停止，退出后内核进程数 0）、重启持久化、通知禁用抑制/启用显示；截图确认桌面设置面板与自启状态；实测两次通过（104s），注册表清理确认无残留 | — |
+| 2027-01-02 | R10 | Gate 5 | 自审确认关闭动作优先级（quitting→busy→tray→quit）、托盘销毁/隐藏恢复、原生对话框 busy 防重入、自启 dev/packaged 参数、powerSave 防重复与退出释放、通知门控与设置 draft 同步；复跑 typecheck、npm test（395 pass）、build:debug/prod 与最终代码实机通过；提交 `d32f3fe9` | `d32f3fe9` |
 
 ## 7. 中断恢复说明
 
