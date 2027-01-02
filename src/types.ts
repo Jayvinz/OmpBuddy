@@ -152,6 +152,7 @@ export interface SessionInfo {
   status: SessionStatus;
   mode: SessionMode;
   worktree?: SessionWorktreeInfo;
+  archivedAt?: number;
 }
 
 export type SubagentStatus = "pending" | "running" | "completed" | "failed" | "aborted";

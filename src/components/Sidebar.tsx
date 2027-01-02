@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Archive,
   Check,
   ChevronDown,
   Clock,
@@ -39,9 +40,10 @@ import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
 import { isRestricted } from "../lib/workspaceTrust";
 import { placeMenu, placeSubmenu } from "../lib/menu";
+import { archivedSessions, filterVisibleSessions } from "../lib/sessionArchive";
 import { t } from "../lib/i18n";
 
-export type ViewMode = "chat" | "skills" | "automations";
+export type ViewMode = "chat" | "skills" | "automations" | "archived";
 
 const GROUP_PREVIEW_COUNT = 5;
 const SUBMENU_CLOSE_DELAY = 160;
@@ -67,6 +69,7 @@ interface SidebarProps {
   onSetWorkspaceTrust: (workspace: string, trust: WorkspaceTrust) => Promise<void> | void;
   onRenameSession: (session: SessionInfo, title: string) => Promise<void> | void;
   onDeleteSessions: (sessions: SessionInfo[]) => Promise<void> | void;
+  onArchiveSessions: (sessions: SessionInfo[], archived: boolean) => Promise<void> | void;
   onMoveSession: (session: SessionInfo, groupCwd: string | null) => Promise<void> | void;
   onSavePreferences: (patch: Partial<Settings>) => Promise<void> | void;
   onSelectWorkspace: (workspace: string) => void;
@@ -109,6 +112,7 @@ export function Sidebar({
   onSetWorkspaceTrust,
   onRenameSession,
   onDeleteSessions,
+  onArchiveSessions,
   onMoveSession,
   onSavePreferences,
   onSelectWorkspace,
@@ -230,6 +234,8 @@ export function Sidebar({
   }, [confirm, confirmBusy]);
 
   const hasActiveFilter = filter.status !== null || filter.date !== null;
+  const visibleSessions = useMemo(() => filterVisibleSessions(sessions), [sessions]);
+  const archivedCount = useMemo(() => archivedSessions(sessions).length, [sessions]);
   const statusDateFilteredSessions = useMemo(() => {
     const now = Date.now();
     const startOfToday = new Date();
@@ -242,12 +248,12 @@ export function Sidebar({
           : filter.date === "Last 30 days"
             ? now - 30 * 24 * 60 * 60 * 1000
             : 0;
-    return sessions.filter((session) => {
+    return visibleSessions.filter((session) => {
       if (filter.status && session.status !== filter.status) return false;
       if (minUpdatedAt > 0 && session.updatedAt < minUpdatedAt) return false;
       return true;
     });
-  }, [sessions, filter]);
+  }, [visibleSessions, filter]);
   const workspaces = settings?.workspaces ?? [];
   // The default workspace is implicit: its tasks render as flat (first-level) rows, never as a group.
   const groupWorkspaces = useMemo(() => listGroupWorkspaces(settings), [settings]);
@@ -339,6 +345,8 @@ export function Sidebar({
   }, [pinnedItems, groupWorkspaces, hasActiveFilter, sessionsByWorkspace, sessionById]);
 
   const isSessionRunning = (session: SessionInfo) => running && samePath(session.file, currentFile);
+  const isSessionArchivable = (session: SessionInfo) =>
+    session.status !== "working" && !isSessionRunning(session);
   const selectableSessions = useMemo(
     () => statusDateFilteredSessions.filter((s) => !(running && samePath(s.file, currentFile))),
     [statusDateFilteredSessions, running, currentFile],
@@ -362,6 +370,13 @@ export function Sidebar({
       icon: <Clock size={16} />,
       badge: automationWaitingCount > 0 ? String(automationWaitingCount) : undefined,
       action: () => onSetView("automations"),
+    },
+    {
+      id: "archived",
+      label: t("已归档"),
+      icon: <Archive size={16} />,
+      badge: archivedCount > 0 ? String(archivedCount) : undefined,
+      action: () => onSetView("archived"),
     },
   ];
 
@@ -522,6 +537,14 @@ export function Sidebar({
       return;
     }
     setBatchSelected(Object.fromEntries(ids.map((id) => [id, true])));
+  };
+
+  const archiveSelected = () => {
+    if (selectedSessions.length === 0) return;
+    const targets = selectedSessions;
+    void Promise.resolve(onArchiveSessions(targets, true))
+      .then(() => exitBatchMode())
+      .catch(() => undefined);
   };
 
   const batchTogglePin = () => {
@@ -1083,6 +1106,15 @@ export function Sidebar({
             </button>
             <button
               type="button"
+              className="batch-action"
+              disabled={selectedSessions.length === 0}
+              onClick={archiveSelected}
+            >
+              <Archive size={14} />
+              <span>{t("归档")}</span>
+            </button>
+            <button
+              type="button"
               className="batch-action is-danger"
               disabled={selectedSessions.length === 0}
               onClick={() => {
@@ -1196,6 +1228,21 @@ export function Sidebar({
               >
                 <Pencil size={15} />
                 <span>{t("重命名")}</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-menu-item"
+                role="menuitem"
+                disabled={!isSessionArchivable(menu.session)}
+                title={!isSessionArchivable(menu.session) ? t("运行中的任务无法归档") : undefined}
+                onClick={() => {
+                  const session = menu.session;
+                  setMenu(null);
+                  void Promise.resolve(onArchiveSessions([session], true)).catch(() => undefined);
+                }}
+              >
+                <Archive size={15} />
+                <span>{t("归档")}</span>
               </button>
               <button
                 type="button"

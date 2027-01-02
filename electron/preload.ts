@@ -75,6 +75,8 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.invoke("ompbuddy:sessions:set-worktree", meta),
   setSessionGroup: (sessionId: string, groupCwd: string | null) =>
     ipcRenderer.invoke("ompbuddy:sessions:set-group", sessionId, groupCwd),
+  setSessionArchived: (sessionId: string, archived: boolean) =>
+    ipcRenderer.invoke("ompbuddy:sessions:set-archived", sessionId, archived),
   setSessionMode: (sessionId: string, mode: string) =>
     ipcRenderer.invoke("ompbuddy:sessions:set-mode", sessionId, mode),
   gitInfo: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:info", workspace),

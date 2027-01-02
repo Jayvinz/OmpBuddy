@@ -24,6 +24,7 @@ import { SettingsModal, isSettingsSection, type SettingsSection } from "./compon
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { decideSetupAutoShow, initialOnboardingStep, type OnboardingStep } from "./lib/setupState";
 import { Sidebar, type ViewMode } from "./components/Sidebar";
+import { ArchivedView } from "./components/ArchivedView";
 import { SubagentDock } from "./components/SubagentDock";
 import { SubagentPanel } from "./components/SubagentPanel";
 import { TitleBar } from "./components/TitleBar";
@@ -282,6 +283,7 @@ interface CurrentSession {
   id?: string;
   title: string;
   worktree?: SessionWorktreeInfo;
+  archivedAt?: number;
 }
 
 interface ActiveTurnStatus {
@@ -1760,6 +1762,7 @@ export default function App() {
         id: info.id,
         title: info.title,
         worktree: info.worktree,
+        archivedAt: info.archivedAt,
       };
       setCurrent(target);
       currentRef.current = target;
@@ -2597,6 +2600,21 @@ export default function App() {
       expectedSeq?: number,
     ): Promise<boolean> => {
       const cur = currentRef.current;
+      if (cur.archivedAt && cur.id) {
+        try {
+          await unwrap(api.setSessionArchived(cur.id, false));
+          setCurrent((prev) => {
+            const next = { ...prev };
+            delete next.archivedAt;
+            currentRef.current = next;
+            return next;
+          });
+          await refreshSessions();
+        } catch {
+          /* keep sending even if unarchiving fails */
+        }
+        if (expectedSeq !== undefined && expectedSeq !== switchSeqRef.current) return false;
+      }
       if (isGoalCreateCommand(text)) {
         try {
           const changed = await ensureGoalRpcContinuation(ws);
@@ -2687,6 +2705,7 @@ export default function App() {
       loadSessionHistory,
       persistSessionStatus,
       pushToast,
+      refreshSessions,
       refreshState,
       scheduleSessionsRefresh,
     ],
@@ -3967,6 +3986,56 @@ export default function App() {
     [cmd, finishTurn, pushToast, refreshSessions, running, startNewTask, stopCli],
   );
 
+  const handleArchiveSessions = useCallback(
+    async (targets: SessionInfo[], archived: boolean) => {
+      if (targets.length === 0) return;
+      const isBlocked = (session: SessionInfo) =>
+        archived &&
+        (session.status === "working" || (running && samePath(session.file, currentRef.current.file)));
+      const blockedCount = targets.filter(isBlocked).length;
+      const allowed = targets.filter((session) => !isBlocked(session));
+      if (allowed.length === 0) {
+        if (blockedCount > 0) pushToast("info", t("已跳过 {count} 个运行中的任务", { count: blockedCount }));
+        return;
+      }
+      try {
+        for (const session of allowed) {
+          const result = await unwrap(api.setSessionArchived(session.id, archived));
+          setSessions((prev) =>
+            prev.map((s) => {
+              if (s.id !== session.id) return s;
+              if (archived && result.archivedAt !== undefined) return { ...s, archivedAt: result.archivedAt };
+              const next = { ...s };
+              delete next.archivedAt;
+              return next;
+            }),
+          );
+          if (samePath(currentRef.current.file, session.file)) {
+            setCurrent((prev) => {
+              const next = { ...prev };
+              if (archived && result.archivedAt !== undefined) next.archivedAt = result.archivedAt;
+              else delete next.archivedAt;
+              currentRef.current = next;
+              return next;
+            });
+          }
+        }
+        await refreshSessions();
+        if (archived) {
+          pushToast("success", t("已归档"));
+          if (blockedCount > 0) {
+            pushToast("info", t("已跳过 {count} 个运行中的任务", { count: blockedCount }));
+          }
+        }
+      } catch (err) {
+        await refreshSessions();
+        pushToast("error", errorText(err), archived ? t("归档失败") : t("取消归档失败"));
+        throw err;
+      }
+    },
+    [pushToast, refreshSessions, running],
+  );
+
   const handleMoveSession = useCallback(
     async (session: SessionInfo, groupCwd: string | null) => {
       try {
@@ -4441,6 +4510,7 @@ export default function App() {
             onSetWorkspaceTrust={applyWorkspaceTrust}
             onRenameSession={handleRenameSession}
             onDeleteSessions={handleDeleteSessions}
+            onArchiveSessions={handleArchiveSessions}
             onMoveSession={handleMoveSession}
             onSavePreferences={savePreferences}
             onSelectWorkspace={handleSelectWorkspace}
@@ -4675,6 +4745,15 @@ export default function App() {
                 <ExtensionPresentation state={currentPresentation} placement="below" />
               </ChatView>
             )
+          ) : view === "archived" ? (
+            <ArchivedView
+              sessions={sessions}
+              settings={settings}
+              onOpenSession={(session) => void openSession(session)}
+              onUnarchive={(targets) => handleArchiveSessions(targets, false)}
+              onDeleteSessions={handleDeleteSessions}
+              onToast={pushToast}
+            />
           ) : view === "skills" ? (
             <CapabilitiesView
               workspace={current.workspace || activeWorkspace || settings?.defaultWorkspace || ""}

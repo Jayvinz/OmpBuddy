@@ -88,6 +88,7 @@ import {
   renameSession,
   sessionFilePath,
   SessionStatusStore,
+  setSessionArchived,
   setSessionGroup,
   setSessionMode,
   setSessionWorktree,
@@ -1502,6 +1503,22 @@ function registerIpc(): void {
       await setSessionGroup(store.userDataDir, String(sessionId ?? ""), groupCwd ? path.resolve(groupCwd) : null);
       searchService?.invalidate();
       return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:sessions:set-archived", async (event, sessionId: string, archived: boolean) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof archived !== "boolean") return fail(t("无效的归档状态"));
+      const id = String(sessionId ?? "").trim();
+      if (!id) return fail(t("无效的会话 ID"));
+      await setSessionArchived(store.userDataDir, id, archived);
+      searchService?.invalidate();
+      const meta = await readSessionMeta(store.userDataDir);
+      const archivedAt = meta[id]?.archivedAt;
+      return ok(archivedAt !== undefined ? { sessionId: id, archivedAt } : { sessionId: id });
     } catch (err) {
       return fail(err);
     }

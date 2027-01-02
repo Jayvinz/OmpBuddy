@@ -450,6 +450,7 @@ const messages: Messages = {
   "单文件备份上限必须是正整数且不超过 100 MiB": "Per-file backup limit must be a positive integer no more than 100 MiB",
   "单会话备份上限必须是正整数且不超过 500 MiB": "Per-session backup limit must be a positive integer no more than 500 MiB",
   "排除规则必须是非空字符串数组，且不超过 100 条": "Exclude patterns must be an array of non-empty strings with at most 100 entries",
+  "无效的归档状态": "Invalid archive state",
 };
 
 export default messages;

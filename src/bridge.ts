@@ -164,6 +164,7 @@ export interface OmpBuddyApi {
   getSessionSubagentMessages(file: string): Promise<IpcResult<unknown[]>>;
   setSessionWorktree(meta: SessionWorktreeMeta): Promise<IpcResult<null>>;
   setSessionGroup(sessionId: string, groupCwd: string | null): Promise<IpcResult<null>>;
+  setSessionArchived(sessionId: string, archived: boolean): Promise<IpcResult<{ sessionId: string; archivedAt?: number }>>;
   setSessionMode(sessionId: string, mode: SessionMode): Promise<IpcResult<null>>;
   gitInfo(workspace: string): Promise<IpcResult<GitInfo>>;
   gitFetchBranches(workspace: string): Promise<IpcResult<GitInfo>>;

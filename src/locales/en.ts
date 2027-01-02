@@ -2289,6 +2289,18 @@ const messages: Messages = {
   "清空会删除全部会话的备份文件与记录，且无法恢复。": "Clearing deletes backup files and records for all sessions and cannot be undone.",
   "清空中…": "Clearing…",
   "清空全部备份": "Clear all backups",
+  "已归档": "Archived",
+  "已归档任务": "Archived tasks",
+  "归档": "Archive",
+  "运行中的任务无法归档": "Running tasks cannot be archived",
+  "取消归档": "Unarchive",
+  "归档失败": "Archive failed",
+  "取消归档失败": "Unarchive failed",
+  "已跳过 {count} 个运行中的任务": "Skipped {count} running tasks",
+  "暂无已归档任务": "No archived tasks",
+  "归档时间": "Archived at",
+  "最后更新": "Last updated",
+  "搜索已归档任务…": "Search archived tasks…",
 };
 
 export default messages;
