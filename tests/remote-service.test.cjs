@@ -247,6 +247,7 @@ function setupEnv(t, options = {}) {
         if (custom !== undefined) return custom;
       }
       if (command.type === "get_messages") return { messages: runtime.messages };
+      if (command.type === "remove_queued_message") return { removed: true };
       if (command.type === "open_session") return {};
       if (command.type === "new_session") {
         runtime.state.sessionId = "snew";
@@ -694,6 +695,121 @@ test("ui.respond validates pending requests, allowed fields and desktop/cancel s
   env.service.handleKernelFrame(env.workspace, { type: "extension_ui_request", id: "x", method: "setStatus", status: "hi" });
   phone.pump();
   assert.equal(phone.events.length, before);
+});
+
+test("form requests carry structured fields and plan approvals carry capped plan content", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  phone.clear();
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "form1",
+    method: "form",
+    html: `<form><input type="hidden" name="token" value="t"><label>Name <input name="name" required></label><label><input type="checkbox" name="flag" value="yes"> Yes</label></form>`,
+  });
+  await waitFor(() => phone.eventsOf("ui.request").length === 1);
+  const formRequest = phone.eventsOf("ui.request")[0].data.request;
+  assert.equal(formRequest.method, "form");
+  assert.equal(formRequest.form.fields.length, 2);
+  assert.equal(formRequest.form.fields[1].kind, "choice");
+  assert.equal(formRequest.form.fields[1].multi, true);
+  assert.deepEqual(formRequest.form.hidden, [["token", "t"]]);
+  const formOk = await phone.request("c-form", "ui.respond", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    requestId: "form1",
+    response: { data: { token: "t", name: "Ada", flag: ["yes"] } },
+  });
+  assert.deepEqual(formOk.result, { ok: true });
+  assert.deepEqual(env.calls.respondUi.at(-1).response, {
+    type: "extension_ui_response",
+    id: "form1",
+    data: { token: "t", name: "Ada", flag: ["yes"] },
+  });
+
+  const planPath = path.join(env.tmp, "plan.md");
+  fs.writeFileSync(planPath, "# Plan\n\n1. Do the thing\n");
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "plan1",
+    method: "select",
+    approval: true,
+    title: "Approve plan?",
+    options: ["Approve", "Refine"],
+    planFilePath: planPath,
+  });
+  await waitFor(() => phone.eventsOf("ui.request").some((event) => event.data.request.id === "plan1"));
+  const planRequest = phone.eventsOf("ui.request").find((event) => event.data.request.id === "plan1").data.request;
+  assert.equal(planRequest.planFilePath, planPath);
+  assert.equal(planRequest.planContent, "# Plan\n\n1. Do the thing\n");
+
+  const bigPlanPath = path.join(env.tmp, "big-plan.md");
+  fs.writeFileSync(bigPlanPath, "x".repeat(40000));
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "plan2",
+    method: "select",
+    approval: true,
+    options: ["Approve"],
+    planFilePath: bigPlanPath,
+  });
+  await waitFor(() => phone.eventsOf("ui.request").some((event) => event.data.request.id === "plan2"));
+  const bigPlanRequest = phone.eventsOf("ui.request").find((event) => event.data.request.id === "plan2").data.request;
+  assert.equal(bigPlanRequest.planContent.length, 32 * 1024 + 1);
+  assert.equal(bigPlanRequest.planContent.endsWith("…"), true);
+
+  env.service.handleKernelFrame(env.workspace, {
+    type: "extension_ui_request",
+    id: "plan3",
+    method: "select",
+    approval: true,
+    options: ["Approve"],
+    planFilePath: path.join(env.tmp, "missing-plan.md"),
+  });
+  await waitFor(() => phone.eventsOf("ui.request").some((event) => event.data.request.id === "plan3"));
+  const missingPlanRequest = phone.eventsOf("ui.request").find((event) => event.data.request.id === "plan3").data.request;
+  assert.equal(missingPlanRequest.planContent, undefined);
+});
+
+test("session.queue.remove forwards to kernel only for the current session", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  await attachSession(env, phone, "s1");
+  const res = await phone.request("c-q1", "session.queue.remove", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    queue: "followUp",
+    message: "follow q",
+  });
+  assert.deepEqual(res.result, { removed: true });
+  assert.deepEqual(env.calls.commands.at(-1).command, {
+    type: "remove_queued_message",
+    message: "follow q",
+    queue: "followUp",
+  });
+  assert.equal(env.calls.commands.at(-1).timeoutMs, 30000);
+
+  env.runtime.onCommand = async (command) => {
+    if (command.type === "remove_queued_message") return { removed: false };
+    return undefined;
+  };
+  const notFound = await phone.request("c-q2", "session.queue.remove", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    queue: "steering",
+    message: "steer q",
+  });
+  assert.deepEqual(notFound.result, { removed: false });
+
+  env.runtime.state.sessionId = "s2";
+  const stale = await phone.request("c-q3", "session.queue.remove", {
+    workspaceId: env.workspaceId,
+    sessionId: "s1",
+    queue: "steering",
+    message: "steer q",
+  });
+  assert.equal(stale.error.code, "NOT_FOUND");
 });
 
 test("kernel frames map to session events with coalescing", async (t) => {

@@ -93,7 +93,7 @@ export interface NoiseTransport {
   - offer 字段校验：`v===1`、`relay` 允许 `wss://` 或 `ws://`（`ws://` 仅 `localhost/127.0.0.1/10.0.2.2`）、`room` 43 字符 base64url 32B、`desktopKey` base64 32B、`pairSecret` 43 字符 base64url 32B、`expiresAt` 未来且 ≤ now+5min+30s、`name` 1..64、`proto===1`。
 - 信封类型与校验：`RemoteEnvelope`（`req|res|evt|chunk`）；`parseEnvelope(raw: Buffer|string)` 返回规范化对象或抛错；`encodeEnvelope(obj)`；`validateRequestMethod(method, params)` 白名单与参数校验。
 - 分块：`encodeApplicationMessage(obj): Buffer[]` 返回 1..N 个明文 Buffer（每块为完整信封 JSON）；`ChunkAssembler` 类 `push(chunkEnvelope): Buffer | null`，超时/超限（总字节 > 2 MiB、count > 128）清理并抛错。
-- 方法列表常量：`ping`、`workspaces.list`、`sessions.list`、`session.open`、`session.history`、`session.new`、`session.send`、`session.abort`、`ui.respond`、`session.resume`。
+- 方法列表常量：`ping`、`workspaces.list`、`sessions.list`、`session.open`、`session.history`、`session.new`、`session.send`、`session.abort`、`session.queue.remove`、`ui.respond`、`session.resume`。
 - `sessionKey(workspaceId, sessionId)`、`deviceIdFor(publicKey)`（sha256 前 16 字节 base64url）。
 
 ## 5. 归一化模块 `electron/remote/normalize.ts`
@@ -103,7 +103,7 @@ export interface NoiseTransport {
 - `normalizeForRemote(raw: unknown, key: string, streaming = false): UiMessage | null`：
   - `role`、`content` 块：`text`/`thinking` 超 16000 字符截断加 `…`；`image` 块改为 `{type:"image", omitted:true}`；`toolCall` 保留 `id/name/arguments`；`toolResult` 角色消息的文本块转成 `{type:"toolResult", toolCallId, toolName, text, isError}`（文本截断 16000）；未知块保留并截断其字符串字段（递归，单字段 ≤ 4000）。
   - 字段：`key, role, content, timestamp?, provider?, model?, stopReason?, errorMessage?, toolCallId?, toolName?, isError?, streaming?`；不发送 `details`/`usage`。
-- `parseUiRequestForRemote(frame): RemoteUiRequest | null`：同 `parseUiRequest` 字段 + `questions`（`frame.questions` 保留结构，最多 10 题）、`html` 截断 8192、`raw` 省略（除 `questions` 外不发送）；仅对 `select/confirm/input/editor/ask/form` 返回。
+- `parseUiRequestForRemote(frame): RemoteUiRequest | null`：同 `parseUiRequest` 字段 + `questions`（`frame.questions` 保留结构，最多 10 题）、`html` 截断 8192、`raw` 省略（除 `questions` 外不发送）；仅对 `select/confirm/input/editor/ask/form` 返回。`handleExtensionUiRequest` 对 `form` 用 `parse5`（`electron/remote/html-form.ts`，与 `src/lib/htmlForm.ts` 输出同构）生成结构化 `form`；对带 `planFilePath` 的请求同步读取该文件并附带最多 32 KiB 的 `planContent`（失败忽略，可注入 `readPlanFile` 测试）。
 - `describeTool` 可选：不需要，Android 自行展示 toolName/args。
 
 ## 6. 持久化 `electron/remote/store.ts`
@@ -227,7 +227,7 @@ interface ClientConn {
     - `message_start/update/end`：`normalizeForRemote(frame.message, "live:"+messageId, streaming)`；`message_start/end` 立即发，`message_update` 50ms 合并（同会话同 messageId 只保留最新；发送时用最新快照）；事件 `message` data `{workspaceId, sessionId, messageId, phase, message}`。`messageId` 缺失时用 `"m-"+counter`。
     - `tool_execution_start/update/end`：`tool` 事件；update 50ms 合并；end 带 `isError`。
     - `queue_update`：解析 `frame.steering/followUp` 字符串数组（过滤非字符串）→ `queue.updated`。
-    - `extension_ui_request`：`method==="cancel"` → 移除 `targetId` pending 并发 `ui.resolved {by:"cancelled"}`；`parseUiRequestForRemote` 成功 → 存入 `pendingUi`（key `${workspaceKey}:${id}`，记录 workspace/sessionId），发 `ui.request`；其他 presentation 方法（setStatus/setWidget/setTitle/setEditorText/notify/open_url）忽略（`notify` 可转 `notice`）。
+    - `extension_ui_request`：`method==="cancel"` → 移除 `targetId` pending 并发 `ui.resolved {by:"cancelled"}`；`notify` → `notice`；`parseUiRequestForRemote` 成功 → 补充结构化 `form` / `planContent` 后存入 `pendingUi`（key `${workspaceKey}:${id}`，记录 workspace/sessionId），发 `ui.request`；其他 presentation 方法（setStatus/setWidget/setTitle/setEditorText/open_url）忽略。
     - `notice` / `extension_error` → `notice`。
     - `session_info_update` 带 title → `session.title`，并推 `sessions.changed`。
     - `command_output` 忽略。
@@ -267,6 +267,7 @@ interface ClientConn {
   4. `setSessionStatus(sessionId, "pending", "remote_send")`（best effort）。
   5. `sendKernelCommand(workspace, mode==="followUp"?{type:"follow_up",message:text}: mode==="steer"?{type:"steer",message:text}:{type:"prompt",message:text}, 90_000)`；返回 `{accepted:true}`。失败：`setSessionStatus(sessionId,"failed","remote_send_failed")` 并抛错。
 - `session.abort`：校验 session/workspace 与当前映射（若 state.sessionId 不同 → NOT_FOUND/BUSY? 用 NOT_FOUND）；`sendKernelCommand(workspace,{type:"abort"},30_000)`；返回 `{aborted:true}`。
+- `session.queue.remove`：校验 session/workspace 与当前映射（非当前 → NOT_FOUND）；`sendKernelCommand(workspace,{type:"remove_queued_message",message,queue},30_000)`；返回 `{removed:boolean}`。
 - `ui.respond`：
   - 校验 `requestId` 字符串、`response` 为 plain object 且仅含允许键 `value/confirmed/cancelled/answers/data`；查 `pendingUi` 存在且 workspace/session 匹配（sessionId 若提供必须匹配）。
   - 构造 `{type:"extension_ui_response", id:requestId, ...allowed}`；`deps.respondUi(workspace, full)`；移除 pending；发 `ui.resolved {by:"mobile"}`；`notifyRenderer("ompbuddy:remote:ui-resolved", {workspace, requestId})`；返回 `{ok:true}`。
@@ -357,7 +358,8 @@ export interface RemoteUiResolvedPayload { workspace: string; requestId: string;
 用 mock `RemoteDeps` + 临时目录 + 可注入 `WebSocketImpl`/直接调用 service 的 `handleRelayOpen/Binary/Close`（建议 service 暴露 `__testHandleOpen` 或依赖注入 relay client；至少覆盖）：
 - 首次配对：创建 offer → 模拟手机 Noise 握手（用 crypto 模块）→ 设备登记、offer 消费、收到 `server.ready`；重复使用同一 offer 被拒；过期 offer 被拒；白名单设备重连成功；未知设备无 pairSecret 被拒。
 - 设备撤销：撤销后旧 connId 被 drop，重连被拒。
-- 方法：`sessions.list` 过滤/映射；`session.open` 快照分页、CLI 拒绝、busy 拒绝；`session.history` 分页；`session.send` 映射 prompt/follow_up/steer、首次标题、状态更新；`session.abort`；`ui.respond` 校验/移除/通知 renderer；`session.resume` 缓冲命中/缺口回快照。
+- 方法：`sessions.list` 过滤/映射；`session.open` 快照分页、CLI 拒绝、busy 拒绝；`session.history` 分页；`session.send` 映射 prompt/follow_up/steer、首次标题、状态更新；`session.abort`；`session.queue.remove`；`ui.respond` 校验/移除/通知 renderer；`session.resume` 缓冲命中/缺口回快照。
+- 依赖：桌面主进程新增生产依赖 `parse5`（`scripts/package.mjs` 同时打包 `parse5`/`entities`），用于在无 DOM 的 Node 环境解析 `form` HTML；测试覆盖结构化表单、计划全文截断与队列移除。
 - 内核帧映射：`agent_start`、`message_start/update/end`（50ms 合并用可注入时钟或 fake timers）、`tool_execution_*`、`queue_update`、`extension_ui_request`/`cancel`、`session_info_update`、`prompt_result`/`session_settled`。
 - 白名单：未知 method → `BAD_REQUEST`；不允许的 `ui.respond` 字段被拒。
 - 事件缓冲上限 1000 条。

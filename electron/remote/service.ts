@@ -7,10 +7,12 @@ import {
   deriveTitle,
   normalizeForRemote,
   parseUiRequestForRemote,
+  truncateWithEllipsis,
   truncateToolPayload,
   type RemoteUiMessage,
   type RemoteUiRequest,
 } from "./normalize";
+import { hasFormContent, parseFormHtmlForRemote } from "./html-form";
 import {
   base64urlDecodeStrict,
   ChunkAssembler,
@@ -49,6 +51,7 @@ const STREAM_CLEANUP_DELAY_MS = 5 * 60 * 1000;
 const SNAPSHOT_PAGE_SIZE = 30;
 const DEFAULT_HISTORY_LIMIT = 30;
 const DEFAULT_DESKTOP_NAME = "OmpBuddy Desktop";
+const MAX_PLAN_CONTENT_CHARS = 32 * 1024;
 
 export interface RemoteServiceOptions {
   now?: () => number;
@@ -60,6 +63,7 @@ export interface RemoteServiceOptions {
   streamCleanupDelayMs?: number;
   pairFile?: string;
   officialRegistrationKey?: string;
+  readPlanFile?: (filePath: string) => string | null;
 }
 
 function loadOfficialRegistrationKey(): string | undefined {
@@ -72,6 +76,24 @@ function loadOfficialRegistrationKey(): string | undefined {
       : undefined;
   } catch {
     return undefined;
+  }
+}
+
+function defaultReadPlanFile(filePath: string): string | null {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile()) return null;
+    const maxBytes = Math.min(stat.size, MAX_PLAN_CONTENT_CHARS * 4 + 4);
+    const fd = fs.openSync(filePath, "r");
+    try {
+      const buf = Buffer.alloc(maxBytes);
+      const read = fs.readSync(fd, buf, 0, maxBytes, 0);
+      return buf.subarray(0, read).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
   }
 }
 
@@ -172,6 +194,7 @@ export class RemoteService {
   private readonly pairingTtlMs: number;
   private readonly streamCleanupDelayMs: number;
   private readonly officialRegistrationKey: string | undefined;
+  private readonly readPlanFile: (filePath: string) => string | null;
   private identity: RemoteIdentity;
   private devices: RemoteDeviceRecord[];
   private relayClient: RelayClient | null = null;
@@ -203,6 +226,7 @@ export class RemoteService {
     this.throttleMs = options.sessionsChangedThrottleMs ?? 500;
     this.pairingTtlMs = options.pairingTtlMs ?? 5 * 60 * 1000;
     this.streamCleanupDelayMs = options.streamCleanupDelayMs ?? STREAM_CLEANUP_DELAY_MS;
+    this.readPlanFile = options.readPlanFile ?? defaultReadPlanFile;
     const injectedKey =
       options.officialRegistrationKey !== undefined ? options.officialRegistrationKey : loadOfficialRegistrationKey();
     this.officialRegistrationKey = injectedKey?.trim() || undefined;
@@ -810,6 +834,13 @@ export class RemoteService {
         );
       case "session.abort":
         return this.sessionAbort(params.workspaceId as string, params.sessionId as string);
+      case "session.queue.remove":
+        return this.sessionQueueRemove(
+          params.workspaceId as string,
+          params.sessionId as string,
+          params.queue as "steering" | "followUp",
+          params.message as string,
+        );
       case "ui.respond":
         return this.uiRespond(
           params.workspaceId as string,
@@ -1053,6 +1084,26 @@ export class RemoteService {
     return { aborted: true };
   }
 
+  private async sessionQueueRemove(
+    workspaceId: string,
+    sessionId: string,
+    queue: "steering" | "followUp",
+    message: string,
+  ): Promise<{ removed: boolean }> {
+    const workspace = this.resolveWorkspace(workspaceId);
+    await this.requireSession(workspaceId, sessionId);
+    const workspaceKey = workspacePathKey(workspace.path);
+    const state = (await this.deps.getKernelState(workspace.path)) ?? {};
+    const current = typeof state.sessionId === "string" ? state.sessionId : this.workspaceCurrentSession.get(workspaceKey);
+    if (current !== sessionId) throw new RemoteProtocolError("NOT_FOUND", "session is not current");
+    const result = await this.deps.sendKernelCommand(
+      workspace.path,
+      { type: "remove_queued_message", message, queue },
+      30_000,
+    );
+    return { removed: isRecord(result) && result.removed === true };
+  }
+
   private async uiRespond(
     workspaceId: string,
     sessionId: string | undefined,
@@ -1203,6 +1254,14 @@ export class RemoteService {
     }
     const request = parseUiRequestForRemote(frame);
     if (!request) return;
+    if (request.method === "form" && typeof frame.html === "string") {
+      const form = parseFormHtmlForRemote(frame.html);
+      if (hasFormContent(form)) request.form = form;
+    }
+    if (request.planFilePath) {
+      const content = this.readPlanFile(request.planFilePath);
+      if (content && content.trim()) request.planContent = truncateWithEllipsis(content, MAX_PLAN_CONTENT_CHARS);
+    }
     const key = `${workspaceKey}:${request.id}`;
     const entry: PendingUiEntry = { key, workspaceKey, workspaceId, sessionId: sessionId ?? "", request };
     this.pendingUi.set(key, entry);

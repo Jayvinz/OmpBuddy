@@ -38,6 +38,7 @@
     "lucide-react": "^0.468.0",
     "node-pty": "^1.1.0",
     "node-screenshots": "^0.2.10",
+    "parse5": "^8.1.1",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

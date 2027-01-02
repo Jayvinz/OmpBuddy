@@ -1,4 +1,5 @@
 import { isRecord } from "./protocol";
+import type { ParsedHtmlForm } from "./html-form";
 
 export const MAX_TEXT_CHARS = 16000;
 export const MAX_UNKNOWN_FIELD_CHARS = 4000;
@@ -44,6 +45,8 @@ export interface RemoteUiRequest {
   notifyType?: string;
   questions?: unknown[];
   html?: string;
+  form?: ParsedHtmlForm;
+  planContent?: string;
 }
 
 export function truncateWithEllipsis(text: string, max: number): string {

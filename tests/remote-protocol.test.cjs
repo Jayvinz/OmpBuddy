@@ -4,6 +4,7 @@ const test = require("node:test");
 
 const protocol = require("../out/debug/electron/remote/protocol.js");
 const normalize = require("../out/debug/electron/remote/normalize.js");
+const formParser = require("../out/debug/electron/remote/html-form.js");
 const { workspacePathKey } = require("../out/debug/electron/store.js");
 
 const NOW = 1_800_000_000_000;
@@ -142,6 +143,15 @@ test("method whitelist and params validation", () => {
     }).params.response.value,
     "x",
   );
+  assert.deepEqual(
+    protocol.validateRequestMethod("session.queue.remove", {
+      sessionId: "s",
+      workspaceId: "w",
+      queue: "followUp",
+      message: "  queued  ",
+    }).params,
+    { sessionId: "s", workspaceId: "w", queue: "followUp", message: "queued" },
+  );
   const bad = [
     ["unknown.method", {}],
     ["session.open", { sessionId: "s" }],
@@ -155,6 +165,9 @@ test("method whitelist and params validation", () => {
     ["ui.respond", { workspaceId: "w", requestId: "r", response: "nope" }],
     ["session.resume", { sessionId: "s", workspaceId: "w", lastSeq: -1 }],
     ["session.resume", { sessionId: "s", workspaceId: "w", lastSeq: 1.5 }],
+    ["session.queue.remove", { sessionId: "s", workspaceId: "w", queue: "bad", message: "x" }],
+    ["session.queue.remove", { sessionId: "s", workspaceId: "w", queue: "steering", message: "   " }],
+    ["session.queue.remove", { sessionId: "s", workspaceId: "w", queue: "steering", message: "x".repeat(20001) }],
   ];
   for (const [method, params] of bad) {
     assert.throws(() => protocol.validateRequestMethod(method, params), protocol.RemoteProtocolError, method);
@@ -266,6 +279,63 @@ test("normalizeForRemote matches renderer normalization rules", () => {
   );
   assert.equal(normalize.normalizeForRemote({ content: [] }, "k"), null);
   assert.equal(normalize.deriveTitle("/cmd @file some long prompt that exceeds twenty four characters"), "some long prompt that ex…");
+});
+
+test("parseFormHtmlForRemote extracts fields, sections, hidden inputs and cards", () => {
+  const html = `
+    <form>
+      <input type="hidden" name="token" value="abc">
+      <h2>Plan</h2>
+      <fieldset>
+        <legend>Choose</legend>
+        <label><input type="radio" name="mode" value="fast" checked> Fast</label>
+        <label><input type="radio" name="mode" value="safe"> Safe</label>
+      </fieldset>
+      <fieldset>
+        <legend>Details</legend>
+        <label>Name <input name="name" required placeholder="Your name"></label>
+        <label>Notes <textarea name="notes" rows="4">hello</textarea></label>
+        <label>Pick <select name="color"><option value="r" selected>Red</option><option value="b">Blue</option></select></label>
+        <label><input type="checkbox" name="flags" value="a" checked> A</label>
+        <label><input type="checkbox" name="flags" value="b"> B</label>
+      </fieldset>
+      <booldeck yes="Yes" no="No"><card name="ok">Proceed?</card></booldeck>
+    </form>`;
+  const form = formParser.parseFormHtmlForRemote(html);
+  assert.deepEqual(form.hidden, [["token", "abc"]]);
+  assert.deepEqual(form.cards, [{ name: "ok", text: "Proceed?", yes: "Yes", no: "No" }]);
+  assert.equal(form.sections.some((section) => section.blocks.some((block) => block.kind === "text" && block.text === "Plan" && block.heading)), true);
+  assert.equal(form.sections.some((section) => section.title === "Choose"), true);
+  const mode = form.fields.find((field) => field.name === "mode");
+  assert.equal(mode.kind, "choice");
+  assert.equal(mode.multi, false);
+  assert.equal(mode.other, true);
+  assert.deepEqual(mode.options.map((option) => [option.value, option.label, option.checked]), [
+    ["fast", "Fast", true],
+    ["safe", "Safe", false],
+  ]);
+  const name = form.fields.find((field) => field.name === "name");
+  assert.equal(name.kind, "text");
+  assert.equal(name.required, true);
+  assert.equal(name.placeholder, "Your name");
+  const notes = form.fields.find((field) => field.name === "notes");
+  assert.equal(notes.kind, "text");
+  assert.equal(notes.multiline, true);
+  assert.equal(notes.rows, 4);
+  assert.equal(notes.value, "hello");
+  const color = form.fields.find((field) => field.name === "color");
+  assert.equal(color.kind, "choice");
+  assert.equal(color.select, true);
+  assert.deepEqual(color.options.map((option) => [option.value, option.label, option.checked]), [
+    ["r", "Red", true],
+    ["b", "Blue", false],
+  ]);
+  const flags = form.fields.find((field) => field.name === "flags");
+  assert.equal(flags.kind, "choice");
+  assert.equal(flags.multi, true);
+  assert.equal(flags.options.length, 2);
+  assert.equal(formParser.hasFormContent(form), true);
+  assert.equal(formParser.hasFormContent(formParser.parseFormHtmlForRemote("")), false);
 });
 
 test("parseUiRequestForRemote filters methods and truncates fields", () => {

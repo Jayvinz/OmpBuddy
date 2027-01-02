@@ -333,6 +333,8 @@ for (const name of [
   "buffer-crc32",
   "fd-slicer",
   "pend",
+  "parse5",
+  "entities",
 ]) {
   const source = targetDependencySource(name);
   if (!fs.existsSync(source)) throw new Error(`缺少依赖 ${name}，请先运行 npm install`);
