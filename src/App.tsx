@@ -16,6 +16,7 @@ import { GlobalSearch } from "./components/GlobalSearch";
 import { GoalLoopBar } from "./components/GoalLoopBar";
 import { AutoresearchPanel } from "./components/AutoresearchPanel";
 import { compactionEndMessage, parseQueueSnapshot, type QueueKind } from "./lib/contextQueue";
+import { normalizeRunningSendMode, queuedSendCommand } from "./lib/runningSendMode";
 import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
@@ -2771,13 +2772,14 @@ export default function App() {
       if (!ws || !text.trim()) return false;
       const ready = await ensureKernel(ws);
       if (!ready || seq !== switchSeqRef.current) return false;
+      const mode = normalizeRunningSendMode(settingsRef.current?.runningSendMode);
       try {
-        await cmd(ws, { type: "follow_up", message: text });
+        await cmd(ws, queuedSendCommand(mode, text));
         if (seq !== switchSeqRef.current) return false;
         setInput("");
         return true;
       } catch (err) {
-        pushToast("error", errorText(err), t("排队失败"));
+        pushToast("error", errorText(err), mode === "steer" ? t("插话失败") : t("排队失败"));
         return false;
       }
     },
@@ -4866,6 +4868,7 @@ export default function App() {
                   }}
                   onToast={pushToast}
                   queuedMessages={kernelState?.queuedMessages}
+                  runningSendMode={normalizeRunningSendMode(settings?.runningSendMode)}
                   onQueue={queuePrompt}
                   onRemoveQueued={(queue, message) => void removeQueued(queue, message)}
                   onPromoteQueued={(message) => void promoteQueued(message)}

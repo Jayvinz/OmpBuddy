@@ -466,6 +466,7 @@ const messages: Messages = {
   "个性化内容超过 64 KiB 上限": "Personalization content exceeds the 64 KiB limit",
   "文件超过 64 KiB，无法在界面中编辑，请恢复默认或手动编辑": "File exceeds 64 KiB and cannot be edited in the UI; reset to default or edit it manually",
   "读取文件失败：{error}": "Failed to read file: {error}",
+  "运行中发送方式无效": "Invalid running send mode",
 };
 
 export default messages;

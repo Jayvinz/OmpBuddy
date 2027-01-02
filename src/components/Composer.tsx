@@ -26,6 +26,12 @@ import { insertMagicKeywordAtCaret } from "../lib/magicKeywords";
 import { ContextQueueControls } from "./ContextQueueControls";
 import type { QueueKind, QueueSnapshot } from "../lib/contextQueue";
 import { t } from "../lib/i18n";
+import {
+  normalizeRunningSendMode,
+  queuedSendLabel,
+  queuedSendTitle,
+  type RunningSendMode,
+} from "../lib/runningSendMode";
 
 interface ComposerProps {
   value: string;
@@ -52,6 +58,7 @@ interface ComposerProps {
   onOpenCapabilities: (tab: "skills" | "experts" | "connectors") => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   queuedMessages?: QueueSnapshot;
+  runningSendMode?: RunningSendMode;
   onQueue?: (text: string) => Promise<boolean> | boolean;
   onRemoveQueued?: (queue: QueueKind, message: string) => void;
   onPromoteQueued?: (message: string) => void;
@@ -97,6 +104,7 @@ export function Composer({
   onOpenCapabilities,
   onToast,
   queuedMessages,
+  runningSendMode,
   onQueue,
   onRemoveQueued,
   onPromoteQueued,
@@ -124,6 +132,7 @@ export function Composer({
   }, [value]);
 
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !running;
+  const sendMode = normalizeRunningSendMode(runningSendMode);
 
   const submit = async () => {
     if (!canSend || sendingRef.current) return;
@@ -245,6 +254,10 @@ export function Composer({
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
+      if (running && value.trim() && onQueue) {
+        void submitQueue();
+        return;
+      }
       void submit();
     }
   };
@@ -416,10 +429,11 @@ export function Composer({
               <button
                 type="button"
                 className="queue-send-btn"
-                title={t("排队发送（当前回合结束后发送）")}
+                title={queuedSendTitle(sendMode)}
                 onClick={() => void submitQueue()}
               >
-                {t("排队")}</button>
+                {queuedSendLabel(sendMode)}
+              </button>
             )}
             {running ? (
               <button type="button" className="send-btn is-stop" title={t("停止生成")} onClick={onStop}>

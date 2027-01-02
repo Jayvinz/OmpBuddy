@@ -670,6 +670,35 @@ export function SettingsModal({
                     </button>
                   </div>
                 </div>
+                <div className="settings-group">
+                  <div className="settings-group-title">{t("运行中发送方式")}</div>
+                  <div role="radiogroup" aria-label={t("运行中发送方式")}>
+                    {(["follow_up", "steer"] as const).map((mode) => {
+                      const selected = (draft.runningSendMode ?? "follow_up") === mode;
+                      return (
+                        <button
+                          type="button"
+                          key={mode}
+                          role="radio"
+                          aria-checked={selected}
+                          data-running-send-mode={mode}
+                          className={`permission-card ${selected ? "is-selected" : ""}`}
+                          onClick={() => patchDraft({ runningSendMode: mode })}
+                        >
+                          <span className={`radio-dot ${selected ? "is-on" : ""}`} />
+                          <span className="permission-card-body">
+                            <span className="permission-card-title">{mode === "follow_up" ? t("排队发送") : t("立即插话")}</span>
+                            <span className="permission-card-desc">
+                              {mode === "follow_up"
+                                ? t("排队发送：等当前回合结束后再发送")
+                                : t("立即插话：注入当前运行的任务（可能打断正在执行的步骤）")}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </>
             )}
 

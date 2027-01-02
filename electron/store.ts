@@ -191,6 +191,8 @@ export interface OmpBuddySettings {
   thinkingLevel?: string;
   /** Streaming status "欢迎语" tips; false hides them (user dismissed in chat or via settings). */
   loadingTips?: boolean;
+  /** Message behavior while a task is running: queue after current turn or steer immediately. */
+  runningSendMode?: "follow_up" | "steer";
   providers: CustomProvider[];
   env: Record<string, string>;
   /** Optional top-level models.yml keys; only written when explicitly set. */
@@ -564,6 +566,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     approvalMode,
     thinkingLevel,
     loadingTips: typeof src.loadingTips === "boolean" ? src.loadingTips : true,
+    runningSendMode: src.runningSendMode === "steer" ? "steer" : "follow_up",
     providers,
     env,
     ...(Object.keys(providerIcons).length > 0 ? { providerIcons } : {}),
@@ -592,6 +595,9 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
   const src = input ?? {};
   if (src.language !== undefined && !isAppLanguage(src.language)) {
     errors.push(t("界面语言无效"));
+  }
+  if (src.runningSendMode !== undefined && src.runningSendMode !== "follow_up" && src.runningSendMode !== "steer") {
+    errors.push(t("运行中发送方式无效"));
   }
   if (src.workspaceTrust !== undefined && src.workspaceTrust !== null) {
     if (!isPlainObject(src.workspaceTrust)) {

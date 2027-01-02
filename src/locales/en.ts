@@ -2377,6 +2377,13 @@ const messages: Messages = {
   "{chars} 字符 · {bytes} / 65536 字节": "{chars} chars · {bytes} / 65536 bytes",
   "内容超过 64 KiB 上限，无法保存": "Content exceeds the 64 KiB limit and cannot be saved",
   "恢复默认将删除 {name}，确定继续吗？": "Reset deletes {name}. Continue?",
+  "运行中发送方式": "Send mode while running",
+  "排队发送": "Queue to send",
+  "立即插话": "Interject now",
+  "排队发送：等当前回合结束后再发送": "Queue to send: sent after the current turn ends",
+  "立即插话：注入当前运行的任务（可能打断正在执行的步骤）": "Interject now: inject into the running task (may interrupt the current step)",
+  "插话（立即注入当前任务）": "Interject (inject into the current task now)",
+  "插话失败": "Failed to interject",
 };
 
 export default messages;

@@ -827,6 +827,8 @@ export interface Settings {
   thinkingLevel?: string;
   /** Streaming status "欢迎语" tips; false hides them (user dismissed in chat or via settings). */
   loadingTips?: boolean;
+  /** Message behavior while a task is running: queue after current turn or steer immediately. */
+  runningSendMode?: "follow_up" | "steer";
   providers: CustomProvider[];
   env: Record<string, string>;
   providerIcons?: Record<string, string>;

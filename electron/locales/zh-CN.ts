@@ -465,6 +465,7 @@ const zhCN = {
   "个性化内容超过 64 KiB 上限": "个性化内容超过 64 KiB 上限",
   "文件超过 64 KiB，无法在界面中编辑，请恢复默认或手动编辑": "文件超过 64 KiB，无法在界面中编辑，请恢复默认或手动编辑",
   "读取文件失败：{error}": "读取文件失败：{error}",
+  "运行中发送方式无效": "运行中发送方式无效",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;
