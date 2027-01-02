@@ -2,6 +2,10 @@ node_modules/
 out/
 .tmp/
 release/
+.dev-data/
+.tmp-*.pid
+dist/
+dist-electron/
 *.log
 vendor/runtime/bun/bun
 vendor/runtime/bun/pi_natives.*.node
