@@ -18,6 +18,7 @@ import type {
   CapabilityMutationResult,
   CapabilityKind,
   CapabilitySnapshot,
+  CapabilityUsageMap,
   ChangeScope,
   ConnectorTestResult,
   ConnectorToolsResult,
@@ -273,6 +274,7 @@ export interface OmpBuddyApi {
   clearApprovalGrants(): Promise<IpcResult<{ cleared: number }>>;
   captureScreenshot(): Promise<IpcResult<ScreenshotCaptureResult>>;
   listCapabilities(workspace: string): Promise<IpcResult<CapabilitySnapshot>>;
+  capabilityUsage(): Promise<IpcResult<{ usage: CapabilityUsageMap }>>;
   readCapabilityDetail(workspace: string, kind: CapabilityKind, name: string): Promise<IpcResult<CapabilityDetail>>;
   pickCapabilitySource(mode: "folder" | "zip"): Promise<IpcResult<{ canceled: boolean; path?: string }>>;
   installCapability(input: InstallCapabilityInput & { workspace: string }): Promise<IpcResult<CapabilityMutationResult>>;

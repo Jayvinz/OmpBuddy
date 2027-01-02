@@ -172,6 +172,7 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   clearApprovalGrants: () => ipcRenderer.invoke("ompbuddy:security:grants:clear"),
   captureScreenshot: () => ipcRenderer.invoke("ompbuddy:screenshot:capture"),
   listCapabilities: (workspace: string) => ipcRenderer.invoke("ompbuddy:capabilities:list", workspace),
+  capabilityUsage: () => ipcRenderer.invoke("ompbuddy:capabilities:usage"),
   readCapabilityDetail: (workspace: string, kind: string, name: string) =>
     ipcRenderer.invoke("ompbuddy:capabilities:detail", workspace, kind, name),
   pickCapabilitySource: (mode: "folder" | "zip") => ipcRenderer.invoke("ompbuddy:capabilities:pick-source", mode),

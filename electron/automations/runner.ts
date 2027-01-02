@@ -12,6 +12,7 @@ import {
   type AutomationRunUsage,
 } from "./schedule";
 import { t } from "../i18n";
+import { recordFrameUsage, recordPromptUsage } from "../capability-usage";
 
 export interface RunnerContext {
   automation: Automation;
@@ -390,6 +391,11 @@ async function executePromptRun(
   const onFrame = (frame: unknown) => {
     if (!frame || typeof frame !== "object" || Array.isArray(frame)) return;
     const f = frame as Record<string, unknown>;
+    try {
+      recordFrameUsage(f);
+    } catch {
+      /* usage recording must never break automation frames */
+    }
     const type = typeof f.type === "string" ? f.type : "";
     if (type === "prompt_result" && f.id === promptId) {
       promptResult = {
@@ -530,6 +536,7 @@ async function executePromptRun(
 
     let agentInvoked = true;
     try {
+      void recordPromptUsage(action.prompt);
       const ack = await kernel.send<Record<string, unknown>>({ id: promptId, type: "prompt", message: action.prompt }, 60_000);
       agentInvoked = ack?.agentInvoked !== false;
     } catch (err) {

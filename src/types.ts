@@ -1126,6 +1126,16 @@ export interface CapabilityMutationResult {
   warnings: string[];
 }
 
+export type CapabilityUsageMap = Record<string, number>;
+
+export interface IdleCapability {
+  kind: CapabilityKind;
+  name: string;
+  lastUsedAt: number;
+  idleDays: number;
+  neverUsed: boolean;
+}
+
 export interface ConnectorToolInfo {
   name: string;
   description: string;

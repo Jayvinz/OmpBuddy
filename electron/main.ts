@@ -177,6 +177,16 @@ import {
   type ToggleCapabilityInput,
 } from "./capabilities";
 import { readPolicy, setConnectorDisabledTools } from "./mcp-tool-policy";
+import {
+  flushCapabilityUsage,
+  getCapabilityUsageSnapshot,
+  initCapabilityUsage,
+  invalidateCapabilityUsageNames,
+  recordFrameUsage,
+  recordPromptUsage,
+  setCapabilityUsageSource,
+  warmCapabilityUsageNames,
+} from "./capability-usage";
 
 const APP_NAME = "OmpBuddy";
 const APP_ID = "com.ompbuddy.app";
@@ -200,6 +210,7 @@ if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 // Must run before requestSingleInstanceLock() and any session/window creation.
 app.setPath("userData", APP_PATHS.userDataDir);
 app.setPath("sessionData", APP_PATHS.userDataDir);
+initCapabilityUsage(APP_PATHS.userDataDir);
 
 /** Dev-server URL is only honored when scripts/dev.mjs launched us and the host is local. */
 function resolveDevUrl(): string | undefined {
@@ -913,6 +924,13 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   kernel.on("frame", (frame: unknown) => {
     if (kernels.get(key) !== kernel) return;
     if (isRecordValue(frame)) {
+      if (frame.type === "tool_execution_start") {
+        try {
+          recordFrameUsage(frame);
+        } catch {
+          /* usage recording must never break frame delivery */
+        }
+      }
       if (frame.type === "agent_start") {
         kernelBusyKeys.add(key);
         syncPowerSaveState();
@@ -1945,6 +1963,15 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("ompbuddy:capabilities:usage", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok({ usage: getCapabilityUsageSnapshot() });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("ompbuddy:capabilities:detail", async (_event, workspace: string, kind: string, name: string) => {
     try {
       const parsedKind = capabilityKindOf(kind);
@@ -2244,6 +2271,9 @@ function registerIpc(): void {
   ipcMain.handle("ompbuddy:kernel:command", async (_event, workspace: string, command: Record<string, unknown>) => {
     try {
       const kernel = currentKernel(workspace);
+      if (command && command.type === "prompt" && typeof command.message === "string") {
+        void recordPromptUsage(command.message);
+      }
       const timeoutMs = command.type === "get_available_models" ? 120_000 : 90_000;
       const data = await kernel.send(command, timeoutMs);
       return ok(data ?? null);
@@ -3293,6 +3323,14 @@ if (!gotLock) {
     });
     registerAutomationIpc();
     await recoverCapabilityTransactions(capabilityDeps());
+    setCapabilityUsageSource(async () => {
+      const snapshot = await listCapabilities(capabilityDeps());
+      return {
+        skills: snapshot.skills.map((item) => item.name),
+        connectors: snapshot.connectors.map((item) => item.name),
+      };
+    });
+    warmCapabilityUsageNames();
     setupBrowserSession((notice: BrowserNotice) => {
       mainWindow?.webContents.send("ompbuddy:browser:notice", notice);
     });
@@ -3310,6 +3348,8 @@ if (!gotLock) {
     if (store.get().closeBehavior === "tray") desktop?.syncTray();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
       invalidateCapabilitiesCache();
+      invalidateCapabilityUsageNames();
+      warmCapabilityUsageNames();
       mainWindow?.webContents.send("ompbuddy:capabilities:changed");
     });
 
@@ -3333,6 +3373,7 @@ if (!gotLock) {
 
   app.on("before-quit", () => {
     isQuitting = true;
+    flushCapabilityUsage();
     for (const session of terminalLogins.values()) session.stop();
     terminalLogins.clear();
     screenshotService?.dispose();

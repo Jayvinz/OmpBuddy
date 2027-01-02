@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  TimerReset,
   Trash2,
   Upload,
   Wrench,
@@ -29,6 +30,7 @@ import type {
   Toast,
 } from "../types";
 import { ExtensionsPanel } from "./ExtensionsPanel";
+import { IdleCapabilityDialog } from "./IdleCapabilityDialog";
 import { t } from "../lib/i18n";
 import { summarizeMcpToolUsage } from "../lib/mcpToolPolicy";
 
@@ -171,6 +173,7 @@ export function CapabilitiesView({
   const [extensionsCount, setExtensionsCount] = useState<number | null>(null);
   const [toolPanel, setToolPanel] = useState<ToolPanelState | null>(null);
   const [toolBusy, setToolBusy] = useState(false);
+  const [idleDialogOpen, setIdleDialogOpen] = useState(false);
 
   useEffect(() => {
     setTab(focusTab);
@@ -255,6 +258,14 @@ export function CapabilitiesView({
       onToast("success", successMessage);
     },
     [onMutation, onToast],
+  );
+
+  const disableForCleanup = useCallback(
+    async (kind: CapabilityKind, name: string) => {
+      const result = await unwrap(api.toggleCapability({ workspace, kind, name, enabled: false }));
+      await onMutation(result);
+    },
+    [workspace, onMutation],
   );
 
   const toggle = useCallback(
@@ -878,6 +889,15 @@ export function CapabilitiesView({
               />
             </div>
             <div className="cap-actions">
+              <button
+                type="button"
+                className="ghost-btn"
+                data-idle-cleanup
+                disabled={!snapshot}
+                onClick={() => setIdleDialogOpen(true)}
+              >
+                <TimerReset size={14} /> {t("闲置清理")}
+              </button>
               {tab === "skills" && (
                 <>
                   <button type="button" className="ghost-btn" onClick={() => void importSource("skill", "folder")}>
@@ -1394,6 +1414,16 @@ export function CapabilitiesView({
             </div>
           </div>
         </div>
+      )}
+
+      {idleDialogOpen && snapshot && (
+        <IdleCapabilityDialog
+          snapshot={snapshot}
+          onDisable={disableForCleanup}
+          onRefresh={onRefresh}
+          onClose={() => setIdleDialogOpen(false)}
+          onToast={onToast}
+        />
       )}
 
       {conflict && (

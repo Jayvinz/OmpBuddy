@@ -2523,6 +2523,21 @@ const messages: Messages = {
   "正在克隆…（大仓库可能需要几分钟）": "Cloning… (large repositories may take several minutes)",
   "已克隆并添加工作区": "Cloned and added workspace",
   "仓库名": "repository name",
+  "闲置清理": "Idle cleanup",
+  "最近使用时间来自 OmpBuddy 记录：技能按 /skill: 调用，连接器按 MCP 工具调用；从未记录的以安装时间为准": "Last-used times come from OmpBuddy records: skills via /skill: calls, connectors via MCP tool calls; unrecorded capabilities fall back to their install time",
+  "{days} 天": "{days} days",
+  "{days} 天（默认）": "{days} days (default)",
+  "安装后未使用：{date}": "Unused since install: {date}",
+  "最近使用：{date}": "Last used: {date}",
+  "未知": "Unknown",
+  "停用选中的 {count} 项": "Disable {count} selected",
+  "将停用 {count} 项能力，可随时在能力中心重新启用。继续？": "This will disable {count} capabilities. You can re-enable them anytime in Capabilities. Continue?",
+  "确认停用": "Disable selected",
+  "正在停用 {done}/{total}…": "Disabling {done}/{total}…",
+  "已停用 {ok} 项，失败 {fail} 项": "Disabled {ok}, failed {fail}",
+  "没有闲置超过 {days} 天的已启用能力": "No enabled capabilities idle for more than {days} days",
+  "读取使用记录失败：{message}": "Failed to read usage records: {message}",
+  "闲置天数": "Idle days",
 };
 
 export default messages;

@@ -6256,6 +6256,24 @@ code,
 .cap-dialog-wide { width: 760px; }
 .cap-dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 0 10px; }
 .cap-dialog-body.cap-form { display: flex; flex-direction: column; gap: 10px; }
+.idle-dialog { width: 620px; }
+.idle-thresholds { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 8px; }
+.idle-threshold { height: 28px; padding: 0 11px; font-size: 12px; }
+.idle-threshold.is-active { background: var(--wb-bg-hover-accent); border-color: var(--wb-primary); color: var(--wb-text-accent); }
+.idle-note { font-size: 12px; color: var(--wb-text-tertiary); line-height: 1.5; margin-bottom: 8px; }
+.idle-body { padding-top: 6px; }
+.idle-list { display: flex; flex-direction: column; gap: 6px; }
+.idle-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--wb-border); border-radius: 10px; background: var(--wb-bg-main); cursor: pointer; }
+.idle-row.is-unchecked { opacity: 0.7; }
+.idle-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.idle-row-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.idle-row-name { font-size: 13px; font-weight: 600; color: var(--wb-text-strong); word-break: break-word; }
+.idle-row-status { font-size: 11.5px; color: var(--wb-text-tertiary); }
+.idle-row-days { flex: none; font-size: 12px; color: var(--wb-text-secondary); white-space: nowrap; }
+.idle-empty { padding: 30px 12px; text-align: center; color: var(--wb-text-tertiary); font-size: 13px; }
+.idle-confirm { margin-top: 10px; padding: 10px; border: 1px solid var(--wb-border); border-radius: 10px; background: var(--wb-bg-subtle); font-size: 12.5px; color: var(--wb-text-secondary); line-height: 1.5; }
+.idle-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.idle-progress { margin-top: 8px; font-size: 12px; color: var(--wb-text-secondary); }
 .cap-detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .cap-detail-label { font-size: 12px; font-weight: 600; color: var(--wb-text-secondary); margin: 8px 0 4px; }
 .cap-tools-box { margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--wb-border); border-radius: 9px; background: var(--wb-bg-subtle); }
