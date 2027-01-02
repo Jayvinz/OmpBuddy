@@ -16,12 +16,12 @@
 
 1. **后端中继（Go）**：单二进制 + Docker Compose + Caddy；`/healthz`、桌面 agent 注册、Android client 连接、按 `connId` 转发密文帧、注册密钥、限流/帧上限/慢客户端断开、无消息落盘。
 2. **桌面端（Electron）**：设置页「远程控制」开关/中继地址/配对二维码/设备列表与撤销/重新生成；持久化桌面密钥与房间；Noise_XX 握手与白名单鉴权；方法白名单；会话快照/事件流/重放；与桌面渲染端同步会话切换和审批状态；开发环境测试钩子。
-3. **Android 端（KMP + Compose）**：采用 Kotlin Multiplatform 结构，协议/加密/连接与状态机放 `commonMain` 共享模块，Android UI/前台服务/扫码放 app 模块；后续 iOS 复用 shared 并通过 expect/actual 补平台实现。功能：扫码或粘贴配对链接；设备密钥安全存储；前台服务保持连接与重连；工作区/会话列表；新会话；聊天（流式、历史分页、停止、排队/引导、队列移除/提升并区分 live-steered）；扩展状态/组件/标题/编辑器文本/打开链接；审批弹窗（select/confirm/input/editor/ask/form 结构化表单，计划审批展示计划全文）；本地通知（审批、任务完成/失败）；解除配对。
+3. **Android 端（KMP + Compose）**：采用 Kotlin Multiplatform 结构，协议/加密/连接与状态机放 `commonMain` 共享模块，Android UI/前台服务/扫码放 app 模块；后续 iOS 复用 shared 并通过 expect/actual 补平台实现。功能：扫码或粘贴配对链接；设备密钥安全存储；前台服务保持连接与重连；工作区/会话列表；新会话；聊天（流式、历史分页、停止、排队/引导、队列移除/提升并区分 live-steered）；扩展状态/组件/标题/编辑器文本/打开链接；审批弹窗（select/confirm/input/editor/ask/form 结构化表单，计划审批展示计划全文）；自动化列表/运行记录查看、暂停/恢复、立即运行、取消运行与自动化审批；本地通知（审批、自动化审批、任务完成/失败）；解除配对。
 4. **实测**：Android 模拟器（`emulator-5554`，API 28 x86_64）连接本机 Go 中继与真实 OmpBuddy 桌面进程，完成配对、列会话、新会话、发消息收到流式回复、停止、审批闭环。
 
 ### 1.2 v1 明确不做
 
-远程桌面/屏幕控制、终端/CLI 会话、文件浏览/上传/下载、Git 操作、模型/Provider/设置修改、会话删除/重命名、附件与图片上传、iOS、云端执行、离线推送（FCM/APNs）、中继存储 transcript。`form` 由桌面解析为结构化表单后下发，手机不直接渲染原始 HTML。
+远程桌面/屏幕控制、终端/CLI 会话、文件浏览/上传/下载、Git 操作、模型/Provider/设置修改、会话删除/重命名、附件与图片上传、自动化任务的新建/编辑/删除与 shell 命令编辑、模板/调度编辑、iOS、云端执行、离线推送（FCM/APNs）、中继存储 transcript。`form` 由桌面解析为结构化表单后下发，手机不直接渲染原始 HTML。
 
 ---
 
@@ -195,6 +195,12 @@ bytes 2..    : connId ASCII
  | `session.presentation.dismiss` | `{sessionId, workspaceId, kind:"openUrl"\|"editorText", id}` | `{dismissed:boolean}` |
  | `ui.respond` | `{sessionId, workspaceId, requestId, response}` | `{ok:true}` |
 | `session.resume` | `{sessionId, workspaceId, lastSeq}` | `{mode:"events", events:[{seq,event,data}]}` 或 `{mode:"snapshot", snapshot:Snapshot}` |
+| `automations.list` | `{}` | `{automations:[RemoteAutomation], pendingUi:[RemoteAutomationPendingUi]}` |
+| `automations.runs` | `{automationId, before?: number, limit?: number}` | `{runs:[RemoteAutomationRun], nextBefore: number \| null}` |
+| `automations.setStatus` | `{id, status:"active"\|"paused"}` | `{automation: RemoteAutomation}` |
+| `automations.runNow` | `{id}` | `{run: RemoteAutomationRun}` |
+| `automations.cancelRun` | `{runId}` | `{run: RemoteAutomationRun}` |
+| `automations.ui.respond` | `{runId, requestId, response}` | `{ok:true}` |
 
 - `workspaceId = base64url(sha256(workspacePathKey)[0..12])`；`workspacePathKey` 与桌面 `electron/store.ts` 的 `workspacePathKey` 一致（解析绝对路径、`\`→`/`、去尾斜杠、win32 小写）。
 - `title` 空字符串表示未命名；`status` 取 `SessionInfo.status`；`running = status ∈ {working, planning, pending}`；`mode` 为 `"chat"|"cli"`；CLI 会话在 `session.open` 返回 `UNSUPPORTED_SESSION`。
@@ -205,6 +211,10 @@ bytes 2..    : connId ASCII
  - `session.presentation.dismiss` 清除当前会话快照中匹配 `id` 的 `openUrl` 或 `editorText` 提示；手机展示/应用后调用，避免重连或重建界面时重复弹出。返回是否命中。
 - `ui.respond.response` 只允许键：`value`、`confirmed`、`cancelled`、`answers`、`data`；桌面强制 `type:"extension_ui_response"` 与 `id:requestId`；`requestId` 必须是当前未决且属于该 workspace/session，否则 `NOT_FOUND`。
 - `session.history`：`beforeIndex` 表示从末尾跳过的消息数（默认 0），`limit` 默认 30、最大 50；返回按时间正序；`nextBefore` 为下一页参数，无更多时为 `null`。
+- 自动化远程投影只读列表/运行记录并控制状态；不提供新建/编辑/删除、模板或调度编辑、shell 命令编辑。自动化仍继承桌面全局审批模式，远程响应走 `AutomationService.uiResponse(runId, requestId)`，不绕过审批。
+- `automations.list` 最多返回 100 个任务且任务投影序列化总大小 ≤ 1 MiB；每个任务动作 prompt 截断至 4000 字符、shell 命令/预检命令至 2000 字符；不返回 `workspace` 绝对路径、`sessionFile` 或运行记录中的预检命令；工作区仅映射为 `workspaceId`/`workspaceName`。`pendingUi` 最多 10 条且序列化总大小 ≤ 512 KiB，超出预算先移除 `form` 再跳过放不下的请求。
+- `automations.runs` 按创建时间倒序，`before` 为跳过条数（默认 0），`limit` 默认 20、最大 50；`output`/`error` 截断至 4000 字符，预检输出截断至 1000 字符；单页 runs 序列化总大小 ≤ 1.5 MiB，超预算时提前结束该页并按实际返回数量计算 `nextBefore`；`nextBefore` 为下一页参数，无更多时为 `null`。
+- `automations.setStatus` 仅允许 `active`/`paused`；`automations.runNow` 在任务正在运行时返回 `BUSY`；`automations.cancelRun` 仅取消非终态运行；`automations.ui.respond.response` 只允许 `value`、`confirmed`、`cancelled`、`answers`、`data`，由桌面补 `id:requestId` 后交给自动化运行器；不存在/已处理/已结束返回 `NOT_FOUND`，运行中/忙返回 `BUSY`。
 
 **Snapshot**
 
@@ -268,6 +278,8 @@ bytes 2..    : connId ASCII
 | `server.ready` | `{desktopName, appVersion, proto:1, workspaces:[{id,name}]}` | 握手完成后的首个事件（无 seq） |
 | `sessions.changed` | `{reason}` | 会话列表可能变化，手机刷新列表（无 seq，节流 500ms） |
 | `session.changed` | `{workspaceId, sessionId, reason}` | 桌面切换/新建了该 workspace 当前会话；手机重载或提示（无 seq） |
+| `automations.changed` | `{reason, ts}` | 自动化列表、状态或待审批请求变化；手机防抖刷新列表（无 seq） |
+| `automation.notice` | `{kind:"waiting"\|"completed"\|"failed", title, body, ts}` | 自动化等待确认/完成/失败通知（无 seq；手机忽略 `waiting`，以 `pendingUi` 通知为准） |
 | `turn.started` | `{workspaceId, sessionId}` | 内核 `agent_start`（带 seq） |
 | `turn.finished` | `{workspaceId, sessionId, status:"completed"\|"failed"\|"aborted", error?}` | `prompt_result`/`session_settled`（带 seq） |
 | `session.status` | `{workspaceId, sessionId, status, running}` | 状态变化（带 seq） |

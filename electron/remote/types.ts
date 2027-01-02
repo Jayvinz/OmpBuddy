@@ -1,3 +1,6 @@
+import type { Automation, AutomationRun, AutomationSnapshot } from "../automations/schedule";
+import type { RemoteUiRequest } from "./normalize";
+
 export type RemoteSessionStatus = "working" | "completed" | "failed" | "pending" | "planning";
 export type SessionMode = "chat" | "cli";
 
@@ -64,6 +67,14 @@ export interface RemoteSettingsView {
   defaultWorkspace?: string;
 }
 
+export interface RemoteAutomationDeps {
+  snapshot(): AutomationSnapshot;
+  setStatus(id: string, status: "active" | "paused"): Automation;
+  runNow(id: string): AutomationRun;
+  cancelRun(runId: string): Promise<AutomationRun>;
+  uiResponse(runId: string, response: Record<string, unknown>): void;
+}
+
 export interface RemoteDeps {
   userDataDir: string;
   agentDir: string;
@@ -81,6 +92,7 @@ export interface RemoteDeps {
   setSessionStatus(sessionId: string, status: RemoteSessionStatus, reason?: string): void;
   notifyRenderer(channel: string, payload: unknown): void;
   log?(message: string): void;
+  automations?: RemoteAutomationDeps;
 }
 
 export interface RemoteSnapshotSession {
@@ -116,4 +128,79 @@ export interface RemoteSnapshot {
   queue: { steering: string[]; followUp: string[]; liveSteered: number };
   presentation: RemotePresentation;
   lastSeq: number;
+}
+
+export type RemoteAutomationSchedule =
+  | { kind: "once"; at: number }
+  | { kind: "interval"; everyMinutes: number; anchorAt: number }
+  | { kind: "cron"; expression: string };
+
+export type RemoteAutomationAction =
+  | { kind: "prompt"; prompt: string; sessionMode: "new" | "reuse"; model?: string }
+  | { kind: "shell"; command: string };
+
+export interface RemoteAutomationActiveRun {
+  id: string;
+  status: string;
+  trigger: "scheduled" | "manual";
+  createdAt: number;
+  startedAt?: number;
+}
+
+export interface RemoteAutomation {
+  id: string;
+  name: string;
+  workspaceId: string;
+  workspaceName: string;
+  action: RemoteAutomationAction;
+  schedule: RemoteAutomationSchedule;
+  timezone: string;
+  precheck?: { command: string; timeoutSeconds: number };
+  missedGraceMinutes: number;
+  expiresAt?: number;
+  status: "active" | "paused" | "done";
+  nextRunAt: number | null;
+  lastRunAt?: number;
+  lastOutcome?: "completed" | "failed" | "skipped" | "aborted";
+  pendingUiCount: number;
+  activeRun?: RemoteAutomationActiveRun;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RemoteAutomationRun {
+  id: string;
+  automationId: string;
+  workspaceId: string;
+  trigger: "scheduled" | "manual";
+  scheduledFor: number;
+  status: "pending" | "running" | "waiting" | "completed" | "failed" | "skipped" | "aborted";
+  createdAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+  sessionId?: string;
+  error?: string;
+  output?: string;
+  usage?: { inputTokens: number; outputTokens: number; totalTokens: number };
+  precheck?: {
+    exitCode: number | null;
+    durationMs: number;
+    timedOut: boolean;
+    output?: string;
+    error?: string;
+  };
+}
+
+export interface RemoteAutomationPendingUi {
+  runId: string;
+  automationId: string;
+  automationName: string;
+  workspaceId: string;
+  request: RemoteUiRequest;
+}
+
+export interface RemoteAutomationNotice {
+  kind: "completed" | "failed" | "waiting";
+  title: string;
+  body: string;
 }

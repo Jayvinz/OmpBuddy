@@ -169,6 +169,38 @@ test("method whitelist and params validation", () => {
     }).params,
     { sessionId: "s", workspaceId: "w", kind: "openUrl", id: "o1" },
   );
+  assert.deepEqual(
+    protocol.validateRequestMethod("automations.list", {}).params,
+    {},
+  );
+  assert.deepEqual(
+    protocol.validateRequestMethod("automations.runs", {
+      automationId: "  auto1  ",
+      before: 20,
+      limit: 50,
+    }).params,
+    { automationId: "auto1", before: 20, limit: 50 },
+  );
+  assert.deepEqual(
+    protocol.validateRequestMethod("automations.setStatus", { id: " auto1 ", status: "paused" }).params,
+    { id: "auto1", status: "paused" },
+  );
+  assert.deepEqual(
+    protocol.validateRequestMethod("automations.runNow", { id: " auto1 " }).params,
+    { id: "auto1" },
+  );
+  assert.deepEqual(
+    protocol.validateRequestMethod("automations.cancelRun", { runId: " run1 " }).params,
+    { runId: "run1" },
+  );
+  assert.deepEqual(
+    protocol.validateRequestMethod("automations.ui.respond", {
+      runId: "run1",
+      requestId: " req1 ",
+      response: { confirmed: true },
+    }).params,
+    { runId: "run1", requestId: "req1", response: { confirmed: true } },
+  );
   const bad = [
     ["unknown.method", {}],
     ["session.open", { sessionId: "s" }],
@@ -191,6 +223,17 @@ test("method whitelist and params validation", () => {
     ["session.presentation.dismiss", { sessionId: "s", workspaceId: "w", kind: "bad", id: "x" }],
     ["session.presentation.dismiss", { sessionId: "s", workspaceId: "w", kind: "openUrl", id: "   " }],
     ["session.presentation.dismiss", { sessionId: "s", workspaceId: "w", kind: "openUrl" }],
+    ["automations.runs", {}],
+    ["automations.runs", { automationId: "a", before: -1 }],
+    ["automations.runs", { automationId: "a", limit: 0 }],
+    ["automations.runs", { automationId: "a", limit: 51 }],
+    ["automations.setStatus", { id: "a", status: "done" }],
+    ["automations.setStatus", { id: "   ", status: "active" }],
+    ["automations.runNow", { id: "x".repeat(201) }],
+    ["automations.cancelRun", {}],
+    ["automations.ui.respond", { runId: "r", requestId: "q", response: { evil: true } }],
+    ["automations.ui.respond", { runId: "r", requestId: "q", response: "nope" }],
+    ["automations.ui.respond", { runId: "r", response: {} }],
   ];
   for (const [method, params] of bad) {
     assert.throws(() => protocol.validateRequestMethod(method, params), protocol.RemoteProtocolError, method);

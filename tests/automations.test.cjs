@@ -976,6 +976,7 @@ test("executeRun clears answered pending requests so a later cancel resumes runn
 test("AutomationService queues pending UI requests in stable order and answers them by id", async () => {
   const dir = tempDir("pibbuddy-auto-ui-");
   const notifications = [];
+  let changes = 0;
   const kernel = fakeKernel({
     messages: [{ role: "assistant", content: [{ type: "text", text: "multi done" }] }],
     onPrompt(k) {
@@ -997,6 +998,9 @@ test("AutomationService queues pending UI requests in stable order and answers t
     getDefaultModel: async () => null,
     statusStore: { set() {} },
     notify: (notification) => notifications.push(notification),
+    onChange: () => {
+      changes += 1;
+    },
     tickMs: 60_000,
   });
   try {
@@ -1028,9 +1032,11 @@ test("AutomationService queues pending UI requests in stable order and answers t
     assert.throws(() => service.uiResponse(run.id, { value: "x" }), /审批请求已失效或已处理/);
     assert.equal(kernel.responses.length, 0);
 
+    const beforeAnswer = changes;
     service.uiResponse(run.id, { id: "req-1", value: "Yes" });
     assert.deepEqual(kernel.responses.map((response) => response.id), ["req-1"]);
     assert.equal(kernel.responses[0].type, "extension_ui_response");
+    assert.ok(changes > beforeAnswer);
     const mid = service.snapshot();
     assert.deepEqual(mid.pendingUi.map((item) => item.requestId), ["req-2"]);
     assert.equal(mid.runs.find((item) => item.id === run.id).status, "waiting");

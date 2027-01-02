@@ -2585,11 +2585,13 @@ function registerIpc(): void {
   });
 }
 
+function requireAutomationService(): AutomationService {
+  if (!automationService) throw new Error(t("自动化服务尚未就绪"));
+  return automationService;
+}
+
 function registerAutomationIpc(): void {
-  const service = (): AutomationService => {
-    if (!automationService) throw new Error(t("自动化服务尚未就绪"));
-    return automationService;
-  };
+  const service = requireAutomationService;
   ipcMain.handle("ompbuddy:automations:list", () => {
     try {
       return ok(service().snapshot());
@@ -2841,6 +2843,13 @@ if (!gotLock) {
           if (!kernel?.isAlive) throw new Error("omp kernel is not running for this workspace");
           kernel.respondUi(response);
         },
+        automations: {
+          snapshot: () => requireAutomationService().snapshot(),
+          setStatus: (id, status) => requireAutomationService().setStatus(id, status),
+          runNow: (id) => requireAutomationService().runNow(id),
+          cancelRun: (runId) => requireAutomationService().cancelRun(runId),
+          uiResponse: (runId, response) => requireAutomationService().uiResponse(runId, response),
+        },
         getSessionStatus: (sessionId) => statusStore.get(sessionId),
         setSessionStatus: (sessionId, status, reason) => statusStore.set(sessionId, status, reason),
         notifyRenderer: (channel, payload) => {
@@ -2865,8 +2874,12 @@ if (!gotLock) {
       kernelFactory: (workspace) => buildKernel(workspace),
       getDefaultModel: (workspace) => getNativeDefaultModel(workspace),
       statusStore: { set: (sessionId, status, reason) => statusStore.set(sessionId, status, reason) },
-      onChange: () => mainWindow?.webContents.send("ompbuddy:automations:changed"),
+      onChange: () => {
+        mainWindow?.webContents.send("ompbuddy:automations:changed");
+        remoteService?.handleAutomationsChanged("changed");
+      },
       notify: (notification) => {
+        remoteService?.handleAutomationNotice(notification);
         if (!Notification.isSupported()) return;
         if (mainWindow && mainWindow.isFocused()) return;
         const popup = new Notification({ title: notification.title, body: notification.body });

@@ -37,6 +37,12 @@ export const REMOTE_METHODS = [
   "session.presentation.dismiss",
   "ui.respond",
   "session.resume",
+  "automations.list",
+  "automations.runs",
+  "automations.setStatus",
+  "automations.runNow",
+  "automations.cancelRun",
+  "automations.ui.respond",
 ] as const;
 export type RemoteMethod = (typeof REMOTE_METHODS)[number];
 
@@ -287,6 +293,13 @@ function requireString(value: unknown, field: string): string {
   return value;
 }
 
+function requireBoundedId(value: unknown, field: string, max = 200): string {
+  if (typeof value !== "string") invalid(`invalid ${field}`);
+  const trimmed = value.trim();
+  if (trimmed.length < 1 || trimmed.length > max) invalid(`invalid ${field}`);
+  return trimmed;
+}
+
 function optionalInteger(value: unknown, field: string, min: number, max: number): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) invalid(`invalid ${field}`);
@@ -366,6 +379,7 @@ export function validateRequestMethod(
     case "ping":
     case "workspaces.list":
     case "sessions.list":
+    case "automations.list":
       return { method: method as RemoteMethod, params: clean };
     case "session.open":
     case "session.abort":
@@ -453,6 +467,40 @@ export function validateRequestMethod(
       }
       clean.lastSeq = params.lastSeq;
       return { method: "session.resume", params: clean };
+    }
+    case "automations.runs": {
+      clean.automationId = requireBoundedId(params.automationId, "automationId");
+      const before = optionalInteger(params.before, "before", 0, Number.MAX_SAFE_INTEGER);
+      if (before !== undefined) clean.before = before;
+      const limit = optionalInteger(params.limit, "limit", 1, 50);
+      if (limit !== undefined) clean.limit = limit;
+      return { method: "automations.runs", params: clean };
+    }
+    case "automations.setStatus": {
+      clean.id = requireBoundedId(params.id, "id");
+      if (params.status !== "active" && params.status !== "paused") invalid("invalid status");
+      clean.status = params.status;
+      return { method: "automations.setStatus", params: clean };
+    }
+    case "automations.runNow": {
+      clean.id = requireBoundedId(params.id, "id");
+      return { method: "automations.runNow", params: clean };
+    }
+    case "automations.cancelRun": {
+      clean.runId = requireBoundedId(params.runId, "runId");
+      return { method: "automations.cancelRun", params: clean };
+    }
+    case "automations.ui.respond": {
+      clean.runId = requireBoundedId(params.runId, "runId");
+      clean.requestId = requireBoundedId(params.requestId, "requestId");
+      if (!isRecord(params.response)) invalid("invalid response");
+      const response: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(params.response)) {
+        if (!(UI_RESPONSE_KEYS as readonly string[]).includes(key)) invalid("invalid response field");
+        response[key] = value;
+      }
+      clean.response = response;
+      return { method: "automations.ui.respond", params: clean };
     }
   }
   invalid("unknown method");

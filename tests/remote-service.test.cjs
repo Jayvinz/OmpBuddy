@@ -200,6 +200,8 @@ function setupEnv(t, options = {}) {
   const otherWorkspaceId = protocol.workspaceIdFor(otherWorkspace);
   const { factory, relays } = makeRelayFactory();
   const calls = { commands: [], statuses: [], renderer: [], respondUi: [], logs: [], ensured: 0 };
+  const automationCalls = { setStatus: [], runNow: [], cancelRun: [], uiResponse: [] };
+  const automationState = { automations: [], runs: [], pendingUi: [], busy: false };
   const runtime = {
     state: {
       sessionId: "s1",
@@ -263,6 +265,52 @@ function setupEnv(t, options = {}) {
       return { ok: true };
     },
     respondUi: (ws, response) => calls.respondUi.push({ ws, response }),
+    automations: {
+      snapshot: () => ({
+        automations: automationState.automations.map((item) => structuredClone(item)),
+        runs: automationState.runs.map((item) => structuredClone(item)),
+        pendingUi: automationState.pendingUi.map((item) => structuredClone(item)),
+      }),
+      setStatus: (id, status) => {
+        automationCalls.setStatus.push({ id, status });
+        const item = automationState.automations.find((entry) => entry.id === id);
+        if (!item) throw new Error("自动化不存在或已删除");
+        if (item.status === "done") throw new Error("单次任务已完成，无法更改状态");
+        item.status = status;
+        return structuredClone(item);
+      },
+      runNow: (id) => {
+        automationCalls.runNow.push({ id });
+        const item = automationState.automations.find((entry) => entry.id === id);
+        if (!item) throw new Error("自动化不存在或已删除");
+        if (automationState.busy) throw new Error("该自动化正在运行中，请等待当前运行结束");
+        const run = {
+          id: `run-new-${automationState.runs.length + 1}`,
+          automationId: id,
+          trigger: "manual",
+          scheduledFor: 500,
+          status: "pending",
+          createdAt: 500,
+        };
+        automationState.runs.push(run);
+        return structuredClone(run);
+      },
+      cancelRun: async (runId) => {
+        automationCalls.cancelRun.push({ runId });
+        const run = automationState.runs.find((entry) => entry.id === runId);
+        if (!run) throw new Error("运行记录不存在");
+        if (!["completed", "failed", "skipped", "aborted"].includes(run.status)) run.status = "aborted";
+        return structuredClone(run);
+      },
+      uiResponse: (runId, response) => {
+        automationCalls.uiResponse.push({ runId, response: structuredClone(response) });
+        const index = automationState.pendingUi.findIndex(
+          (item) => item.runId === runId && item.requestId === response.id,
+        );
+        if (index < 0) throw new Error("审批请求已失效或已处理");
+        automationState.pendingUi.splice(index, 1);
+      },
+    },
     getSessionStatus: () => undefined,
     setSessionStatus: (id, status, reason) => calls.statuses.push({ id, status, reason }),
     notifyRenderer: (channel, payload) => calls.renderer.push({ channel, payload }),
@@ -292,6 +340,8 @@ function setupEnv(t, options = {}) {
     relay,
     relays,
     calls,
+    automation: automationState,
+    automationCalls,
     runtime,
     now: options.now ?? Date.now,
   };
@@ -884,6 +934,216 @@ test("presentation frames before mapping or during open_session attach to the op
   });
   assert.equal(second.error, undefined);
   assert.equal(second.result.presentation.statuses.phase, "Switching");
+});
+
+test("automations list, runs, controls, approvals, and events are projected safely", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  const now = 1_800_000_000_000;
+  env.automation.automations.push(
+    {
+      id: "a1",
+      name: "Daily",
+      action: { kind: "prompt", prompt: "Summarize", sessionMode: "reuse", model: "openai/gpt-5" },
+      workspace: env.workspace,
+      schedule: { kind: "cron", expression: "0 9 * * *" },
+      timezone: "Asia/Shanghai",
+      precheck: { command: "echo ok", timeoutSeconds: 60 },
+      missedGraceMinutes: 60,
+      expiresAt: now + 1_000_000,
+      status: "active",
+      nextRunAt: now + 60_000,
+      lastRunAt: now - 60_000,
+      lastOutcome: "completed",
+      sessionId: "s1",
+      createdAt: now - 10_000,
+      updatedAt: now - 5_000,
+    },
+    {
+      id: "a2",
+      name: "Shell",
+      action: { kind: "shell", command: "echo hi" },
+      workspace: env.otherWorkspace,
+      schedule: { kind: "interval", everyMinutes: 30, anchorAt: now - 20_000 },
+      timezone: "UTC",
+      missedGraceMinutes: 30,
+      status: "paused",
+      nextRunAt: null,
+      createdAt: now - 10_000,
+      updatedAt: now - 5_000,
+    },
+  );
+  env.automation.runs.push(
+    {
+      id: "r-wait",
+      automationId: "a1",
+      trigger: "scheduled",
+      scheduledFor: now - 1_000,
+      status: "waiting",
+      createdAt: now - 1_000,
+      startedAt: now - 900,
+      sessionId: "s1",
+      sessionFile: "/secret/session.jsonl",
+    },
+    {
+      id: "r-done",
+      automationId: "a1",
+      trigger: "manual",
+      scheduledFor: now - 10_000,
+      status: "completed",
+      createdAt: now - 10_000,
+      startedAt: now - 9_000,
+      finishedAt: now - 8_000,
+      output: "x".repeat(5000),
+      error: "e".repeat(5000),
+      precheck: {
+        command: "echo ok",
+        exitCode: 0,
+        durationMs: 12,
+        timedOut: false,
+        output: "o".repeat(2000),
+      },
+      sessionFile: "/secret/old.jsonl",
+    },
+    {
+      id: "r-old",
+      automationId: "a1",
+      trigger: "scheduled",
+      scheduledFor: now - 20_000,
+      status: "skipped",
+      createdAt: now - 20_000,
+      error: "missed",
+    },
+  );
+  for (let i = 0; i < 12; i += 1) {
+    env.automation.pendingUi.push({
+      runId: "r-wait",
+      automationId: "a1",
+      workspace: env.workspace,
+      requestId: `req${i}`,
+      frame:
+        i === 0
+          ? {
+              type: "extension_ui_request",
+              id: `req${i}`,
+              method: "form",
+              html: `<form><label>Name <input name="name"></label></form>`,
+            }
+          : {
+              type: "extension_ui_request",
+              id: `req${i}`,
+              method: "confirm",
+              title: `Approve ${i}`,
+              approval: true,
+            },
+    });
+  }
+
+  const listed = await phone.request("c-auto-list", "automations.list", {});
+  assert.equal(listed.error, undefined);
+  const serialized = JSON.stringify(listed.result);
+  assert.equal(serialized.includes(env.workspace), false);
+  assert.equal(serialized.includes("/secret/"), false);
+  assert.equal(serialized.includes("sessionFile"), false);
+  assert.equal(listed.result.automations.length, 2);
+  const a1 = listed.result.automations.find((item) => item.id === "a1");
+  const a2 = listed.result.automations.find((item) => item.id === "a2");
+  assert.equal(a1.workspaceId, env.workspaceId);
+  assert.equal(a1.workspaceName, "Workspace");
+  assert.deepEqual(a1.action, { kind: "prompt", prompt: "Summarize", sessionMode: "reuse", model: "openai/gpt-5" });
+  assert.deepEqual(a1.schedule, { kind: "cron", expression: "0 9 * * *" });
+  assert.equal(a1.activeRun.id, "r-wait");
+  assert.equal(a1.activeRun.status, "waiting");
+  assert.equal(a1.pendingUiCount, 10);
+  assert.equal(a2.workspaceId, env.otherWorkspaceId);
+  assert.equal(a2.workspaceName, "");
+  assert.deepEqual(a2.action, { kind: "shell", command: "echo hi" });
+  assert.deepEqual(a2.schedule, { kind: "interval", everyMinutes: 30, anchorAt: now - 20_000 });
+  assert.equal(listed.result.pendingUi.length, 10);
+  assert.equal(listed.result.pendingUi[0].runId, "r-wait");
+  assert.equal(listed.result.pendingUi[0].automationName, "Daily");
+  assert.equal(listed.result.pendingUi[0].workspaceId, env.workspaceId);
+  assert.equal(listed.result.pendingUi[0].request.form.fields[0].name, "name");
+  assert.equal(listed.result.pendingUi[1].request.id, "req1");
+
+  const runs1 = await phone.request("c-auto-runs-1", "automations.runs", {
+    automationId: "a1",
+    limit: 2,
+  });
+  assert.equal(runs1.error, undefined);
+  assert.equal(runs1.result.runs.length, 2);
+  assert.equal(runs1.result.nextBefore, 2);
+  const doneRun = runs1.result.runs.find((run) => run.id === "r-done");
+  assert.equal(doneRun.workspaceId, env.workspaceId);
+  assert.equal("sessionFile" in doneRun, false);
+  assert.equal("command" in doneRun.precheck, false);
+  assert.equal(doneRun.output.length, 4000);
+  assert.equal(doneRun.output.endsWith("…"), true);
+  assert.equal(doneRun.error.length, 4000);
+  assert.equal(doneRun.precheck.output.length, 1000);
+  const runs2 = await phone.request("c-auto-runs-2", "automations.runs", {
+    automationId: "a1",
+    before: 2,
+    limit: 2,
+  });
+  assert.equal(runs2.result.runs.length, 1);
+  assert.equal(runs2.result.nextBefore, null);
+  const missingRuns = await phone.request("c-auto-runs-missing", "automations.runs", {
+    automationId: "missing",
+  });
+  assert.equal(missingRuns.error.code, "NOT_FOUND");
+
+  const paused = await phone.request("c-auto-pause", "automations.setStatus", { id: "a1", status: "paused" });
+  assert.equal(paused.error, undefined);
+  assert.equal(paused.result.automation.status, "paused");
+  assert.deepEqual(env.automationCalls.setStatus.at(-1), { id: "a1", status: "paused" });
+  const resumed = await phone.request("c-auto-resume", "automations.setStatus", { id: "a1", status: "active" });
+  assert.equal(resumed.result.automation.status, "active");
+
+  env.automation.busy = true;
+  const busy = await phone.request("c-auto-busy", "automations.runNow", { id: "a1" });
+  assert.equal(busy.error.code, "BUSY");
+  env.automation.busy = false;
+  const runNow = await phone.request("c-auto-run", "automations.runNow", { id: "a1" });
+  assert.equal(runNow.error, undefined);
+  assert.equal(runNow.result.run.automationId, "a1");
+  assert.equal(runNow.result.run.workspaceId, env.workspaceId);
+  const cancelled = await phone.request("c-auto-cancel", "automations.cancelRun", {
+    runId: runNow.result.run.id,
+  });
+  assert.equal(cancelled.error, undefined);
+  assert.equal(cancelled.result.run.status, "aborted");
+  const missingAuto = await phone.request("c-auto-missing", "automations.setStatus", {
+    id: "missing",
+    status: "active",
+  });
+  assert.equal(missingAuto.error.code, "NOT_FOUND");
+
+  const responded = await phone.request("c-auto-ui", "automations.ui.respond", {
+    runId: "r-wait",
+    requestId: "req0",
+    response: { cancelled: true },
+  });
+  assert.deepEqual(responded.result, { ok: true });
+  assert.deepEqual(env.automationCalls.uiResponse.at(-1), {
+    runId: "r-wait",
+    response: { cancelled: true, id: "req0" },
+  });
+  const stale = await phone.request("c-auto-ui-stale", "automations.ui.respond", {
+    runId: "r-wait",
+    requestId: "req0",
+    response: { cancelled: true },
+  });
+  assert.equal(stale.error.code, "NOT_FOUND");
+
+  phone.clear();
+  env.service.handleAutomationsChanged("test");
+  env.service.handleAutomationNotice({ kind: "completed", title: "Done", body: "ok" });
+  await waitFor(
+    () => phone.eventsOf("automations.changed").length === 1 && phone.eventsOf("automation.notice").length === 1,
+  );
+  assert.equal(phone.eventsOf("automations.changed")[0].data.reason, "test");
+  assert.equal(phone.eventsOf("automation.notice")[0].data.kind, "completed");
 });
 
 test("form requests carry structured fields and plan approvals carry capped plan content", async (t) => {

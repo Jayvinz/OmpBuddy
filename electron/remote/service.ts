@@ -36,6 +36,19 @@ import {
 import { RelayClient, type RelayClientOptions, type RelayStatus } from "./relay-client";
 import { RemoteStore, type RemoteDeviceRecord, type RemoteIdentity } from "./store";
 import type {
+  Automation,
+  AutomationRun,
+  AutomationSchedule,
+  AutomationSnapshot,
+} from "../automations/schedule";
+import type {
+  RemoteAutomation,
+  RemoteAutomationAction,
+  RemoteAutomationDeps,
+  RemoteAutomationNotice,
+  RemoteAutomationPendingUi,
+  RemoteAutomationRun,
+  RemoteAutomationSchedule,
   RemoteDeps,
   RemoteDeviceInfo,
   RemotePairingInfo,
@@ -54,6 +67,23 @@ const SNAPSHOT_PAGE_SIZE = 30;
 const DEFAULT_HISTORY_LIMIT = 30;
 const DEFAULT_DESKTOP_NAME = "OmpBuddy Desktop";
 const MAX_PLAN_CONTENT_CHARS = 32 * 1024;
+const MAX_AUTOMATION_PENDING_UI = 10;
+const MAX_AUTOMATION_PENDING_BYTES = 512 * 1024;
+const MAX_AUTOMATION_LIST = 100;
+const MAX_AUTOMATION_LIST_BYTES = 1024 * 1024;
+const MAX_AUTOMATION_PROMPT_CHARS = 4000;
+const MAX_AUTOMATION_COMMAND_CHARS = 2000;
+const DEFAULT_AUTOMATION_RUNS_LIMIT = 20;
+const MAX_AUTOMATION_RUNS_LIMIT = 50;
+const MAX_AUTOMATION_RUNS_BYTES = 1536 * 1024;
+const MAX_AUTOMATION_OUTPUT_CHARS = 4000;
+const MAX_AUTOMATION_ERROR_CHARS = 4000;
+const MAX_AUTOMATION_PRECHECK_OUTPUT_CHARS = 1000;
+const AUTOMATION_TERMINAL_STATUSES = new Set(["completed", "failed", "skipped", "aborted"]);
+
+function isTerminalAutomationRun(status: string): boolean {
+  return AUTOMATION_TERMINAL_STATUSES.has(status);
+}
 
 export interface RemoteServiceOptions {
   now?: () => number;
@@ -459,6 +489,16 @@ export class RemoteService {
   private setWorkspaceCurrentSession(workspaceKey: string, workspaceId: string, sessionId: string): void {
     this.workspaceCurrentSession.set(workspaceKey, sessionId);
     this.flushPendingPresentation(workspaceId, sessionId);
+  }
+
+  handleAutomationsChanged(reason = "changed"): void {
+    if (this.stopped) return;
+    this.broadcastEvent("automations.changed", { reason, ts: this.now() });
+  }
+
+  handleAutomationNotice(notification: RemoteAutomationNotice): void {
+    if (this.stopped) return;
+    this.broadcastEvent("automation.notice", { ...notification, ts: this.now() });
   }
 
   async handleKernelCommand(
@@ -910,6 +950,26 @@ export class RemoteService {
           params.sessionId as string,
           params.lastSeq as number,
         );
+      case "automations.list":
+        return this.automationsList();
+      case "automations.runs":
+        return this.automationsRuns(
+          params.automationId as string,
+          typeof params.before === "number" ? params.before : 0,
+          typeof params.limit === "number" ? params.limit : DEFAULT_AUTOMATION_RUNS_LIMIT,
+        );
+      case "automations.setStatus":
+        return this.automationSetStatus(params.id as string, params.status as "active" | "paused");
+      case "automations.runNow":
+        return this.automationRunNow(params.id as string);
+      case "automations.cancelRun":
+        return this.automationCancelRun(params.runId as string);
+      case "automations.ui.respond":
+        return this.automationUiRespond(
+          params.runId as string,
+          params.requestId as string,
+          params.response as Record<string, unknown>,
+        );
     }
   }
 
@@ -1216,6 +1276,268 @@ export class RemoteService {
     }
     if (dismissed) this.commitPresentation(key, candidate);
     return { dismissed };
+  }
+
+  private requireAutomationDeps(): RemoteAutomationDeps {
+    const automations = this.deps.automations;
+    if (!automations) throw new RemoteProtocolError("INTERNAL", "automation service unavailable");
+    return automations;
+  }
+
+  private throwAutomationError(err: unknown): never {
+    if (err instanceof RemoteProtocolError) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    if (/不存在|已删除|失效|已处理|已结束/.test(message)) {
+      throw new RemoteProtocolError("NOT_FOUND", message || "automation not found");
+    }
+    if (/正在运行|运行中|忙/.test(message)) {
+      throw new RemoteProtocolError("BUSY", message || "automation busy");
+    }
+    throw new RemoteProtocolError("BAD_REQUEST", message || "automation operation failed");
+  }
+
+  private callAutomation<T>(fn: () => T): T {
+    try {
+      return fn();
+    } catch (err) {
+      this.throwAutomationError(err);
+    }
+  }
+
+  private async callAutomationAsync<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn();
+    } catch (err) {
+      this.throwAutomationError(err);
+    }
+  }
+
+  private projectAutomationSchedule(schedule: AutomationSchedule): RemoteAutomationSchedule {
+    if (schedule.kind === "once") return { kind: "once", at: schedule.at };
+    if (schedule.kind === "interval") {
+      return { kind: "interval", everyMinutes: schedule.everyMinutes, anchorAt: schedule.anchorAt };
+    }
+    return { kind: "cron", expression: truncateWithEllipsis(schedule.expression, 199) };
+  }
+
+  private projectAutomationAction(action: Automation["action"]): RemoteAutomationAction {
+    if (action.kind === "prompt") {
+      return {
+        kind: "prompt",
+        prompt: truncateWithEllipsis(action.prompt, MAX_AUTOMATION_PROMPT_CHARS - 1),
+        sessionMode: action.sessionMode,
+        ...(action.model ? { model: truncateWithEllipsis(action.model, 199) } : {}),
+      };
+    }
+    return { kind: "shell", command: truncateWithEllipsis(action.command, MAX_AUTOMATION_COMMAND_CHARS - 1) };
+  }
+
+  private projectAutomation(
+    automation: Automation,
+    snapshot: AutomationSnapshot,
+    pendingUi: RemoteAutomationPendingUi[],
+  ): RemoteAutomation {
+    const workspaceId = workspaceIdFor(automation.workspace);
+    const workspace = this.deps.listWorkspaces().find((item) => item.id === workspaceId);
+    const activeRun = snapshot.runs.find(
+      (run) => run.automationId === automation.id && !isTerminalAutomationRun(run.status),
+    );
+    return {
+      id: automation.id,
+      name: automation.name,
+      workspaceId,
+      workspaceName: workspace?.name ?? "",
+      action: this.projectAutomationAction(automation.action),
+      schedule: this.projectAutomationSchedule(automation.schedule),
+      timezone: automation.timezone,
+      ...(automation.precheck
+        ? {
+            precheck: {
+              command: truncateWithEllipsis(automation.precheck.command, MAX_AUTOMATION_COMMAND_CHARS - 1),
+              timeoutSeconds: automation.precheck.timeoutSeconds,
+            },
+          }
+        : {}),
+      missedGraceMinutes: automation.missedGraceMinutes,
+      ...(automation.expiresAt !== undefined ? { expiresAt: automation.expiresAt } : {}),
+      status: automation.status,
+      nextRunAt: automation.nextRunAt,
+      ...(automation.lastRunAt !== undefined ? { lastRunAt: automation.lastRunAt } : {}),
+      ...(automation.lastOutcome ? { lastOutcome: automation.lastOutcome } : {}),
+      pendingUiCount: pendingUi.filter((item) => item.automationId === automation.id).length,
+      ...(activeRun
+        ? {
+            activeRun: {
+              id: activeRun.id,
+              status: activeRun.status,
+              trigger: activeRun.trigger,
+              createdAt: activeRun.createdAt,
+              ...(activeRun.startedAt !== undefined ? { startedAt: activeRun.startedAt } : {}),
+            },
+          }
+        : {}),
+      createdAt: automation.createdAt,
+      updatedAt: automation.updatedAt,
+    };
+  }
+
+  private projectAutomationRun(run: AutomationRun, workspaceId: string): RemoteAutomationRun {
+    return {
+      id: run.id,
+      automationId: run.automationId,
+      workspaceId,
+      trigger: run.trigger,
+      scheduledFor: run.scheduledFor,
+      status: run.status,
+      createdAt: run.createdAt,
+      ...(run.startedAt !== undefined ? { startedAt: run.startedAt } : {}),
+      ...(run.finishedAt !== undefined ? { finishedAt: run.finishedAt } : {}),
+      ...(run.sessionId ? { sessionId: run.sessionId } : {}),
+      ...(run.error ? { error: truncateWithEllipsis(run.error, MAX_AUTOMATION_ERROR_CHARS - 1) } : {}),
+      ...(run.output ? { output: truncateWithEllipsis(run.output, MAX_AUTOMATION_OUTPUT_CHARS - 1) } : {}),
+      ...(run.usage ? { usage: { ...run.usage } } : {}),
+      ...(run.precheck
+        ? {
+            precheck: {
+              exitCode: run.precheck.exitCode,
+              durationMs: run.precheck.durationMs,
+              timedOut: run.precheck.timedOut,
+              ...(run.precheck.output
+                ? { output: truncateWithEllipsis(run.precheck.output, MAX_AUTOMATION_PRECHECK_OUTPUT_CHARS - 1) }
+                : {}),
+              ...(run.precheck.error ? { error: truncateWithEllipsis(run.precheck.error, 999) } : {}),
+            },
+          }
+        : {}),
+    };
+  }
+
+  private projectAutomationUiRequest(frame: Record<string, unknown>) {
+    const request = parseUiRequestForRemote(frame);
+    if (!request) return null;
+    if (request.method === "form" && typeof frame.html === "string") {
+      const form = parseFormHtmlForRemote(frame.html);
+      if (hasFormContent(form)) {
+        const fitted = fitFormForRemote(form);
+        if (fitted) request.form = fitted;
+      }
+    }
+    if (request.planFilePath) {
+      const content = this.readPlanFile(request.planFilePath);
+      if (content && content.trim()) request.planContent = truncateWithEllipsis(content, MAX_PLAN_CONTENT_CHARS);
+    }
+    return request;
+  }
+
+  private projectAutomationPendingUi(snapshot: AutomationSnapshot): RemoteAutomationPendingUi[] {
+    const byId = new Map(snapshot.automations.map((automation) => [automation.id, automation]));
+    const out: RemoteAutomationPendingUi[] = [];
+    let totalBytes = 0;
+    for (const item of snapshot.pendingUi) {
+      if (out.length >= MAX_AUTOMATION_PENDING_UI) break;
+      const request = this.projectAutomationUiRequest(item.frame);
+      if (!request) continue;
+      const automation = byId.get(item.automationId);
+      const projected: RemoteAutomationPendingUi = {
+        runId: item.runId,
+        automationId: item.automationId,
+        automationName: automation?.name ?? "",
+        workspaceId: workspaceIdFor(item.workspace),
+        request,
+      };
+      let size = Buffer.byteLength(JSON.stringify(projected), "utf8");
+      if (size > MAX_AUTOMATION_PENDING_BYTES && projected.request.form) {
+        delete projected.request.form;
+        size = Buffer.byteLength(JSON.stringify(projected), "utf8");
+      }
+      if (size > MAX_AUTOMATION_PENDING_BYTES) continue;
+      if (totalBytes + size > MAX_AUTOMATION_PENDING_BYTES) continue;
+      totalBytes += size;
+      out.push(projected);
+    }
+    return out;
+  }
+
+  private automationsList(): { automations: RemoteAutomation[]; pendingUi: RemoteAutomationPendingUi[] } {
+    const deps = this.requireAutomationDeps();
+    const snapshot = this.callAutomation(() => deps.snapshot());
+    const pendingUi = this.projectAutomationPendingUi(snapshot);
+    const automations: RemoteAutomation[] = [];
+    let totalBytes = 0;
+    for (const automation of snapshot.automations.slice(0, MAX_AUTOMATION_LIST)) {
+      const projected = this.projectAutomation(automation, snapshot, pendingUi);
+      const size = Buffer.byteLength(JSON.stringify(projected), "utf8");
+      if (automations.length > 0 && totalBytes + size > MAX_AUTOMATION_LIST_BYTES) break;
+      totalBytes += size;
+      automations.push(projected);
+    }
+    return { automations, pendingUi };
+  }
+
+  private automationsRuns(
+    automationId: string,
+    before: number,
+    limit: number,
+  ): { runs: RemoteAutomationRun[]; nextBefore: number | null } {
+    const deps = this.requireAutomationDeps();
+    const snapshot = this.callAutomation(() => deps.snapshot());
+    const automation = snapshot.automations.find((item) => item.id === automationId);
+    if (!automation) throw new RemoteProtocolError("NOT_FOUND", "automation not found");
+    const workspaceId = workspaceIdFor(automation.workspace);
+    const runs = snapshot.runs
+      .filter((run) => run.automationId === automationId)
+      .sort((a, b) => b.createdAt - a.createdAt);
+    const start = Math.max(0, before);
+    const pageLimit = Math.max(1, Math.min(MAX_AUTOMATION_RUNS_LIMIT, limit));
+    const page = runs.slice(start, start + pageLimit);
+    const projected: RemoteAutomationRun[] = [];
+    let totalBytes = 0;
+    for (const run of page) {
+      const item = this.projectAutomationRun(run, workspaceId);
+      const size = Buffer.byteLength(JSON.stringify(item), "utf8");
+      if (projected.length > 0 && totalBytes + size > MAX_AUTOMATION_RUNS_BYTES) break;
+      totalBytes += size;
+      projected.push(item);
+    }
+    return {
+      runs: projected,
+      nextBefore: start + projected.length < runs.length ? start + projected.length : null,
+    };
+  }
+
+  private automationSetStatus(id: string, status: "active" | "paused"): { automation: RemoteAutomation } {
+    const deps = this.requireAutomationDeps();
+    const updated = this.callAutomation(() => deps.setStatus(id, status));
+    const snapshot = this.callAutomation(() => deps.snapshot());
+    const pendingUi = this.projectAutomationPendingUi(snapshot);
+    const automation = snapshot.automations.find((item) => item.id === updated.id) ?? updated;
+    return { automation: this.projectAutomation(automation, snapshot, pendingUi) };
+  }
+
+  private automationRunNow(id: string): { run: RemoteAutomationRun } {
+    const deps = this.requireAutomationDeps();
+    const run = this.callAutomation(() => deps.runNow(id));
+    const snapshot = this.callAutomation(() => deps.snapshot());
+    const automation = snapshot.automations.find((item) => item.id === run.automationId);
+    return { run: this.projectAutomationRun(run, automation ? workspaceIdFor(automation.workspace) : "") };
+  }
+
+  private async automationCancelRun(runId: string): Promise<{ run: RemoteAutomationRun }> {
+    const deps = this.requireAutomationDeps();
+    const run = await this.callAutomationAsync(() => deps.cancelRun(runId));
+    const snapshot = this.callAutomation(() => deps.snapshot());
+    const automation = snapshot.automations.find((item) => item.id === run.automationId);
+    return { run: this.projectAutomationRun(run, automation ? workspaceIdFor(automation.workspace) : "") };
+  }
+
+  private automationUiRespond(
+    runId: string,
+    requestId: string,
+    response: Record<string, unknown>,
+  ): { ok: true } {
+    const deps = this.requireAutomationDeps();
+    this.callAutomation(() => deps.uiResponse(runId, { ...response, id: requestId }));
+    return { ok: true };
   }
 
   private async uiRespond(

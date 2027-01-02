@@ -24,9 +24,10 @@ electron/remote/
   normalize.ts    # 主进程自包含的消息/UI 请求归一化与截断（与 src/lib/messages.ts、uiRequest.ts 输出一致）
   store.ts        # identity.json / devices.json / registration key 原子读写与权限
   relay-client.ts # 出站 WSS、注册、重连退避、sendText/sendBinary、事件回调
-  service.ts      # RemoteService：配对、握手、设备白名单、请求路由、事件流/缓冲、审批、桌面同步
-  types.ts        # RemoteService 依赖与对外状态类型
-electron/main.ts            # 实例化/接线、IPC、内核帧/命令/退出/审批钩子、开发环境钩子、退出清理
+  service.ts      # RemoteService：配对、握手、设备白名单、请求路由、事件流/缓冲、审批、桌面同步、自动化投影/控制
+  types.ts        # RemoteService 依赖与对外状态类型（含 RemoteAutomation* 投影）
+electron/automations/service.ts # AutomationService 待审批生命周期 emit()，供远程事件桥接
+electron/main.ts            # 实例化/接线、IPC、内核帧/命令/退出/审批钩子、自动化 onChange/notify 桥接、开发环境钩子、退出清理
 electron/preload.ts         # 暴露 remote* 方法与事件
 src/types.ts                # Settings 字段 + Remote* 类型镜像
 src/bridge.ts               # 包装 preload API
@@ -93,7 +94,8 @@ export interface NoiseTransport {
   - offer 字段校验：`v===1`、`relay` 允许 `wss://` 或 `ws://`（`ws://` 仅 `localhost/127.0.0.1/10.0.2.2`）、`room` 43 字符 base64url 32B、`desktopKey` base64 32B、`pairSecret` 43 字符 base64url 32B、`expiresAt` 未来且 ≤ now+5min+30s、`name` 1..64、`proto===1`。
 - 信封类型与校验：`RemoteEnvelope`（`req|res|evt|chunk`）；`parseEnvelope(raw: Buffer|string)` 返回规范化对象或抛错；`encodeEnvelope(obj)`；`validateRequestMethod(method, params)` 白名单与参数校验。
 - 分块：`encodeApplicationMessage(obj): Buffer[]` 返回 1..N 个明文 Buffer（每块为完整信封 JSON）；`ChunkAssembler` 类 `push(chunkEnvelope): Buffer | null`，超时/超限（总字节 > 2 MiB、count > 128）清理并抛错。
-- 方法列表常量：`ping`、`workspaces.list`、`sessions.list`、`session.open`、`session.history`、`session.new`、`session.send`、`session.abort`、`session.queue.remove`、`session.queue.promote`、`session.presentation.dismiss`、`ui.respond`、`session.resume`。
+- 方法列表常量：`ping`、`workspaces.list`、`sessions.list`、`session.open`、`session.history`、`session.new`、`session.send`、`session.abort`、`session.queue.remove`、`session.queue.promote`、`session.presentation.dismiss`、`ui.respond`、`session.resume`、`automations.list`、`automations.runs`、`automations.setStatus`、`automations.runNow`、`automations.cancelRun`、`automations.ui.respond`。
+- 自动化参数校验：`automations.runs` 需 `automationId`、`before≥0`、`limit 1..50`；`automations.setStatus` 仅 `active|paused`；`automations.cancelRun` 需 `runId`；`automations.ui.respond` 需 `runId/requestId` 且 `response` 仅允许 `UI_RESPONSE_KEYS`（`value/confirmed/cancelled/answers/data`）。
 - `sessionKey(workspaceId, sessionId)`、`deviceIdFor(publicKey)`（sha256 前 16 字节 base64url）。
 
 ## 5. 归一化模块 `electron/remote/normalize.ts`
@@ -162,6 +164,7 @@ export interface RemoteDeps {
   getSessionStatus(sessionId: string): SessionStatus | undefined;
   setSessionStatus(sessionId: string, status: SessionStatus, reason?: string): void;
   notifyRenderer(channel: string, payload: unknown): void; // mainWindow?.webContents.send
+  automations?: RemoteAutomationDeps; // snapshot/setStatus/runNow/cancelRun/uiResponse；main 闭包延迟读取 automationService
   log?(message: string): void;
 }
 ```
@@ -217,7 +220,8 @@ interface ClientConn {
 
 - `streams: Map<sessionKey, {seq:number; events:Array<{seq,event,data}>; timer?:NodeJS.Timeout}>`；最大 1000 条或 5 分钟（按时间戳清理）。
 - `ensureStream(workspaceId, sessionId)` 创建/返回 stream。
-- `appendEvent(workspaceId, sessionId, event, data)`：`seq++`；push；裁剪；广播给所有 `phase==="ready"` 且 `attachedSession===sessionKey` 的连接：信封 `{v:1,kind:"evt",event,seq,data}`。对非会话事件（`server.ready`、`sessions.changed`、`session.changed`）用 `broadcastEvent`（无 seq，发给所有 ready 连接或指定 workspace）。
+- `appendEvent(workspaceId, sessionId, event, data)`：`seq++`；push；裁剪；广播给所有 `phase==="ready"` 且 `attachedSession===sessionKey` 的连接：信封 `{v:1,kind:"evt",event,seq,data}`。对非会话事件（`server.ready`、`sessions.changed`、`session.changed`、`automations.changed`、`automation.notice`）用 `broadcastEvent`（无 seq，发给所有 ready 连接或指定 workspace）。
+- 自动化事件：`handleAutomationsChanged(reason)` 广播 `automations.changed {reason, ts}`；`handleAutomationNotice(notification)` 广播 `automation.notice {kind, title, body, ts}`（`waiting|completed|failed`）。
 - 内核帧入口 `handleKernelFrame(workspace, frame)`：
   - 仅处理当前映射到该 workspace 的会话（`workspaceCurrentSession: Map<workspaceKey, sessionId>`；映射由 `session.open`/`session.new`/`handleKernelCommand` 维护）。若无映射：对 `extension_ui_request` 也需处理（可从 pending 关联）；其他忽略。
   - 映射：
@@ -275,6 +279,10 @@ interface ClientConn {
   - 校验 `requestId` 字符串、`response` 为 plain object 且仅含允许键 `value/confirmed/cancelled/answers/data`；查 `pendingUi` 存在且 workspace/session 匹配（sessionId 若提供必须匹配）。
   - 构造 `{type:"extension_ui_response", id:requestId, ...allowed}`；`deps.respondUi(workspace, full)`；移除 pending；发 `ui.resolved {by:"mobile"}`；`notifyRenderer("ompbuddy:remote:ui-resolved", {workspace, requestId})`；返回 `{ok:true}`。
 - `session.resume`：校验 session/workspace；`stream = streams.get(sessionKey)`；若存在且 `lastSeq` 为整数且 `lastSeq <= stream.seq` 且缺失条数 `stream.seq - lastSeq <= stream.events.length`：返回缺失 `events`（`seq > lastSeq`）；若 `lastSeq === stream.seq` 返回空；否则执行 `session.open` 并返回 `{mode:"snapshot", snapshot}`。
+- 自动化方法（`deps.automations` 缺失返回 `INTERNAL`；不提供新建/编辑/删除）：
+  - `automations.list`：`snapshot()` 投影最多 100 个任务（任务序列化总大小 ≤ 1 MiB）与最多 10 条/512 KiB 的 `pendingUi`；任务不返回 `workspace` 绝对路径与 `sessionFile`，动作 prompt 截断 4000、shell/预检命令截断 2000；工作区映射 `workspaceId/workspaceName`；`pendingUi` 复用 `parseUiRequestForRemote`/`parseFormHtmlForRemote`/`fitFormForRemote`/`readPlanFile`，超预算先移除 `form` 再跳过请求。
+  - `automations.runs`：`before` 默认 0、`limit` 默认 20/最大 50，按创建时间倒序返回；`output/error` 截断 4000，预检输出 1000；单页序列化总大小 ≤ 1.5 MiB，超预算提前结束并按实际数量计算 `nextBefore`；不返回 `sessionFile` 和预检命令；`nextBefore` 无更多为 `null`。
+  - `automations.setStatus` / `runNow` / `cancelRun` / `ui.respond`：分别调用 `deps.automations.setStatus/runNow/cancelRun/uiResponse`；`ui.respond` 把 `{...response, id:requestId}` 交给 `AutomationService.uiResponse(runId, requestId)`；错误映射：不存在/已删除/失效/已处理/已结束 → `NOT_FOUND`，正在运行/忙 → `BUSY`，其余 → `BAD_REQUEST`。
 
 ### 8.5 桌面同步
 
@@ -291,7 +299,8 @@ interface ClientConn {
 4. `kernel.on("exit")` 增加 `remoteService?.handleKernelExit(resolved, code, signal)`。
 5. `ompbuddy:kernel:command` handler：`const data = await kernel.send(...)` 后 `void remoteService?.handleKernelCommand(workspace, command, data).catch(...)`。
 6. `ompbuddy:kernel:ui-response` handler：`currentKernel(workspace).respondUi(response)` 后调用 `remoteService?.handleUiResponseFromDesktop(workspace, typeof response.id==="string"?response.id:"")`。
-7. 新 IPC handler（全部 `IpcResult<T>`）：
+7. 自动化桥接：`AutomationService.onChange` 回调调用 `remoteService?.handleAutomationsChanged("changed")`（保留桌面原有 `ompbuddy:automations:changed` 推送）；`AutomationService.notify` 回调调用 `remoteService?.handleAutomationNotice(notification)` 后再走桌面通知。`RemoteDeps.automations` 用闭包延迟读取 `requireAutomationService()` 的 `snapshot/setStatus/runNow/cancelRun/uiResponse`。
+8. 新 IPC handler（全部 `IpcResult<T>`）：
    - `ompbuddy:remote:status` → `ok(remoteService.getStatus())`
    - `ompbuddy:remote:set-enabled` `(enabled: boolean)` → 更新 settings（`store.save({remoteEnabled: enabled})`）→ `remoteService.applySettings()` → 返回 status
    - `ompbuddy:remote:set-config` `({relayUrl?: string, registrationKey?: string})` → 校验 relayUrl（空或 `ws/wss/http/https` 合法 URL；归一化 http→ws、https→wss）；更新 settings.remoteRelayUrl；registrationKey 非 undefined 时 `remoteStore.setRegistrationKey`（空字符串清除）；`remoteService.applySettings()`；返回 status
@@ -299,11 +308,11 @@ interface ClientConn {
    - `ompbuddy:remote:devices:revoke` `(deviceId: string)` → `remoteService.revokeDevice(deviceId)` → status
    - `ompbuddy:remote:regenerate` → `remoteService.regenerate()` → status
    - 注意：`remoteService.onChanged` 回调里 `mainWindow?.webContents.send("ompbuddy:remote:changed", status)`；窗口重建后也可推。
-8. 开发测试钩子（仅 `!app.isPackaged`）：
+9. 开发测试钩子（仅 `!app.isPackaged`）：
    - 若 `process.env.OB_REMOTE_ENABLED === "1"` 或 `OB_REMOTE_RELAY_URL` 存在：启动时用 env 覆盖服务配置（不写 settings.json）：enabled=true、relayUrl=`OB_REMOTE_RELAY_URL || settings.remoteRelayUrl`、registrationKey=`OB_REMOTE_REGISTRATION_KEY`（如设置）；启动服务。
    - 若 `OB_REMOTE_PAIR_FILE` 为绝对路径：服务启动/重连后自动 `createPairing()` 并把 `{url, expiresAt}` 写入该文件（覆盖写，仅开发）；若 offer 过期可忽略。这样 E2E 脚本无需操作桌面 UI。
    - 打包构建必须忽略这些 `OB_REMOTE_*`（与 `OB_DEV_URL` 安全约定一致）。
-9. `before-quit` / `window-all-closed`：`remoteService?.stop()`（不阻塞退出）。
+10. `before-quit` / `window-all-closed`：`remoteService?.stop()`（不阻塞退出）。
 
 ## 10. preload / bridge / 类型
 
@@ -361,7 +370,8 @@ export interface RemoteUiResolvedPayload { workspace: string; requestId: string;
 用 mock `RemoteDeps` + 临时目录 + 可注入 `WebSocketImpl`/直接调用 service 的 `handleRelayOpen/Binary/Close`（建议 service 暴露 `__testHandleOpen` 或依赖注入 relay client；至少覆盖）：
 - 首次配对：创建 offer → 模拟手机 Noise 握手（用 crypto 模块）→ 设备登记、offer 消费、收到 `server.ready`；重复使用同一 offer 被拒；过期 offer 被拒；白名单设备重连成功；未知设备无 pairSecret 被拒。
 - 设备撤销：撤销后旧 connId 被 drop，重连被拒。
-- 方法：`sessions.list` 过滤/映射；`session.open` 快照分页、CLI 拒绝、busy 拒绝；`session.history` 分页；`session.send` 映射 prompt/follow_up/steer、首次标题、状态更新；`session.abort`；`session.queue.remove`；`session.queue.promote`；`ui.respond` 校验/移除/通知 renderer；`session.resume` 缓冲命中/缺口回快照。
+- 方法：`sessions.list` 过滤/映射；`session.open` 快照分页、CLI 拒绝、busy 拒绝；`session.history` 分页；`session.send` 映射 prompt/follow_up/steer、首次标题、状态更新；`session.abort`；`session.queue.remove`；`session.queue.promote`；`ui.respond` 校验/移除/通知 renderer；`session.resume` 缓冲命中/缺口回快照；自动化方法覆盖安全投影（无绝对路径/sessionFile/预检命令）、pending 10 条/512 KiB 预算、runs 分页/截断、setStatus/runNow busy/cancel/404、ui.respond 补 id/重复请求 404、`automations.changed`/`automation.notice` 广播。
+- `tests/automations.test.cjs`：pending UI 增删/响应触发 `onChange`，保证远程事件桥接及时。
 - 依赖：桌面主进程新增生产依赖 `parse5`（`scripts/package.mjs` 同时打包 `parse5`/`entities`），共享解析器 `electron/shared/html-form.ts` 供渲染端与远程端复用；测试覆盖结构化表单、超大表单回退（不截断提交值）、展示文本截断、计划全文截断、队列移除/提升、presentation 体积预算/快照提示/dismiss、启动及打开会话期间展示帧归属。
 - 内核帧映射：`agent_start`、`message_start/update/end`（50ms 合并用可注入时钟或 fake timers）、`tool_execution_*`、`queue_update`（含 `liveSteered`）、`extension_ui_request`/`cancel`（含 presentation/control 帧转发、快照保留 `editorText`/`openUrl`、dismiss 与无映射缓冲）、`session_info_update`、`prompt_result`/`session_settled`。
 - 白名单：未知 method → `BAD_REQUEST`；不允许的 `ui.respond` 字段被拒。
