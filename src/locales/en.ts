@@ -2538,6 +2538,15 @@ const messages: Messages = {
   "没有闲置超过 {days} 天的已启用能力": "No enabled capabilities idle for more than {days} days",
   "读取使用记录失败：{message}": "Failed to read usage records: {message}",
   "闲置天数": "Idle days",
+  "用 AI 创建技能": "Create Skill with AI",
+  "用 AI 创建专家": "Create Expert with AI",
+  "用 AI 创建": "Create with AI",
+  "选择示例模板，把提示词发送给任意任务，由 agent 按 omp 规范创建并保存到你的能力目录。": "Pick a sample template and send the prompt to any task; the agent creates and saves it to your capabilities directory following omp conventions.",
+  "查看提示词": "View prompt",
+  "收起提示词": "Hide prompt",
+  "复制提示词": "Copy prompt",
+  "在新任务中使用": "Use in new task",
+  "能力目录尚未加载": "Capabilities directory not loaded yet",
 };
 
 export default messages;

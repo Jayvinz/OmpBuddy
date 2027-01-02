@@ -1037,6 +1037,24 @@ export interface PickedFileItem {
 }
 
 export type CapabilityKind = "skill" | "expert" | "connector";
+
+export type CapabilityTemplateKind = "skill" | "expert";
+
+export interface CapabilityTemplateContext {
+  agentDir: string;
+  skillsDir?: string;
+  agentsDir?: string;
+  expertsDir?: string;
+  workspace?: string;
+}
+
+export interface CapabilityTemplate {
+  id: string;
+  kind: CapabilityTemplateKind;
+  title: string;
+  description: string;
+  buildPrompt(ctx: CapabilityTemplateContext): string;
+}
 export type CapabilityReload = "none" | "reload" | "restart";
 
 export interface SkillAsset {

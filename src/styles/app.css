@@ -6274,6 +6274,16 @@ code,
 .idle-confirm { margin-top: 10px; padding: 10px; border: 1px solid var(--wb-border); border-radius: 10px; background: var(--wb-bg-subtle); font-size: 12.5px; color: var(--wb-text-secondary); line-height: 1.5; }
 .idle-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .idle-progress { margin-top: 8px; font-size: 12px; color: var(--wb-text-secondary); }
+.cap-template-dialog { width: 720px; }
+.cap-template-note { font-size: 12.5px; color: var(--wb-text-secondary); line-height: 1.6; margin-bottom: 10px; }
+.cap-template-list { display: flex; flex-direction: column; gap: 10px; }
+.cap-template-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--wb-border); border-radius: 10px; background: var(--wb-bg-main); }
+.cap-template-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cap-template-main { flex: 1; min-width: 0; }
+.cap-template-title { font-size: 13.5px; font-weight: 600; color: var(--wb-text-strong); }
+.cap-template-desc { margin-top: 3px; font-size: 12px; color: var(--wb-text-tertiary); line-height: 1.5; }
+.cap-template-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cap-template-prompt { margin: 0; padding: 10px 12px; border: 1px solid var(--wb-border); border-radius: 8px; background: var(--wb-bg-subtle); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; color: var(--wb-text-primary); max-height: 260px; overflow: auto; user-select: text; }
 .cap-detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .cap-detail-label { font-size: 12px; font-weight: 600; color: var(--wb-text-secondary); margin: 8px 0 4px; }
 .cap-tools-box { margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--wb-border); border-radius: 9px; background: var(--wb-bg-subtle); }

@@ -1834,6 +1834,16 @@ export default function App() {
   useEffect(() => {
     startNewTaskRef.current = startNewTask;
   }, [startNewTask]);
+  const startTaskWithPrompt = useCallback(
+    (text: string) => {
+      if (!isNewTaskViewRef.current) {
+        void startNewTask(activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "");
+      }
+      setNewTaskInput(text);
+      setView("chat");
+    },
+    [startNewTask],
+  );
   useEffect(() => {
     return api.onTrayNewTask(() => {
       void startNewTaskRef.current(activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "");
@@ -5018,6 +5028,7 @@ export default function App() {
                 )
               }
               onToast={pushToast}
+              onStartTaskWithPrompt={startTaskWithPrompt}
             />
           ) : (
             <AutomationsView

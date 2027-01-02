@@ -21,6 +21,7 @@ import type {
   CapabilityKind,
   CapabilityMutationResult,
   CapabilitySnapshot,
+  CapabilityTemplateKind,
   ConnectorAsset,
   ConnectorTestResult,
   ConnectorToolInfo,
@@ -29,6 +30,7 @@ import type {
   SkillAsset,
   Toast,
 } from "../types";
+import { CapabilityTemplateDialog } from "./CapabilityTemplateDialog";
 import { ExtensionsPanel } from "./ExtensionsPanel";
 import { IdleCapabilityDialog } from "./IdleCapabilityDialog";
 import { t } from "../lib/i18n";
@@ -48,6 +50,7 @@ interface CapabilitiesViewProps {
   onMutation: (result: CapabilityMutationResult) => Promise<void> | void;
   onSyncKernel: () => void;
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
+  onStartTaskWithPrompt?: (text: string) => void;
 }
 
 interface ContentModalState {
@@ -156,6 +159,7 @@ export function CapabilitiesView({
   onMutation,
   onSyncKernel,
   onToast,
+  onStartTaskWithPrompt,
 }: CapabilitiesViewProps) {
   const [tab, setTab] = useState<CapabilityTab>(focusTab);
   const [query, setQuery] = useState("");
@@ -174,6 +178,7 @@ export function CapabilitiesView({
   const [toolPanel, setToolPanel] = useState<ToolPanelState | null>(null);
   const [toolBusy, setToolBusy] = useState(false);
   const [idleDialogOpen, setIdleDialogOpen] = useState(false);
+  const [aiCreateKind, setAiCreateKind] = useState<CapabilityTemplateKind | null>(null);
 
   useEffect(() => {
     setTab(focusTab);
@@ -816,6 +821,7 @@ export function CapabilitiesView({
 
   const currentList =
     tab === "skills" ? filteredSkills.length : tab === "experts" ? filteredExperts.length : filteredConnectors.length;
+  const aiCreateDisabled = !snapshot || !snapshot.dirs || !snapshot.dirs.agentDir;
 
   const setToolEnabled = (rawName: string, enabled: boolean) => {
     if (!toolPanel || toolBusy) return;
@@ -898,6 +904,18 @@ export function CapabilitiesView({
               >
                 <TimerReset size={14} /> {t("闲置清理")}
               </button>
+              {(tab === "skills" || tab === "experts") && (
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  data-cap-ai-create
+                  disabled={aiCreateDisabled}
+                  title={aiCreateDisabled ? t("能力目录尚未加载") : t("用 AI 创建")}
+                  onClick={() => setAiCreateKind(tab === "experts" ? "expert" : "skill")}
+                >
+                  <Sparkles size={14} /> {t("用 AI 创建")}
+                </button>
+              )}
               {tab === "skills" && (
                 <>
                   <button type="button" className="ghost-btn" onClick={() => void importSource("skill", "folder")}>
@@ -1423,6 +1441,16 @@ export function CapabilitiesView({
           onRefresh={onRefresh}
           onClose={() => setIdleDialogOpen(false)}
           onToast={onToast}
+        />
+      )}
+
+      {aiCreateKind && snapshot && snapshot.dirs && snapshot.dirs.agentDir && (
+        <CapabilityTemplateDialog
+          kind={aiCreateKind}
+          dirs={snapshot.dirs}
+          onClose={() => setAiCreateKind(null)}
+          onToast={onToast}
+          onStartTaskWithPrompt={onStartTaskWithPrompt}
         />
       )}
 
