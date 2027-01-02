@@ -435,6 +435,9 @@ const messages: Messages = {
   "命令型凭据不会在测试连接中执行": "命令型憑證不會在測試連線中執行",
   "models.yml 顶层必须是映射对象": "models.yml 頂層必須是映射物件",
 
+  "无效的信任模式：{value}": "無效的信任模式：{value}",
+  "工作区信任配置格式不正确": "工作區信任設定格式不正確",
+  "无法写入受限模式覆盖层：{error}": "無法寫入受限模式覆蓋層：{error}",
 };
 
 export default messages;

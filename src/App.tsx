@@ -19,6 +19,7 @@ import { compactionEndMessage, parseQueueSnapshot, type QueueKind } from "./lib/
 import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
+import { WorkspaceTrustDialog } from "./components/WorkspaceTrustDialog";
 import { SettingsModal, isSettingsSection, type SettingsSection } from "./components/SettingsModal";
 import { OnboardingWizard } from "./components/OnboardingWizard";
 import { decideSetupAutoShow, initialOnboardingStep, type OnboardingStep } from "./lib/setupState";
@@ -73,6 +74,7 @@ import {
   shouldGenerateTaskDir,
   validateGroupName,
 } from "./lib/workspaces";
+import { isRestricted, trustForWorkspace } from "./lib/workspaceTrust";
 import type {
   AppInfo,
   ApprovalMode,
@@ -118,6 +120,7 @@ import type {
   TtsrRule,
   UiMessage,
   WorktreeCreateResult,
+  WorkspaceTrust,
 } from "./types";
 
 type KernelStatus = "idle" | "starting" | "ready" | "error";
@@ -149,6 +152,12 @@ interface GroupDialogState {
   workspace?: string;
   initialName: string;
   selectAfterCreate: boolean;
+}
+
+interface PendingTrustState {
+  workspace: string;
+  isNew: boolean;
+  onConfirmed?: () => void;
 }
 
 function errorText(err: unknown): string {
@@ -386,6 +395,8 @@ export default function App() {
   const [capabilitiesTab, setCapabilitiesTab] = useState<CapabilityTab>("skills");
   const [groupDialog, setGroupDialog] = useState<GroupDialogState | null>(null);
   const [groupBusy, setGroupBusy] = useState(false);
+  const [pendingTrust, setPendingTrust] = useState<PendingTrustState | null>(null);
+  const [trustBusy, setTrustBusy] = useState(false);
   const [subagents, setSubagents] = useState<Record<string, SubagentEntry>>({});
   const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(null);
 
@@ -3046,27 +3057,42 @@ export default function App() {
     ],
   );
 
-  const handleNewTaskPickFolder = useCallback(async () => {
-    try {
-      const res = await unwrap(api.addWorkspace());
-      setSettings(res.settings);
-      settingsRef.current = res.settings;
-      const folder = res.folder;
-      if (!res.canceled && folder) {
-        setNewTaskWorkspace(folder);
-        newTaskWorkspaceRef.current = folder;
-        setActiveWorkspace(folder);
-        activeWorkspaceRef.current = folder;
-        setCurrent((prev) => {
-          const next = { ...prev, workspace: folder, groupWorkspace: folder };
-          currentRef.current = next;
-          return next;
-        });
+  const addWorkspaceWithTrust = useCallback(
+    async (select: (folder: string) => void) => {
+      const prev = settingsRef.current;
+      try {
+        const res = await unwrap(api.addWorkspace());
+        if (res.canceled || !res.folder) return;
+        const folder = res.folder;
+        setSettings(res.settings);
+        settingsRef.current = res.settings;
+        const existed =
+          !!prev && (prev.workspaces.some((ws) => samePath(ws, folder)) || samePath(prev.defaultWorkspace, folder));
+        if (!existed) {
+          setPendingTrust({ workspace: folder, isNew: true, onConfirmed: () => select(folder) });
+          return;
+        }
+        select(folder);
+      } catch (err) {
+        pushToast("error", errorText(err));
       }
-    } catch (err) {
-      pushToast("error", errorText(err));
-    }
-  }, [pushToast]);
+    },
+    [pushToast],
+  );
+
+  const handleNewTaskPickFolder = useCallback(async () => {
+    await addWorkspaceWithTrust((folder) => {
+      setNewTaskWorkspace(folder);
+      newTaskWorkspaceRef.current = folder;
+      setActiveWorkspace(folder);
+      activeWorkspaceRef.current = folder;
+      setCurrent((prev) => {
+        const next = { ...prev, workspace: folder, groupWorkspace: folder };
+        currentRef.current = next;
+        return next;
+      });
+    });
+  }, [addWorkspaceWithTrust]);
 
   const openCreateGroup = useCallback((selectAfterCreate: boolean) => {
     setGroupDialog({ mode: "create", initialName: "", selectAfterCreate });
@@ -3091,10 +3117,12 @@ export default function App() {
           const s = settingsRef.current;
           const invalid = validateGroupName(name, groupLabels(s));
           if (invalid) throw new Error(invalid);
+          const selectAfterCreate = groupDialog.selectAfterCreate;
           const res = await unwrap(api.createWorkspace(name));
           setSettings(res.settings);
           settingsRef.current = res.settings;
-          if (groupDialog.selectAfterCreate) {
+          const finishCreate = () => {
+            if (!selectAfterCreate) return;
             setNewTaskWorkspace(res.folder);
             newTaskWorkspaceRef.current = res.folder;
             setActiveWorkspace(res.folder);
@@ -3104,8 +3132,17 @@ export default function App() {
               currentRef.current = next;
               return next;
             });
+          };
+          const selectNewGroup = () => {
+            finishCreate();
+            pushToast("success", t("已新建分组「{name}」", { name: name }));
+          };
+          const existed = !!s && s.workspaces.some((ws) => samePath(ws, res.folder));
+          if (!existed) {
+            setPendingTrust({ workspace: res.folder, isNew: true, onConfirmed: selectNewGroup });
+          } else {
+            selectNewGroup();
           }
-          pushToast("success", t("已新建分组「{name}」", { name: name }));
         } else {
           const ws = groupDialog.workspace;
           const s = settingsRef.current;
@@ -3673,29 +3710,120 @@ export default function App() {
     [pushToast, saveSettings],
   );
 
-  const handleAddWorkspace = useCallback(async () => {
-    try {
-      const res = await unwrap(api.addWorkspace());
-      setSettings(res.settings);
-      settingsRef.current = res.settings;
-      const folder = res.folder;
-      if (!res.canceled && folder) {
-        setActiveWorkspace(folder);
-        activeWorkspaceRef.current = folder;
-        if (isNewTaskViewRef.current) {
-          setNewTaskWorkspace(folder);
-          newTaskWorkspaceRef.current = folder;
-          setCurrent((prev) => {
-            const next = { ...prev, workspace: folder, groupWorkspace: folder };
-            currentRef.current = next;
-            return next;
-          });
+  const applyWorkspaceTrust = useCallback(
+    async (workspace: string, trust: WorkspaceTrust) => {
+      const prev = settingsRef.current;
+      if (!prev) throw new Error(t("设置尚未加载"));
+      if (trustForWorkspace(prev, workspace) === trust) return;
+      const activeWs = currentRef.current.workspace || activeWorkspaceRef.current;
+      const affectsCurrent = samePath(workspace, activeWs);
+      const key = normalizePath(workspace);
+      const cliId =
+        affectsCurrent && sessionModeRef.current === "cli" && cliRuntimeRef.current && !cliRuntimeRef.current.exited
+          ? cliRuntimeRef.current.id
+          : null;
+      if (affectsCurrent) {
+        markDisposing(key);
+        restartingRef.current = true;
+        if (cliId) cliStoppingRef.current.add(cliId);
+      }
+      try {
+        const res = await unwrap(api.setWorkspaceTrust(workspace, trust));
+        setSettings(res.settings);
+        settingsRef.current = res.settings;
+        if (affectsCurrent) {
+          setKernelStatus("idle");
+          kernelStatusRef.current = "idle";
+          setKernelState(null);
+          kernelStateRef.current = null;
+          finishTurn();
+          if (sessionModeRef.current === "cli") {
+            if (cliRuntimeRef.current && !cliRuntimeRef.current.exited) await restartCliSession();
+          } else if (!isNewTaskViewRef.current) {
+            const ok = await ensureKernel(workspace);
+            if (ok) await reopenCurrent(workspace);
+          }
+        }
+        pushToast("success", trust === "restricted" ? t("已切换为受限模式") : t("已解除受限模式"));
+      } catch (err) {
+        pushToast("error", errorText(err), t("切换信任模式失败"));
+        throw err;
+      } finally {
+        if (cliId) cliStoppingRef.current.delete(cliId);
+        if (affectsCurrent) {
+          window.setTimeout(() => {
+            restartingRef.current = false;
+          }, 600);
         }
       }
+    },
+    [ensureKernel, finishTurn, markDisposing, pushToast, reopenCurrent, restartCliSession],
+  );
+
+  const requestWorkspaceTrustChange = useCallback(
+    async (workspace: string, trust: WorkspaceTrust) => {
+      const prev = settingsRef.current;
+      if (!prev || trustForWorkspace(prev, workspace) === trust) return;
+      const activeWs = currentRef.current.workspace || activeWorkspaceRef.current;
+      if (runningRef.current && samePath(workspace, activeWs)) {
+        if (!window.confirm(t("当前任务正在运行，切换后将重启内核并中止当前回合。继续？"))) return;
+      }
+      await applyWorkspaceTrust(workspace, trust);
+    },
+    [applyWorkspaceTrust],
+  );
+
+  const confirmPendingTrust = useCallback(
+    async (trust: WorkspaceTrust) => {
+      const pending = pendingTrust;
+      if (!pending || trustBusy) return;
+      setTrustBusy(true);
+      try {
+        await applyWorkspaceTrust(pending.workspace, trust);
+        setPendingTrust(null);
+        pending.onConfirmed?.();
+      } catch {
+        /* applyWorkspaceTrust already surfaced the failure */
+      } finally {
+        setTrustBusy(false);
+      }
+    },
+    [applyWorkspaceTrust, pendingTrust, trustBusy],
+  );
+
+  const cancelPendingTrust = useCallback(async () => {
+    const pending = pendingTrust;
+    if (!pending || trustBusy) return;
+    setTrustBusy(true);
+    try {
+      if (pending.isNew) {
+        const saved = await unwrap(api.removeWorkspace(pending.workspace));
+        setSettings(saved);
+        settingsRef.current = saved;
+      }
+      setPendingTrust(null);
     } catch (err) {
-      pushToast("error", errorText(err));
+      pushToast("error", errorText(err), t("操作失败"));
+    } finally {
+      setTrustBusy(false);
     }
-  }, [pushToast]);
+  }, [pendingTrust, trustBusy, pushToast]);
+
+  const handleAddWorkspace = useCallback(() => {
+    return addWorkspaceWithTrust((folder) => {
+      setActiveWorkspace(folder);
+      activeWorkspaceRef.current = folder;
+      if (isNewTaskViewRef.current) {
+        setNewTaskWorkspace(folder);
+        newTaskWorkspaceRef.current = folder;
+        setCurrent((prev) => {
+          const next = { ...prev, workspace: folder, groupWorkspace: folder };
+          currentRef.current = next;
+          return next;
+        });
+      }
+    });
+  }, [addWorkspaceWithTrust]);
 
   const handleSelectWorkspace = useCallback((ws: string) => {
     setActiveWorkspace(ws);
@@ -4246,6 +4374,8 @@ export default function App() {
     [sessions, openSession, pushToast, handleSelectWorkspace, panelWorkspace, view, refreshCapabilities],
   );
 
+  const activeChatWorkspace = current.workspace || activeWorkspace || settings?.defaultWorkspace || "";
+
   return (
     <div
       className="app"
@@ -4293,6 +4423,7 @@ export default function App() {
             onOpenCreateGroup={() => openCreateGroup(false)}
             onOpenRenameGroup={openRenameGroup}
             onRemoveWorkspace={handleRemoveWorkspace}
+            onSetWorkspaceTrust={applyWorkspaceTrust}
             onRenameSession={handleRenameSession}
             onDeleteSessions={handleDeleteSessions}
             onMoveSession={handleMoveSession}
@@ -4440,6 +4571,8 @@ export default function App() {
                 chatSearchSeed={chatSearchSeed}
                 loadingTipsEnabled={settings?.loadingTips !== false}
                 onDisableLoadingTips={disableLoadingTips}
+                restrictedWorkspace={isRestricted(settings, activeChatWorkspace)}
+                onClearWorkspaceRestriction={() => applyWorkspaceTrust(activeChatWorkspace, "trusted")}
                 onRetryKernel={() => void handleRetryKernel()}
                 onOpenSettings={openSettings}
                 onSuggestion={handleSuggestion}
@@ -4633,6 +4766,7 @@ export default function App() {
           onToast={pushToast}
           onOpenPath={(p) => void api.openPath(p)}
           onOpenSetupWizard={() => void openSetupWizard()}
+          onClearWorkspaceRestriction={(workspace) => requestWorkspaceTrustChange(workspace, "trusted")}
         />
       )}
 
@@ -4672,6 +4806,15 @@ export default function App() {
             if (!groupBusy) setGroupDialog(null);
           }}
           onSubmit={(name) => void submitGroupDialog(name)}
+        />
+      )}
+
+      {pendingTrust && (
+        <WorkspaceTrustDialog
+          workspace={pendingTrust.workspace}
+          busy={trustBusy}
+          onCancel={() => void cancelPendingTrust()}
+          onConfirm={(trust) => void confirmPendingTrust(trust)}
         />
       )}
 

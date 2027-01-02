@@ -20,6 +20,7 @@ interface HelperRequest {
   action: "list" | "apply" | "validate" | "model-role";
   cwd: string;
   agentDir: string;
+  untrusted?: boolean;
   changes?: HelperChange[];
   role?: string;
   value?: string | null;
@@ -427,18 +428,20 @@ async function main(): Promise<void> {
   if (!cliPath) throw new Error("missing omp cli path");
   const request = JSON.parse(fs.readFileSync(0, "utf8")) as HelperRequest;
   if (!request?.cwd || !request?.agentDir) throw new Error("missing cwd/agentDir");
+  if (request.untrusted) process.env.OMP_UNTRUSTED_PROJECT = "1";
+  const cwd = request.untrusted ? request.agentDir : request.cwd;
   const mods = await loadOmp(cliPath);
   const { Settings } = mods;
 
   if (request.action === "list") {
-    const instance = await Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
+    const instance = await Settings.loadReadOnly({ cwd, agentDir: request.agentDir });
     result({ ok: true, snapshot: describe(instance, mods, request.agentDir) });
     return;
   }
 
   if (request.action === "apply" || request.action === "validate") {
     const changes = Array.isArray(request.changes) ? request.changes : [];
-    const instance = await Settings.loadIsolated({ cwd: request.cwd, agentDir: request.agentDir });
+    const instance = await Settings.loadIsolated({ cwd, agentDir: request.agentDir });
     const byId = new Map<string, OmpSetting>(mods.orderedSettings().map((setting) => [setting.id, setting]));
     const applyChanges = (): { ok: true } | { ok: false; key: string; error: string } => {
       for (const change of changes) {
@@ -460,7 +463,7 @@ async function main(): Promise<void> {
         return;
       }
       await instance.flush();
-      const fresh = await Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
+      const fresh = await Settings.loadReadOnly({ cwd, agentDir: request.agentDir });
       result({ ok: true, snapshot: describe(fresh, mods, request.agentDir) });
       return;
     }
@@ -481,11 +484,11 @@ async function main(): Promise<void> {
     const role = typeof request.role === "string" ? request.role.trim() : "";
     if (!role) throw new Error("missing model role");
     const value = request.value === null || request.value === undefined ? null : String(request.value).trim() || null;
-    const instance = await Settings.loadIsolated({ cwd: request.cwd, agentDir: request.agentDir });
+    const instance = await Settings.loadIsolated({ cwd, agentDir: request.agentDir });
     if (typeof instance.setModelRole !== "function") throw new Error("omp Settings does not support setModelRole");
     instance.setModelRole(role, value ?? undefined);
     await instance.flush();
-    const fresh = await Settings.loadReadOnly({ cwd: request.cwd, agentDir: request.agentDir });
+    const fresh = await Settings.loadReadOnly({ cwd, agentDir: request.agentDir });
     result({ ok: true, snapshot: describe(fresh, mods, request.agentDir) });
     return;
   }

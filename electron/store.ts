@@ -3,6 +3,14 @@ import * as path from "node:path";
 import { RESERVED_KERNEL_ENV } from "./omp/kernel";
 import { isAppLanguage, t, type AppLanguage, type MessageKey } from "./i18n";
 import { normalizeTheme, type ThemeId } from "./theme";
+import {
+  isWorkspaceTrust,
+  sameWorkspacePath,
+  workspacePathKey,
+  type WorkspaceTrust,
+} from "./workspace-trust";
+export { sameWorkspacePath, workspacePathKey } from "./workspace-trust";
+export type { WorkspaceTrust } from "./workspace-trust";
 
 export const MODEL_INPUT_MODALITIES = ["text", "image", "audio", "video"] as const;
 export const PROVIDER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -58,14 +66,6 @@ function normalizeWorkspacePath(value: unknown): string | null {
   return path.resolve(trimmed);
 }
 
-export function workspacePathKey(value: string): string {
-  const normalized = path.resolve(value).replace(/\\/g, "/").replace(/\/+$/, "");
-  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
-}
-
-export function sameWorkspacePath(a: string | undefined, b: string | undefined): boolean {
-  return !!a && !!b && workspacePathKey(a) === workspacePathKey(b);
-}
 export const PROVIDER_AUTH_MODES = ["apiKey", "none", "oauth"] as const;
 export const DISCOVERY_TYPES = [
   "ollama",
@@ -174,6 +174,7 @@ export interface OmpBuddySettings {
   theme: ThemeId;
   workspaces: string[];
   workspaceNames: Record<string, string>;
+  workspaceTrust?: Record<string, WorkspaceTrust>;
   pinnedItems: PinnedItem[];
   groupSortMode: "updatedAt" | "manual";
   groupOrder: string[];
@@ -490,6 +491,19 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     }
   }
   for (const ws of workspaces) if (!groupOrder.includes(ws)) groupOrder.push(ws);
+  const workspaceTrust: Record<string, WorkspaceTrust> = {};
+  if (src.workspaceTrust && typeof src.workspaceTrust === "object" && !Array.isArray(src.workspaceTrust)) {
+    const seenTrust = new Set<string>();
+    for (const [rawPath, rawTrust] of Object.entries(src.workspaceTrust)) {
+      if (rawTrust !== "restricted") continue;
+      const resolved = normalizeWorkspacePath(rawPath);
+      if (!resolved) continue;
+      const key = workspacePathKey(resolved);
+      if (seenTrust.has(key)) continue;
+      seenTrust.add(key);
+      workspaceTrust[resolved] = "restricted";
+    }
+  }
   const providers = Array.isArray(src.providers)
     ? src.providers.map((p) => normalizeProvider(p)).filter((p): p is CustomProvider => !!p)
     : [];
@@ -533,6 +547,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     theme: normalizeTheme(src.theme),
     workspaces,
     workspaceNames,
+    ...(Object.keys(workspaceTrust).length > 0 ? { workspaceTrust } : {}),
     pinnedItems,
     groupSortMode,
     groupOrder,
@@ -568,6 +583,17 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
   const src = input ?? {};
   if (src.language !== undefined && !isAppLanguage(src.language)) {
     errors.push(t("界面语言无效"));
+  }
+  if (src.workspaceTrust !== undefined && src.workspaceTrust !== null) {
+    if (!isPlainObject(src.workspaceTrust)) {
+      errors.push(t("工作区信任配置格式不正确"));
+    } else {
+      for (const value of Object.values(src.workspaceTrust)) {
+        if (!isWorkspaceTrust(value)) {
+          errors.push(t("无效的信任模式：{value}", { value: String(value) }));
+        }
+      }
+    }
   }
   const providers = Array.isArray(src.providers) ? src.providers : [];
   const seenProviders = new Map<string, number>();

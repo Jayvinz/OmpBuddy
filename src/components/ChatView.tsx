@@ -63,6 +63,7 @@ import { SessionMenu } from "./SessionMenu";
 import { TodoPanel } from "./TodoPanel";
 import { ToolCard } from "./ToolCard";
 import { TtsrEventCard } from "./TtsrEventCard";
+import { WorkspaceTrustBanner } from "./WorkspaceTrustBanner";
 import { getLanguage, t } from "../lib/i18n";
 import { getLoadingTips } from "../lib/loadingTips";
 import { formatNumber } from "../lib/locale";
@@ -115,6 +116,8 @@ interface ChatViewProps {
   chatSearchSeed?: { keyword: string; nonce: number } | null;
   subagentDock?: ReactNode;
   subagentPanel?: ReactNode;
+  restrictedWorkspace?: boolean;
+  onClearWorkspaceRestriction?: () => Promise<void> | void;
   children?: ReactNode;
 }
 
@@ -700,6 +703,8 @@ export function ChatView({
   chatSearchSeed,
   subagentDock,
   subagentPanel,
+  restrictedWorkspace = false,
+  onClearWorkspaceRestriction,
   children,
 }: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -836,6 +841,9 @@ export function ChatView({
             </span>
           )}
         </div>
+        {restrictedWorkspace && onClearWorkspaceRestriction && (
+          <WorkspaceTrustBanner onClearRestriction={onClearWorkspaceRestriction} />
+        )}
         <div className="chat-header-actions">
           <ModeToggle mode="chat" disabled={modeBusy} onChange={onToggleMode} />
           {showAdvisor && (

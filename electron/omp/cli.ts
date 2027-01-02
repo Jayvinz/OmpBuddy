@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as pty from "node-pty";
 import { findSessionFileById } from "../sessions";
+import { buildKernelTrustArgs } from "../workspace-trust";
 import { buildTuiEnv, type KernelPaths } from "./kernel";
 
 export interface CliArgsOptions {
@@ -13,6 +14,9 @@ export interface CliArgsOptions {
   prompt?: string;
   approvalMode?: string;
   thinkingLevel?: string;
+  workspace?: string;
+  untrustedProject?: boolean;
+  configOverlayPath?: string;
 }
 
 /** Args for the interactive omp TUI (no `--mode`; TTY stdin/stdout selects interactive mode). */
@@ -24,6 +28,7 @@ export function buildCliArgs(cli: string, options: CliArgsOptions): string[] {
   if (options.approvalMode) args.push("--approval-mode", options.approvalMode);
   const thinking = options.thinkingLevel?.trim();
   if (thinking && thinking !== "auto") args.push("--thinking", thinking);
+  args.push(...buildKernelTrustArgs(options.workspace ?? "", options.untrustedProject === true, options.configOverlayPath ?? ""));
   const prompt = options.prompt?.trim();
   if (prompt) args.push("--", prompt);
   return args;
@@ -42,6 +47,8 @@ export interface CliConfig {
   thinkingLevel?: string;
   cols: number;
   rows: number;
+  untrustedProject?: boolean;
+  configOverlayPath?: string;
 }
 
 export interface CliExitEvent {
@@ -115,14 +122,20 @@ export class OmpCli extends EventEmitter {
 
   start(): void {
     const { paths, workspace, ompRoot, agentDir, env, approvalMode, thinkingLevel, sessionId, prompt } = this.config;
+    const untrustedProject = this.config.untrustedProject === true;
     const args = buildCliArgs(paths.cli, {
       sessionId,
       sessionFile: this.sessionFile,
       prompt,
       approvalMode,
       thinkingLevel,
+      workspace,
+      untrustedProject,
+      configOverlayPath: this.config.configOverlayPath,
     });
     const childEnv = buildTuiEnv({ ompRoot, agentDir, env });
+    // Must stay after buildTuiEnv so a user-level settings.env entry cannot override trust.
+    if (untrustedProject) childEnv.OMP_UNTRUSTED_PROJECT = "1";
     const size = {
       cols: clampSize(this.config.cols, 120, 500),
       rows: clampSize(this.config.rows, 36, 300),
@@ -131,7 +144,7 @@ export class OmpCli extends EventEmitter {
       name: "xterm-256color",
       cols: size.cols,
       rows: size.rows,
-      cwd: workspace,
+      cwd: untrustedProject ? agentDir : workspace,
       env: childEnv as Record<string, string>,
       useConpty: true,
     };

@@ -76,6 +76,7 @@ import type {
   WorktreeCleanupPreview,
   WorktreeCleanupResult,
   WorktreeCreateResult,
+  WorkspaceTrust,
 } from "./types";
 
 export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -221,6 +222,7 @@ export interface OmpBuddyApi {
   addWorkspace(): Promise<IpcResult<{ canceled: boolean; settings: Settings; folder?: string }>>;
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
+  setWorkspaceTrust(workspace: string, trust: WorkspaceTrust): Promise<IpcResult<{ settings: Settings }>>;
   generateTaskDir(): Promise<IpcResult<{ path: string }>>;
   discardTaskDir(target: string): Promise<IpcResult<null>>;
   pickFiles(): Promise<IpcResult<{ items: PickedFileItem[] }>>;

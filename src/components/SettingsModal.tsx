@@ -39,9 +39,16 @@ import { MemoryCenter } from "./MemoryCenter";
 import { ModelsSettingsPanelV2 } from "./models-v2/ModelsSettingsPanelV2";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
+import { isRestricted } from "../lib/workspaceTrust";
 import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
 import { getLanguage, setLanguage, t } from "../lib/i18n";
 import { isImeComposing } from "../lib/cliTerminal";
+
+function settingsDifferOnlyByWorkspaceTrust(previous: Settings, next: Settings): boolean {
+  const { workspaceTrust: _prevTrust, ...prevRest } = previous;
+  const { workspaceTrust: _nextTrust, ...nextRest } = next;
+  return JSON.stringify(prevRest) === JSON.stringify(nextRest);
+}
 
 const BASE_SECTIONS = ["appearance", "general", "models", "permissions", "data", "about"] as const;
 
@@ -74,6 +81,7 @@ interface SettingsModalProps {
   onToast: (kind: Toast["kind"], message: string, title?: string, action?: Toast["action"]) => void;
   onOpenPath: (target: string) => void;
   onOpenSetupWizard?: () => void;
+  onClearWorkspaceRestriction?: (workspace: string) => Promise<void>;
 }
 
 const APPROVAL_COPY: Record<ApprovalMode, { label: string; description: string }> = {
@@ -140,8 +148,10 @@ export function SettingsModal({
   onToast,
   onOpenPath,
   onOpenSetupWizard,
+  onClearWorkspaceRestriction,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<Settings | null>(null);
+  const [clearingTrust, setClearingTrust] = useState<string | null>(null);
   const [envEntries, setEnvEntries] = useState<EnvEntry[]>([]);
   const [providerDrafts, setProviderDrafts] = useState<CustomProvider[]>([]);
   const [defaultModelDraft, setDefaultModelDraft] = useState("");
@@ -172,8 +182,13 @@ export function SettingsModal({
     lastSettingsRef.current = settings;
     const previousDefaultModel = lastDefaultModelRef.current;
     lastDefaultModelRef.current = defaultModel;
-    if (previous && !settingsDifferOutsideTheme(previous, settings)) {
-      setDraft((prev) => (prev ? { ...prev, theme: settings.theme } : prev));
+    if (
+      previous &&
+      (!settingsDifferOutsideTheme(previous, settings) || settingsDifferOnlyByWorkspaceTrust(previous, settings))
+    ) {
+      setDraft((prev) =>
+        prev ? { ...prev, theme: settings.theme, workspaceTrust: settings.workspaceTrust } : prev,
+      );
       if (previousDefaultModel !== defaultModel) setDefaultModelDraft(defaultModel ?? "");
       return;
     }
@@ -212,6 +227,17 @@ export function SettingsModal({
   }, [open, isOmpSection, section, workspace, ompReload]);
 
   const workspaces = useMemo(() => draft?.workspaces ?? [], [draft]);
+  const restrictedWorkspaces = useMemo(() => {
+    const list: string[] = [];
+    const candidates = [
+      ...(settings?.workspaces ?? []),
+      ...(settings?.defaultWorkspace ? [settings.defaultWorkspace] : []),
+    ];
+    for (const ws of candidates) {
+      if (isRestricted(settings, ws) && !list.some((existing) => samePath(existing, ws))) list.push(ws);
+    }
+    return list;
+  }, [settings]);
   const dirty = useMemo(() => {
     if (!open || !settings || !draft) return false;
     const next = { ...draft, env: envEntriesToRecord(envEntries), providers: providerDrafts };
@@ -274,6 +300,17 @@ export function SettingsModal({
       return true;
     } finally {
       setSaving(false);
+    }
+  };
+  const clearWorkspaceRestriction = async (workspace: string) => {
+    if (!onClearWorkspaceRestriction || clearingTrust) return;
+    setClearingTrust(workspace);
+    try {
+      await onClearWorkspaceRestriction(workspace);
+    } catch {
+      /* App surfaces the failure through a toast */
+    } finally {
+      setClearingTrust(null);
     }
   };
   const pickDefaultWorkspace = async () => {
@@ -617,6 +654,32 @@ export function SettingsModal({
             )}
 
             {section === "data" && (
+              <>
+              <div className="settings-group">
+                <div className="settings-group-title">{t("工作区信任")}</div>
+                <div className="settings-desc">{t("受限模式的工作区会忽略项目级配置与扩展，并禁用 Bash。")}</div>
+                {restrictedWorkspaces.length === 0 ? (
+                  <div className="settings-desc">{t("暂无受限工作区")}</div>
+                ) : (
+                  restrictedWorkspaces.map((ws) => (
+                    <div className="path-row" key={ws}>
+                      <div>
+                        <div className="settings-desc mono break">{ws}</div>
+                      </div>
+                      {onClearWorkspaceRestriction && (
+                        <button
+                          type="button"
+                          className="ghost-btn"
+                          disabled={clearingTrust === ws}
+                          onClick={() => void clearWorkspaceRestriction(ws)}
+                        >
+                          <ShieldCheck size={14} /> {clearingTrust === ws ? t("处理中…") : t("解除限制")}
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
               <div className="settings-group">
                 <div className="settings-group-title">{t("OmpBuddy 数据目录")}</div>
                 {onOpenSetupWizard && (
@@ -694,6 +757,7 @@ export function SettingsModal({
                   <code>PI_CODING_AGENT_DIR</code>{t("，不会读取或修改本机")}{" "}<code>~/.omp</code> {" "}{t("中的 omp 安装状态。应用自身环境变量统一使用")}{" "}
                   <code>OB_*</code> {t("前缀。")}</div>
               </div>
+              </>
             )}
 
             {section === "about" && (

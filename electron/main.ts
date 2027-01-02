@@ -104,6 +104,12 @@ import {
   type OmpBuddySettings,
 } from "./store";
 import {
+  ensureRestrictedOverlay,
+  isRestricted,
+  isWorkspaceTrust,
+  setTrustMap,
+} from "./workspace-trust";
+import {
   CURRENT_SETUP_VERSION,
   readSetupState,
   writeSetupState,
@@ -401,6 +407,16 @@ function existingDirectory(candidates: Array<string | undefined>): string | unde
   return undefined;
 }
 
+function pickRestrictedOverlay(): string {
+  try {
+    return ensureRestrictedOverlay(APP_PATHS.userDataDir);
+  } catch (err) {
+    throw new Error(
+      t("无法写入受限模式覆盖层：{error}", { error: err instanceof Error ? err.message : String(err) }),
+    );
+  }
+}
+
 function ompSettingsOptions(workspace?: string, envOverride?: Record<string, string>): OmpSettingsOptions {
   store.ensureDirs();
   const settings = store.get();
@@ -411,6 +427,7 @@ function ompSettingsOptions(workspace?: string, envOverride?: Record<string, str
     agentDir: store.agentDir,
     env: envOverride ?? settings.env,
     paths: kernelPaths(),
+    untrusted: isRestricted(settings, candidate),
   };
 }
 
@@ -754,6 +771,8 @@ function buildKernel(workspace: string): OmpKernel {
   store.ensureDirs();
   store.writeOmpConfig();
   const settings = store.get();
+  const restricted = isRestricted(settings, resolved);
+  const configOverlayPath = restricted ? pickRestrictedOverlay() : undefined;
   // The packaged vendor tree omits workspace links to stay small; rebuild them
   // before Bun resolves @oh-my-pi/* imports (no-op when links already exist).
   ensureVendorWorkspaceLinks(
@@ -767,6 +786,8 @@ function buildKernel(workspace: string): OmpKernel {
     env: settings.env,
     paths: kernelPaths(),
     logDir: APP_PATHS.logsDir,
+    untrustedProject: restricted,
+    ...(configOverlayPath ? { configOverlayPath } : {}),
   });
 }
 
@@ -1654,6 +1675,34 @@ function registerIpc(): void {
     }
   });
 
+  ipcMain.handle("ompbuddy:workspaces:set-trust", async (event, rawWorkspace: unknown, rawTrust: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      const workspaceInput = typeof rawWorkspace === "string" ? rawWorkspace.trim() : "";
+      if (!workspaceInput || !path.isAbsolute(workspaceInput)) return fail(t("工作区必须是绝对路径"));
+      if (!isWorkspaceTrust(rawTrust)) {
+        return fail(t("无效的信任模式：{value}", { value: String(rawTrust) }));
+      }
+      const requested = path.resolve(workspaceInput);
+      const before = store.get();
+      const workspace =
+        before.workspaces.find((ws) => sameWorkspacePath(ws, requested)) ??
+        (sameWorkspacePath(before.defaultWorkspace, requested) ? before.defaultWorkspace : undefined);
+      if (!workspace) return fail(t("工作区不存在：{workspace}", { workspace: requested }));
+      const settings = store.save({
+        workspaceTrust: setTrustMap(before.workspaceTrust, workspace, rawTrust),
+      });
+      const key = workspacePathKey(workspace);
+      if (activeCli && !activeCli.isExited && workspacePathKey(activeCli.workspace) === key) {
+        await activeCli.stop();
+      }
+      await disposeKernel(workspace);
+      return ok({ settings });
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
   ipcMain.handle("ompbuddy:workspaces:generate-task-dir", async (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
@@ -2166,6 +2215,8 @@ function registerIpc(): void {
         theme && !settings.env.COLORFGBG
           ? { ...settings.env, COLORFGBG: theme === "dark" ? "15;0" : "0;15" }
           : settings.env;
+      const restricted = isRestricted(settings, workspace);
+      const configOverlayPath = restricted ? pickRestrictedOverlay() : undefined;
       const cli = new OmpCli({
         workspace,
         sessionId,
@@ -2179,6 +2230,8 @@ function registerIpc(): void {
         thinkingLevel: settings.thinkingLevel,
         cols: Number(raw.cols) || 120,
         rows: Number(raw.rows) || 36,
+        untrustedProject: restricted,
+        ...(configOverlayPath ? { configOverlayPath } : {}),
       });
       const send = (channel: string, payload: unknown) => {
         mainWindow?.webContents.send(channel, payload);
@@ -2661,6 +2714,13 @@ if (!gotLock) {
     }
     await migrateLegacyDefaultModel();
     await syncNativeApprovalMode();
+    try {
+      ensureRestrictedOverlay(APP_PATHS.userDataDir);
+    } catch (err) {
+      console.warn(
+        `[ompbuddy] ${t("无法写入受限模式覆盖层：{error}", { error: err instanceof Error ? err.message : String(err) })}`,
+      );
+    }
     fs.mkdirSync(APP_PATHS.logsDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.worktreesDir, { recursive: true });
     fs.mkdirSync(APP_PATHS.workspaceRoot, { recursive: true });

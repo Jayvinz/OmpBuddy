@@ -136,6 +136,8 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   addWorkspace: () => ipcRenderer.invoke("ompbuddy:workspaces:add"),
   removeWorkspace: (folder: string) => ipcRenderer.invoke("ompbuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("ompbuddy:workspaces:create", name),
+  setWorkspaceTrust: (workspace: string, trust: string) =>
+    ipcRenderer.invoke("ompbuddy:workspaces:set-trust", workspace, trust),
   generateTaskDir: () => ipcRenderer.invoke("ompbuddy:workspaces:generate-task-dir"),
   discardTaskDir: (target: string) => ipcRenderer.invoke("ompbuddy:workspaces:discard-task-dir", target),
   pickFiles: () => ipcRenderer.invoke("ompbuddy:files:pick"),

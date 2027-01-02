@@ -6804,3 +6804,60 @@ code,
 .automation-dialog-note { margin: 0; }
 .automation-dialog-error { margin: 0; }
 .automation-dialog-enabled { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--wb-text-secondary); }
+
+/* Workspace trust (restricted mode) */
+.group-trust-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--wb-warning);
+}
+
+.chat-trust-banner {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--wb-warning-soft);
+  color: var(--wb-warning);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.chat-trust-banner svg {
+  flex: none;
+}
+
+.chat-trust-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-trust-banner-btn,
+.chat-trust-banner-help {
+  flex: none;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: inherit;
+  background: transparent;
+}
+
+.chat-trust-banner-btn {
+  border: 1px solid currentColor;
+}
+
+.chat-trust-banner-btn:hover,
+.chat-trust-banner-help:hover {
+  background: var(--wb-bg-hover);
+}
+
+.trust-options {
+  margin-top: 4px;
+}

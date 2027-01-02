@@ -435,6 +435,9 @@ const messages: Messages = {
   "命令型凭据不会在测试连接中执行": "Command-based credentials are not executed during connection tests",
   "models.yml 顶层必须是映射对象": "models.yml top level must be a mapping object",
 
+  "无效的信任模式：{value}": "Invalid trust mode: {value}",
+  "工作区信任配置格式不正确": "Invalid workspace trust configuration",
+  "无法写入受限模式覆盖层：{error}": "Failed to write the restricted mode overlay: {error}",
 };
 
 export default messages;

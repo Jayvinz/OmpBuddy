@@ -434,6 +434,9 @@ const zhCN = {
   "未找到指定的模型配置": "未找到指定的模型配置",
   "命令型凭据不会在测试连接中执行": "命令型凭据不会在测试连接中执行",
   "models.yml 顶层必须是映射对象": "models.yml 顶层必须是映射对象",
+  "无效的信任模式：{value}": "无效的信任模式：{value}",
+  "工作区信任配置格式不正确": "工作区信任配置格式不正确",
+  "无法写入受限模式覆盖层：{error}": "无法写入受限模式覆盖层：{error}",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

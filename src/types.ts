@@ -137,6 +137,8 @@ export interface PinnedItem {
   id: string;
 }
 
+export type WorkspaceTrust = "trusted" | "restricted";
+
 export interface SessionInfo {
   id: string;
   file: string;
@@ -758,6 +760,7 @@ export interface Settings {
   theme: ThemeId;
   workspaces: string[];
   workspaceNames?: Record<string, string>;
+  workspaceTrust?: Record<string, WorkspaceTrust>;
   pinnedItems?: PinnedItem[];
   groupSortMode?: "updatedAt" | "manual";
   groupOrder?: string[];
