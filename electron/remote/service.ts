@@ -1336,9 +1336,9 @@ export class RemoteService {
     automation: Automation,
     snapshot: AutomationSnapshot,
     pendingUi: RemoteAutomationPendingUi[],
+    workspaceNames: Map<string, string>,
   ): RemoteAutomation {
     const workspaceId = workspaceIdFor(automation.workspace);
-    const workspace = this.deps.listWorkspaces().find((item) => item.id === workspaceId);
     const activeRun = snapshot.runs.find(
       (run) => run.automationId === automation.id && !isTerminalAutomationRun(run.status),
     );
@@ -1346,7 +1346,7 @@ export class RemoteService {
       id: automation.id,
       name: automation.name,
       workspaceId,
-      workspaceName: workspace?.name ?? "",
+      workspaceName: workspaceNames.get(workspaceId) ?? "",
       action: this.projectAutomationAction(automation.action),
       schedule: this.projectAutomationSchedule(automation.schedule),
       timezone: automation.timezone,
@@ -1446,12 +1446,11 @@ export class RemoteService {
         request,
       };
       let size = Buffer.byteLength(JSON.stringify(projected), "utf8");
-      if (size > MAX_AUTOMATION_PENDING_BYTES && projected.request.form) {
+      if (totalBytes + size > MAX_AUTOMATION_PENDING_BYTES && projected.request.form) {
         delete projected.request.form;
         size = Buffer.byteLength(JSON.stringify(projected), "utf8");
       }
-      if (size > MAX_AUTOMATION_PENDING_BYTES) continue;
-      if (totalBytes + size > MAX_AUTOMATION_PENDING_BYTES) continue;
+      if (size > MAX_AUTOMATION_PENDING_BYTES || totalBytes + size > MAX_AUTOMATION_PENDING_BYTES) continue;
       totalBytes += size;
       out.push(projected);
     }
@@ -1462,10 +1461,11 @@ export class RemoteService {
     const deps = this.requireAutomationDeps();
     const snapshot = this.callAutomation(() => deps.snapshot());
     const pendingUi = this.projectAutomationPendingUi(snapshot);
+    const workspaceNames = new Map(this.deps.listWorkspaces().map((item) => [item.id, item.name]));
     const automations: RemoteAutomation[] = [];
     let totalBytes = 0;
     for (const automation of snapshot.automations.slice(0, MAX_AUTOMATION_LIST)) {
-      const projected = this.projectAutomation(automation, snapshot, pendingUi);
+      const projected = this.projectAutomation(automation, snapshot, pendingUi, workspaceNames);
       const size = Buffer.byteLength(JSON.stringify(projected), "utf8");
       if (automations.length > 0 && totalBytes + size > MAX_AUTOMATION_LIST_BYTES) break;
       totalBytes += size;
@@ -1510,8 +1510,9 @@ export class RemoteService {
     const updated = this.callAutomation(() => deps.setStatus(id, status));
     const snapshot = this.callAutomation(() => deps.snapshot());
     const pendingUi = this.projectAutomationPendingUi(snapshot);
+    const workspaceNames = new Map(this.deps.listWorkspaces().map((item) => [item.id, item.name]));
     const automation = snapshot.automations.find((item) => item.id === updated.id) ?? updated;
-    return { automation: this.projectAutomation(automation, snapshot, pendingUi) };
+    return { automation: this.projectAutomation(automation, snapshot, pendingUi, workspaceNames) };
   }
 
   private automationRunNow(id: string): { run: RemoteAutomationRun } {

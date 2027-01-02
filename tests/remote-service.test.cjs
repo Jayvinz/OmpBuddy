@@ -1146,6 +1146,119 @@ test("automations list, runs, controls, approvals, and events are projected safe
   assert.equal(phone.eventsOf("automation.notice")[0].data.kind, "completed");
 });
 
+test("automation projection enforces list, run, and pending UI budgets", async (t) => {
+  const env = setupEnv(t);
+  const { phone } = await pairPhone(env);
+  const now = 1_800_000_000_000;
+  const base = {
+    workspace: env.workspace,
+    schedule: { kind: "interval", everyMinutes: 30, anchorAt: now },
+    timezone: "UTC",
+    missedGraceMinutes: 30,
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+  };
+  env.automation.automations.push(
+    {
+      ...base,
+      id: "a-truncate",
+      name: "Truncate",
+      action: { kind: "prompt", prompt: "p".repeat(5000), sessionMode: "new" },
+      precheck: { command: "c".repeat(5000), timeoutSeconds: 60 },
+    },
+    {
+      ...base,
+      id: "a-shell",
+      name: "Shell",
+      action: { kind: "shell", command: "s".repeat(5000) },
+    },
+    ...Array.from({ length: 105 }, (_, index) => ({
+      ...base,
+      id: `a-large-${index}`,
+      name: `Large ${index}`,
+      action: { kind: "prompt", prompt: "中".repeat(4000), sessionMode: "new" },
+    })),
+  );
+  const projected = await phone.request("c-auto-budget", "automations.list", {});
+  assert.equal(projected.error, undefined);
+  assert.ok(projected.result.automations.length < 100);
+  assert.ok(projected.result.automations.length > 0);
+  const truncated = projected.result.automations.find((item) => item.id === "a-truncate");
+  assert.equal(truncated.action.prompt.length, 4000);
+  assert.equal(truncated.action.prompt.endsWith("…"), true);
+  assert.equal(truncated.precheck.command.length, 2000);
+  assert.equal(truncated.precheck.command.endsWith("…"), true);
+  const shell = projected.result.automations.find((item) => item.id === "a-shell");
+  assert.equal(shell.action.command.length, 2000);
+  assert.equal(shell.action.command.endsWith("…"), true);
+  assert.ok(
+    projected.result.automations.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)), 0) <=
+      1024 * 1024,
+  );
+
+  env.automation.automations.push({ ...base, id: "a-runs", name: "Runs", action: { kind: "shell", command: "true" } });
+  for (let index = 0; index < 50; index += 1) {
+    env.automation.runs.push({
+      id: `run-${index}`,
+      automationId: "a-runs",
+      trigger: "manual",
+      scheduledFor: now - index,
+      status: "failed",
+      createdAt: now - index,
+      error: "\u0001".repeat(4000),
+      output: "\u0001".repeat(4000),
+      precheck: {
+        command: "true",
+        exitCode: 1,
+        durationMs: 1,
+        timedOut: false,
+        output: "\u0001".repeat(1000),
+        error: "\u0001".repeat(1000),
+      },
+    });
+  }
+  const runs = await phone.request("c-auto-runs-budget", "automations.runs", {
+    automationId: "a-runs",
+    limit: 50,
+  });
+  assert.equal(runs.error, undefined);
+  assert.ok(runs.result.runs.length < 50);
+  assert.equal(runs.result.nextBefore, runs.result.runs.length);
+  assert.ok(
+    runs.result.runs.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)), 0) <= 1536 * 1024,
+  );
+
+  const fieldValue = "x".repeat(2000);
+  const largeForm = `<form>${Array.from(
+    { length: 80 },
+    (_, index) => `<input name="f${index}" value="${fieldValue}">`,
+  ).join("")}</form>`;
+  env.automation.pendingUi.push(
+    {
+      runId: "run-0",
+      automationId: "a-runs",
+      workspace: env.workspace,
+      requestId: "form-1",
+      frame: { type: "extension_ui_request", id: "form-1", method: "form", html: largeForm },
+    },
+    {
+      runId: "run-0",
+      automationId: "a-runs",
+      workspace: env.workspace,
+      requestId: "form-2",
+      frame: { type: "extension_ui_request", id: "form-2", method: "form", html: largeForm },
+    },
+  );
+  const pending = await phone.request("c-auto-pending-budget", "automations.list", {});
+  assert.equal(pending.error, undefined);
+  assert.equal(pending.result.pendingUi.length, 2);
+  assert.equal(pending.result.pendingUi[0].request.id, "form-1");
+  assert.ok(pending.result.pendingUi[0].request.form);
+  assert.equal(pending.result.pendingUi[1].request.id, "form-2");
+  assert.equal("form" in pending.result.pendingUi[1].request, false);
+});
+
 test("form requests carry structured fields and plan approvals carry capped plan content", async (t) => {
   const env = setupEnv(t);
   const { phone } = await pairPhone(env);
