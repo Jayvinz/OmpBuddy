@@ -13,6 +13,7 @@ import {
   Server,
   Settings2,
   ShieldCheck,
+  Sparkles,
   Terminal,
   Trash2,
   Wrench,
@@ -39,6 +40,7 @@ import { AppearancePanel } from "./AppearancePanel";
 import { settingsDifferOutsideTheme, type ThemeMode } from "../lib/themes";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { MemoryCenter } from "./MemoryCenter";
+import { PersonalizationPanel } from "./PersonalizationPanel";
 import { ModelsSettingsPanelV2 } from "./models-v2/ModelsSettingsPanelV2";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
@@ -59,7 +61,7 @@ function settingsDifferOnlyByWorkspaceTrust(previous: Settings, next: Settings):
   return JSON.stringify(prevRest) === JSON.stringify(nextRest);
 }
 
-const BASE_SECTIONS = ["appearance", "general", "models", "permissions", "data", "about"] as const;
+const BASE_SECTIONS = ["appearance", "general", "models", "personalization", "permissions", "data", "about"] as const;
 
 export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
 
@@ -116,6 +118,7 @@ const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode 
   { id: "appearance", label: t("外观"), icon: <Palette size={15} /> },
   { id: "general", label: t("通用"), icon: <Settings2 size={15} /> },
   { id: "models", label: t("模型与密钥"), icon: <Cpu size={15} /> },
+  { id: "personalization", label: t("个性化"), icon: <Sparkles size={15} /> },
   { id: "permissions", label: t("工具与权限"), icon: <ShieldCheck size={15} /> },
   { id: "data", label: t("数据与目录"), icon: <FolderOpen size={15} /> },
   { id: "about", label: t("关于"), icon: <Info size={15} /> },
@@ -239,7 +242,7 @@ export function SettingsModal({
       setOmpError("");
       return;
     }
-    if (!isOmpSection && section !== "models") return;
+    if (!isOmpSection && section !== "models" && section !== "personalization") return;
     let canceled = false;
     setOmpLoading(true);
     setOmpError("");
@@ -538,6 +541,22 @@ export function SettingsModal({
           <div className="settings-body">
             {section === "appearance" ? (
               <AppearancePanel theme={theme} effectiveMode={effectiveMode} onSelectTheme={onSelectTheme} />
+            ) : section === "personalization" ? (
+              <PersonalizationPanel
+                ompSnapshot={ompSnapshot}
+                ompLoading={ompLoading}
+                ompError={ompError}
+                onRetryOmp={() => setOmpReload((n) => n + 1)}
+                onSaveOmp={async (changes) => {
+                  const snapshot = await onSaveOmp(changes);
+                  setOmpSnapshot(snapshot);
+                  return snapshot;
+                }}
+                settings={settings}
+                onSave={onSave}
+                workspace={workspace}
+                onToast={onToast}
+              />
             ) : isOmpSection ? (
               section === "omp:memory" ? (
                 <MemoryCenter
@@ -946,7 +965,7 @@ export function SettingsModal({
             )}
           </div>
 
-          {section !== "about" && section !== "appearance" && (
+          {section !== "about" && section !== "appearance" && section !== "personalization" && (
             <div className="settings-foot">
               {ompPendingCount > 0 && <span className="settings-foot-note">{t("omp 设置：{count} 项待保存", { count: ompPendingCount })}</span>}
               {section === "models" && (dirty || ompPendingCount > 0) && (

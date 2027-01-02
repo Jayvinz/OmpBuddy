@@ -461,6 +461,11 @@ const messages: Messages = {
   "名称包含非法字符": "Name contains invalid characters",
   "名称不能为 . 或 ..": "Name cannot be . or ..",
   "名称是系统保留名，无法使用": "Name is a reserved system name and cannot be used",
+  "非法的个性化文件类型": "Invalid personalization file kind",
+  "个性化内容格式不正确": "Invalid personalization content format",
+  "个性化内容超过 64 KiB 上限": "Personalization content exceeds the 64 KiB limit",
+  "文件超过 64 KiB，无法在界面中编辑，请恢复默认或手动编辑": "File exceeds 64 KiB and cannot be edited in the UI; reset to default or edit it manually",
+  "读取文件失败：{error}": "Failed to read file: {error}",
 };
 
 export default messages;

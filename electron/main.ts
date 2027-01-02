@@ -52,6 +52,13 @@ import {
 } from "./backups";
 import { ensureOmpBuddyExtensions } from "./omp/extensions";
 import { t, resolveLanguage, setMainLanguage } from "./i18n";
+import {
+  readPersonalization,
+  resetPersonalizationFile,
+  validatePersonalizationText,
+  writePersonalizationFile,
+  type PersonalizationKind,
+} from "./personalization";
 import { checkForUpdates, downloadReleaseFile, parseReleaseDownload } from "./update";
 import {
   listWorkspaceDir,
@@ -1352,6 +1359,37 @@ function registerIpc(): void {
       if (!Array.isArray(changes) || changes.length === 0) return fail(t("没有需要校验的 omp 设置"));
       await validateOmpSettings(ompSettingsOptions(workspace), changes);
       return ok(null);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:personalization:get", async (event, workspace?: string) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      return ok(readPersonalization(store.agentDir, String(workspace ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:personalization:write-file", async (event, kind: unknown, content: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (kind !== "personality" && kind !== "append") return fail(t("非法的个性化文件类型"));
+      const validation = validatePersonalizationText(content);
+      if (validation) return fail(validation);
+      return ok(writePersonalizationFile(store.agentDir, kind as PersonalizationKind, content));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:personalization:reset-file", async (event, kind: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (kind !== "personality" && kind !== "append") return fail(t("非法的个性化文件类型"));
+      return ok(resetPersonalizationFile(store.agentDir, kind as PersonalizationKind));
     } catch (err) {
       return fail(err);
     }

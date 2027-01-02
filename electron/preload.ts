@@ -60,6 +60,10 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.invoke("ompbuddy:omp-settings:apply", workspace, changes),
   validateOmpSettings: (workspace: string, changes: Record<string, unknown>[]) =>
     ipcRenderer.invoke("ompbuddy:omp-settings:validate", workspace, changes),
+  getPersonalization: (workspace: string) => ipcRenderer.invoke("ompbuddy:personalization:get", workspace),
+  writePersonalizationFile: (kind: string, content: string) =>
+    ipcRenderer.invoke("ompbuddy:personalization:write-file", kind, content),
+  resetPersonalizationFile: (kind: string) => ipcRenderer.invoke("ompbuddy:personalization:reset-file", kind),
   listSessions: () => ipcRenderer.invoke("ompbuddy:sessions:list"),
   searchQuery: (request: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:search:query", request),
   searchRecent: () => ipcRenderer.invoke("ompbuddy:search:recent"),

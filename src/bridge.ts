@@ -45,6 +45,9 @@ import type {
   OmpModelsRunResult,
   OmpSettingChange,
   OmpSettingsSnapshot,
+  PersonalizationFileState,
+  PersonalizationKind,
+  PersonalizationState,
   PickedFileItem,
   ProviderCatalogResult,
   ProviderHealthMap,
@@ -156,6 +159,9 @@ export interface OmpBuddyApi {
     workspace: string,
     changes: OmpSettingChange[],
   ): Promise<IpcResult<null>>;
+  getPersonalization(workspace: string): Promise<IpcResult<PersonalizationState>>;
+  writePersonalizationFile(kind: PersonalizationKind, content: string): Promise<IpcResult<PersonalizationFileState>>;
+  resetPersonalizationFile(kind: PersonalizationKind): Promise<IpcResult<PersonalizationFileState>>;
   listSessions(): Promise<IpcResult<SessionInfo[]>>;
   searchQuery(request: SearchRequest): Promise<IpcResult<SearchResponse>>;
   searchRecent(): Promise<IpcResult<SearchVisit[]>>;

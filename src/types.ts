@@ -907,6 +907,27 @@ export interface OmpSettingChange {
   value?: unknown;
 }
 
+export type PersonalizationKind = "personality" | "append";
+
+export interface PersonalizationFileState {
+  exists: boolean;
+  content: string;
+  path: string;
+  tooLarge?: boolean;
+  error?: string;
+}
+
+export interface PersonalizationProjectState {
+  exists: boolean;
+  path: string;
+}
+
+export interface PersonalizationState {
+  personalityFile: PersonalizationFileState;
+  appendSystem: PersonalizationFileState;
+  appendSystemProject: PersonalizationProjectState;
+}
+
 export interface PickedFileItem {
   kind: "image" | "text";
   name: string;
