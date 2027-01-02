@@ -1,0 +1,121 @@
+# WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
+
+- 状态：进行中（R1 起步）
+- 创建：2027-01-02
+- 分支：`Jayvinz/more-func`；每轮完成后 fast-forward 合入 `main` 并推送 `origin main`（若当前分支与 main 一致则直接提交并推送）
+- 调研：`docs/research-workbuddy-features.md`
+- 需求基线：`docs/prd-workbuddy-replication.md`（审核修订见其 §5，与正文冲突以 §5 为准）
+- 本文件是**唯一进度真相源**：每完成一个 gate 立即更新 §2 进度表与 §6 进度日志；会话中断后按 §7 恢复。
+
+## 1. 目标与原则
+
+把 WorkBuddy 5.14.3 中适合本地 coding agent 桌面端的能力按 18 个功能点轮次复刻到 OmpBuddy。
+
+约束：
+
+- 优先复用 omp 原生 RPC / 事件 / 设置 / extension 机制，不修改 `vendor/oh-my-pi`；若必须改 vendor，先记录 `vendor/oh-my-pi/OMPBUDDY_VENDOR.md` 并在 PRD §5 评审。
+- 每个功能点一轮闭环：实施 → 自检构建 → 实机实测 → 代码审查 → 提交并合入 `main` 推送 → 更新本文件 → 下一轮。
+- 上一轮未通过实机实测与审查，不进入下一轮；阻塞/降级必须记录证据。
+- 每轮改动尽量小、可独立回滚；不顺手做 PRD 外功能。
+- 保持现有架构：`IpcResult<T>`、`window.ompbuddy`、每 workspace 一个 `OmpKernel`、`App.tsx` 状态机、`t()` 文案、现有组件/CSS 约定。
+- 全局快捷键/原生对话框等无法纯 CDP 点击的项，用 computer-use/系统输入 + 状态 IPC/日志辅助断言。
+
+## 2. 轮次总览与进度
+
+状态值：`pending` → `implementing` → `live-test` → `review` → `merged`（`blocked` / `degraded` 需在备注记录证据）。
+
+| ID | 需求点 | 优先级 | 状态 | PRD | 提交 | 备注 |
+|---|---|---|---|---|---|---|
+| R1 | 工作区授信 / 受限模式 | P0 | pending | `docs/prd-workbuddy-replication.md` §3 R1 | — | — |
+| R2 | 编辑前自动备份 + 文件版本恢复 | P0 | pending | §3 R2 | — | — |
+| R3 | 会话归档 / 取消归档 | P0 | pending | §3 R3 | — | — |
+| R4 | 应用内文件编辑 / 保存 / 重命名 | P0 | pending | §3 R4 | — | — |
+| R5 | 消息级回退 / 重放 | P1 | pending | §3 R5 | — | — |
+| R6 | 个性化中心 | P1 | pending | §3 R6 | — | — |
+| R7 | 发送模式设置 | P1 | pending | §3 R7 | — | — |
+| R8 | 预览格式补齐 | P1 | pending | §3 R8 | — | — |
+| R9 | 字号 + 简洁模式 | P1 | pending | §3 R9 | — | — |
+| R10 | 桌面常驻 | P1 | pending | §3 R10 | — | — |
+| R11 | 快捷键设置 + 全局快捷键 | P1 | pending | §3 R11 | — | — |
+| R12 | 存储清理 | P2 | pending | §3 R12 | — | — |
+| R13 | 按轮 / 本会话变更过滤 | P2 | pending | §3 R13 | — | — |
+| R14 | MCP 工具级开关 + 工具数预警 | P2 | pending | §3 R14 | — | — |
+| R15 | 安全中心简化版 | P2 | pending | §3 R15 | — | — |
+| R16 | Git URL 克隆新建任务 | P2 | pending | §3 R16 | — | — |
+| R17 | 闲置能力清理 | P2 | pending | §3 R17 | — | — |
+| R18 | 参照 Skill / 专家创建提示 | P2 | pending | §3 R18 | — | — |
+
+> Gate 1（需求文档）与 Gate 2（审核修订）已对 R1–R18 全部完成（PRD 已审核并写入 §5 审核修订）。各轮直接从 Gate 3 开始。
+
+## 3. 每轮自闭环流程（Round Protocol）
+
+每轮只处理总览表中下一个 `pending` 的 R 轮次（按 ID 顺序；`blocked` 跳过并记录原因，继续下一个）。
+
+### Gate 3：自主实施到可交付
+
+1. 按 PRD 对应 R 节实现，保持最小；先写纯逻辑/单测，再接 UI/IPC。
+2. 补 `tests/<slug>.test.cjs` 覆盖新增分支/解析/错误路径（沿用 `node:test` + `typescript.transpileModule` 加载纯 TS）。
+3. 自查：类型、未知键保留、错误处理、空状态、内核未就绪回退、路径越界/注入、性能、可访问性。
+4. 最后一次编辑后运行：`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod`。
+5. 状态改为 `live-test`，记录日志。
+
+### Gate 4：自主启动界面实测
+
+1. 隔离 `OB_HOME`（临时目录）启动 `out/debug` Electron（`--remote-debugging-port=9223`），mock OpenAI SSE（`127.0.0.1:18080/v1`）。
+2. 通过 CDP 驱动真实 UI，覆盖本轮 PRD「验收标准」与「测试计划」：主流程、空态、错误/禁用态、内核未就绪态、跨会话/跨工作区切换；截图确认布局。
+3. 记录实测命令、关键观察、发现的问题；发现 bug 回 Gate 3 修复，直到验收通过。状态改为 `review`。
+
+### Gate 5：代码审查、修复、提交并推送
+
+1. 自审或派 `reviewer` 子代理：bug、数据丢失、安全（路径越界/任意读写/注入）、重复加载、可访问性、死代码与多余抽象；对照 PRD 验收逐条核对。
+2. 修复审查发现，重跑 Gate 3 检查与必要的 Gate 4 回归。
+3. 提交本轮相关文件与进度文档；合入 `main` 并推送 `origin main`；提交信息 `feat(workbuddy-<slug>): <摘要>`，正文列验证结果。
+4. 更新本文件 §2 状态为 `merged`、记录提交 hash 与实测摘要；清理临时目录/mock 进程/截图。
+5. 进入下一轮；全部 `merged`（或明确 `degraded` 并记录）后停止循环。
+
+## 4. 各轮验收与测试入口（摘要）
+
+以 `docs/prd-workbuddy-replication.md` 对应 R 节为完整基线；每轮必做的通用项：`npm run typecheck`、`npm test`、`npm run build:debug`、`npm run build:prod` + 实机实测。
+
+- R1 工作区授信：受限内核 `--untrusted-project --cwd <ws> --config <overlay>`，Bash 禁用，AGENTS/项目配置/项目扩展不加载；横幅/徽标/解除/运行中确认。
+- R2 备份/版本：`write`/`edit` 前备份到 `<ompRoot>/backups/<sessionId>`，历史版本列表、diff、恢复（含新建文件删除）；上限/排除/清空/运行中拒绝。
+- R3 归档：归档/取消归档/已归档页/批量跳过运行中/打开并发送自动取消归档/重启保持。
+- R4 编辑：UTF-8 文本编辑保存、mtime 冲突（覆盖/重载）、草稿恢复、重命名（重名/未保存/树与标签同步）、只读态禁用。
+- R5 回退/重放：用户消息操作（回退/重新生成/分叉），`get_branch_messages` 映射、`navigate_tree`/`fork`、运行中禁用、错误映射。
+- R6 个性化：`personality` 4 值、`APPEND_SYSTEM.md`、`PERSONALITY.md`、欢迎语开关；`get_state.systemPrompt` 断言生效。
+- R7 发送模式：默认 follow_up / steer 切换，运行中 Enter 发送，chip 与文案，不误结束回合。
+- R8 预览：Markdown 渲染/源码、HTML 沙箱（脚本不执行）、音频/视频/PDF、`ompbuddy-file://` token + Range、CSP/prod 实测、兜底系统打开。
+- R9 字号/简洁：6 档 zoom（5/6 仅对话区）、简洁模式紧凑样式、持久化、菜单定位/窄屏/终端回归。
+- R10 桌面常驻：托盘、关闭到后台/运行中关闭确认、自启、防休眠、通知开关、状态 IPC。
+- R11 快捷键：7 个动作注册表 + 捕获/冲突/恢复默认、全局热键、状态 IPC、持久化。
+- R12 存储清理：logs/file-backups/model-backups/crash-dumps 占用与清理、保留规则、失败容错。
+- R13 变更过滤：全部/本会话/上一轮（round）过滤、无会话禁用、切换重置、不影响操作。
+- R14 MCP 工具开关：工具缓存、minted 名策略文件、扩展 setActiveTools + tool_call 拦截、工具数预警 >40、离线容错。
+- R15 安全中心：`tools.approval` 逐工具策略、`tools.restrictedFolders`、`approval-cache.db` 授权列表/清除、picker。
+- R16 Git clone：URL 校验/防注入、仓库名推导、`git clone --`、目标存在/失败清理、加入工作区、授信弹窗。
+- R17 闲置能力：使用记录（`/skill:`、`skill://`、`mcp__` 前缀）、30 天阈值切换、批量停用、损坏容错。
+- R18 创建提示：技能 3 模板 + 专家 2 模板、复制提示词、在新任务中使用、目录路径正确。
+
+## 5. 实测基座（可复用）
+
+- 隔离运行：`OB_HOME=<temp> ./node_modules/electron/dist/electron.exe --remote-debugging-port=9223 out/debug`
+- mock 模型：本地 `http://127.0.0.1:18080/v1` OpenAI 兼容服务（SSE 流式），配置到临时 `settings.json` 的 provider（`api: "openai-completions"`），必要时脚本化工具调用（`write`/`edit`/`bash`/MCP 工具）与慢延迟。
+- 驱动 UI：CDP `/json/list` + `Runtime.evaluate`；关键交互用真实 DOM 点击/输入；截图（`Page.captureScreenshot`）确认布局。
+- 原生对话框/全局热键：computer-use 或系统输入 + 状态 IPC/主进程日志辅助断言。
+- 收尾：停掉测试 Electron 与 mock 进程，删除临时目录与截图。
+
+## 6. 进度日志
+
+| 时间 | 轮次 | 阶段 | 结果摘要 | 提交 |
+|---|---|---|---|---|
+| 2027-01-02 | Gate 1 | 调研 | `docs/research-workbuddy-features.md` 落盘（WorkBuddy 5.14.3 静态解包调研） | — |
+| 2027-01-02 | Gate 1 | PRD | PM 子代理产出 `docs/prd-workbuddy-replication.md`（18 轮详细需求） | — |
+| 2027-01-02 | Gate 2 | 审核 | 主理人逐项复核 omp/OmpBuddy 契约，写入 PRD §5 审核修订（11 条）并同步修订 R1/R2/R3/R4/R8/R13/R15 正文；建立本进度文件 | — |
+
+## 7. 中断恢复说明
+
+1. 读本文件 §2 总览表，找第一个非 `merged` 的轮次（或当前 `implementing`/`live-test`/`review` 轮次）。
+2. 读 §6 最后几行日志与 `docs/prd-workbuddy-replication.md` 对应 R 节（含 §5 审核修订）。
+3. 读 `git status` / `git log -3`，不要重做已完成的 gate。
+4. 从该 Gate 继续；若 Gate 3 有未提交改动，先检查 diff 是否符合 PRD，再补齐验证。
+5. 每完成一个 gate 立即更新 §2 状态与 §6 日志，再进入下一步。
