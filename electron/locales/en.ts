@@ -483,6 +483,10 @@ const messages: Messages = {
   "开机自启设置无效": "Invalid auto-launch setting",
   "运行任务时防止休眠设置无效": "Invalid prevent-sleep setting",
   "桌面通知设置无效": "Invalid desktop notification setting",
+  "快捷键设置格式不正确": "Invalid shortcut settings format",
+  "未知快捷键动作：{value}": "Unknown shortcut action: {value}",
+  "快捷键绑定无效：{value}": "Invalid shortcut binding: {value}",
+  "全局快捷键注册失败，可能被其他应用占用": "Failed to register the global shortcut; it may be in use by another app",
 };
 
 export default messages;

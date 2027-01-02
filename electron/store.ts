@@ -16,6 +16,7 @@ import {
   normalizeBackupSettings,
   type BackupSettings,
 } from "./backups";
+import { isShortcutActionId, normalizeShortcuts, parseBinding, validateBinding } from "./shortcuts";
 export { sameWorkspacePath, workspacePathKey } from "./workspace-trust";
 export type { WorkspaceTrust } from "./workspace-trust";
 
@@ -208,6 +209,8 @@ export interface OmpBuddySettings {
   preventSleepWhileRunning?: boolean;
   /** Desktop notification preferences. */
   notifications?: { enabled?: boolean };
+  /** Keyboard shortcut overrides (actionId -> binding text); only non-default entries are stored. */
+  shortcuts?: Record<string, string>;
   providers: CustomProvider[];
   env: Record<string, string>;
   /** Optional top-level models.yml keys; only written when explicitly set. */
@@ -573,6 +576,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
         : undefined;
   const backup = normalizeBackupSettings(src.backup);
   const notificationsInput = isPlainObject(src.notifications) ? src.notifications : undefined;
+  const shortcuts = normalizeShortcuts(src.shortcuts);
   return {
     version: 1,
     language,
@@ -595,6 +599,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     autoLaunch: src.autoLaunch === true,
     preventSleepWhileRunning: src.preventSleepWhileRunning === true,
     notifications: { enabled: notificationsInput?.enabled !== false },
+    ...(Object.keys(shortcuts).length > 0 ? { shortcuts } : {}),
     providers,
     env,
     ...(Object.keys(providerIcons).length > 0 ? { providerIcons } : {}),
@@ -648,6 +653,22 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
   if (src.notifications !== undefined) {
     if (!isPlainObject(src.notifications) || (src.notifications.enabled !== undefined && typeof src.notifications.enabled !== "boolean")) {
       errors.push(t("桌面通知设置无效"));
+    }
+  }
+  if (src.shortcuts !== undefined) {
+    if (!isPlainObject(src.shortcuts)) {
+      errors.push(t("快捷键设置格式不正确"));
+    } else {
+      for (const [actionId, raw] of Object.entries(src.shortcuts)) {
+        if (!isShortcutActionId(actionId)) {
+          errors.push(t("未知快捷键动作：{value}", { value: actionId }));
+          continue;
+        }
+        const binding = typeof raw === "string" ? parseBinding(raw) : null;
+        if (!binding || !validateBinding(binding)) {
+          errors.push(t("快捷键绑定无效：{value}", { value: String(raw) }));
+        }
+      }
     }
   }
   if (src.workspaceTrust !== undefined && src.workspaceTrust !== null) {

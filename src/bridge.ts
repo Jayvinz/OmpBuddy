@@ -74,6 +74,7 @@ import type {
   SessionSubagentTranscript,
   SessionWorktreeMeta,
   Settings,
+  ShortcutStatus,
   SetupState,
   ThemeId,
   ScreenshotCaptureResult,
@@ -138,6 +139,7 @@ export interface OmpBuddyApi {
   modelsSecurityInfo(): Promise<IpcResult<{ safeStorageAvailable: boolean; settingsFile: string; agentDir: string }>>;
   runtimeBusy(): Promise<IpcResult<{ busy: boolean; count: number }>>;
   desktopStatus(): Promise<IpcResult<DesktopStatus>>;
+  shortcutsStatus(): Promise<IpcResult<ShortcutStatus>>;
   ompAuthLoginProviders(workspace: string): Promise<IpcResult<{ providers: LoginProviderInfo[] }>>;
   ompAuthLogin(workspace: string, providerId: string): Promise<IpcResult<{ providerId: string; refreshedKernels?: number; deferredKernels?: number }>>;
   ompAuthLogoutAccounts(workspace: string, providerId: string): Promise<IpcResult<{ accounts: LogoutAccountInfo[] }>>;

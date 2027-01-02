@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, Notification, protocol, safeStorage, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeTheme, net, Notification, protocol, safeStorage, shell } from "electron";
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import * as os from "node:os";
@@ -74,6 +74,7 @@ import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { ensureVendorWorkspaceLinks } from "./omp/vendorLinks";
 import { AutomationService } from "./automations";
 import { createDesktopController, resolveWindowCloseAction, type DesktopController, type DesktopStatus } from "./desktop";
+import { createGlobalShortcutController, type GlobalShortcutController } from "./shortcuts";
 import { OmpCli } from "./omp/cli";
 import {
   applyOmpSettings,
@@ -241,6 +242,7 @@ const updateDownloads = new Map<number, AbortController>();
 let screenshotService: ScreenshotService | null = null;
 let automationService: AutomationService | null = null;
 let desktop: DesktopController | null = null;
+let globalShortcuts: GlobalShortcutController | null = null;
 let isQuitting = false;
 let promptingClose = false;
 
@@ -1119,6 +1121,9 @@ function registerIpc(): void {
         if (before.autoLaunch !== next.autoLaunch) desktop.syncAutoLaunch();
         if (before.preventSleepWhileRunning !== next.preventSleepWhileRunning) desktop.syncPowerSave();
       }
+      if (JSON.stringify(before.shortcuts ?? {}) !== JSON.stringify(next.shortcuts ?? {})) {
+        globalShortcuts?.register(next.shortcuts);
+      }
       return ok(next);
     } catch (err) {
       return fail(err);
@@ -1355,6 +1360,11 @@ function registerIpc(): void {
   ipcMain.handle("ompbuddy:desktop:status", (event) => {
     if (!isMainSender(event)) return fail("unauthorized");
     return ok(desktopStatusSnapshot());
+  });
+
+  ipcMain.handle("ompbuddy:shortcuts:status", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    return ok(globalShortcuts ? globalShortcuts.status() : { toggleWindow: { registered: false } });
   });
 
   ipcMain.handle("ompbuddy:omp-auth:login-providers", async (_event, workspace: string) => {
@@ -3035,6 +3045,11 @@ if (!gotLock) {
       sourceRoot: SOURCE_ROOT,
       appIconPath,
     });
+    globalShortcuts = createGlobalShortcutController({
+      getWindow: () => mainWindow,
+      createWindow: () => createWindow(),
+      onWindowToggled: () => desktop?.syncTray(),
+    });
     applyWindowAppearance(normalizeTheme(store.get().theme));
     nativeTheme.on("updated", () => {
       if (themeSource(currentTheme) !== "system") return;
@@ -3119,6 +3134,7 @@ if (!gotLock) {
     });
     registerIpc();
     createWindow();
+    globalShortcuts?.register(store.get().shortcuts);
     automationService?.start();
     desktop?.syncPowerSave();
     if (store.get().closeBehavior === "tray") desktop?.syncTray();
@@ -3161,6 +3177,9 @@ if (!gotLock) {
   });
 
   app.on("will-quit", () => {
+    globalShortcut.unregisterAll();
+    globalShortcuts?.dispose();
+    globalShortcuts = null;
     desktop?.dispose();
     desktop = null;
   });

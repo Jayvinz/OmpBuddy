@@ -6,6 +6,7 @@ import {
   FileText,
   FolderOpen,
   Info,
+  Keyboard,
   Layers,
   ListChecks,
   MessageSquare,
@@ -39,6 +40,9 @@ import type {
 import { Logo } from "./Logo";
 import { AppearancePanel } from "./AppearancePanel";
 import { DesktopSettingsPanel } from "./DesktopSettingsPanel";
+import { ShortcutsPanel } from "./ShortcutsPanel";
+import { PLATFORM } from "../lib/platform";
+import { toStoredShortcuts } from "../lib/shortcuts";
 import type { ThemeMode } from "../lib/themes";
 import type { FontSizeLevel } from "../lib/appearanceScale";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
@@ -88,7 +92,7 @@ function settingsDifferOnlyByAppearance(previous: Settings, next: Settings): boo
   return JSON.stringify(prevRest) === JSON.stringify(nextRest);
 }
 
-const BASE_SECTIONS = ["appearance", "general", "desktop", "models", "personalization", "permissions", "data", "about"] as const;
+const BASE_SECTIONS = ["appearance", "general", "desktop", "shortcuts", "models", "personalization", "permissions", "data", "about"] as const;
 
 export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
 
@@ -149,6 +153,7 @@ const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode 
   { id: "appearance", label: t("外观"), icon: <Palette size={15} /> },
   { id: "general", label: t("通用"), icon: <Settings2 size={15} /> },
   { id: "desktop", label: t("桌面与通知"), icon: <Monitor size={15} /> },
+  { id: "shortcuts", label: t("快捷键"), icon: <Keyboard size={15} /> },
   { id: "models", label: t("模型与密钥"), icon: <Cpu size={15} /> },
   { id: "personalization", label: t("个性化"), icon: <Sparkles size={15} /> },
   { id: "permissions", label: t("工具与权限"), icon: <ShieldCheck size={15} /> },
@@ -218,6 +223,7 @@ export function SettingsModal({
   const [ompChanges, setOmpChanges] = useState<Record<string, OmpSettingChange>>({});
   const [disabledProvidersDraft, setDisabledProvidersDraft] = useState<string[] | null>(null);
   const [ompReload, setOmpReload] = useState(0);
+  const [shortcutsStatusTick, setShortcutsStatusTick] = useState(0);
   const pickedAddedRef = useRef<string | null>(null);
   const lastSettingsRef = useRef<Settings | null>(null);
   const lastDefaultModelRef = useRef<string | null | undefined>(undefined);
@@ -455,6 +461,7 @@ export function SettingsModal({
     try {
       const next: Settings = {
         ...draft,
+        shortcuts: toStoredShortcuts(draft.shortcuts, PLATFORM),
         env: envEntriesToRecord(envEntries),
         providers: providerDrafts,
       };
@@ -521,6 +528,7 @@ export function SettingsModal({
         window.location.reload();
         return;
       }
+      setShortcutsStatusTick((tick) => tick + 1);
       onToast("success", t("设置已保存"));
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err));
@@ -599,6 +607,14 @@ export function SettingsModal({
               />
             ) : section === "desktop" ? (
               <DesktopSettingsPanel settings={settings ?? draft} onSave={onSave} onToast={onToast} />
+            ) : section === "shortcuts" ? (
+              <ShortcutsPanel
+                shortcuts={draft.shortcuts}
+                platform={PLATFORM}
+                onChangeShortcuts={(next) => patchDraft({ shortcuts: next })}
+                statusTick={shortcutsStatusTick}
+                onToast={onToast}
+              />
             ) : section === "personalization" ? (
               <PersonalizationPanel
                 ompSnapshot={ompSnapshot}

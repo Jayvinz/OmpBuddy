@@ -1,6 +1,13 @@
 import type { AppLanguage } from "./lib/locale";
 
 export type { AppLanguage };
+export type {
+  ShortcutActionId,
+  ShortcutBinding,
+  ShortcutScope,
+  ShortcutRegistrationStatus,
+  ShortcutStatus,
+} from "./lib/shortcuts";
 
 export interface AppInfo {
   name: string;
@@ -859,6 +866,8 @@ export interface Settings {
   preventSleepWhileRunning?: boolean;
   /** Desktop notification preferences. */
   notifications?: { enabled?: boolean };
+  /** Keyboard shortcut overrides (actionId -> binding text); only non-default entries are stored. */
+  shortcuts?: Record<string, string>;
   providers: CustomProvider[];
   env: Record<string, string>;
   providerIcons?: Record<string, string>;

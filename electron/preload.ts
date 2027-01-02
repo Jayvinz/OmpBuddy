@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   modelsSecurityInfo: () => ipcRenderer.invoke("ompbuddy:models:security-info"),
   runtimeBusy: () => ipcRenderer.invoke("ompbuddy:runtime:busy"),
   desktopStatus: () => ipcRenderer.invoke("ompbuddy:desktop:status"),
+  shortcutsStatus: () => ipcRenderer.invoke("ompbuddy:shortcuts:status"),
   ompAuthLoginProviders: (workspace: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login-providers", workspace),
   ompAuthLogin: (workspace: string, providerId: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login", workspace, providerId),
   ompAuthLogoutAccounts: (workspace: string, providerId: string) =>

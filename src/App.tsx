@@ -70,6 +70,8 @@ import { CliStartToken } from "./lib/cliStartToken";
 import { readTerminalTheme } from "./lib/terminalTheme";
 import { normalizeTheme, resolveTheme, rollbackTheme } from "./lib/themes";
 import { applyAppearanceDataset, normalizeFontSize, type FontSizeLevel } from "./lib/appearanceScale";
+import { PLATFORM } from "./lib/platform";
+import { SHORTCUT_ACTIONS, matchesShortcutEvent, parseBinding, resolveShortcuts } from "./lib/shortcuts";
 import {
   groupLabel,
   groupLabels,
@@ -4454,30 +4456,6 @@ export default function App() {
     setGlobalSearchOpen(true);
   }, []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as Element | null;
-      if (target && typeof target.closest === "function" && target.closest(".xterm")) return;
-      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
-      const key = event.key.toLowerCase();
-      if (key === "k") {
-        event.preventDefault();
-        openGlobalSearch();
-      } else if (key === "b") {
-        event.preventDefault();
-        setSidebarVisible((visible) => !visible);
-      } else if (key === ",") {
-        event.preventDefault();
-        openSettings("general");
-      } else if (key === "w" && !event.shiftKey) {
-        event.preventDefault();
-        void api.windowControl("close");
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [openGlobalSearch, openSettings]);
-
   const handleInsertCommand = useCallback((command: string) => {
     const goesToNewTask = isNewTaskViewRef.current;
     if (goesToNewTask) {
@@ -4507,6 +4485,32 @@ export default function App() {
       return next;
     });
   }, []);
+
+  useEffect(() => {
+    const resolved = resolveShortcuts(settings?.shortcuts, PLATFORM);
+    const bindings = SHORTCUT_ACTIONS.filter((action) => action.scope === "app").map((action) => ({
+      id: action.id,
+      binding: parseBinding(resolved[action.id]),
+    }));
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const target = event.target as Element | null;
+      if (target && typeof target.closest === "function" && target.closest(".xterm")) return;
+      for (const item of bindings) {
+        if (!item.binding || !matchesShortcutEvent(event, item.binding, PLATFORM)) continue;
+        event.preventDefault();
+        if (item.id === "globalSearch") openGlobalSearch();
+        else if (item.id === "toggleSidebar") setSidebarVisible((visible) => !visible);
+        else if (item.id === "toggleRightPanel") toggleRightPanel();
+        else if (item.id === "openSettings") openSettings("general");
+        else if (item.id === "newTask") void startNewTask();
+        else if (item.id === "closeWindow") void api.windowControl("close");
+        return;
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settings?.shortcuts, openGlobalSearch, openSettings, toggleRightPanel, startNewTask]);
 
   const toggleSessionMenu = useCallback(() => {
     setSessionMenuOpen((value) => !value);
