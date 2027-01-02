@@ -1,6 +1,6 @@
 # WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
 
-- 状态：进行中（R1–R12 merged，R13–R18 pending）
+- 状态：进行中（R1–R13 merged，R14–R18 pending）
 - 创建：2027-01-02
 - 分支：`Jayvinz/more-func`；每轮完成后提交并推送当前分支（`main` 工作树存在用户未提交改动时不直接合入 main，最终交付时统一说明）
 - 调研：`docs/research-workbuddy-features.md`
@@ -38,7 +38,7 @@
 | R10 | 桌面常驻 | P1 | merged | §3 R10 + §5 第 10 条 | `d32f3fe9` | 实机通过：设置→桌面与通知默认值与说明/托盘可用状态；关闭行为切换托盘立即创建托盘并写 settings.json，空闲关闭窗口隐藏到托盘、进程存活、second-instance 恢复；运行中关闭弹原生对话框（Orca UIA 实测标题/详情与三按钮）：取消保持窗口与任务运行、最小化到后台运行隐藏窗口且任务继续完成、退出并停止任务退出应用并清理内核进程；运行任务时防休眠 busy 期间 `preventSleepActive=true`/日志 active、任务结束 inactive；开机自启 UI 开关写真实 Windows Run 注册表项（`com.ompbuddy.app`，dev args 使用 `app.getAppPath()`）且状态 effective=true，关闭后注册表项清理、状态 false；关闭桌面通知后隐藏窗口运行自动化通知被抑制（日志 suppressed），开启后隐藏窗口自动化通知显示（日志 shown）；重启后 closeBehavior/autoLaunch/preventSleep/notifications 与托盘启动状态全部持久化；单测覆盖 close action 矩阵、tray 菜单显示/隐藏/新建任务/退出与 fallback 事件、托盘点击切换、auto-launch 参数、powerSave 启停、设置归一化/校验（395 pass）；偏差：设置面板即时保存并隐藏该分区底部保存栏（SettingsModal 同步 draft 字段，避免覆盖其他分区未保存修改）；托盘原生图标右键菜单未做 GUI 点击自动化（Windows 后台输入不可用），菜单行为由控制器单测 + 托盘创建/隐藏/恢复实机覆盖；托盘不可用回退最小化未在 Windows 实机触发；原生对话框三选项与通知门控通过 Orca UIA + 日志断言 |
 | R11 | 快捷键设置 + 全局快捷键 | P1 | merged | §3 R11 + §5 第 10 条 | `a2717bd7` | 实机通过：设置→快捷键列出 7 动作与默认值/范围徽标/全局说明/注册状态；捕获态纯字符行内报「无效的快捷键」不改变绑定、Esc 取消、Backspace 重置默认；改绑全局搜索 Ctrl+Shift+F 保存后 settings.json 仅存非默认项、Ctrl+Shift+F 打开全局搜索且 Ctrl+K 失效；与「全局搜索」冲突行内报错且不保存；全部恢复默认清空 shortcuts 并恢复 Ctrl+K/Ctrl+B/Ctrl+Shift+B/Ctrl+, 默认行为；Ctrl+N 从会话回到新建任务视图；.xterm 聚焦跳过应用快捷键；Ctrl+W 经 R10 close-to-tray 隐藏窗口且空闲不弹忙碌提示、second-instance 恢复；重启后改绑的 Ctrl+Shift+F / Ctrl+Shift+O / 全局热键保持并即时生效；全局热键：本机 WorkBuddy 正在运行占用默认 Shift+Alt+W，启动注册按设计返回 registered=false 并在面板显示「全局快捷键注册失败，可能被其他应用占用」（日志/状态一致），改绑可用 Ctrl+Alt+W 后系统输入实测隐藏/显示主窗口；占用助手占用 Shift+Alt+Y 时改绑保存成功但状态失败并显示错误；重启后 Ctrl+Alt+W 注册成功并在 Ctrl+W 隐藏后恢复窗口；单测 13 项覆盖解析/格式化 win+mac/事件匹配/冲突/回退/存储归一化校验/全局控制器（408 pass）；偏差：本机无法验证默认 Shift+Alt+W 注册成功（WorkBuddy 占用），以默认占用失败路径 + 可用组合成功路径 + 控制器单测覆盖；显示/注册顺序为 Alt+Shift+W（PRD 非 mac 顺序 Ctrl+Alt+Shift+，Electron accelerator 等价）；显式 Cmd 解析为 Mod（绑定模型无独立 meta 字段）；实时全局热键用 PowerShell keybd_event 系统输入（PRD §5 第 10 条允许） |
 | R12 | 存储清理 | P2 | merged | §3 R12 | `114e530c` | 实机通过：设置→数据与目录显示存储清理卡片（数据目录总占用 8.6 MB 与 IPC 一致、4 分类行/路径 tooltip/文件数/大小/最旧时间/清理按钮/刷新/打开数据目录）；夹具实测 logs 仅清理 8 天前 old.log（4096 B）保留当天 today.log，toast「已清理 旧日志，释放 4.0 KB」且占用归 0；model-backups 删除旧 2 份保留最新 3 份 + backups/models/last-good.json + 根目录 last-good.json；file-backups 弹确认「清空全部文件备份？」后清空会话备份目录保留 config.json，现有 R2 备份统计刷新为 0；crash-dumps 仅删 8 天前 old.dmp 保留 new.dmp；锁定文件（PowerShell FileShare.None）清理时其他旧日志已删、行内显示 EBUSY 错误与「部分清理失败」toast，解锁后重试清理成功；全程未改 settings.json、会话文件、models.yml、last-good.json；单测 10 项覆盖选择器/用量/清理/缺失目录/锁定失败（418 pass）；偏差：StorageItem 增加可选 sessions；file-backups 统计含 manifest 等备份根内除 config.json 外全部文件；totalBytes 为 userDataDir 全量递归扫描（可能对超大目录耗时）；model-backups 仅统计可清理的旧备份占用（清理后归 0）；crashDumps 实测位于 OB_HOME/Crashpad |
-| R13 | 按轮 / 本会话变更过滤 | P2 | pending | §3 R13 | — | — |
+| R13 | 按轮 / 本会话变更过滤 | P2 | merged | §3 R13 | `04b1d174` | 实机通过：夹具 git 仓库两轮 mock 工具调用（round1 write a.txt + d.txt，round2 edit a.txt + write b.txt，外部改 c.txt；额外 d.txt 用于区分本会话/上一轮）并创建第二会话；manifest 记录 round=1/2 与 existed:false；IPC backupPaths(session)=[a.txt,d.txt,b.txt]、lastTurn=[a.txt,b.txt]，非法 scope/会话返回「无效的变更范围」「无效的会话 ID」；无会话/新建任务视图本会话/上一轮按钮禁用且 title「会话开始后可用」；打开原会话文件变更页：全部 4（a/b/c/d）、本会话 3（a/b/d）、上一轮 2（a/b）并显示过滤提示行；在上一轮过滤下对 a.txt 行暂存/取消暂存成功且过滤保持；切换会话筛选重置为全部；清空备份后刷新，本会话/上一轮显示对应空态文案；在上一轮空态下提交按钮仍显示 (4)，提交后 git 提交包含全部 a/b/c/d；单测覆盖 pathsFromBackupEntries/filterGitChanges/backupPathsForSession（423 pass）；偏差：夹具额外 round1 写 d.txt 以区分两过滤范围；lead 修复渲染进程 filterGitChanges 默认平台在浏览器无 process 时改为 navigator.platform 并由 ChangesTab 显式传 PLATFORM，保证 Windows 大小写不敏感 |
 | R14 | MCP 工具级开关 + 工具数预警 | P2 | pending | §3 R14 | — | — |
 | R15 | 安全中心简化版 | P2 | pending | §3 R15 | — | — |
 | R16 | Git URL 克隆新建任务 | P2 | pending | §3 R16 | — | — |
@@ -159,6 +159,11 @@
 | 2027-01-02 | R12 | Gate 3 | 工程师子代理完成实现（electron/storage 纯函数/用量收集/逐项清理/错误收集、main storage usage/clear IPC 串行队列与白名单、StorageCleanupCard、SettingsModal 数据分区集成与 R2 统计刷新、preload/bridge/types、14 份语言、tests/storage-cleanup）；typecheck、npm test（418 pass）、build:debug/prod 通过 | — |
 | 2027-01-02 | R12 | Gate 4 | 隔离 OB_HOME + CDP 实机（r12-live.mjs）：预置日志/5 份模型备份+last-good/会话备份/崩溃转储夹具，核对卡片总占用与四分类用量和磁盘一致；逐项清理 logs/model-backups/file-backups(确认文案)/crash-dumps，验证保留规则、toast 释放大小、占用刷新、R2 备份统计刷新；锁定文件失败路径行内错误+其他文件清理+解锁重试；确认会话文件/models.yml/settings.json/last-good/config.json 未删；截图确认卡片初始/错误/清理后 | — |
 | 2027-01-02 | R12 | Gate 5 | 自审确认 7 天严格早于边界与目录跳过、模型备份 mtime/savedAt 排序与 last-good 保护、R2 config.json 保留、IPC sender 校验/id 白名单/串行清理、清理中禁用与错误行；复跑 typecheck、npm test（418 pass）、build:debug/prod 与实机通过；提交 `114e530c` | `114e530c` |
+| 2027-01-02 | R13 | Gate 3 | 开始实施按轮 / 本会话变更过滤（工程师子代理 EngineerR13） | — |
+| 2027-01-02 | R13 | Gate 3 | 工程师子代理完成实现（electron/backups backupPathsForSession + backups:paths IPC、src/lib/changesFilter、ChangesTab 范围分段/计数/提示/空态/选择联动、RightPanel 传 sessionId、preload/bridge/types、14 份语言、tests/changes-filter）；typecheck、npm test（423 pass）、build:debug/prod 通过 | — |
+| 2027-01-02 | R13 | Gate 3 | lead 自审修复：渲染进程 filterGitChanges 平台默认兼容 navigator.platform 且 ChangesTab 显式传 PLATFORM（Windows 大小写不敏感）；typecheck、npm test（423 pass）、build:debug/prod 通过 | — |
+| 2027-01-02 | R13 | Gate 4 | 隔离 OB_HOME + mock 两轮 write/edit + git 夹具 + CDP 实机（r13-live.mjs）：无会话按钮禁用、manifest round 记录、backupPaths IPC 校验与集合、全部/本会话/上一轮计数与行集合、提示行、过滤下暂存/取消暂存、切换会话重置全部、清空备份空态、过滤状态下提交全量 4 文件；截图确认全部/上一轮/空态 | — |
+| 2027-01-02 | R13 | Gate 5 | 自审确认 lastTurn 仅取最大 round 且无 round 不计入、去重保序、pruned 记录仍有效、Windows 大小写/分隔符归一、错误 toast 回退全部、过滤仅影响展示且 stage/commit 用完整列表；复跑 typecheck、npm test（423 pass）、build:debug/prod 与实机通过；提交 `04b1d174` | `04b1d174` |
 
 ## 7. 中断恢复说明
 
