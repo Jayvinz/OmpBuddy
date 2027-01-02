@@ -24,6 +24,7 @@ import type {
 } from "../types";
 import { baseName } from "../lib/workspaces";
 import { parseUiRequest } from "../lib/uiRequest";
+import { confirmDialog } from "../lib/confirm";
 import {
   actionSummary,
   automationStatusMeta,
@@ -302,11 +303,16 @@ export function AutomationsView({
   };
 
   const handleDelete = (automation: Automation) => {
-    const ok = window.confirm(
-      t("确定删除自动化「{name}」吗？其运行记录将一并删除，已产生的会话会保留。", { name: automation.name }),
-    );
-    if (!ok) return;
-    void runAction(`delete:${automation.id}`, () => onDelete(automation.id));
+    void (async () => {
+      const ok = await confirmDialog({
+        title: t("删除自动化"),
+        message: t("确定删除自动化「{name}」吗？其运行记录将一并删除，已产生的会话会保留。", { name: automation.name }),
+        confirmLabel: t("删除"),
+        danger: true,
+      });
+      if (!ok) return;
+      void runAction(`delete:${automation.id}`, () => onDelete(automation.id));
+    })();
   };
 
   const handleRunNow = (automation: Automation) => {

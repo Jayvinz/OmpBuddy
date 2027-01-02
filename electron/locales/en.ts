@@ -435,6 +435,7 @@ const messages: Messages = {
   "命令型凭据不会在测试连接中执行": "Command-based credentials are not executed during connection tests",
   "models.yml 顶层必须是映射对象": "models.yml top level must be a mapping object",
 
+  "无法创建分支：仓库还没有提交或基础分支不存在": "Cannot create branch: the repository has no commits or the base branch no longer exists",
 };
 
 export default messages;

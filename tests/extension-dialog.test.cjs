@@ -306,7 +306,7 @@ test("select dialog marks only markable rows, supports keyboard focus/Esc and pl
   assert.ok(rows[2].classList.contains("dialog-option-action"));
   assert.ok(rows[3].classList.contains("dialog-option-action"));
   assert.match(container.querySelector(".dialog-hint").textContent, /已选择 1 项/);
-  assert.ok(container.querySelector(".dialog-approval-hint"));
+  assert.equal(container.querySelector(".dialog-approval-hint"), null);
   assert.match(container.querySelector(".dialog-plan-path").textContent, /demo\.md/);
   assert.equal(document.activeElement, rows[2]);
 
@@ -362,6 +362,30 @@ test("select dialog marks only markable rows, supports keyboard focus/Esc and pl
   });
   assert.deepEqual(cancelled[0], { type: "extension_ui_response", id: "sel-2", cancelled: true });
   second.unmount();
+});
+
+test("Enter on a focused select option submits its value", async () => {
+  const responses = [];
+  const view = mount(
+    React.createElement(ExtensionDialog, {
+      workspace: "C:\\ws",
+      request: requestFrom({ id: "sel-enter", method: "select", options: ["Allow once", "Deny"], initialIndex: 0 }),
+      onDone: () => {},
+      onToast: () => {},
+      respond: async (response) => {
+        responses.push(response);
+      },
+    }),
+  );
+  const rows = Array.from(view.container.querySelectorAll(".dialog-option"));
+  assert.equal(document.activeElement, rows[0]);
+  await act(async () => {
+    document.activeElement.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  assert.deepEqual(responses[0], { type: "extension_ui_response", id: "sel-enter", value: "Allow once" });
+  view.unmount();
 });
 
 test("ask dialog renders header/preview/recommended and submits ordered answers", async () => {

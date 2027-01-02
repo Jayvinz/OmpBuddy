@@ -10,7 +10,7 @@ import { api, unwrap } from "../bridge";
 import type { ExtensionUiRequest, Toast } from "../types";
 import { isRecord } from "../lib/messages";
 import { hasFormContent, parseFormHtml } from "../lib/htmlForm";
-import { t } from "../lib/i18n";
+import { t, type MessageKey } from "../lib/i18n";
 import { HtmlFormDialog } from "./HtmlFormDialog";
 import { useDialogA11y } from "./models-v2/a11y";
 
@@ -69,6 +69,44 @@ function baseName(filePath: string): string {
   return parts[parts.length - 1] || filePath;
 }
 
+const APPROVAL_LABELS: Record<string, MessageKey> = {
+  Command: "命令",
+  Path: "路径",
+  Content: "内容",
+  Arguments: "参数",
+  Reason: "原因",
+  Folder: "文件夹",
+};
+
+function localizeApprovalTitle(title: string): string {
+  const lines = title.split("\n");
+  const match = /^Allow tool:\s*(.+)$/i.exec(lines[0].trim());
+  if (!match) return title;
+  lines[0] = t("允许工具：{tool}", { tool: match[1] });
+  for (let i = 1; i < lines.length; i++) {
+    const label = /^([A-Za-z]+):\s*(.*)$/.exec(lines[i]);
+    const key = label ? APPROVAL_LABELS[label[1]] : undefined;
+    if (key) lines[i] = `${t(key)}：${label![2]}`;
+  }
+  return lines.join("\n");
+}
+
+function localizeApprovalOption(option: string): string {
+  const raw = option.trim();
+  const alwaysDir = /^Always Approve Directory:\s*(.+)$/i.exec(raw);
+  if (alwaysDir) return t("始终批准目录：{path}", { path: alwaysDir[1] });
+  const dir = /^Approve Directory:\s*(.+)$/i.exec(raw);
+  if (dir) return t("批准目录：{path}", { path: dir[1] });
+  const session = /^Approve (.+) for this session$/i.exec(raw);
+  if (session) return t("本会话批准 {subject}", { subject: session[1] });
+  if (/^Approve Once$/i.test(raw)) return t("批准一次");
+  if (/^Approve$/i.test(raw)) return t("批准");
+  if (/^Always Approve File$/i.test(raw)) return t("始终批准文件");
+  if (/^Always Approve$/i.test(raw)) return t("始终批准");
+  if (/^Approve File$/i.test(raw)) return t("批准文件");
+  if (/^Deny$/i.test(raw)) return t("拒绝");
+  return option;
+}
 export function ExtensionDialog({ workspace, request, onDone, onToast, respond }: ExtensionDialogProps) {
   const method = request.method;
   const selectOptions = method === "select" && Array.isArray(request.options) ? request.options : [];
@@ -181,7 +219,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
     }
   };
 
-  const title =
+  const rawTitle =
     request.title ||
     (method === "confirm"
       ? t("请确认")
@@ -190,6 +228,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
         : method === "editor"
           ? t("编辑")
           : t("需要你的确认"));
+  const title = request.approval ? localizeApprovalTitle(rawTitle) : rawTitle;
 
   const renderTitle = () => (
     <div className="dialog-title">
@@ -222,7 +261,13 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
       else if (event.key === "ArrowUp") next = Math.max(0, index - 1);
       else if (event.key === "Home") next = 0;
       else if (event.key === "End") next = options.length - 1;
-      else return;
+      else if (event.key === "Enter" && !checkbox) {
+        event.preventDefault();
+        setActiveIndex(index);
+        setSelected(index);
+        void send({ value: options[index] });
+        return;
+      } else return;
       event.preventDefault();
       setActiveIndex(next);
       optionButtonsRef.current[next]?.focus();
@@ -305,7 +350,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
                     </span>
                   )}
                   <span className="dialog-option-body">
-                    <span className="dialog-option-label">{option}</span>
+                    <span className="dialog-option-label">{request.approval ? localizeApprovalOption(option) : option}</span>
                     {detail && <span className="dialog-option-desc">{detail}</span>}
                   </span>
                   {(!checkbox || !isMarkable) && <ChevronRight size={14} className="dialog-option-arrow" />}
@@ -313,9 +358,6 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
               );
             })}
           </div>
-          {request.approval && (
-            <div className="dialog-approval-hint">{t("选择任意非批准项或关闭均视为拒绝")}</div>
-          )}
           {checkbox && (
             <div className="dialog-hint">
               {markableCount < options.length

@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   setupGetState: () => ipcRenderer.invoke("ompbuddy:setup:get-state"),
   setupMarkComplete: () => ipcRenderer.invoke("ompbuddy:setup:mark-complete"),
   setupMarkSkipped: (skipAll?: boolean) => ipcRenderer.invoke("ompbuddy:setup:mark-skipped", skipAll),
+  setupRecordAutoShow: () => ipcRenderer.invoke("ompbuddy:setup:record-auto-show"),
   setupReset: () => ipcRenderer.invoke("ompbuddy:setup:reset"),
   runOmpModels: (request: Record<string, unknown>) => ipcRenderer.invoke("ompbuddy:omp-models:run", request),
   ompProvidersCatalog: (refresh?: boolean) => ipcRenderer.invoke("ompbuddy:omp-providers:catalog", refresh),
@@ -82,6 +83,8 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   gitDirtyInfo: (workspace: string) => ipcRenderer.invoke("ompbuddy:git:dirty-info", workspace),
   gitCheckout: (workspace: string, branchName: string, branchType: "local" | "remote", action?: unknown) =>
     ipcRenderer.invoke("ompbuddy:git:checkout", workspace, branchName, branchType, action),
+  gitCreateBranch: (workspace: string, branchName: string, baseRef?: string, checkout?: boolean) =>
+    ipcRenderer.invoke("ompbuddy:git:create-branch", workspace, branchName, baseRef, checkout),
   gitCreateWorktree: (workspace: string, baseRef: string) =>
     ipcRenderer.invoke("ompbuddy:git:create-worktree", workspace, baseRef),
   gitRemoveWorktree: (workspace: string, worktreePath: string, branch: string) =>

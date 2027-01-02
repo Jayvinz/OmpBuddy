@@ -19,6 +19,7 @@ import {
   checkoutGitBranch,
   cleanupWorktrees,
   commitGitChanges,
+  createGitBranch,
   createWorktree,
   discardGitFile,
   fetchGitInfo,
@@ -107,7 +108,10 @@ import { workspaceIdFor } from "./remote/protocol";
 import { RemoteService } from "./remote/service";
 import {
   CURRENT_SETUP_VERSION,
+  closeSetupWizard,
+  localDateKey,
   readSetupState,
+  recordSetupAutoShow,
   writeSetupState,
 } from "./setup-state";
 import {
@@ -939,25 +943,40 @@ function registerIpc(): void {
   ipcMain.handle("ompbuddy:setup:get-state", () => ok(readSetupState(store.userDataDir)));
   ipcMain.handle("ompbuddy:setup:mark-complete", () => {
     try {
-      return ok(writeSetupState(store.userDataDir, { completedVersion: CURRENT_SETUP_VERSION, forced: false }));
+      return ok(writeSetupState(store.userDataDir, { completedVersion: CURRENT_SETUP_VERSION, forced: false, clearAutoShow: true }));
     } catch (err) {
       return fail(err);
     }
   });
   ipcMain.handle("ompbuddy:setup:mark-skipped", (_event, skipAll?: boolean) => {
     try {
-      if (skipAll !== true) return ok(readSetupState(store.userDataDir));
+      // Closing the wizard ("later") clears a manual forced flag but keeps the auto-show history.
+      if (skipAll !== true) return ok(closeSetupWizard(store.userDataDir));
       return ok(writeSetupState(store.userDataDir, {
         skippedVersion: CURRENT_SETUP_VERSION,
         forced: false,
+        clearAutoShow: true,
       }));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+  ipcMain.handle("ompbuddy:setup:record-auto-show", () => {
+    try {
+      return ok(recordSetupAutoShow(store.userDataDir));
     } catch (err) {
       return fail(err);
     }
   });
   ipcMain.handle("ompbuddy:setup:reset", () => {
     try {
-      return ok(writeSetupState(store.userDataDir, { clearSkipped: true, forced: true }));
+      // Manual reopen: force-show once, but don't let the same-day auto-show pop again after closing.
+      return ok(writeSetupState(store.userDataDir, {
+        clearSkipped: true,
+        forced: true,
+        autoShowDate: localDateKey(),
+        autoShowStreak: 0,
+      }));
     } catch (err) {
       return fail(err);
     }
@@ -1527,6 +1546,17 @@ function registerIpc(): void {
       try {
         if (branchType !== "local" && branchType !== "remote") return fail(t("不支持的分支类型"));
         return ok(await checkoutGitBranch(workspace, branchName, branchType, action ?? { policy: "abort" }, worktreeRootDir()));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  ipcMain.handle(
+    "ompbuddy:git:create-branch",
+    async (_event, workspace: string, branchName: string, baseRef?: string, checkout?: boolean) => {
+      try {
+        return ok(await createGitBranch(workspace, branchName, baseRef, checkout !== false, worktreeRootDir()));
       } catch (err) {
         return fail(err);
       }
@@ -2765,6 +2795,11 @@ if (!gotLock) {
       });
     }
     store = new SettingsStore(APP_PATHS.userDataDir, APP_PATHS.defaultWorkspace);
+    // Rebuild packaged workspace links before the first Bun call (model validation,
+    // approval-mode sync) so a fresh install can save a provider without a kernel spawn.
+    ensureVendorWorkspaceLinks(
+      app.isPackaged ? path.join(process.resourcesPath, "oh-my-pi") : path.join(SOURCE_ROOT, "vendor", "oh-my-pi"),
+    );
     modelHealth = new ModelHealthStore(APP_PATHS.userDataDir);
     const startupLanguage = resolveLanguage(store.get().language, app.getLocale());
     setMainLanguage(startupLanguage);

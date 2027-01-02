@@ -9,6 +9,7 @@ import {
   loggedAutoresearchRuns,
 } from "../lib/autoresearch";
 import { t } from "../lib/i18n";
+import { confirmDialog } from "../lib/confirm";
 
 interface AutoresearchPanelProps {
   snapshot: AutoresearchSnapshot | null;
@@ -91,7 +92,10 @@ export function AutoresearchPanel({
       return;
     }
     if (busy) return;
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText) {
+      const ok = await confirmDialog({ title, message: confirmText, confirmLabel: t("清空"), danger: true });
+      if (!ok) return;
+    }
     setBusy(key);
     try {
       const output = await onCommand(command);

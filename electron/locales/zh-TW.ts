@@ -435,6 +435,7 @@ const messages: Messages = {
   "命令型凭据不会在测试连接中执行": "命令型憑證不會在測試連線中執行",
   "models.yml 顶层必须是映射对象": "models.yml 頂層必須是映射物件",
 
+  "无法创建分支：仓库还没有提交或基础分支不存在": "無法建立分支：儲存庫還沒有提交或基礎分支不存在",
 };
 
 export default messages;

@@ -12,6 +12,7 @@ import type {
 } from "../types";
 import { t } from "../lib/i18n";
 import { isImeComposing } from "../lib/cliTerminal";
+import { confirmDialog } from "../lib/confirm";
 
 interface ExtensionsPanelProps {
   workspace: string;
@@ -115,13 +116,21 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
   };
 
   const uninstallPlugin = (plugin: PluginInfo) => {
-    if (!window.confirm(t("确定卸载插件「{name}」吗？", { name: plugin.name }))) return;
-    const scope = plugin.source === "marketplace" ? plugin.scope : undefined;
-    void runAction(
-      `uninstall:${plugin.id}`,
-      { kind: "uninstall", pluginId: plugin.id, ...(scope ? { scope } : {}) },
-      t("卸载插件"),
-    );
+    void (async () => {
+      const ok = await confirmDialog({
+        title: t("卸载插件"),
+        message: t("确定卸载插件「{name}」吗？", { name: plugin.name }),
+        confirmLabel: t("卸载"),
+        danger: true,
+      });
+      if (!ok) return;
+      const scope = plugin.source === "marketplace" ? plugin.scope : undefined;
+      void runAction(
+        `uninstall:${plugin.id}`,
+        { kind: "uninstall", pluginId: plugin.id, ...(scope ? { scope } : {}) },
+        t("卸载插件"),
+      );
+    })();
   };
 
   const installPlugin = (plugin: AvailablePluginInfo) => {
@@ -137,8 +146,16 @@ export function ExtensionsPanel({ workspace, refreshNonce, onToast, onCountChang
   };
 
   const removeMarketplace = (marketplace: MarketplaceInfo) => {
-    if (!window.confirm(t("确定移除市场「{name}」吗？已安装的插件不会被卸载。", { name: marketplace.name }))) return;
-    void runAction(`market:remove:${marketplace.name}`, { kind: "removeMarketplace", name: marketplace.name }, t("移除市场"));
+    void (async () => {
+      const ok = await confirmDialog({
+        title: t("移除市场"),
+        message: t("确定移除市场「{name}」吗？已安装的插件不会被卸载。", { name: marketplace.name }),
+        confirmLabel: t("移除"),
+        danger: true,
+      });
+      if (!ok) return;
+      void runAction(`market:remove:${marketplace.name}`, { kind: "removeMarketplace", name: marketplace.name }, t("移除市场"));
+    })();
   };
 
   const disabled = busyKey !== "";

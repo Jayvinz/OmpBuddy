@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Copy, Link2, QrCode, RefreshCw, Smartphone, Trash2 } from "lucide-react";
 import { api, unwrap } from "../bridge";
 import type { RemoteDeviceInfo, RemoteStatus, Toast } from "../types";
+import { confirmDialog } from "../lib/confirm";
 import { t } from "../lib/i18n";
 
 interface RemoteControlPanelProps {
@@ -146,14 +147,28 @@ export function RemoteControlPanel({ onToast }: RemoteControlPanelProps) {
 
   const revokeDevice = async (device: RemoteDeviceInfo) => {
     if (busy) return;
-    if (!window.confirm(t("确定撤销设备 {name} 吗？撤销后该设备将立即断开且无法重连。", { name: device.name }))) return;
+    if (
+      !(await confirmDialog({
+        title: t("远程控制"),
+        message: t("确定撤销设备 {name} 吗？撤销后该设备将立即断开且无法重连。", { name: device.name }),
+        confirmLabel: t("撤销"),
+        danger: true,
+      }))
+    ) return;
     const next = await run(`revoke:${device.id}`, async () => unwrap(api.remoteRevokeDevice(device.id)));
     if (next) onToast("success", t("设备已撤销"));
   };
 
   const regenerate = async () => {
     if (busy) return;
-    if (!window.confirm(t("将断开所有已配对设备并更换房间，确定继续吗？"))) return;
+    if (
+      !(await confirmDialog({
+        title: t("重新生成"),
+        message: t("将断开所有已配对设备并更换房间，确定继续吗？"),
+        confirmLabel: t("重新生成"),
+        danger: true,
+      }))
+    ) return;
     const next = await run("regenerate", async () => unwrap(api.remoteRegenerate()));
     if (next) onToast("success", t("配对信息已重新生成"));
   };
