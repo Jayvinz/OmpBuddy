@@ -33,6 +33,23 @@ function sanitizeBrowserUrl(raw: string): string {
   return /^https?:\/\//i.test(value) ? value : "about:blank";
 }
 
+function browserErrorHint(code?: number, description?: string): string {
+  switch (code) {
+    case -102:
+      return t("连接被拒绝：目标地址没有服务在监听（{code}）", { code: "-102" });
+    case -105:
+      return t("无法解析域名：请检查网址拼写（{code}）", { code: "-105" });
+    case -106:
+      return t("网络未连接：请检查网络设置（{code}）", { code: "-106" });
+    case -7:
+      return t("连接超时：目标站点无响应（{code}）", { code: "-7" });
+    case -312:
+      return t("该端口被浏览器安全策略拦截，无法访问（{code}）", { code: "-312" });
+    default:
+      return t("页面加载失败（{code}）", { code: String(code ?? description ?? "unknown") });
+  }
+}
+
 function normalizeAddress(raw: string): string {
   const value = raw.trim();
   if (!value) return "";
@@ -137,7 +154,7 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
       if (detail.isMainFrame === false) return;
       if (detail.errorCode === -3 || detail.errorCode === 0) return;
       setLoading(false);
-      setError(t("{value}（{value2}）", { value: detail.errorDescription || t("页面加载失败"), value2: detail.errorCode ?? "unknown" }));
+      setError(browserErrorHint(detail.errorCode, detail.errorDescription));
     };
     const onAttach = () => {
       try {
@@ -201,12 +218,19 @@ export function BrowserTab({ initialUrl, active, onUpdateTab, onToast }: Browser
     setUrl(target);
     setInput(target);
     onUpdateTab({ url: target });
+    const reportLoadError = (err: unknown) => {
+      const raw = err instanceof Error ? err.message : String(err);
+      const codeMatch = /(ERR_[A-Z0-9_]+)\s*\((-?\d+)\)/.exec(raw);
+      if (codeMatch) {
+        setError(browserErrorHint(Number(codeMatch[2]), codeMatch[1]));
+        return;
+      }
+      setError(raw.replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/i, ""));
+    };
     try {
-      void webview.loadURL(target).catch((err) => {
-        setError(err instanceof Error ? err.message : String(err));
-      });
+      void webview.loadURL(target).catch(reportLoadError);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      reportLoadError(err);
     }
   };
 

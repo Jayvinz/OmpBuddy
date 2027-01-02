@@ -24,6 +24,7 @@ import { parseCommitSuggestionOutput, type CommitSuggestion } from "../../lib/re
 import type { ChangeScope, GitChangeFile, GitChangesInfo, GitFileDiff, Toast } from "../../types";
 import { DiffView } from "./DiffView";
 import { t } from "../../lib/i18n";
+import { confirmDialog } from "../../lib/confirm";
 
 interface ChangesTabProps {
   workspace: string;
@@ -320,18 +321,42 @@ export function ChangesTab({ workspace, active, fsRevision, sessionId, onOpenFil
   };
   const discardSelected = () => {
     if (!selectedPath) return;
-    if (!window.confirm(t("放弃 {selectedPath} 的未暂存改动？该操作不可撤销。", { selectedPath: selectedPath }))) return;
-    void runAction(t("已放弃更改"), () => unwrap(api.gitDiscard(workspace, selectedPath)));
+    void (async () => {
+      const ok = await confirmDialog({
+        title: t("放弃更改"),
+        message: t("放弃 {selectedPath} 的未暂存改动？该操作不可撤销。", { selectedPath: selectedPath }),
+        confirmLabel: t("放弃更改"),
+        danger: true,
+      });
+      if (!ok) return;
+      void runAction(t("已放弃更改"), () => unwrap(api.gitDiscard(workspace, selectedPath)));
+    })();
   };
   const restoreSelected = () => {
     if (!selectedPath) return;
-    if (!window.confirm(t("将 {selectedPath} 恢复到 HEAD？已暂存与未暂存的改动都会丢失。", { selectedPath: selectedPath }))) return;
-    void runAction(t("已恢复文件"), () => unwrap(api.gitRestore(workspace, selectedPath)));
+    void (async () => {
+      const ok = await confirmDialog({
+        title: t("恢复到 HEAD"),
+        message: t("将 {selectedPath} 恢复到 HEAD？已暂存与未暂存的改动都会丢失。", { selectedPath: selectedPath }),
+        confirmLabel: t("恢复"),
+        danger: true,
+      });
+      if (!ok) return;
+      void runAction(t("已恢复文件"), () => unwrap(api.gitRestore(workspace, selectedPath)));
+    })();
   };
   const deleteSelected = () => {
     if (!selectedPath) return;
-    if (!window.confirm(t("删除未跟踪文件 {selectedPath}？文件会移到系统回收站。", { selectedPath: selectedPath }))) return;
-    void runAction(t("已删除文件"), () => unwrap(api.gitDelete(workspace, selectedPath)));
+    void (async () => {
+      const ok = await confirmDialog({
+        title: t("删除文件"),
+        message: t("删除未跟踪文件 {selectedPath}？文件会移到系统回收站。", { selectedPath: selectedPath }),
+        confirmLabel: t("删除"),
+        danger: true,
+      });
+      if (!ok) return;
+      void runAction(t("已删除文件"), () => unwrap(api.gitDelete(workspace, selectedPath)));
+    })();
   };
 
   const copyPath = async (path: string) => {
@@ -424,12 +449,13 @@ export function ChangesTab({ workspace, active, fsRevision, sessionId, onOpenFil
           type="button"
           className="rp-icon-btn"
           title={t("刷新")}
+          disabled={loading}
           onClick={() => {
             void refresh(true);
             void loadPaths();
           }}
         >
-          <RefreshCw size={14} />
+          <RefreshCw size={14} className={loading ? "spin" : ""} />
         </button>
       </div>
       {info?.isGit && (

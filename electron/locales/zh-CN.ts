@@ -530,6 +530,7 @@ const zhCN = {
   "没有闲置超过 {days} 天的已启用能力": "没有闲置超过 {days} 天的已启用能力",
   "读取使用记录失败：{message}": "读取使用记录失败：{message}",
   "闲置天数": "闲置天数",
+  "无法创建分支：仓库还没有提交或基础分支不存在": "无法创建分支：仓库还没有提交或基础分支不存在",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

@@ -16,6 +16,7 @@ import {
   Settings2,
   ShieldCheck,
   Sparkles,
+  Smartphone,
   Terminal,
   Trash2,
   Wrench,
@@ -51,12 +52,14 @@ import { StorageCleanupCard } from "./StorageCleanupCard";
 import { PersonalizationPanel } from "./PersonalizationPanel";
 import { SecurityCenterPanel } from "./SecurityCenterPanel";
 import { ModelsSettingsPanelV2 } from "./models-v2/ModelsSettingsPanelV2";
+import { RemoteControlPanel } from "./RemoteControlPanel";
 import { clearDanglingDefaultModel, envEntriesToRecord, envRecordToEntries } from "../lib/modelConfig";
 import { samePath } from "../lib/workspaces";
 import { isRestricted } from "../lib/workspaceTrust";
 import { APP_LANGUAGES, LANGUAGE_NAMES, resolveLanguage, type AppLanguage } from "../lib/locale";
 import { getLanguage, setLanguage, t } from "../lib/i18n";
 import { isImeComposing } from "../lib/cliTerminal";
+import { confirmDialog } from "../lib/confirm";
 import {
   DEFAULT_BACKUP_EXCLUDES,
   DEFAULT_BACKUP_MAX_FILE_BYTES,
@@ -96,7 +99,18 @@ function settingsDifferOnlyByAppearance(previous: Settings, next: Settings): boo
   return JSON.stringify(prevRest) === JSON.stringify(nextRest);
 }
 
-const BASE_SECTIONS = ["appearance", "general", "desktop", "shortcuts", "models", "personalization", "permissions", "data", "about"] as const;
+const BASE_SECTIONS = [
+  "appearance",
+  "general",
+  "desktop",
+  "shortcuts",
+  "remote",
+  "models",
+  "personalization",
+  "permissions",
+  "data",
+  "about",
+] as const;
 
 export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
 
@@ -158,6 +172,7 @@ const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode 
   { id: "general", label: t("通用"), icon: <Settings2 size={15} /> },
   { id: "desktop", label: t("桌面与通知"), icon: <Monitor size={15} /> },
   { id: "shortcuts", label: t("快捷键"), icon: <Keyboard size={15} /> },
+  { id: "remote", label: t("远程控制"), icon: <Smartphone size={15} /> },
   { id: "models", label: t("模型与密钥"), icon: <Cpu size={15} /> },
   { id: "personalization", label: t("个性化"), icon: <Sparkles size={15} /> },
   { id: "permissions", label: t("工具与权限"), icon: <ShieldCheck size={15} /> },
@@ -219,6 +234,8 @@ export function SettingsModal({
   const [modelErrors, setModelErrors] = useState<string[]>([]);
   const [modelCatalogTick, setModelCatalogTick] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const savedTimerRef = useRef<number | null>(null);
   const [busyConfirm, setBusyConfirm] = useState(false);
   const [busyCount, setBusyCount] = useState(0);
   const [ompSnapshot, setOmpSnapshot] = useState<OmpSettingsSnapshot | null>(null);
@@ -231,6 +248,7 @@ export function SettingsModal({
   const pickedAddedRef = useRef<string | null>(null);
   const lastSettingsRef = useRef<Settings | null>(null);
   const lastDefaultModelRef = useRef<string | null | undefined>(undefined);
+  const requestCloseRef = useRef<() => Promise<boolean>>(async () => true);
   const isOmpSection = section.startsWith("omp:");
 
   useEffect(() => {
@@ -238,6 +256,7 @@ export function SettingsModal({
       lastSettingsRef.current = null;
       lastDefaultModelRef.current = undefined;
       pickedAddedRef.current = null;
+      setSaved(false);
       return;
     }
     const previous = lastSettingsRef.current;
@@ -345,24 +364,35 @@ export function SettingsModal({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || isImeComposing(e)) return;
-      if (dirty && !window.confirm(t("有未保存的设置，确定放弃修改吗？"))) return;
-      onClose();
+      // Sub-dialogs (confirm host, model drawers/modals, extension dialogs) own Escape while they are open.
+      if (document.querySelector(".confirm-dialog-overlay, .mdl-overlay, .dialog-overlay")) return;
+      void requestCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, dirty, onClose]);
+  }, [open, onClose]);
+
+  useEffect(() => () => {
+    if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+  }, []);
 
   if (!open || !draft) return null;
-  const requestClose = (): boolean => {
-    if (dirty && !window.confirm(t("有未保存的设置，确定放弃修改吗？"))) return false;
+  const requestClose = async (): Promise<boolean> => {
+    if (dirty) {
+      const confirmed = await confirmDialog({
+        title: t("放弃修改？"),
+        message: t("有未保存的设置，确定放弃修改吗？"),
+        confirmLabel: t("放弃修改"),
+        cancelLabel: t("继续编辑"),
+        danger: true,
+      });
+      if (!confirmed) return false;
+    }
     onClose();
     return true;
   };
+  requestCloseRef.current = requestClose;
 
-  const sectionTitle =
-    SECTION_LIST.find((s) => s.id === section)?.label ??
-    OMP_SECTION_LIST.find((s) => s.id === section)?.label ??
-    "";
   const ompPendingCount = Object.keys(ompChanges).length + (disabledProvidersDraft !== null ? 1 : 0);
   const patchDraft = (patch: Partial<Settings>) => setDraft((prev) => (prev ? { ...prev, ...patch } : prev));
   const backupDraft: BackupSettings = draft.backup ?? {};
@@ -375,7 +405,11 @@ export function SettingsModal({
   const backupTotalFiles = backupStats ? backupStats.sessions.reduce((sum, item) => sum + item.files, 0) : 0;
   const clearAllBackups = async () => {
     if (clearingBackups) return;
-    if (!window.confirm(t("清空全部文件备份？所有会话的文件备份将被删除，且无法恢复。"))) return;
+    const confirmed = await confirmDialog({
+      title: t("清空全部文件备份？所有会话的文件备份将被删除，且无法恢复。"),
+      danger: true,
+    });
+    if (!confirmed) return;
     setClearingBackups(true);
     try {
       await unwrap(api.clearBackups());
@@ -534,6 +568,12 @@ export function SettingsModal({
         return;
       }
       setShortcutsStatusTick((tick) => tick + 1);
+      setSaved(true);
+      if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
+      savedTimerRef.current = window.setTimeout(() => {
+        savedTimerRef.current = null;
+        setSaved(false);
+      }, 2500);
       onToast("success", t("设置已保存"));
     } catch (err) {
       onToast("error", err instanceof Error ? err.message : String(err));
@@ -559,7 +599,7 @@ export function SettingsModal({
   };
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && requestClose()}>
+    <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) void requestClose(); }}>
       <div className={`settings-modal ${section === "models" ? "settings-modal--models" : ""}`}>
         <aside className="settings-nav">
           <div className="settings-nav-title">
@@ -593,8 +633,8 @@ export function SettingsModal({
 
         <div className="settings-content">
           <div className="settings-head">
-            <div className="settings-title">{sectionTitle}</div>
-            <button type="button" className="icon-plain" onClick={requestClose}>
+            <div className="settings-title">{t("设置")}</div>
+            <button type="button" className="icon-plain" onClick={() => void requestClose()}>
               <X size={18} />
             </button>
           </div>
@@ -662,13 +702,14 @@ export function SettingsModal({
               )
             ) : (
               <>
+            {section === "remote" && <RemoteControlPanel onToast={onToast} />}
             {section === "general" && (
               <>
                 <div className="settings-group">
                   <div className="settings-row">
                     <div className="settings-row-label">
                       <div className="settings-label">{t("界面语言")}</div>
-                      <div className="settings-desc">{t("切换后立即生效，无需重启应用。")}</div>
+                      <div className="settings-desc">{t("保存后生效")}</div>
                     </div>
                     <select
                       className="settings-select"
@@ -985,7 +1026,7 @@ export function SettingsModal({
                       <div className="settings-label">{t("设置向导")}</div>
                       <div className="settings-desc">{t("完成后可随时从设置中重开")}</div>
                     </div>
-                    <button type="button" className="ghost-btn" onClick={() => { if (requestClose()) onOpenSetupWizard(); }}>
+                    <button type="button" className="ghost-btn" onClick={() => { void requestClose().then((closed) => { if (closed) onOpenSetupWizard(); }); }}>
                       <Wrench size={14} /> {t("重新运行设置向导")}
                     </button>
                   </div>
@@ -1093,13 +1134,14 @@ export function SettingsModal({
             )}
           </div>
 
-          {section !== "about" && section !== "appearance" && section !== "personalization" && section !== "desktop" && (
+          {section !== "about" && section !== "appearance" && section !== "personalization" && section !== "desktop" && section !== "remote" && (
             <div className="settings-foot">
+              {saved && !saving && <span className="settings-foot-note">{t("设置已保存")}</span>}
               {ompPendingCount > 0 && <span className="settings-foot-note">{t("omp 设置：{count} 项待保存", { count: ompPendingCount })}</span>}
               {section === "models" && (dirty || ompPendingCount > 0) && (
                 <span className="settings-foot-note">{t("保存后将重启模型内核，进行中的生成会中断")}</span>
               )}
-              <button type="button" className="ghost-btn" onClick={requestClose}>
+              <button type="button" className="ghost-btn" onClick={() => void requestClose()}>
                 {t("取消")}</button>
               <button type="button" className="primary-btn" disabled={saving} onClick={() => void save()}>
                 {saving ? t("保存中…") : t("保存")}

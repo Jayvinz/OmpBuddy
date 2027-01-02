@@ -26,6 +26,7 @@ import {
   writeEditorDraft,
   type RightTab,
 } from "../lib/rightPanel";
+import { promptDialog } from "../lib/confirm";
 import type { ImagePreviewInput, Toast } from "../types";
 import { BrowserTab } from "./right-panel/BrowserTab";
 import { ChangesTab } from "./right-panel/ChangesTab";
@@ -732,7 +733,10 @@ function PanelWorkspace({
               aria-selected={tab.id === activeTabId}
               tabIndex={0}
               title={tabLabel(tab)}
-              onClick={() => activateTab(tab.id)}
+              onClick={(event) => {
+                event.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                activateTab(tab.id);
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
@@ -751,8 +755,13 @@ function PanelWorkspace({
               }}
               onDoubleClick={() => {
                 if (tab.kind === "terminal" || tab.kind === "tempChat") {
-                  const next = window.prompt(t("重命名标签页"), tab.title);
-                  if (next?.trim()) updateTab(tab.id, { title: next.trim() });
+                  void promptDialog({
+                    title: t("重命名标签页"),
+                    initialValue: tab.title,
+                    confirmLabel: t("重命名"),
+                  }).then((next) => {
+                    if (next?.trim()) updateTab(tab.id, { title: next.trim() });
+                  });
                 }
               }}
             >

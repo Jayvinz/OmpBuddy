@@ -8,8 +8,9 @@ import { t } from "../../lib/i18n";
 import { effectiveHealth, formatTestTime } from "../../lib/modelHealth";
 import { parseOpenUrlFrame, type OpenUrlInfo } from "../../lib/openUrl";
 import { samePath } from "../../lib/workspaces";
+import { isImeComposing } from "../../lib/cliTerminal";
 import {
-  credentialModeOf, isEnvVarName, modelFromRow, newModelDraft, type CredentialMode,
+  credentialModeOf, isEnvVarName, modelFromRow, newModelDraft, switchCredentialMode, type CredentialMode,
 } from "../../lib/modelProviders";
 import { ReferenceConfirmModal } from "./ReferenceConfirmModal";
 import { useDebouncedValue, useDialogA11y, usePagedCount } from "./a11y";
@@ -191,6 +192,9 @@ export function ProviderQuickSetup({ meta, common, onCreated, onLogin }: {
             <KeyInput value={key} onChange={setKey} onTest={meta.validateUrl ? test : undefined} testing={testing} />
             {key && !/^[\x21-\x7E]+$/.test(key) && (
               <div className="mdl-field-error">{t("API Key 只能包含可见 ASCII 字符")}</div>
+            )}
+            {!key.trim() && !existingEnv && !systemEnv && (
+              <div className="mdl-hint">{t("请输入 API Key 后继续")}</div>
             )}
             <div className="mdl-hint">
               {meta.validateUrl
@@ -712,13 +716,16 @@ export function DiscoverImportDialog({ rows, existingIds, onClose, onImport }: {
   );
 }
 
-export function ProviderDetail({ provider, common, isOverride, onDelete }: {
+export function ProviderDetail({ provider, common, isOverride, onDelete, onSelect }: {
   provider: CustomProvider;
   common: V2CommonProps;
   isOverride: boolean;
   onDelete: (provider: CustomProvider) => void;
+  onSelect?: (id: string) => void;
 }) {
   const [testing, setTesting] = useState(false);
+  const [idDraft, setIdDraft] = useState(provider.id);
+  useEffect(() => setIdDraft(provider.id), [provider.id]);
   const [result, setResult] = useState<OmpModelsRunResult | null>(null);
   const [editingModel, setEditingModel] = useState<CustomModelConfig | null>(null);
   const [discoverOpen, setDiscoverOpen] = useState(false);
@@ -726,18 +733,12 @@ export function ProviderDetail({ provider, common, isOverride, onDelete }: {
   const [modeCache, setModeCache] = useState<Partial<Record<CredentialMode, string>>>({});
   const mode = credentialModeOf(provider);
   const switchMode = (target: CredentialMode) => {
-    const current = credentialModeOf(provider);
-    const cache = { ...modeCache, [current]: provider.apiKey ?? "" };
-    setModeCache(cache);
-    const next: CustomProvider = { ...provider };
-    if (target === "key" || target === "env" || target === "command") {
-      next.apiKey = cache[target] ?? (target === "command" ? "!" : "");
-      delete next.auth;
-    } else {
-      delete next.apiKey;
-      next.auth = target;
-    }
-    patch(next);
+    const result = switchCredentialMode(provider, target, modeCache);
+    setModeCache(result.cache);
+    if (result.provider === provider) return;
+    // `patch` merges with the previous provider; pass explicit undefined for fields the new mode drops.
+    const { auth, apiKey, ...rest } = result.provider;
+    patch({ ...rest, apiKey, auth });
   };
   const health = effectiveHealth(common.health, provider);
   const discovered = common.modelRows.filter((m) => m.provider === provider.id);
@@ -745,17 +746,42 @@ export function ProviderDetail({ provider, common, isOverride, onDelete }: {
   const envMissing = mode === "env" && envDefined && !common.env[provider.apiKey!] && !common.systemEnvVars.includes(provider.apiKey!);
   const [pendingModelDelete, setPendingModelDelete] = useState<CustomModelConfig | null>(null);
   const [pendingRename, setPendingRename] = useState<string | null>(null);
-  const changeProviderId = (nextId: string) => {
+  const duplicateId = (nextId: string) => common.providers.some((p) => p.id !== provider.id && p.id === nextId);
+  const rejectDuplicateId = (nextId: string) => {
+    common.onToast("error", t("服务 ID 已存在：{id}", { id: nextId }));
+    setIdDraft(provider.id);
+  };
+  // Commit the renamed ID on blur/Enter so the selected provider follows the new ID
+  // and the detail panel does not vanish on the first keystroke.
+  const commitProviderId = (rawId: string) => {
+    const nextId = rawId.trim();
+    if (!nextId) {
+      setIdDraft(provider.id);
+      return;
+    }
     if (nextId === provider.id) return;
+    if (duplicateId(nextId)) {
+      rejectDuplicateId(nextId);
+      return;
+    }
     if (common.referencesOf({ provider: provider.id }).length > 0) {
       setPendingRename(nextId);
       return;
     }
     patch({ id: nextId });
+    onSelect?.(nextId);
   };
 
   const patch = (next: Partial<CustomProvider>) => {
-    const updated = common.providers.map((p) => (p.id === provider.id ? { ...p, ...next } : p));
+    const updated = common.providers.map((p) => {
+      if (p.id !== provider.id) return p;
+      const merged: CustomProvider = { ...p, ...next };
+      // Object spread keeps keys that were deleted from the draft; treat undefined as "remove".
+      for (const key of Object.keys(merged) as Array<keyof CustomProvider>) {
+        if (merged[key] === undefined) delete merged[key];
+      }
+      return merged;
+    });
     common.onChangeProviders(updated);
   };
 
@@ -812,7 +838,19 @@ export function ProviderDetail({ provider, common, isOverride, onDelete }: {
       <div className="mdl-section-title">{t("连接")}</div>
       <div className="mdl-form-grid">
         <div className="mdl-field"><label>{t("服务 ID")} <span className="mdl-req">*</span></label>
-          <input className="mdl-input" value={provider.id} aria-label={t("服务 ID")} onChange={(e) => changeProviderId(e.target.value.trim())} />
+          <input
+            className="mdl-input"
+            value={idDraft}
+            aria-label={t("服务 ID")}
+            onChange={(e) => setIdDraft(e.target.value.trim())}
+            onBlur={() => commitProviderId(idDraft)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !isImeComposing(e.nativeEvent)) {
+                e.preventDefault();
+                commitProviderId(idDraft);
+              }
+            }}
+          />
         </div>
         <div className="mdl-field"><label>{t("显示名称")}</label>
           <input aria-label={t("显示名称")} className="mdl-input" value={provider.name ?? ""} placeholder={provider.id} onChange={(e) => patch({ name: e.target.value })} />
@@ -964,11 +1002,33 @@ export function ProviderDetail({ provider, common, isOverride, onDelete }: {
           description={t("确认将 {from} 改为 {to}？").replace("{from}", provider.id).replace("{to}", pendingRename)}
           hits={common.referencesOf({ provider: provider.id })}
           confirmLabel={t("改名")}
-          onCancel={() => setPendingRename(null)}
-          onConfirm={() => { patch({ id: pendingRename }); setPendingRename(null); }}
+          onCancel={() => {
+            setPendingRename(null);
+            setIdDraft(provider.id);
+          }}
+          onConfirm={() => {
+            if (pendingRename && duplicateId(pendingRename)) {
+              rejectDuplicateId(pendingRename);
+              setPendingRename(null);
+              return;
+            }
+            if (pendingRename) {
+              patch({ id: pendingRename });
+              onSelect?.(pendingRename);
+            }
+            setPendingRename(null);
+          }}
           onConfirmClear={() => {
-            common.onClearModelReferences({ provider: provider.id });
-            patch({ id: pendingRename });
+            if (pendingRename && duplicateId(pendingRename)) {
+              rejectDuplicateId(pendingRename);
+              setPendingRename(null);
+              return;
+            }
+            if (pendingRename) {
+              common.onClearModelReferences({ provider: provider.id });
+              patch({ id: pendingRename });
+              onSelect?.(pendingRename);
+            }
             setPendingRename(null);
           }}
         />

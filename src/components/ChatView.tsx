@@ -45,8 +45,11 @@ import {
   isRecord,
   resultImages,
   resultText,
+  textOfBlocks,
   thinkingOfBlocks,
 } from "../lib/messages";
+import { localizeOmpText } from "../lib/ompText";
+import { confirmDialog } from "../lib/confirm";
 import {
   collectEditResolutions,
   collectResolvedConflictIds,
@@ -248,7 +251,16 @@ function summarySpec(name: string): ToolSummarySpec {
   }
 }
 
-function compressToolObject(value: unknown): string | undefined {
+const SELECTOR_FIELDS: Record<string, true> = {
+  filePath: true,
+  file_path: true,
+  path: true,
+  file: true,
+  directory: true,
+  dir: true,
+};
+
+function compressToolObject(value: unknown, stripSelector = false): string | undefined {
   if (typeof value !== "string" && typeof value !== "number") return undefined;
   let text = String(value).trim();
   if (!text) return undefined;
@@ -259,6 +271,7 @@ function compressToolObject(value: unknown): string | undefined {
     const parts = text.replace(/[\\/]+$/, "").split(/[\\/]/);
     text = parts[parts.length - 1] || text;
   }
+  if (stripSelector) text = text.replace(/:(?:raw|\d+(?:-\d+)?)$/i, "");
   return text.length > 24 ? `${text.slice(0, 24)}…` : text;
 }
 
@@ -281,7 +294,7 @@ function computeProcessSummary(calls: ToolCallBlock[], adjacentText?: string): s
     const args = isRecord(call.arguments) ? call.arguments : {};
     let object: string | undefined;
     for (const field of spec.fields) {
-      object = compressToolObject(args[field]);
+      object = compressToolObject(args[field], SELECTOR_FIELDS[field] === true);
       if (object) break;
     }
     return { spec, object, useful: spec.category !== "unknown" || !!object };
@@ -640,12 +653,15 @@ export function AssistantTurnBlocks({
             </Fragment>
           ));
         }
-        const errorCount = segment.items.reduce((count, item) => {
-          if (item.block.type !== "toolCall") return count;
+        const callStatus = (item: TurnBlock) => {
           const call = item.block as ToolCallBlock;
-          const status = toolStates[call.id]?.status ?? (toolResults.get(call.id)?.isError ? "error" : "done");
-          return status === "error" ? count + 1 : count;
-        }, 0);
+          return toolStates[call.id]?.status ?? (toolResults.get(call.id)?.isError ? "error" : "done");
+        };
+        const callItems = segment.items.filter((item) => item.block.type === "toolCall");
+        const lastCallFailed = callItems.length > 0 && callStatus(callItems[callItems.length - 1]) === "error";
+        const errorCount = lastCallFailed
+          ? callItems.reduce((count, item) => (callStatus(item) === "error" ? count + 1 : count), 0)
+          : 0;
         const images = segment.items
           .filter((item) => item.block.type === "toolCall")
           .flatMap((item) => imagesForCall(item.block as ToolCallBlock));
@@ -803,6 +819,14 @@ export function ChatView({
     stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
   };
 
+  const lastUserText = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role !== "user") continue;
+      const text = textOfBlocks(messages[i].content);
+      if (text.trim()) return text;
+    }
+    return "";
+  }, [messages]);
   const showEmpty = !loading && messages.length === 0 && !running;
   const messageActionDisabled = kernelStatus !== "ready" || running || !!sessionActionBusy || !onRewindMessage || !onForkFromMessage;
   const messageActionDisabledTitle = kernelStatus !== "ready" ? t("会话未就绪") : t("任务运行中，无法回退");
@@ -1163,17 +1187,17 @@ export function ChatView({
                           title={messageActionDisabled ? messageActionDisabledTitle : t("回退")}
                           aria-label={t("回退")}
                           disabled={messageActionDisabled}
-                          onClick={(event) => {
+                          onClick={async (event) => {
                             event.stopPropagation();
                             if (messageActionDisabled) return;
-                            if (
-                              !window.confirm(
-                                t(
-                                  "回退到此消息之前？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
-                                ),
-                              )
-                            )
-                              return;
+                            const confirmed = await confirmDialog({
+                              title: t("回退"),
+                              message: t(
+                                "回退到此消息之前？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
+                              ),
+                              danger: true,
+                            });
+                            if (!confirmed) return;
                             void onRewindMessage?.(entryId, "rewind");
                           }}
                         >
@@ -1190,17 +1214,17 @@ export function ChatView({
                           title={messageActionDisabled ? messageActionDisabledTitle : t("重新生成")}
                           aria-label={t("重新生成")}
                           disabled={messageActionDisabled}
-                          onClick={(event) => {
+                          onClick={async (event) => {
                             event.stopPropagation();
                             if (messageActionDisabled) return;
-                            if (
-                              !window.confirm(
-                                t(
-                                  "回退到此消息并重新发送？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
-                                ),
-                              )
-                            )
-                              return;
+                            const confirmed = await confirmDialog({
+                              title: t("重新生成"),
+                              message: t(
+                                "回退到此消息并重新发送？后续回复将从会话中隐藏（仍保留在会话文件树中），工作区文件不会自动还原，可用「文件版本」恢复。继续？",
+                              ),
+                              danger: true,
+                            });
+                            if (!confirmed) return;
                             void onRewindMessage?.(entryId, "resend");
                           }}
                         >
@@ -1217,15 +1241,15 @@ export function ChatView({
                           title={messageActionDisabled ? messageActionDisabledTitle : t("分叉")}
                           aria-label={t("分叉")}
                           disabled={messageActionDisabled}
-                          onClick={(event) => {
+                          onClick={async (event) => {
                             event.stopPropagation();
                             if (messageActionDisabled) return;
-                            if (
-                              !window.confirm(
-                                t("将基于到此消息为止的历史创建一个新会话，继续？"),
-                              )
-                            )
-                              return;
+                            const confirmed = await confirmDialog({
+                              title: t("分叉"),
+                              message: t("将基于到此消息为止的历史创建一个新会话，继续？"),
+                              danger: true,
+                            });
+                            if (!confirmed) return;
                             void onForkFromMessage?.(entryId);
                           }}
                         >
@@ -1297,18 +1321,27 @@ export function ChatView({
                      resolvedConflictIds={resolvedConflictIds}
                      onToast={onToast}
                   />
-                  {item.msgs.map((msg) => (
-                    <div key={msg.key}>
-                      {msg.errorMessage && (
-                        <div className="msg-error">
-                          <AlertCircle size={14} /> {msg.errorMessage}
-                        </div>
-                      )}
-                      {thinkingOfBlocks(msg.content) === "" && msg.content.length === 0 && !msg.streaming && (
-                        <div className="msg-muted">{t("（无输出）")}</div>
-                      )}
-                    </div>
-                  ))}
+                  {item.msgs.map((msg) => {
+                    const rawError = msg.errorMessage?.trim() ?? "";
+                    const aborted = /^(Interrupted by user|Request was aborted)$/i.test(rawError);
+                    return (
+                      <div key={msg.key}>
+                        {rawError && (
+                          <div className="msg-error">
+                            <AlertCircle size={14} /> {localizeOmpText(rawError)}
+                            {aborted && item.containsLast && messages[messages.length - 1]?.role === "assistant" && lastUserText && !running && (
+                              <button type="button" className="ghost-btn msg-retry-btn" onClick={() => onSuggestion(lastUserText)}>
+                                {t("重试")}
+                              </button>
+                            )}
+                          </div>
+                        )}
+                        {thinkingOfBlocks(msg.content) === "" && msg.content.length === 0 && !msg.streaming && !aborted && (
+                          <div className="msg-muted">{t("（无输出）")}</div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}
@@ -1323,6 +1356,23 @@ export function ChatView({
                   <Loader2 size={14} className="spin" /> {" "}{t("正在思考…")}{" "}{formatClock(elapsedMs)}
                   {showLoadingTips && (
                     <LoadingTip tips={loadingTips} onDismiss={onDisableLoadingTips} />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {!running && !loading && kernelStatus === "ready" && messages.length > 0 && messages[messages.length - 1]?.role === "user" && (
+              <div className="msg-assistant">
+                <div className="msg-assistant-head">
+                  <Logo size={28} />
+                  <span className="msg-assistant-name">OmpBuddy</span>
+                </div>
+                <div className="msg-error">
+                  <AlertCircle size={14} /> {t("已中断")}
+                  {lastUserText && (
+                    <button type="button" className="ghost-btn msg-retry-btn" onClick={() => onSuggestion(lastUserText)}>
+                      {t("重试")}
+                    </button>
                   )}
                 </div>
               </div>

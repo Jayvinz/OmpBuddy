@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, unwrap } from "../bridge";
 import type { ShortcutActionId, ShortcutStatus, Toast } from "../types";
 import { t } from "../lib/i18n";
+import { confirmDialog } from "../lib/confirm";
 import {
   SHORTCUT_ACTIONS,
   actionScope,
@@ -117,8 +118,9 @@ export function ShortcutsPanel({ shortcuts, platform, onChangeShortcuts, statusT
     return () => window.removeEventListener("keydown", onKey, true);
   }, [capturingId, platform, shortcuts, resolved, onChangeShortcuts, resetAction]);
 
-  const resetAll = () => {
-    if (!window.confirm(t("确定恢复全部快捷键为默认值吗？"))) return;
+  const resetAll = async () => {
+    const confirmed = await confirmDialog({ title: t("确定恢复全部快捷键为默认值吗？"), danger: true });
+    if (!confirmed) return;
     setCapturingId(null);
     setError(null);
     onChangeShortcuts(undefined);
@@ -197,7 +199,7 @@ export function ShortcutsPanel({ shortcuts, platform, onChangeShortcuts, statusT
         </div>
       </div>
       <div className="shortcut-footer">
-        <button type="button" className="ghost-btn" onClick={resetAll}>
+        <button type="button" className="ghost-btn" onClick={() => void resetAll()}>
           {t("全部恢复默认")}
         </button>
       </div>

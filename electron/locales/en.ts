@@ -531,6 +531,7 @@ const messages: Messages = {
   "没有闲置超过 {days} 天的已启用能力": "No enabled capabilities idle for more than {days} days",
   "读取使用记录失败：{message}": "Failed to read usage records: {message}",
   "闲置天数": "Idle days",
+  "无法创建分支：仓库还没有提交或基础分支不存在": "Cannot create branch: the repository has no commits or the base branch no longer exists",
 };
 
 export default messages;

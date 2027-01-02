@@ -43,8 +43,6 @@ const CAPABILITIES = [
 export function PermissionControl({ approvalMode, onChange, onToast }: PermissionControlProps) {
   const full = approvalMode === "yolo";
   const modeLabel = full ? t("允许完全访问") : NON_FULL_LABEL[approvalMode];
-  const modeCopy = full ? COPY_FULL : NON_FULL_COPY[approvalMode];
-  const prevModeRef = useRef<Exclude<ApprovalMode, "yolo">>("write");
   const [open, setOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -73,7 +71,6 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
   }, [confirmOpen]);
 
   const apply = async (mode: ApprovalMode) => {
-    if (mode === "yolo" && approvalMode !== "yolo") prevModeRef.current = approvalMode;
     setBusy(true);
     try {
       await onChange(mode);
@@ -84,16 +81,20 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
     }
   };
 
-  const toggle = () => {
+  const chooseMode = (mode: ApprovalMode) => {
     if (busy) return;
-    if (full) {
-      void apply(prevModeRef.current);
+    if (mode === approvalMode) {
       setOpen(false);
-    } else {
+      return;
+    }
+    if (mode === "yolo") {
       setOpen(false);
       setAgreed(false);
       setConfirmOpen(true);
+      return;
     }
+    setOpen(false);
+    void apply(mode);
   };
 
   return (
@@ -110,20 +111,28 @@ export function PermissionControl({ approvalMode, onChange, onToast }: Permissio
 
       {open && (
         <div className="perm-popup">
-          <div className="perm-popup-text">{modeCopy}</div>
-          <div className="perm-popup-divider" />
-          <div className="perm-popup-row">
-            <span className="perm-popup-label">{modeLabel}</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={full}
-              className={`perm-switch ${full ? "is-on" : ""}`}
-              disabled={busy}
-              onClick={toggle}
-            >
-              <span className="perm-switch-knob" />
-            </button>
+          <div className="perm-popup-list" role="radiogroup" aria-label={t("工具审批模式")}>
+            {(["write", "always-ask", "always-ask-cached", "yolo"] as ApprovalMode[]).map((mode) => {
+              const active = approvalMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`perm-mode-item${active ? " is-active" : ""}`}
+                  disabled={busy}
+                  onClick={() => chooseMode(mode)}
+                >
+                  <span className="perm-mode-item-label">
+                    {mode === "yolo" ? t("允许完全访问") : NON_FULL_LABEL[mode]}
+                  </span>
+                  <span className="perm-mode-item-desc">
+                    {mode === "yolo" ? COPY_FULL : NON_FULL_COPY[mode]}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}

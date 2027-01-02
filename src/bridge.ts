@@ -84,6 +84,9 @@ import type {
   SessionStatus,
   SessionSubagentTranscript,
   SessionWorktreeMeta,
+  RemoteSessionOpenedPayload,
+  RemoteStatus,
+  RemoteUiResolvedPayload,
   Settings,
   ShortcutStatus,
   SetupState,
@@ -129,6 +132,7 @@ export interface OmpBuddyApi {
   setupGetState(): Promise<IpcResult<SetupState>>;
   setupMarkComplete(): Promise<IpcResult<SetupState>>;
   setupMarkSkipped(skipAll?: boolean): Promise<IpcResult<SetupState>>;
+  setupRecordAutoShow(): Promise<IpcResult<SetupState>>;
   setupReset(): Promise<IpcResult<SetupState>>;
   runOmpModels(request: OmpModelsRunRequest): Promise<IpcResult<OmpModelsRunResult>>;
   ompProvidersCatalog(refresh?: boolean): Promise<IpcResult<ProviderCatalogResult>>;
@@ -202,6 +206,7 @@ export interface OmpBuddyApi {
     branchType: "local" | "remote",
     action?: GitDirtyAction,
   ): Promise<IpcResult<GitInfo>>;
+  gitCreateBranch(workspace: string, branchName: string, baseRef?: string, checkout?: boolean): Promise<IpcResult<GitInfo>>;
   gitCreateWorktree(workspace: string, baseRef: string): Promise<IpcResult<WorktreeCreateResult>>;
   gitRemoveWorktree(workspace: string, worktreePath: string, branch: string): Promise<IpcResult<null>>;
   gitPreviewWorktreeCleanup(
@@ -328,6 +333,15 @@ export interface OmpBuddyApi {
   onAutomationsChanged(callback: () => void): () => void;
   onTrayNewTask(callback: () => void): () => void;
   onUpdateDownloadProgress(callback: (payload: UpdateDownloadProgress) => void): () => void;
+  remoteStatus(): Promise<IpcResult<RemoteStatus>>;
+  remoteSetEnabled(enabled: boolean): Promise<IpcResult<RemoteStatus>>;
+  remoteSetConfig(payload: { relayUrl?: string; registrationKey?: string }): Promise<IpcResult<RemoteStatus>>;
+  remoteCreatePairing(): Promise<IpcResult<{ url: string; expiresAt: number; qrDataUrl: string }>>;
+  remoteRevokeDevice(deviceId: string): Promise<IpcResult<RemoteStatus>>;
+  remoteRegenerate(): Promise<IpcResult<RemoteStatus>>;
+  onRemoteChanged(callback: (status: RemoteStatus) => void): () => void;
+  onRemoteUiResolved(callback: (payload: RemoteUiResolvedPayload) => void): () => void;
+  onRemoteSessionOpened(callback: (payload: RemoteSessionOpenedPayload) => void): () => void;
 }
 
 declare global {

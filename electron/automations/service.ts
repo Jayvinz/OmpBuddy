@@ -368,7 +368,7 @@ export class AutomationService {
     if (this.active?.runId === runId) {
       this.active.controller.abort();
       if (this.activePromise) await Promise.race([this.activePromise, delay(10_000)]);
-      this.pendingUi.delete(runId);
+      if (this.pendingUi.delete(runId)) this.emit();
       return this.store.findRun(runId) ?? run;
     }
     const queueIndex = this.queue.indexOf(runId);
@@ -412,8 +412,10 @@ export class AutomationService {
     const respond = this.active.respond;
     respond({ ...response, type: "extension_ui_response", id: pending.requestId });
     const remaining = (list ?? []).filter((item) => item !== pending);
-    if (remaining.length) this.pendingUi.set(runId, remaining);
-    else {
+    if (remaining.length) {
+      this.pendingUi.set(runId, remaining);
+      this.emit();
+    } else {
       this.pendingUi.delete(runId);
       this.applyRunUpdate(runId, { status: "running" });
     }
@@ -631,11 +633,12 @@ export class AutomationService {
       }
       this.notify?.({ kind: "failed", title: t("自动化运行失败：{name}", { name: automation.name }), body: error });
     } finally {
-      this.pendingUi.delete(run.id);
+      const hadPendingUi = this.pendingUi.delete(run.id);
       if (this.active?.runId === run.id) {
         this.active.respond = null;
         this.active.kernel = null;
       }
+      if (hadPendingUi) this.emit();
     }
   }
 
@@ -647,6 +650,7 @@ export class AutomationService {
     const existing = list.find((item) => item.requestId === requestId);
     if (existing) {
       existing.frame = frame;
+      this.emit();
       return;
     }
     list.push({
@@ -657,6 +661,7 @@ export class AutomationService {
       frame,
     });
     this.pendingUi.set(runId, list);
+    this.emit();
     this.notify?.({
       kind: "waiting",
       title: t("自动化等待确认：{name}", { name: automation.name }),
@@ -670,10 +675,12 @@ export class AutomationService {
     const remaining = list.filter((item) => item.requestId !== requestId);
     if (remaining.length) this.pendingUi.set(runId, remaining);
     else this.pendingUi.delete(runId);
+    this.emit();
   }
 
   private clearPendingUi(runId: string): void {
-    this.pendingUi.delete(runId);
+    if (!this.pendingUi.delete(runId)) return;
+    this.emit();
   }
 
   private applyRunUpdate(runId: string, patch: Partial<AutomationRun>): void {

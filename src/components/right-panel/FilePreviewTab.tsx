@@ -10,6 +10,7 @@ import { Markdown } from "../Markdown";
 import { clearEditorDraft, readEditorDraft, writeEditorDraft } from "../../lib/rightPanel";
 import { formatBytes, matchEditorLineEndings, previewKindFor } from "../../lib/filePreview";
 import { t } from "../../lib/i18n";
+import { confirmDialog } from "../../lib/confirm";
 
 export interface FileTabActions {
   save: () => Promise<boolean>;
@@ -248,9 +249,10 @@ export function FilePreviewTab({
     setError("");
   };
 
-  const cancelEdit = () => {
+  const cancelEdit = async () => {
     if (dirty) {
-      if (!window.confirm(t("放弃未保存的修改？"))) return;
+      const confirmed = await confirmDialog({ title: t("放弃未保存的修改？"), danger: true });
+      if (!confirmed) return;
       discard();
       return;
     }
@@ -261,7 +263,10 @@ export function FilePreviewTab({
   };
 
   const reload = async () => {
-    if (dirty && !window.confirm(t("放弃未保存的修改？"))) return;
+    if (dirty) {
+      const confirmed = await confirmDialog({ title: t("放弃未保存的修改？"), danger: true });
+      if (!confirmed) return;
+    }
     setError("");
     try {
       const data = await unwrap(api.fsRead(workspace, path));
@@ -386,7 +391,7 @@ export function FilePreviewTab({
             >
               {t("保存")}
             </button>
-            <button type="button" className="rp-btn rp-cancel-btn" onClick={cancelEdit}>
+            <button type="button" className="rp-btn rp-cancel-btn" onClick={() => void cancelEdit()}>
               {t("取消")}
             </button>
             <div className="rp-view-toggle" role="group" aria-label={t("原始")}>

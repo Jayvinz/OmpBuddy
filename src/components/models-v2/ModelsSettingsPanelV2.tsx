@@ -84,7 +84,12 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
   const [modelsLoading, setModelsLoading] = useState(false);
   const [diagnostics, setDiagnostics] = useState<ModelDiagnostic[]>([]);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string>("deepseek");
+  const [selected, setSelected] = useState<string>(() => {
+    const configured = providers[0]?.id;
+    if (configured) return configured;
+    const fromDefault = defaultModel?.includes("/") ? defaultModel.split("/")[0] : "";
+    return fromDefault || "deepseek";
+  });
   const [templateOpen, setTemplateOpen] = useState(false);
   const [loginTarget, setLoginTarget] = useState<string | null>(null);
   const [envPrefill, setEnvPrefill] = useState("");
@@ -285,12 +290,16 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
 
   const chatSelectors = useMemo(() => {
     const map = new Map<string, OmpModelRow>();
+    const localIds = new Set(["local", ...(catalog?.providers ?? []).filter((p) => p.local).map((p) => p.id)]);
+    const configuredIds = new Set(providers.map((p) => p.id));
     for (const row of modelRows) {
-      if (row.kind === "chat" || row.kind === "tiny" || !row.kind) map.set(`${row.provider}/${row.id}`, row);
+      if (row.kind !== "chat" && row.kind !== "tiny" && row.kind) continue;
+      if (localIds.has(row.provider) && !configuredIds.has(row.provider)) continue;
+      map.set(`${row.provider}/${row.id}`, row);
     }
     for (const p of providers) for (const m of p.models) map.set(`${p.id}/${m.id}`, { provider: p.id, id: m.id, name: m.name });
     return [...map.values()].sort((a, b) => a.provider.localeCompare(b.provider) || a.id.localeCompare(b.id));
-  }, [modelRows, providers]);
+  }, [modelRows, providers, catalog]);
 
   return (
     <div className="mdl-v2">
@@ -378,7 +387,7 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
             {!selected && <p className="mdl-hint">{t("请选择服务商")}</p>}
             {selected && selectedProvider && !selectedMeta && (
               <ProviderDetail key={selected} provider={selectedProvider} common={common} isOverride={false}
-                onDelete={(p) => setPendingDelete(p)} />
+                onDelete={(p) => setPendingDelete(p)} onSelect={setSelected} />
             )}
             {selected && selectedProvider && selectedMeta && (
               <>
@@ -390,7 +399,7 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
                   </button>
                 </div>
                 <ProviderDetail key={selected} provider={selectedProvider} common={common} isOverride
-                  onDelete={(p) => setPendingDelete(p)} />
+                  onDelete={(p) => setPendingDelete(p)} onSelect={setSelected} />
               </>
             )}
             {selected && selectedMeta && !selectedProvider && (
@@ -407,7 +416,10 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
                   : <ProviderBuiltinDetail key={selected} meta={selectedMeta} common={common} onLogin={(id) => setLoginTarget(id)} />}
               </>
             )}
-            {selected && !selectedMeta && !selectedProvider && extensionLogins.some((p) => p.id === selected) && (() => {
+            {selected && !selectedMeta && !selectedProvider && catalogLoading && !catalog && (
+              <p className="mdl-hint"><Loader2 size={12} className="mdl-spin" /> {t("正在读取服务商目录…")}</p>
+            )}
+            {selected && !selectedMeta && !selectedProvider && !catalogLoading && extensionLogins.some((p) => p.id === selected) && (() => {
               const ext = extensionLogins.find((p) => p.id === selected)!;
               const meta = {
                 id: ext.id, name: ext.name, group: "other" as const, envVars: [], loginKinds: [],
@@ -420,7 +432,7 @@ export function ModelsSettingsPanelV2(props: ModelsSettingsPanelV2Props) {
                 </>
               );
             })()}
-            {selected && !selectedMeta && !selectedProvider && !extensionLogins.some((p) => p.id === selected) && (
+            {selected && !selectedMeta && !selectedProvider && !catalogLoading && !extensionLogins.some((p) => p.id === selected) && (
               <div className="mdl-alert is-warn">{t("未找到服务商 {id}").replace("{id}", selected)}</div>
             )}
           </div>

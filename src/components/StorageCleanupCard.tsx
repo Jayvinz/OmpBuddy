@@ -4,6 +4,7 @@ import { api, unwrap } from "../bridge";
 import type { StorageItem, StorageItemId, StorageUsage, Toast } from "../types";
 import { formatBackupBytes } from "../lib/fileVersions";
 import { t } from "../lib/i18n";
+import { confirmDialog } from "../lib/confirm";
 
 interface StorageCleanupCardProps {
   userDataDir: string;
@@ -42,7 +43,10 @@ export function StorageCleanupCard({ userDataDir, onToast, onOpenPath, onCleared
 
   const clearItem = async (item: StorageItem) => {
     if (clearing) return;
-    if (item.confirm && !window.confirm(t("清空全部文件备份？"))) return;
+    if (item.confirm) {
+      const confirmed = await confirmDialog({ title: t("清空全部文件备份？"), danger: true });
+      if (!confirmed) return;
+    }
     setClearing(item.id);
     setItemErrors((prev) => ({ ...prev, [item.id]: [] }));
     try {

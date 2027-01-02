@@ -5,6 +5,41 @@ import { fileURLToPath } from "node:url";
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+const OFFICIAL_KEY_ENV = "OB_OFFICIAL_REMOTE_REGISTRATION_KEY";
+const OFFICIAL_KEY_FILE = path.join(root, ".env.official");
+
+function readOfficialRegistrationKey() {
+  const fromEnv = (process.env[OFFICIAL_KEY_ENV] ?? "").trim();
+  if (fromEnv) return fromEnv;
+  try {
+    for (const line of fs.readFileSync(OFFICIAL_KEY_FILE, "utf8").split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq < 0 || trimmed.slice(0, eq).trim() !== OFFICIAL_KEY_ENV) continue;
+      const value = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+      if (value) return value;
+    }
+  } catch {
+    /* no local official key file */
+  }
+  return "";
+}
+
+function writeOfficialConfig(variant) {
+  const key = readOfficialRegistrationKey();
+  const file = path.join(root, "out", variant, "electron", "remote", "official-config.js");
+  if (!key) {
+    fs.rmSync(file, { force: true });
+    return;
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `"use strict";\nObject.defineProperty(exports, "__esModule", { value: true });\nexports.OFFICIAL_REMOTE_REGISTRATION_KEY = ${JSON.stringify(key)};\n`,
+  );
+}
+
 export function writeBundleMetadata(variant) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   const outDir = path.join(root, "out", variant);
@@ -31,6 +66,7 @@ export function buildElectron(variant) {
   if (fs.existsSync(extensionsSrc)) {
     fs.cpSync(extensionsSrc, path.join(outDir, "omp", "extensions-src"), { recursive: true });
   }
+  writeOfficialConfig(variant);
   writeBundleMetadata(variant);
 }
 

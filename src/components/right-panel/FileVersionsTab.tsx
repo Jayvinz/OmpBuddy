@@ -11,6 +11,7 @@ import {
 } from "../../lib/fileVersions";
 import { DiffView } from "./DiffView";
 import { t } from "../../lib/i18n";
+import { confirmDialog } from "../../lib/confirm";
 
 interface FileVersionsTabProps {
   workspace: string;
@@ -161,7 +162,8 @@ export function FileVersionsTab({ workspace, sessionId, path, active, fsRevision
     const promptText = selectedEntry.existed
       ? t("将用该备份覆盖当前文件 {path}，继续？", { path: relPath })
       : t("将删除当前文件 {path}，继续？", { path: relPath });
-    if (!window.confirm(promptText)) return;
+    const confirmed = await confirmDialog({ title: promptText, danger: true });
+    if (!confirmed) return;
     setRestoring(true);
     try {
       const result = await unwrap(api.restoreBackup(workspace, sessionId, selectedEntry.id));

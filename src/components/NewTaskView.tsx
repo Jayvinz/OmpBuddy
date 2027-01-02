@@ -32,6 +32,7 @@ import {
   Menu,
   MoreHorizontal,
   PanelRightOpen,
+  Plus,
   RefreshCw,
   Search,
   Trash2,
@@ -85,6 +86,7 @@ import { SlashMenu, useSlashCompletion } from "./SlashMenu";
 import { SessionMenu } from "./SessionMenu";
 import { WorktreeCleanupDialog } from "./WorktreeCleanupDialog";
 import { t } from "../lib/i18n";
+import { isImeComposing } from "../lib/cliTerminal";
 
 interface NewTaskViewProps {
   settings: SettingsType | null;
@@ -212,6 +214,9 @@ export function NewTaskView({
   const [branchOpen, setBranchOpen] = useState(false);
   const [branchQuery, setBranchQuery] = useState("");
   const [gitInfo, setGitInfo] = useState<GitInfo | null>(null);
+  const [newBranchOpen, setNewBranchOpen] = useState(false);
+  const [newBranchName, setNewBranchName] = useState("");
+  const [creatingBranch, setCreatingBranch] = useState(false);
   const [gitLoading, setGitLoading] = useState(false);
   const [gitFetching, setGitFetching] = useState(false);
   const [switchingBranch, setSwitchingBranch] = useState(false);
@@ -694,6 +699,8 @@ export function NewTaskView({
     const next = !branchOpen;
     setBranchOpen(next);
     setBranchQuery("");
+    setNewBranchOpen(false);
+    setNewBranchName("");
     setWorktreeMenuOpen(false);
     if (next && workspace) {
       const target = workspace;
@@ -741,6 +748,35 @@ export function NewTaskView({
       onToast("error", err instanceof Error ? err.message : String(err), t("切换分支失败"));
     } finally {
       setSwitchingBranch(false);
+    }
+  };
+
+  const createBranch = async () => {
+    if (!workspace || !gitInfo?.isGit || creatingBranch) return;
+    const name = newBranchName.trim();
+    if (!name) return;
+    const target = workspace;
+    setCreatingBranch(true);
+    try {
+      const base = useWorktree ? effectiveBranchRef : undefined;
+      const info = await unwrap(api.gitCreateBranch(target, name, base, !useWorktree));
+      if (workspaceRef.current !== target) return;
+      setGitInfo(info);
+      setNewBranchName("");
+      setNewBranchOpen(false);
+      if (useWorktree) {
+        const created = info.branches.find((branch) => branch.type === "local" && branch.name === name);
+        if (created) setSelectedBranch(created);
+      } else {
+        setSelectedBranch(null);
+      }
+      setBranchOpen(false);
+      setBranchQuery("");
+      onToast("success", t("已创建分支 {value}", { value: name }));
+    } catch (err) {
+      onToast("error", err instanceof Error ? err.message : String(err), t("创建分支失败"));
+    } finally {
+      setCreatingBranch(false);
     }
   };
 
@@ -876,7 +912,7 @@ export function NewTaskView({
         <div className="new-task-scroll">
           <div className="new-task-page">
             <div className="new-task-main">
-              <h1 className="new-task-title">{t("OmpBuddy，我帮你")}</h1>
+              <h1 className="new-task-title">{t("开始新任务")}</h1>
 
               <div className="home-composer">
                 {!cliMode && (
@@ -1205,6 +1241,52 @@ export function NewTaskView({
                                 <strong title={effectiveBranchLabel}>{effectiveBranchLabel || t("未选择")}</strong>
                               </div>
                             )}
+                            <div className="nt-branch-create">
+                              {newBranchOpen ? (
+                                <>
+                                  <input
+                                    autoFocus
+                                    className="nt-branch-create-input"
+                                    value={newBranchName}
+                                    placeholder={t("新分支名称")}
+                                    onChange={(event) => setNewBranchName(event.target.value)}
+                                    onKeyDown={(event) => {
+                                      if (event.key === "Enter" && !isImeComposing(event.nativeEvent)) {
+                                        event.preventDefault();
+                                        void createBranch();
+                                      }
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="nt-branch-create-ok"
+                                    disabled={!newBranchName.trim() || creatingBranch}
+                                    onClick={() => void createBranch()}
+                                  >
+                                    {creatingBranch ? t("创建中…") : t("创建")}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="nt-branch-create-cancel"
+                                    onClick={() => {
+                                      setNewBranchOpen(false);
+                                      setNewBranchName("");
+                                    }}
+                                  >
+                                    {t("取消")}
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="nt-branch-create-btn"
+                                  onClick={() => setNewBranchOpen(true)}
+                                >
+                                  <Plus size={14} />
+                                  <span>{useWorktree ? t("新建分支作为基础") : t("新建分支")}</span>
+                                </button>
+                              )}
+                            </div>
                             <div className="nt-branch-list">
                               {branchRows.local.length > 0 && (
                                 <div className="nt-branch-group-title">{t("本地分支")}</div>

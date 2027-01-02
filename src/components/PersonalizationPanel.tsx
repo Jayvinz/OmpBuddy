@@ -11,6 +11,7 @@ import type {
   Toast,
 } from "../types";
 import { t } from "../lib/i18n";
+import { confirmDialog } from "../lib/confirm";
 
 const MAX_PERSONALIZATION_BYTES = 64 * 1024;
 
@@ -158,7 +159,11 @@ export function PersonalizationPanel({
   const resetFile = async (kind: PersonalizationKind) => {
     if (savingKind) return;
     const name = kind === "append" ? "APPEND_SYSTEM.md" : "PERSONALITY.md";
-    if (!window.confirm(t("恢复默认将删除 {name}，确定继续吗？", { name }))) return;
+    const confirmed = await confirmDialog({
+      title: t("恢复默认将删除 {name}，确定继续吗？", { name }),
+      danger: true,
+    });
+    if (!confirmed) return;
     setSavingKind(kind);
     try {
       const file: PersonalizationFileState = await unwrap(api.resetPersonalizationFile(kind));

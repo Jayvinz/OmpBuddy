@@ -976,9 +976,12 @@ test("executeRun clears answered pending requests so a later cancel resumes runn
 test("AutomationService queues pending UI requests in stable order and answers them by id", async () => {
   const dir = tempDir("pibbuddy-auto-ui-");
   const notifications = [];
+  let changes = 0;
+  let changesAtPrompt = 0;
   const kernel = fakeKernel({
     messages: [{ role: "assistant", content: [{ type: "text", text: "multi done" }] }],
     onPrompt(k) {
+      changesAtPrompt = changes;
       k.emit("frame", { type: "extension_ui_request", id: "req-1", method: "select", options: ["Yes", "No"], title: "one" });
       k.emit("frame", { type: "extension_ui_request", method: "notify", message: "ignored" });
       k.emit("frame", { type: "extension_ui_request", id: "req-2", method: "confirm", title: "two" });
@@ -997,6 +1000,9 @@ test("AutomationService queues pending UI requests in stable order and answers t
     getDefaultModel: async () => null,
     statusStore: { set() {} },
     notify: (notification) => notifications.push(notification),
+    onChange: () => {
+      changes += 1;
+    },
     tickMs: 60_000,
   });
   try {
@@ -1023,14 +1029,17 @@ test("AutomationService queues pending UI requests in stable order and answers t
       ),
     );
     assert.equal(notifications.filter((item) => item.kind === "waiting").length, 2);
+    assert.ok(changes > changesAtPrompt);
 
     assert.throws(() => service.uiResponse(run.id, { id: "missing" }), /审批请求已失效或已处理/);
     assert.throws(() => service.uiResponse(run.id, { value: "x" }), /审批请求已失效或已处理/);
     assert.equal(kernel.responses.length, 0);
 
+    const beforeAnswer = changes;
     service.uiResponse(run.id, { id: "req-1", value: "Yes" });
     assert.deepEqual(kernel.responses.map((response) => response.id), ["req-1"]);
     assert.equal(kernel.responses[0].type, "extension_ui_response");
+    assert.ok(changes > beforeAnswer);
     const mid = service.snapshot();
     assert.deepEqual(mid.pendingUi.map((item) => item.requestId), ["req-2"]);
     assert.equal(mid.runs.find((item) => item.id === run.id).status, "waiting");
@@ -1038,6 +1047,7 @@ test("AutomationService queues pending UI requests in stable order and answers t
     assert.throws(() => service.uiResponse(run.id, { id: "req-1", value: "again" }), /审批请求已失效或已处理/);
     assert.equal(kernel.responses.length, 1);
 
+    const beforeFinish = changes;
     service.uiResponse(run.id, { id: "req-2", value: "ok" });
     const finished = await waitFor(() => {
       const snap = service.snapshot();
@@ -1045,6 +1055,7 @@ test("AutomationService queues pending UI requests in stable order and answers t
       return current?.status === "completed" ? snap : null;
     });
     assert.equal(finished.pendingUi.length, 0);
+    assert.ok(changes > beforeFinish);
     assert.deepEqual(kernel.responses.map((response) => response.id), ["req-1", "req-2"]);
     assert.equal(finished.runs.find((item) => item.id === run.id).status, "completed");
   } finally {
@@ -1056,9 +1067,12 @@ test("AutomationService queues pending UI requests in stable order and answers t
 test("AutomationService cancel frame removes only the targeted request and abort clears the rest", async () => {
   const dir = tempDir("pibbuddy-auto-ui-cancel-");
   const notifications = [];
+  let changes = 0;
+  let changesAtPrompt = 0;
   const kernel = fakeKernel({
     messages: [{ role: "assistant", content: [{ type: "text", text: "cancel done" }] }],
     onPrompt(k) {
+      changesAtPrompt = changes;
       k.emit("frame", { type: "extension_ui_request", id: "req-cancel", method: "select", options: ["A"] });
       k.emit("frame", { type: "extension_ui_request", id: "req-keep", method: "confirm" });
       k.emit("frame", { type: "extension_ui_request", method: "cancel", targetId: "req-cancel" });
@@ -1076,6 +1090,9 @@ test("AutomationService cancel frame removes only the targeted request and abort
     getDefaultModel: async () => null,
     statusStore: { set() {} },
     notify: (notification) => notifications.push(notification),
+    onChange: () => {
+      changes += 1;
+    },
     tickMs: 60_000,
   });
   try {
@@ -1092,6 +1109,7 @@ test("AutomationService cancel frame removes only the targeted request and abort
       return snap.pendingUi.length === 1 && snap.pendingUi[0].requestId === "req-keep" ? snap : null;
     });
     assert.equal(notifications.filter((item) => item.kind === "waiting").length, 2);
+    assert.ok(changes > changesAtPrompt);
     assert.equal(waiting.runs.find((item) => item.id === run.id).status, "waiting");
 
     service.uiResponse(run.id, { id: "req-keep", value: "ok" });
@@ -1119,11 +1137,15 @@ test("AutomationService cancel frame removes only the targeted request and abort
       k.emit("frame", { type: "prompt_result", id: promptCommand.id, agentInvoked: true, status: "aborted", sessionSettled: true });
     },
   });
+  let abortChanges = 0;
   const abortService = new AutomationService({
     userDataDir: dir2,
     kernelFactory: () => abortKernel,
     getDefaultModel: async () => null,
     statusStore: { set() {} },
+    onChange: () => {
+      abortChanges += 1;
+    },
     tickMs: 60_000,
   });
   try {
@@ -1136,9 +1158,11 @@ test("AutomationService cancel frame removes only the targeted request and abort
     });
     const run = abortService.runNow(automation.id);
     await waitFor(() => abortService.snapshot().pendingUi.length === 2);
+    const beforeAbort = abortChanges;
     const aborted = await abortService.cancelRun(run.id);
     assert.equal(aborted.status, "aborted");
     assert.equal(abortService.snapshot().pendingUi.length, 0);
+    assert.ok(abortChanges > beforeAbort);
   } finally {
     abortService.stop();
     fs.rmSync(dir2, { recursive: true, force: true });

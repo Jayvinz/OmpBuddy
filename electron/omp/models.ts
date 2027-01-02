@@ -725,7 +725,7 @@ export async function probeChatModel(
   if (!baseUrl) {
     return { ok: false, status: "failed", latencyMs: 0, code: "INVALID_CONFIG", message: t("连接测试需要 Base URL") };
   }
-  const resolved = resolveProbeApiKey(provider.apiKey, provider.auth, env);
+  const resolved = resolveProbeApiKey(provider.apiKey, provider.auth, env, provider.credentialMode);
   if (resolved.skipped) {
     return { ok: false, status: "skipped", latencyMs: 0, code: "SKIPPED", message: t("命令型凭据不会在测试连接中执行") };
   }

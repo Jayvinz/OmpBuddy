@@ -17,6 +17,7 @@ import { GoalLoopBar } from "./components/GoalLoopBar";
 import { AutoresearchPanel } from "./components/AutoresearchPanel";
 import { compactionEndMessage, parseQueueSnapshot, type QueueKind } from "./lib/contextQueue";
 import { normalizeRunningSendMode, queuedSendCommand } from "./lib/runningSendMode";
+import { localizeOmpText } from "./lib/ompText";
 import { GroupDialog } from "./components/GroupDialog";
 import { ModeSwitchDialog } from "./components/ModeSwitchDialog";
 import { NewTaskView } from "./components/NewTaskView";
@@ -30,6 +31,8 @@ import { SubagentDock } from "./components/SubagentDock";
 import { SubagentPanel } from "./components/SubagentPanel";
 import { TitleBar } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
+import { ConfirmHost } from "./components/ConfirmDialog";
+import { confirmDialog } from "./lib/confirm";
 import { CapabilitiesView, type CapabilityTab } from "./components/CapabilitiesView";
 import { AutomationsView } from "./components/AutomationsView";
 import { DiagnosticsDialog, FeedbackDialog, ResourceMonitorDialog } from "./components/TopbarDialogs";
@@ -1984,6 +1987,30 @@ export default function App() {
     ],
   );
 
+  useEffect(() => {
+    const offResolved = api.onRemoteUiResolved(({ requestId }) => {
+      updatePendingUi((prev) => prev.filter((item) => item.request.id !== requestId));
+    });
+    const offOpened = api.onRemoteSessionOpened(({ workspace, session }) => {
+      const currentSession = currentRef.current;
+      const sameWorkspace = samePath(currentSession.workspace, session.cwd);
+      const sameSession = currentSession.id === session.id;
+      if (!sameWorkspace || !sameSession) {
+        if (runningRef.current) {
+          pushToast("info", t("远程已切换会话"));
+          return;
+        }
+        void openSession(session);
+        return;
+      }
+      void loadSessionHistory(workspace || session.cwd, switchSeqRef.current);
+    });
+    return () => {
+      offResolved();
+      offOpened();
+    };
+  }, [loadSessionHistory, openSession, pushToast, updatePendingUi]);
+
   const finishTurn = useCallback(() => {
     setRunning(false);
     const start = turnStartRef.current;
@@ -2194,7 +2221,7 @@ export default function App() {
         const text = typeof frame.text === "string" ? frame.text : "";
         if (!text) return;
         if (commandCaptureRef.current) commandCaptureRef.current.push(text);
-        else pushToast("info", text, t("命令"));
+        else pushToast("info", localizeOmpText(text), t("命令"));
         return;
       }
       if (type === "subagent_lifecycle") {
@@ -2286,7 +2313,7 @@ export default function App() {
         case "prompt_result": {
           const status = typeof frame.status === "string" ? frame.status : "";
           const err = isRecord(frame.error) && typeof frame.error.message === "string" ? frame.error.message : "";
-          if (status === "error" && err) pushToast("error", err, t("请求失败"));
+          if (status === "error" && err) pushToast("error", localizeOmpText(err), t("请求失败"));
           finishTurn();
           scheduleSessionsRefresh();
           setFsRevision((value) => value + 1);
@@ -2361,7 +2388,7 @@ export default function App() {
           // Late failure responses after prompt admission.
           if (frame.success === false) {
             const err = typeof frame.error === "string" ? frame.error : isRecord(frame.error) && typeof frame.error.message === "string" ? frame.error.message : "";
-            if (err) pushToast("error", err);
+            if (err) pushToast("error", localizeOmpText(err));
             finishTurn();
           }
           break;
@@ -2654,6 +2681,7 @@ export default function App() {
           return;
         }
         setAppInfo(info);
+        if (info.settingsRecoveryWarning) pushToast("warning", info.settingsRecoveryWarning);
         const normalizedSettings: Settings = {
           ...loadedSettings,
           theme: normalizeTheme(loadedSettings.theme),
@@ -2672,7 +2700,7 @@ export default function App() {
         void (async () => {
           try {
             const state = await unwrap(api.setupGetState());
-            if (canceled || seq !== switchSeqRef.current) return;
+            if (canceled) return;
             const quickSignals = {
               hasCredentials: loadedSettings.providers.length > 0 || Object.keys(loadedSettings.env).length > 0,
               hasDefaultModel: !!defaultRes.defaultModel,
@@ -2683,17 +2711,37 @@ export default function App() {
               return;
             }
             if (quick !== "show") return;
+            // Record today's auto-show (or consume a manual forced flag) so the wizard pops at most
+            // once a day and stops after 3 consecutive unhandled days.
+            const recordShown = async () => {
+              try {
+                await unwrap(state.forced ? api.setupMarkSkipped(false) : api.setupRecordAutoShow());
+              } catch {
+                /* Showing the wizard matters more than persisting the popup counter. */
+              }
+            };
+            const immediate = !quickSignals.hasCredentials && !quickSignals.hasDefaultModel;
+            // Fresh install with no local credentials: show immediately instead of waiting for the
+            // cold catalog query below (which can take ~10s on first launch).
+            if (immediate) {
+              setOnboardingStep(initialOnboardingStep(quickSignals));
+              setOnboardingOpen(true);
+              await recordShown();
+              if (canceled) return;
+            }
             // Helper-based catalog query: checks OAuth/other credentials without spawning a kernel.
             const modelsRes = await unwrap(api.runOmpModels({ mode: "list", kind: "chat", workspace: ws }));
-            if (canceled || seq !== switchSeqRef.current) return;
+            if (canceled) return;
             const signals = {
               hasCredentials: quickSignals.hasCredentials || (modelsRes.models?.length ?? 0) > 0,
               hasDefaultModel: quickSignals.hasDefaultModel,
             };
-            const decision = decideSetupAutoShow(state, signals);
-            if (decision === "silent-complete") {
+            if (signals.hasCredentials && signals.hasDefaultModel && !state.forced) {
               await unwrap(api.setupMarkComplete());
-            } else if (decision === "show") {
+              setOnboardingOpen(false);
+            } else if (!immediate) {
+              await recordShown();
+              if (canceled) return;
               setOnboardingStep(initialOnboardingStep(signals));
               setOnboardingOpen(true);
             }
@@ -3582,7 +3630,14 @@ export default function App() {
     const ws = currentRef.current.workspace || activeWorkspaceRef.current;
     const seq = switchSeqRef.current;
     if (!ws || sessionActionBusy) return;
-    if (!window.confirm(t("将生成端到端加密的分享链接并上传会话快照（默认脱敏），确定继续吗？"))) return;
+    if (
+      !(await confirmDialog({
+        title: t("分享会话"),
+        message: t("将生成端到端加密的分享链接并上传会话快照（默认脱敏），确定继续吗？"),
+        confirmLabel: t("继续"),
+        danger: true,
+      }))
+    ) return;
     setSessionActionBusy("share");
     const capture: string[] = [];
     commandCaptureRef.current = capture;
@@ -4042,7 +4097,12 @@ export default function App() {
       if (!prev || trustForWorkspace(prev, workspace) === trust) return;
       const activeWs = currentRef.current.workspace || activeWorkspaceRef.current;
       if (runningRef.current && samePath(workspace, activeWs)) {
-        if (!window.confirm(t("当前任务正在运行，切换后将重启内核并中止当前回合。继续？"))) return;
+        const confirmed = await confirmDialog({
+          title: t("切换工作区信任模式？"),
+          message: t("当前任务正在运行，切换后将重启内核并中止当前回合。继续？"),
+          danger: true,
+        });
+        if (!confirmed) return;
       }
       await applyWorkspaceTrust(workspace, trust);
     },
@@ -5138,8 +5198,9 @@ export default function App() {
         />
       )}
 
-      {onboardingOpen && !settingsOpen && settings && (
+      {onboardingOpen && settings && (
         <OnboardingWizard
+          hidden={settingsOpen}
           workspace={current.workspace || activeWorkspace || settings.defaultWorkspace || ""}
           settings={settings}
           defaultModel={defaultModel}
@@ -5208,6 +5269,7 @@ export default function App() {
       {topbarDialog === "update" && <UpdateDialog onClose={() => setTopbarDialog(null)} />}
 
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))} />
+      <ConfirmHost />
     </div>
   );
 }

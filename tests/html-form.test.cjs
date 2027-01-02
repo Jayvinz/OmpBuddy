@@ -8,13 +8,16 @@ const { JSDOM } = require("jsdom");
 
 const ROOT = path.join(__dirname, "..");
 
-function loadTs(rel) {
+function loadTs(rel, stubs = {}) {
   const source = fs.readFileSync(path.join(ROOT, rel), "utf8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const module = { exports: {} };
-  new Function("exports", "module", "require", outputText)(module.exports, module, require);
+  new Function("exports", "module", "require", outputText)(module.exports, module, (id) => {
+    if (stubs[id]) return stubs[id];
+    throw new Error(`${rel} should not require runtime module ${id}`);
+  });
   return module.exports;
 }
 
@@ -24,7 +27,10 @@ after(() => {
   delete globalThis.DOMParser;
 });
 
-const { buildFormData, initialFormState, parseFormHtml, validateField, validateForm } = loadTs("src/lib/htmlForm.ts");
+const sharedHtmlForm = require("../out/debug/electron/shared/html-form.js");
+const { buildFormData, initialFormState, parseFormHtml, validateField, validateForm } = loadTs("src/lib/htmlForm.ts", {
+  "../../electron/shared/html-form": sharedHtmlForm,
+});
 
 test("parses a radio question with options and submits the picked value", () => {
   const html = [

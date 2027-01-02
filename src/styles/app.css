@@ -3550,6 +3550,75 @@ code,
   justify-content: center;
 }
 
+/* In-app confirm/prompt dialog (replaces native window.confirm / window.prompt). Sits above settings and extension overlays. */
+.confirm-dialog-overlay {
+  z-index: 200;
+}
+
+.confirm-dialog-card {
+  width: 400px;
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 80px);
+  overflow-y: auto;
+  background: var(--wb-bg-elevated);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-radius-2xl);
+  box-shadow: var(--wb-shadow-xl);
+  padding: 16px 18px 16px;
+}
+
+.confirm-dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.confirm-dialog-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--wb-text-strong);
+  line-height: 22px;
+}
+
+.confirm-dialog-title svg {
+  flex: none;
+  color: var(--wb-danger);
+}
+
+.confirm-dialog-message {
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--wb-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.confirm-dialog-field {
+  margin-top: 12px;
+}
+
+.confirm-dialog-input {
+  height: 34px;
+}
+
+.confirm-dialog-error {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--wb-danger);
+}
+
+.confirm-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+
 /* Session interaction dialogs stay inside the active session area: sidebar and titlebar remain usable. */
 .extension-dialog-overlay {
   top: var(--wb-titlebar-height, 0px);
@@ -3602,7 +3671,7 @@ code,
 
 .settings-nav-divider {
   flex: none;
-  margin: 10px 8px 4px;
+  margin: 6px 8px 2px;
   font-size: 11px;
   font-weight: 600;
   color: var(--wb-text-placeholder);
@@ -3625,7 +3694,7 @@ code,
   align-items: center;
   flex: none;
   gap: 8px;
-  height: 34px;
+  height: 30px;
   padding: 0 9px;
   border-radius: 8px;
   font-size: 13px;
@@ -5169,7 +5238,14 @@ code,
 .nt-input-footer .perm-trigger { height: 28px; padding: 0 4px; color: var(--wb-text-secondary); }
 .nt-input-footer .perm-trigger:hover { background: var(--wb-bg-active); }
 .nt-input-footer .perm-trigger.is-full { color: var(--wb-danger); }
-.perm-popup { position: absolute; bottom: calc(100% + 14px); left: -12px; width: 200px; background: var(--wb-bg-main); border: 1px solid var(--wb-border-subtle); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16); padding: 12px 14px; z-index: 120; }
+.perm-popup { position: absolute; bottom: calc(100% + 14px); left: -12px; width: 252px; background: var(--wb-bg-main); border: 1px solid var(--wb-border-subtle); border-radius: 12px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16); padding: 8px; z-index: 120; }
+.perm-popup-list { display: flex; flex-direction: column; gap: 2px; }
+.perm-mode-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: start; padding: 7px 9px; border-radius: 8px; }
+.perm-mode-item:hover { background: var(--wb-bg-hover-soft); }
+.perm-mode-item.is-active { background: var(--wb-bg-active-accent); }
+.perm-mode-item-label { font-size: 13px; color: var(--wb-text-strong); }
+.perm-mode-item-desc { font-size: 11px; line-height: 15px; color: var(--wb-text-tertiary); }
+.msg-retry-btn { margin-inline-start: auto; flex: none; height: 24px; padding: 0 8px; font-size: 12px; }
 .perm-popup-text { font-size: 12px; line-height: 18px; color: var(--wb-text-tertiary); }
 .perm-popup-divider { height: 1px; background: var(--wb-bg-hover); margin: 10px 0 8px; }
 .perm-popup-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 28px; }
@@ -5405,6 +5481,14 @@ code,
 .nt-branch-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; font-size: 13px; color: var(--wb-text-strong); }
 .nt-branch-base-hint { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 4px 6px; padding: 6px 8px; border-radius: 7px; background: var(--wb-bg-hover); font-size: 12px; color: var(--wb-text-secondary); }
 .nt-branch-base-hint strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--wb-text-strong); font-weight: 500; }
+.nt-branch-create { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 2px 6px; }
+.nt-branch-create-btn { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 13px; color: var(--wb-text-strong); }
+.nt-branch-create-btn:hover { background: var(--wb-bg-hover); }
+.nt-branch-create-input { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--wb-border-subtle); background: var(--wb-bg-main); font-size: 13px; color: var(--wb-text-strong); outline: none; }
+.nt-branch-create-ok { flex: none; height: 30px; padding: 0 10px; border-radius: 8px; font-size: 12.5px; background: var(--wb-bg-active-accent); color: var(--wb-text-strong); }
+.nt-branch-create-ok:disabled { opacity: 0.5; cursor: default; }
+.nt-branch-create-cancel { flex: none; height: 30px; padding: 0 8px; border-radius: 8px; font-size: 12.5px; color: var(--wb-text-secondary); }
+.nt-branch-create-cancel:hover { background: var(--wb-bg-hover); }
 .nt-branch-list { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
 .nt-branch-group-title { padding: 7px 9px 3px; font-size: 11.5px; color: var(--wb-text-placeholder); }
 .nt-branch-item { flex: none; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; padding: 0 9px; border-radius: 8px; font-size: 13px; color: var(--wb-text-strong); text-align: start; }
