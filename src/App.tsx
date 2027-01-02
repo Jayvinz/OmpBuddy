@@ -69,6 +69,7 @@ import {
 import { CliStartToken } from "./lib/cliStartToken";
 import { readTerminalTheme } from "./lib/terminalTheme";
 import { normalizeTheme, resolveTheme, rollbackTheme } from "./lib/themes";
+import { applyAppearanceDataset, normalizeFontSize, type FontSizeLevel } from "./lib/appearanceScale";
 import {
   groupLabel,
   groupLabels,
@@ -458,6 +459,10 @@ export default function App() {
   const capabilitiesRequestSeqRef = useRef(0);
   const themeRequestRef = useRef(0);
   const persistedThemeRef = useRef<ThemeId>("light");
+  const fontSizeRequestRef = useRef(0);
+  const persistedFontSizeRef = useRef<FontSizeLevel>(2);
+  const compactRequestRef = useRef(0);
+  const persistedCompactRef = useRef(false);
 
   useEffect(() => {
     activeWorkspaceRef.current = activeWorkspace;
@@ -577,6 +582,8 @@ export default function App() {
 
   const activeTheme = normalizeTheme(settings?.theme);
   const appearanceMode = resolveTheme(activeTheme, systemDark).mode;
+  const activeFontSize = normalizeFontSize(settings?.fontSize);
+  const compactMode = settings?.compactMode === true;
   const settingsLoaded = settings !== null;
 
   useEffect(() => {
@@ -595,6 +602,11 @@ export default function App() {
     root.style.colorScheme = appearanceMode;
     void api.setAppearance(activeTheme).catch(() => undefined);
   }, [settingsLoaded, activeTheme, appearanceMode]);
+
+  useEffect(() => {
+    if (!settingsLoaded) return;
+    applyAppearanceDataset(document.documentElement, activeFontSize, compactMode);
+  }, [settingsLoaded, activeFontSize, compactMode]);
 
   const selectTheme = useCallback(
     async (nextTheme: ThemeId) => {
@@ -617,6 +629,68 @@ export default function App() {
         const current = settingsRef.current;
         if (current) {
           const reverted = rollbackTheme(current, persistedThemeRef.current);
+          settingsRef.current = reverted;
+          setSettings(reverted);
+        }
+        pushToast("error", errorText(err), t("保存外观失败"));
+      }
+    },
+    [pushToast],
+  );
+
+  const selectFontSize = useCallback(
+    async (nextFontSize: FontSizeLevel) => {
+      const level = normalizeFontSize(nextFontSize);
+      const prev = settingsRef.current;
+      if (!prev || normalizeFontSize(prev.fontSize) === level) return;
+      const requestId = ++fontSizeRequestRef.current;
+      const optimistic: Settings = { ...prev, fontSize: level };
+      settingsRef.current = optimistic;
+      setSettings(optimistic);
+      try {
+        const saved = await unwrap(api.saveSettings({ fontSize: level }));
+        persistedFontSizeRef.current = normalizeFontSize(saved.fontSize);
+        if (fontSizeRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        const merged: Settings = { ...(current ?? saved), fontSize: normalizeFontSize(saved.fontSize) };
+        settingsRef.current = merged;
+        setSettings(merged);
+      } catch (err) {
+        if (fontSizeRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        if (current) {
+          const reverted: Settings = { ...current, fontSize: persistedFontSizeRef.current };
+          settingsRef.current = reverted;
+          setSettings(reverted);
+        }
+        pushToast("error", errorText(err), t("保存外观失败"));
+      }
+    },
+    [pushToast],
+  );
+
+  const toggleCompact = useCallback(
+    async (enabled: boolean) => {
+      const next = enabled === true;
+      const prev = settingsRef.current;
+      if (!prev || (prev.compactMode === true) === next) return;
+      const requestId = ++compactRequestRef.current;
+      const optimistic: Settings = { ...prev, compactMode: next };
+      settingsRef.current = optimistic;
+      setSettings(optimistic);
+      try {
+        const saved = await unwrap(api.saveSettings({ compactMode: next }));
+        persistedCompactRef.current = saved.compactMode === true;
+        if (compactRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        const merged: Settings = { ...(current ?? saved), compactMode: saved.compactMode === true };
+        settingsRef.current = merged;
+        setSettings(merged);
+      } catch (err) {
+        if (compactRequestRef.current !== requestId) return;
+        const current = settingsRef.current;
+        if (current) {
+          const reverted: Settings = { ...current, compactMode: persistedCompactRef.current };
           settingsRef.current = reverted;
           setSettings(reverted);
         }
@@ -2557,8 +2631,15 @@ export default function App() {
           return;
         }
         setAppInfo(info);
-        const normalizedSettings: Settings = { ...loadedSettings, theme: normalizeTheme(loadedSettings.theme) };
+        const normalizedSettings: Settings = {
+          ...loadedSettings,
+          theme: normalizeTheme(loadedSettings.theme),
+          fontSize: normalizeFontSize(loadedSettings.fontSize),
+          compactMode: loadedSettings.compactMode === true,
+        };
         persistedThemeRef.current = normalizedSettings.theme;
+        persistedFontSizeRef.current = normalizeFontSize(normalizedSettings.fontSize);
+        persistedCompactRef.current = normalizedSettings.compactMode === true;
         setSettings(normalizedSettings);
         settingsRef.current = normalizedSettings;
         setDefaultModel(defaultRes.defaultModel);
@@ -3725,6 +3806,8 @@ export default function App() {
       try {
         const saved = await unwrap(api.saveSettings(nextWithTheme));
         persistedThemeRef.current = normalizeTheme(saved.theme);
+        persistedFontSizeRef.current = normalizeFontSize(saved.fontSize);
+        persistedCompactRef.current = saved.compactMode === true;
         setSettings(saved);
         settingsRef.current = saved;
         const defaultChanged =
@@ -4978,6 +5061,8 @@ export default function App() {
           settings={settings}
           theme={activeTheme}
           effectiveMode={appearanceMode}
+          fontSize={activeFontSize}
+          compactMode={compactMode}
           appInfo={appInfo}
           defaultModel={defaultModel}
           kernelState={kernelState}
@@ -4986,6 +5071,8 @@ export default function App() {
           onClose={() => setSettingsOpen(false)}
           onSave={saveSettings}
           onSelectTheme={selectTheme}
+          onSelectFontSize={selectFontSize}
+          onToggleCompact={toggleCompact}
           onSaveDefaultModel={async (selector) => {
             await applyDefaultModelFromSettings(selector);
           }}

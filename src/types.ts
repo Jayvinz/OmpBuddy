@@ -836,6 +836,10 @@ export interface Settings {
   loadingTips?: boolean;
   /** Message behavior while a task is running: queue after current turn or steer immediately. */
   runningSendMode?: "follow_up" | "steer";
+  /** Interface font size level 1..6; 2 is the default. */
+  fontSize?: 1 | 2 | 3 | 4 | 5 | 6;
+  /** Compact spacing and fewer decorations. */
+  compactMode?: boolean;
   providers: CustomProvider[];
   env: Record<string, string>;
   providerIcons?: Record<string, string>;

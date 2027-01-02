@@ -39,7 +39,7 @@ import type { AppInfo, PinnedItem, SessionFilterState, SessionInfo, Settings, To
 import { formatRelative } from "../lib/messages";
 import { baseName, groupLabel, groupWorkspaces as listGroupWorkspaces, normalizePath, samePath } from "../lib/workspaces";
 import { isRestricted } from "../lib/workspaceTrust";
-import { placeMenu, placeSubmenu } from "../lib/menu";
+import { effectiveZoom, placeMenu, placeSubmenu } from "../lib/menu";
 import { archivedSessions, filterVisibleSessions } from "../lib/sessionArchive";
 import { t } from "../lib/i18n";
 
@@ -207,7 +207,8 @@ export function Sidebar({
     const el = menuRef.current;
     if (!el) return;
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    const pos = placeMenu(menu, el.getBoundingClientRect(), viewport);
+    const zoom = effectiveZoom(el);
+    const pos = placeMenu(menu, el.getBoundingClientRect(), viewport, zoom);
     el.style.left = `${pos.left}px`;
     el.style.top = `${pos.top}px`;
 
@@ -219,6 +220,7 @@ export function Sidebar({
       item.getBoundingClientRect(),
       sub.getBoundingClientRect(),
       viewport,
+      zoom,
     );
     sub.style.left = `${subPos.left}px`;
     sub.style.top = `${subPos.top}px`;

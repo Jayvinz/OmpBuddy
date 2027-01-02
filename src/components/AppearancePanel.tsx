@@ -2,12 +2,17 @@ import type { CSSProperties } from "react";
 import { Check } from "lucide-react";
 import type { ThemeId } from "../types";
 import { THEMES, getThemeDefinition, resolveTheme, type ThemeMode } from "../lib/themes";
+import { FONT_SIZE_LEVELS, normalizeFontSize, type FontSizeLevel } from "../lib/appearanceScale";
 import { t } from "../lib/i18n";
 
 interface AppearancePanelProps {
   theme: ThemeId;
   effectiveMode: ThemeMode;
+  fontSize: FontSizeLevel;
+  compactMode: boolean;
   onSelectTheme: (theme: ThemeId) => void | Promise<void>;
+  onSelectFontSize: (level: FontSizeLevel) => void | Promise<void>;
+  onToggleCompact: (enabled: boolean) => void | Promise<void>;
 }
 
 type ThumbVars = CSSProperties & Record<"--prev-main" | "--prev-sidebar" | "--prev-bubble" | "--prev-text" | "--prev-accent" | "--prev-border", string>;
@@ -45,8 +50,17 @@ function ThumbBody() {
   );
 }
 
-export function AppearancePanel({ theme, effectiveMode, onSelectTheme }: AppearancePanelProps) {
+export function AppearancePanel({
+  theme,
+  effectiveMode,
+  fontSize,
+  compactMode,
+  onSelectTheme,
+  onSelectFontSize,
+  onToggleCompact,
+}: AppearancePanelProps) {
   const current = getThemeDefinition(theme);
+  const activeFontSize = normalizeFontSize(fontSize);
   const previewVars = thumbVars(theme === "system" ? (effectiveMode === "dark" ? "dark" : "light") : theme);
   const previewMode = theme === "system" ? effectiveMode : resolveTheme(theme, effectiveMode === "dark").mode;
   const previewStyle: CSSProperties = { ...previewVars };
@@ -131,6 +145,47 @@ export function AppearancePanel({ theme, effectiveMode, onSelectTheme }: Appeara
           })}
         </div>
         <p className="appearance-footnote">{t("主题更改会立即生效并自动保存。")}</p>
+      </section>
+
+      <section className="appearance-font-section" aria-label={t("界面字号")}>
+        <div className="appearance-section-title">{t("界面字号")}</div>
+        <div className="appearance-segmented" role="radiogroup" aria-label={t("界面字号")}>
+          {FONT_SIZE_LEVELS.map((level) => {
+            const selected = activeFontSize === level.value;
+            return (
+              <button
+                type="button"
+                key={level.value}
+                role="radio"
+                aria-checked={selected}
+                data-font-size-level={level.value}
+                className={`appearance-segment ${selected ? "is-selected" : ""}`}
+                onClick={() => void onSelectFontSize(level.value)}
+              >
+                {t(level.name)}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="appearance-compact-section" aria-label={t("简洁模式")}>
+        <div className="appearance-section-title">{t("简洁模式")}</div>
+        <div className="appearance-compact-row">
+          <span className="appearance-compact-desc">{t("压缩间距、隐藏部分装饰，显示更多内容")}</span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={compactMode}
+            aria-label={t("简洁模式")}
+            data-compact-toggle="true"
+            className={`nt-switch ${compactMode ? "is-on" : ""}`}
+            onClick={() => void onToggleCompact(!compactMode)}
+          >
+            <span className="nt-switch-knob" />
+          </button>
+        </div>
+        <p className="appearance-footnote">{t("字号与简洁模式对所有会话生效")}</p>
       </section>
     </div>
   );

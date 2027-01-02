@@ -2390,6 +2390,16 @@ const messages: Messages = {
   "媒体加载失败": "Media failed to load",
   "PDF 加载失败": "PDF failed to load",
   "无法在应用内预览此文件（{reason}）。": "Unable to preview this file in the app ({reason}).",
+  "界面字号": "Interface font size",
+  "小": "Small",
+  "标准（默认）": "Standard (default)",
+  "较大": "Larger",
+  "大": "Large",
+  "特大": "Extra large",
+  "超大": "Huge",
+  "简洁模式": "Compact mode",
+  "压缩间距、隐藏部分装饰，显示更多内容": "Tighten spacing and hide some decorations to show more content",
+  "字号与简洁模式对所有会话生效": "Font size and compact mode apply to all sessions",
 };
 
 export default messages;

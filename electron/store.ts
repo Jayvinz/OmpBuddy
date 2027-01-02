@@ -169,6 +169,8 @@ export interface SettingsValidationResult {
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
 
+export type FontSizeLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface PinnedItem {
   kind: "session" | "group";
   id: string;
@@ -193,6 +195,10 @@ export interface OmpBuddySettings {
   loadingTips?: boolean;
   /** Message behavior while a task is running: queue after current turn or steer immediately. */
   runningSendMode?: "follow_up" | "steer";
+  /** Interface font size level 1..6; 2 is the default. */
+  fontSize?: FontSizeLevel;
+  /** Compact spacing and fewer decorations. */
+  compactMode?: boolean;
   providers: CustomProvider[];
   env: Record<string, string>;
   /** Optional top-level models.yml keys; only written when explicitly set. */
@@ -445,6 +451,12 @@ function normalizeProvider(rawProvider: CustomProvider): CustomProvider | null {
   return out;
 }
 
+function normalizeFontSizeValue(value: unknown): FontSizeLevel {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 6
+    ? (value as FontSizeLevel)
+    : 2;
+}
+
 export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined): OmpBuddySettings {
   const src = input ?? {};
   const workspaces: string[] = [];
@@ -567,6 +579,8 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     thinkingLevel,
     loadingTips: typeof src.loadingTips === "boolean" ? src.loadingTips : true,
     runningSendMode: src.runningSendMode === "steer" ? "steer" : "follow_up",
+    fontSize: normalizeFontSizeValue(src.fontSize),
+    compactMode: src.compactMode === true,
     providers,
     env,
     ...(Object.keys(providerIcons).length > 0 ? { providerIcons } : {}),
@@ -598,6 +612,15 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
   }
   if (src.runningSendMode !== undefined && src.runningSendMode !== "follow_up" && src.runningSendMode !== "steer") {
     errors.push(t("运行中发送方式无效"));
+  }
+  if (
+    src.fontSize !== undefined &&
+    (typeof src.fontSize !== "number" || !Number.isInteger(src.fontSize) || src.fontSize < 1 || src.fontSize > 6)
+  ) {
+    errors.push(t("界面字号无效"));
+  }
+  if (src.compactMode !== undefined && typeof src.compactMode !== "boolean") {
+    errors.push(t("简洁模式无效"));
   }
   if (src.workspaceTrust !== undefined && src.workspaceTrust !== null) {
     if (!isPlainObject(src.workspaceTrust)) {

@@ -467,6 +467,8 @@ const zhCN = {
   "读取文件失败：{error}": "读取文件失败：{error}",
   "运行中发送方式无效": "运行中发送方式无效",
   "不支持的文件类型": "不支持的文件类型",
+  "界面字号无效": "界面字号无效",
+  "简洁模式无效": "简洁模式无效",
 } as const;
 
 export type MessageKey = keyof typeof zhCN;

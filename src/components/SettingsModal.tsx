@@ -37,7 +37,8 @@ import type {
 } from "../types";
 import { Logo } from "./Logo";
 import { AppearancePanel } from "./AppearancePanel";
-import { settingsDifferOutsideTheme, type ThemeMode } from "../lib/themes";
+import type { ThemeMode } from "../lib/themes";
+import type { FontSizeLevel } from "../lib/appearanceScale";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
 import { MemoryCenter } from "./MemoryCenter";
 import { PersonalizationPanel } from "./PersonalizationPanel";
@@ -61,6 +62,12 @@ function settingsDifferOnlyByWorkspaceTrust(previous: Settings, next: Settings):
   return JSON.stringify(prevRest) === JSON.stringify(nextRest);
 }
 
+function settingsDifferOnlyByAppearance(previous: Settings, next: Settings): boolean {
+  const { theme: _prevTheme, fontSize: _prevFontSize, compactMode: _prevCompact, ...prevRest } = previous;
+  const { theme: _nextTheme, fontSize: _nextFontSize, compactMode: _nextCompact, ...nextRest } = next;
+  return JSON.stringify(prevRest) === JSON.stringify(nextRest);
+}
+
 const BASE_SECTIONS = ["appearance", "general", "models", "personalization", "permissions", "data", "about"] as const;
 
 export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
@@ -77,12 +84,16 @@ interface SettingsModalProps {
   settings: Settings | null;
   theme: ThemeId;
   effectiveMode: ThemeMode;
+  fontSize: FontSizeLevel;
+  compactMode: boolean;
   appInfo: AppInfo | null;
   defaultModel: string | null;
   onSelectSection: (section: SettingsSection) => void;
   onClose: () => void;
   onSave: (next: Settings) => Promise<void>;
   onSelectTheme: (theme: ThemeId) => Promise<void>;
+  onSelectFontSize: (level: FontSizeLevel) => Promise<void>;
+  onToggleCompact: (enabled: boolean) => Promise<void>;
   onSaveDefaultModel: (selector: string | null) => Promise<void>;
   onSaveOmp: (changes: OmpSettingChange[]) => Promise<OmpSettingsSnapshot>;
   onRunMemoryCommand: (command: string) => Promise<string>;
@@ -145,12 +156,16 @@ export function SettingsModal({
   settings,
   theme,
   effectiveMode,
+  fontSize,
+  compactMode,
   appInfo,
   defaultModel,
   onSelectSection,
   onClose,
   onSave,
   onSelectTheme,
+  onSelectFontSize,
+  onToggleCompact,
   onSaveDefaultModel,
   onSaveOmp,
   onRunMemoryCommand,
@@ -200,10 +215,18 @@ export function SettingsModal({
     lastDefaultModelRef.current = defaultModel;
     if (
       previous &&
-      (!settingsDifferOutsideTheme(previous, settings) || settingsDifferOnlyByWorkspaceTrust(previous, settings))
+      (settingsDifferOnlyByAppearance(previous, settings) || settingsDifferOnlyByWorkspaceTrust(previous, settings))
     ) {
       setDraft((prev) =>
-        prev ? { ...prev, theme: settings.theme, workspaceTrust: settings.workspaceTrust } : prev,
+        prev
+          ? {
+              ...prev,
+              theme: settings.theme,
+              workspaceTrust: settings.workspaceTrust,
+              fontSize: settings.fontSize,
+              compactMode: settings.compactMode,
+            }
+          : prev,
       );
       if (previousDefaultModel !== defaultModel) setDefaultModelDraft(defaultModel ?? "");
       return;
@@ -540,7 +563,15 @@ export function SettingsModal({
 
           <div className="settings-body">
             {section === "appearance" ? (
-              <AppearancePanel theme={theme} effectiveMode={effectiveMode} onSelectTheme={onSelectTheme} />
+              <AppearancePanel
+                theme={theme}
+                effectiveMode={effectiveMode}
+                fontSize={fontSize}
+                compactMode={compactMode}
+                onSelectTheme={onSelectTheme}
+                onSelectFontSize={onSelectFontSize}
+                onToggleCompact={onToggleCompact}
+              />
             ) : section === "personalization" ? (
               <PersonalizationPanel
                 ompSnapshot={ompSnapshot}

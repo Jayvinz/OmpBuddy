@@ -67,6 +67,7 @@ function loadModelPicker() {
     if (id === "../bridge") return bridgeStub;
     if (id === "./ModelVendorIcon") return vendorIconStub;
     if (id === "../lib/i18n") return i18nStub;
+    if (id === "../lib/menu") return { effectiveZoom: () => 1 };
     if (id === "lucide-react") return lucideStub;
     if (id === "react/jsx-runtime" || id === "react") return require(id);
     throw new Error(`ModelPicker should not require runtime module ${id}`);

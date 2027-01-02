@@ -13,6 +13,7 @@ import {
 import { api, unwrap } from "../../bridge";
 import type { FsEntry, Toast } from "../../types";
 import { RenameDialog } from "./RenameDialog";
+import { effectiveZoom } from "../../lib/menu";
 import { t } from "../../lib/i18n";
 
 interface WorkspaceFilesTabProps {
@@ -247,7 +248,8 @@ export function WorkspaceFilesTab({
                   if (isDir) return;
                   event.preventDefault();
                   event.stopPropagation();
-                  setContextMenu({ path: entry.path, x: event.clientX, y: event.clientY });
+                  const zoom = effectiveZoom(event.currentTarget);
+                  setContextMenu({ path: entry.path, x: event.clientX / zoom, y: event.clientY / zoom });
                 }}
                 title={entry.path}
               >

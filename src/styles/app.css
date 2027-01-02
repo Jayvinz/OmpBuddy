@@ -7182,3 +7182,49 @@ code,
   color: var(--wb-text-danger);
   border-color: var(--wb-border-danger);
 }
+
+/* ==========================================================================
+   Appearance scale (font size levels) and compact mode
+   ========================================================================== */
+
+html[data-font-size="1"] #root { zoom: 0.9; }
+html[data-font-size="3"] #root { zoom: 1.08; }
+html[data-font-size="4"] #root { zoom: 1.16; }
+html[data-font-size="5"] #root { zoom: 1.16; }
+html[data-font-size="6"] #root { zoom: 1.16; }
+html[data-font-size="5"] .chat-column { zoom: 1.1; }
+html[data-font-size="6"] .chat-column { zoom: 1.2; }
+
+/* Keep the zoomed layout inside the 1024px minimum window (right panel open included). */
+html[data-font-size="1"] .main-area,
+html[data-font-size="3"] .main-area,
+html[data-font-size="4"] .main-area,
+html[data-font-size="5"] .main-area,
+html[data-font-size="6"] .main-area { min-width: 0; }
+
+/* Compact mode: tighten spacing and hide non-essential decorations. */
+html[data-compact="true"] .sidebar-nav { gap: 0; padding-top: 2px; }
+html[data-compact="true"] .session-list { gap: 0; }
+html[data-compact="true"] .sidebar-section { padding-top: 16px; }
+html[data-compact="true"] .nav-item,
+html[data-compact="true"] .session-row,
+html[data-compact="true"] .session-row-nested,
+html[data-compact="true"] .group-row { height: 24px; line-height: 18px; }
+html[data-compact="true"] .chat-column { padding: 8px 26px 12px; }
+html[data-compact="true"] .msg-user-row { padding: 4px 0 2px; }
+html[data-compact="true"] .msg-user-bubble { padding: 6px 12px; }
+html[data-compact="true"] .msg-assistant { padding: 8px 0 2px; }
+html[data-compact="true"] .msg-assistant-head { margin-bottom: 0; }
+html[data-compact="true"] .msg-assistant-status { margin: 2px 0 6px; }
+html[data-compact="true"] .tool-card { padding: 0; }
+html[data-compact="true"] .tool-head { line-height: 1.4; }
+html[data-compact="true"] .tool-body { gap: 6px; margin: 2px 0 4px; padding: 6px 10px; }
+html[data-compact="true"] .tool-pre { padding: 4px 8px; }
+html[data-compact="true"] .chat-composer-area { padding-bottom: 4px; }
+html[data-compact="true"] .composer { padding: 4px 14px; }
+html[data-compact="true"] .composer-input { padding: 2px 2px 1px; min-height: 40px; }
+html[data-compact="true"] .nt-input-main { padding: 4px 12px 7px 14px; }
+html[data-compact="true"] .nt-textarea { padding: 4px 6px 2px; min-height: 58px; }
+html[data-compact="true"] .session-time { display: none; }
+html[data-compact="true"] .chat-empty > svg { display: none; }
+html[data-compact="true"] .chat-empty { padding-top: 36px; }
