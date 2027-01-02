@@ -58,6 +58,7 @@ export interface PluginsOptions {
   agentDir: string;
   env?: Record<string, string>;
   paths: KernelPaths;
+  untrusted?: boolean;
 }
 
 const ANSI_PATTERN = /\u001b\[[0-9;]*m/g;
@@ -241,9 +242,11 @@ function runPluginCli(options: PluginsOptions, args: string[], timeoutMs: number
   return new Promise((resolve) => {
     let child: ChildProcess;
     try {
+      const env = buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env });
+      if (options.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
       child = spawn(options.paths.bun, [options.paths.cli, "plugin", ...args], {
-        cwd: options.cwd,
-        env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
+        cwd: options.untrusted ? options.agentDir : options.cwd,
+        env,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
         ...detachedProcessOption,

@@ -7,6 +7,7 @@ import * as yauzl from "yauzl";
 import { buildKernelEnv, type KernelPaths } from "./omp/kernel";
 import { applyOmpSettings, type OmpSettingChange, type OmpSettingsOptions } from "./omp/settings";
 import { mintMcpToolNames, readPolicy, type ToolPolicyHelperOptions } from "./mcp-tool-policy";
+import { writeFileAtomicSync } from "./store";
 import { t } from "./i18n";
 import { detachedProcessOption, killProcessTree } from "./process-tree";
 
@@ -22,6 +23,7 @@ export interface HelperRequest {
   content?: string;
   name?: string;
   config?: unknown;
+  untrusted?: boolean;
 }
 
 export interface CapabilitiesDeps {
@@ -42,6 +44,7 @@ export interface CapabilitiesDepsOptions {
   ompRoot: string;
   env?: Record<string, string>;
   paths: KernelPaths;
+  untrusted?: boolean;
 }
 
 export interface CapabilityDirs {
@@ -495,8 +498,7 @@ function toolPolicyHelperOptions(deps: CapabilitiesDeps): ToolPolicyHelperOption
 }
 
 async function writeMetaFile(deps: CapabilitiesDeps, meta: CapabilityMeta): Promise<void> {
-  await fsp.mkdir(path.dirname(metaPath(deps)), { recursive: true });
-  await fsp.writeFile(metaPath(deps), serializeMeta(meta), "utf-8");
+  writeFileAtomicSync(metaPath(deps), serializeMeta(meta));
 }
 
 async function cacheConnectorToolsUnlocked(
@@ -580,6 +582,7 @@ interface HelperRunnerOptions {
   ompRoot: string;
   env?: Record<string, string>;
   paths: KernelPaths;
+  untrusted?: boolean;
 }
 
 function runCapabilitiesHelperProcess(
@@ -588,9 +591,12 @@ function runCapabilitiesHelperProcess(
   request: HelperRequest,
 ): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
+    const env = buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env });
+    if (options.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
+    const payload = options.untrusted ? { ...request, untrusted: true } : request;
     const child = spawn(options.paths.bun, [HELPER_FILE, options.paths.cli], {
-      cwd,
-      env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
+      cwd: options.untrusted ? options.agentDir : cwd,
+      env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       ...detachedProcessOption,
@@ -639,7 +645,10 @@ function runCapabilitiesHelperProcess(
         }
       });
     });
-    child.stdin.end(JSON.stringify(request));
+    child.stdin.on("error", () => {
+      /* EPIPE after an early helper exit is handled by close/error listeners */
+    });
+    child.stdin.end(JSON.stringify(payload));
   });
 }
 
@@ -650,6 +659,7 @@ export function createCapabilitiesDeps(options: CapabilitiesDepsOptions): Capabi
     agentDir: options.agentDir,
     env: options.env,
     paths: options.paths,
+    untrusted: options.untrusted,
   };
   return {
     agentDir: options.agentDir,

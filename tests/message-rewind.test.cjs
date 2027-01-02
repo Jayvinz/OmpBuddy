@@ -108,6 +108,57 @@ test("filterBranchMessages keeps only user entries on the current leaf's parent 
   );
 });
 
+test("filterBranchMessages starts after reset boundaries and compaction kept tails", () => {
+  const resetEntries = [
+    { id: "u1", parentId: null },
+    { id: "a1", parentId: "u1" },
+    { id: "reset", type: "reset_boundary", parentId: "a1" },
+    { id: "u2", parentId: "reset" },
+    { id: "a2", parentId: "u2" },
+    { id: "u3", parentId: "a2" },
+  ];
+  const branch = [
+    { entryId: "u1", text: "继续" },
+    { entryId: "u2", text: "继续" },
+    { entryId: "u3", text: "继续" },
+  ];
+  assert.deepEqual(filterBranchMessages(branch, resetEntries, "u3"), [
+    { entryId: "u2", text: "继续" },
+    { entryId: "u3", text: "继续" },
+  ]);
+
+  const compactionEntries = [
+    { id: "u1", parentId: null },
+    { id: "a1", parentId: "u1" },
+    { id: "reset", type: "reset_boundary", parentId: "a1" },
+    { id: "u2", parentId: "reset" },
+    { id: "a2", parentId: "u2" },
+    { id: "comp", type: "compaction", firstKeptEntryId: "u2", parentId: "a2" },
+    { id: "u3", parentId: "comp" },
+  ];
+  assert.deepEqual(filterBranchMessages(branch, compactionEntries, "u3"), [
+    { entryId: "u2", text: "继续" },
+    { entryId: "u3", text: "继续" },
+  ]);
+
+  const hiddenCompactionEntries = [
+    { id: "u1", parentId: null },
+    { id: "comp", type: "compaction", firstKeptEntryId: "missing", parentId: "u1" },
+    { id: "u2", parentId: "comp" },
+  ];
+  assert.deepEqual(
+    filterBranchMessages(
+      [
+        { entryId: "u1", text: "继续" },
+        { entryId: "u2", text: "继续" },
+      ],
+      hiddenCompactionEntries,
+      "u2",
+    ),
+    [{ entryId: "u2", text: "继续" }],
+  );
+});
+
 test("parseNavigateTreeResult validates the result shape", () => {
   assert.deepEqual(parseNavigateTreeResult({ cancelled: false }), { cancelled: false, aborted: false });
   assert.deepEqual(parseNavigateTreeResult({ cancelled: true, aborted: true, editorText: "hi" }), {

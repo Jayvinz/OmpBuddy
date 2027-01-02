@@ -60,7 +60,7 @@ function createFixture() {
   const old = now - 8 * DAY_MS;
 
   writeFile(path.join(paths.logsDir, "kernel.log.1"), "old-log-entry", old);
-  writeFile(path.join(paths.logsDir, "kernel.log"), "current", now);
+  writeFile(path.join(paths.logsDir, "kernel.log"), "active", old);
   fs.mkdirSync(path.join(paths.logsDir, "old-dir"), { recursive: true });
   setMtime(path.join(paths.logsDir, "old-dir"), old);
 

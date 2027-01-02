@@ -79,6 +79,7 @@ function settingsDifferOnlyByAppearance(previous: Settings, next: Settings): boo
     autoLaunch: _prevAutoLaunch,
     preventSleepWhileRunning: _prevPreventSleep,
     notifications: _prevNotifications,
+    loadingTips: _prevLoadingTips,
     ...prevRest
   } = previous;
   const {
@@ -89,6 +90,7 @@ function settingsDifferOnlyByAppearance(previous: Settings, next: Settings): boo
     autoLaunch: _nextAutoLaunch,
     preventSleepWhileRunning: _nextPreventSleep,
     notifications: _nextNotifications,
+    loadingTips: _nextLoadingTips,
     ...nextRest
   } = next;
   return JSON.stringify(prevRest) === JSON.stringify(nextRest);
@@ -258,6 +260,7 @@ export function SettingsModal({
               autoLaunch: settings.autoLaunch,
               preventSleepWhileRunning: settings.preventSleepWhileRunning,
               notifications: settings.notifications,
+              loadingTips: settings.loadingTips,
             }
           : prev,
       );

@@ -439,22 +439,30 @@ export function restoreBackup(
   return { relPath, deleted: false };
 }
 
-export function clearSessionBackups(ompRoot: string, sessionId?: string): void {
+/** Clear one session (throws on failure) or all sessions (continues past failures and returns errors). */
+export function clearSessionBackups(ompRoot: string, sessionId?: string): string[] {
   const root = backupsRootDir(ompRoot);
   if (sessionId !== undefined) {
     fs.rmSync(sessionDir(ompRoot, sessionId), { recursive: true, force: true });
-    return;
+    return [];
   }
   let entries: fs.Dirent[];
   try {
     entries = fs.readdirSync(root, { withFileTypes: true });
   } catch {
-    return;
+    return [];
   }
+  const errors: string[] = [];
   for (const entry of entries) {
     if (entry.name === "config.json") continue;
-    fs.rmSync(path.join(root, entry.name), { recursive: true, force: true });
+    const target = path.join(root, entry.name);
+    try {
+      fs.rmSync(target, { recursive: true, force: true });
+    } catch (err) {
+      errors.push(`${target}: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
+  return errors;
 }
 
 export function backupStats(ompRoot: string): BackupStats {

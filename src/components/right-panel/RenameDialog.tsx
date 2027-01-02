@@ -74,11 +74,10 @@ export function RenameDialog({
           setServerError(t("保存失败，未重命名"));
           return;
         }
-      } else if (dirty && mode === "discard") {
-        onDiscard?.();
       }
       const toRel = parentDir ? `${parentDir}/${name}` : name;
       const data = await unwrap(api.fsRename(workspace, normalizedPath, toRel));
+      if (dirty && mode === "discard") onDiscard?.();
       onToast("success", t("已重命名"), t("重命名"));
       onPathRenamed(path, data.path);
       onClose();

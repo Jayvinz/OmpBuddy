@@ -59,7 +59,7 @@ interface ComposerProps {
   onToast: (kind: Toast["kind"], message: string, title?: string) => void;
   queuedMessages?: QueueSnapshot;
   runningSendMode?: RunningSendMode;
-  onQueue?: (text: string) => Promise<boolean> | boolean;
+  onQueue?: (text: string, images: ImageContentInput[]) => Promise<boolean> | boolean;
   onRemoveQueued?: (queue: QueueKind, message: string) => void;
   onPromoteQueued?: (message: string) => void;
 }
@@ -134,22 +134,27 @@ export function Composer({
   const canSend = (value.trim().length > 0 || attachments.length > 0) && !running;
   const sendMode = normalizeRunningSendMode(runningSendMode);
 
+  const buildOutgoing = (rawText: string) => {
+    const text = rawText.trim();
+    const outgoing: ImageContentInput[] = attachments
+      .filter((att) => att.kind === "image" && att.data)
+      .map((att) => ({ type: "image", data: att.data as string, mimeType: att.mimeType || "image/png" }));
+    const files = attachments
+      .filter((att) => att.kind === "text" && typeof att.content === "string")
+      .map((att) => ({ name: att.name, content: att.content as string }));
+    const fileBlock = files.length
+      ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
+      : "";
+    const baseText = text || (files.length > 0 ? t("请阅读附带的文件并说明内容。") : "");
+    return { text: `${baseText}${fileBlock}`.trim(), images: outgoing };
+  };
+
   const submit = async () => {
     if (!canSend || sendingRef.current) return;
     sendingRef.current = true;
     try {
-      const text = value.trim();
-      const outgoing: ImageContentInput[] = attachments
-        .filter((att) => att.kind === "image" && att.data)
-        .map((att) => ({ type: "image", data: att.data as string, mimeType: att.mimeType || "image/png" }));
-      const files = attachments
-        .filter((att) => att.kind === "text" && typeof att.content === "string")
-        .map((att) => ({ name: att.name, content: att.content as string }));
-      const fileBlock = files.length
-        ? `\n\n${files.map((f) => `<file name="${f.name}">\n${f.content}\n</file>`).join("\n\n")}`
-        : "";
-      const baseText = text || (files.length > 0 ? t("请阅读附带的文件并说明内容。") : "");
-      const sent = await onSend(`${baseText}${fileBlock}`.trim(), outgoing);
+      const { text, images } = buildOutgoing(value);
+      const sent = await onSend(text, images);
       if (sent !== false) setAttachments([]);
     } finally {
       sendingRef.current = false;
@@ -157,10 +162,12 @@ export function Composer({
   };
 
   const submitQueue = async () => {
-    if (!onQueue || !value.trim() || sendingRef.current) return;
+    if (!onQueue || sendingRef.current || (!value.trim() && attachments.length === 0)) return;
     sendingRef.current = true;
     try {
-      await onQueue(value.trim());
+      const { text, images } = buildOutgoing(value);
+      const queued = await onQueue(text, images);
+      if (queued !== false) setAttachments([]);
     } finally {
       sendingRef.current = false;
     }
@@ -254,7 +261,7 @@ export function Composer({
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (running && value.trim() && onQueue) {
+      if (running && (value.trim() || attachments.length > 0) && onQueue) {
         void submitQueue();
         return;
       }
@@ -425,7 +432,7 @@ export function Composer({
                 />
               )}
             </div>
-            {running && value.trim().length > 0 && onQueue && (
+            {running && (value.trim().length > 0 || attachments.length > 0) && onQueue && (
               <button
                 type="button"
                 className="queue-send-btn"

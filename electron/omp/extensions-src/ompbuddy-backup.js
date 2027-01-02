@@ -125,6 +125,37 @@ export default function ompbuddyBackupExtension(pi) {
     return false;
   }
 
+  const HASHLINE_HEADER_RE = /^\[(?:([^]+)#[0-9A-Fa-f]{4}|([^#]+))\]$/;
+
+  function unwrapHashlineTarget(value) {
+    const text = String(value ?? "").trim();
+    const match = HASHLINE_HEADER_RE.exec(text);
+    return match ? (match[1] ?? match[2] ?? "").trim() : text;
+  }
+
+  function stripMatchingQuotes(value) {
+    const text = value.trim();
+    if (text.length >= 2 && (text[0] === '"' || text[0] === "'") && text[0] === text[text.length - 1]) {
+      return text.slice(1, -1);
+    }
+    return text;
+  }
+
+  function parseSloppyTarget(value) {
+    const raw = String(value ?? "").trim();
+    if (!raw) return "";
+    if (raw.startsWith('"')) {
+      try {
+        const parsed = JSON.parse(raw);
+        return typeof parsed === "string" ? parsed : "";
+      } catch {
+        return "";
+      }
+    }
+    if (/(?:^|\s)all$/i.test(raw)) return "";
+    return raw;
+  }
+
   function parsePatchTargets(input) {
     const text = typeof input === "string" ? input : "";
     if (!text) return [];
@@ -133,28 +164,58 @@ export default function ompbuddyBackupExtension(pi) {
       const cleaned = String(value ?? "").trim();
       if (cleaned && !found.includes(cleaned)) found.push(cleaned);
     };
-    const patterns = [
-      /^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$/,
-      /^\*\*\* Move to:\s*(.+)$/,
-      /^@@:open\s+(\S+)/,
-      /^\[([^\]\s]+)#[A-Za-z0-9]+\]/,
-    ];
     for (const line of text.split(/\r?\n/)) {
-      for (const pattern of patterns) {
-        const match = line.match(pattern);
-        if (match) {
-          push(match[1]);
-          break;
-        }
+      const trimmedEnd = line.trimEnd();
+      let match = /^\*\*\* (?:Add|Update|Delete) File:\s*(.+)$/.exec(trimmedEnd);
+      if (match) {
+        push(match[1]);
+        continue;
+      }
+      match = /^\*\*\* Move to:\s*(.+)$/.exec(trimmedEnd);
+      if (match) {
+        push(match[1]);
+        continue;
+      }
+      match = /^@@:open\s+(.+)$/.exec(trimmedEnd);
+      if (match) {
+        const target = parseSloppyTarget(match[1]);
+        if (target) push(target);
+        continue;
+      }
+      const hashline = /^\[(.+)#(?:[0-9A-Fa-f]{4}|[A-Za-z0-9?_]{1,16})\]$/.exec(trimmedEnd);
+      if (hashline) {
+        const target = stripMatchingQuotes(hashline[1]);
+        if (target) push(target);
       }
     }
     return found;
   }
 
   function extractTargets(input) {
-    if (input && typeof input.path === "string" && input.path.trim()) return [input.path];
-    if (input && typeof input.input === "string") return parsePatchTargets(input.input);
-    return null;
+    if (!input || typeof input !== "object") return null;
+    const found = [];
+    const push = (value, unwrap) => {
+      const cleaned = unwrap ? unwrapHashlineTarget(value) : String(value ?? "").trim();
+      if (cleaned && !found.includes(cleaned)) found.push(cleaned);
+    };
+    if (Array.isArray(input.paths)) {
+      for (const value of input.paths) if (typeof value === "string") push(value, false);
+    }
+    if (typeof input.path === "string") push(input.path, true);
+    if (typeof input._path === "string") push(input._path, true);
+    if (Array.isArray(input.edits)) {
+      for (const edit of input.edits) {
+        if (edit && typeof edit === "object" && typeof edit.rename === "string") push(edit.rename, false);
+      }
+    }
+    if (found.length === 0) {
+      for (const key of ["input", "_input"]) {
+        if (typeof input[key] === "string") {
+          for (const target of parsePatchTargets(input[key])) push(target, false);
+        }
+      }
+    }
+    return found.length > 0 ? found : null;
   }
 
   function toWorkspaceRelPath(cwd, rawTarget) {
@@ -271,12 +332,42 @@ export default function ompbuddyBackupExtension(pi) {
     }
   }
 
+  function readMaxCounters(manifest) {
+    let maxTurn = 0;
+    let maxRound = 0;
+    let text = "";
+    try {
+      text = fs.readFileSync(manifest, "utf8");
+    } catch {
+      return { turn: 0, round: 0 };
+    }
+    for (const line of text.split(/\r?\n/)) {
+      if (!line.trim()) continue;
+      let record;
+      try {
+        record = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (!record || typeof record !== "object") continue;
+      if (typeof record.turn === "number" && Number.isFinite(record.turn) && record.turn > maxTurn) {
+        maxTurn = record.turn;
+      }
+      if (typeof record.round === "number" && Number.isFinite(record.round) && record.round > maxRound) {
+        maxRound = record.round;
+      }
+    }
+    return { turn: maxTurn, round: maxRound };
+  }
+
   pi.on("session_start", async (_event, ctx) => {
     try {
       const sessionId = readSessionId(ctx);
       if (!sessionId) return;
-      turns.set(sessionId, 0);
-      rounds.set(sessionId, 0);
+      // Seed from the persisted manifest so rounds stay monotonic across kernel/app restarts.
+      const counters = readMaxCounters(sessionPaths(sessionId).manifest);
+      turns.set(sessionId, counters.turn);
+      rounds.set(sessionId, counters.round);
     } catch (err) {
       console.warn("[ompbuddy-backup] session_start failed:", err && err.message ? err.message : String(err));
     }

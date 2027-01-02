@@ -257,6 +257,31 @@ test("clearSessionBackups and backupStats track session storage", () => {
   assert.throws(() => restoreBackup(workspace, ompRoot, "sess-b", "2"), /备份不存在/);
 });
 
+test("clearSessionBackups continues past locked sessions and returns errors", () => {
+  const ompRoot = tempDir("omp");
+  makeSession(ompRoot, "sess-a", [backupEntry({ id: "1", relPath: "a.txt", file: "files/1" })], { "1": "hello" });
+  makeSession(ompRoot, "sess-b", [backupEntry({ id: "2", relPath: "b.txt", file: "files/2" })], { "2": "world!" });
+  const locked = path.join(ompRoot, "backups", "sess-a");
+  const originalRm = fs.rmSync;
+  fs.rmSync = (target, options) => {
+    if (target === locked) {
+      const err = new Error("EBUSY: resource busy or locked");
+      err.code = "EBUSY";
+      throw err;
+    }
+    return originalRm(target, options);
+  };
+  try {
+    const errors = clearSessionBackups(ompRoot);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /EBUSY/);
+    assert.equal(fs.existsSync(locked), true);
+    assert.equal(fs.existsSync(path.join(ompRoot, "backups", "sess-b")), false);
+  } finally {
+    fs.rmSync = originalRm;
+  }
+});
+
 test("normalizeSettings fills backup defaults and validation rejects invalid backups", () => {
   const settings = normalizeSettings({});
   assert.deepEqual(settings.backup, {

@@ -11,6 +11,12 @@ export const MODEL_BACKUP_KEEP = 3;
 
 const DAY_MS = 86400000;
 
+function selectOldLogs(dir: string, nowMs: number): StorageEntry[] {
+  return selectOldFiles(listDirectoryEntries(dir), nowMs, LOG_MAX_AGE_DAYS).filter(
+    (entry) => entry.name !== "kernel.log",
+  );
+}
+
 export interface StoragePaths {
   userDataDir: string;
   logsDir: string;
@@ -313,7 +319,7 @@ function treeBytes(dir: string): number {
 export function collectStorageUsage(paths: StoragePaths, crashDumpsDir: string): StorageUsage {
   const now = Date.now();
 
-  const oldLogs = selectOldFiles(listDirectoryEntries(paths.logsDir), now, LOG_MAX_AGE_DAYS);
+  const oldLogs = selectOldLogs(paths.logsDir, now);
   const logsItem = buildFileItem(
     "logs",
     t("旧日志"),
@@ -380,7 +386,7 @@ export function clearStorageItem(
   let result = { removedFiles: 0, freedBytes: 0 };
 
   if (id === "logs") {
-    const oldLogs = selectOldFiles(listDirectoryEntries(paths.logsDir), now, LOG_MAX_AGE_DAYS);
+    const oldLogs = selectOldLogs(paths.logsDir, now);
     result = deleteFiles(oldLogs, errors);
   } else if (id === "model-backups") {
     const entries = listDirectoryEntries(paths.modelBackupsDir).filter(
@@ -393,7 +399,7 @@ export function clearStorageItem(
     const before = scanBackupRoot(root);
     if (before.files > 0 || before.sessions > 0) {
       try {
-        clearSessionBackups(paths.ompRoot);
+        errors.push(...clearSessionBackups(paths.ompRoot));
       } catch (err) {
         errors.push(errorMessage(err));
       }

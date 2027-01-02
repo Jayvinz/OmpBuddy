@@ -55,19 +55,44 @@ export function filterBranchMessages(
   leafId: unknown,
 ): BranchMessage[] {
   if (typeof leafId !== "string" || !leafId) return [];
-  const parents = new Map<string, string | null>();
+  const records = new Map<string, Record<string, unknown>>();
   for (const raw of entries) {
     if (typeof raw !== "object" || raw === null) continue;
     const record = raw as Record<string, unknown>;
     if (typeof record.id !== "string" || !record.id) continue;
-    parents.set(record.id, typeof record.parentId === "string" ? record.parentId : null);
+    records.set(record.id, record);
   }
-  if (!parents.has(leafId)) return [...branchMessages];
-  const branch = new Set<string>();
+  if (!records.has(leafId)) return [...branchMessages];
+  const chain: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
   let cursor: string | null = leafId;
-  while (cursor && !branch.has(cursor)) {
-    branch.add(cursor);
-    cursor = parents.get(cursor) ?? null;
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    const record = records.get(cursor);
+    if (!record) break;
+    chain.push(record);
+    cursor = typeof record.parentId === "string" ? record.parentId : null;
+  }
+  chain.reverse();
+  let start = 0;
+  for (let index = chain.length - 1; index >= 0; index -= 1) {
+    const entry = chain[index];
+    if (entry.type === "reset_boundary") {
+      start = index + 1;
+      break;
+    }
+    if (entry.type === "compaction") {
+      const firstKept = typeof entry.firstKeptEntryId === "string" ? entry.firstKeptEntryId : "";
+      const keptIndex = firstKept
+        ? chain.findIndex((candidate, candidateIndex) => candidateIndex < index && candidate.id === firstKept)
+        : -1;
+      start = keptIndex >= 0 ? keptIndex : index + 1;
+      break;
+    }
+  }
+  const branch = new Set<string>();
+  for (const entry of chain.slice(start)) {
+    if (typeof entry.id === "string") branch.add(entry.id);
   }
   return branchMessages.filter((item) => branch.has(item.entryId));
 }

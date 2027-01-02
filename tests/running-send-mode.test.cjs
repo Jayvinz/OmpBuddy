@@ -46,6 +46,12 @@ test("queuedSendCommand maps mode to omp RPC type without changing text", () => 
   assert.deepEqual(queuedSendCommand("steer", "interject now"), { type: "steer", message: "interject now" });
   assert.deepEqual(queuedSendCommand(undefined, "default"), { type: "follow_up", message: "default" });
   assert.deepEqual(queuedSendCommand("bogus", "fallback"), { type: "follow_up", message: "fallback" });
+  const image = { type: "image", data: "abc", mimeType: "image/png" };
+  assert.deepEqual(queuedSendCommand("steer", "", [image]), {
+    type: "steer",
+    message: "",
+    images: [image],
+  });
 });
 
 test("queuedSendLabel and queuedSendTitle follow the configured mode", () => {

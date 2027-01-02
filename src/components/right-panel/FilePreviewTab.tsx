@@ -8,7 +8,7 @@ import { MediaPreview, PreviewFallback } from "./MediaPreview";
 import { RenameDialog } from "./RenameDialog";
 import { Markdown } from "../Markdown";
 import { clearEditorDraft, readEditorDraft, writeEditorDraft } from "../../lib/rightPanel";
-import { formatBytes, previewKindFor } from "../../lib/filePreview";
+import { formatBytes, matchEditorLineEndings, previewKindFor } from "../../lib/filePreview";
 import { t } from "../../lib/i18n";
 
 export interface FileTabActions {
@@ -63,7 +63,10 @@ export function FilePreviewTab({
 
   const editable = isEditableText(result);
   const previewKind = result ? previewKindFor(path, result) : null;
-  const dirty = editing && result?.kind === "text" && editorText !== result.content;
+  const dirty =
+    editing &&
+    result?.kind === "text" &&
+    matchEditorLineEndings(editorText, result.content) !== result.content;
   editingRef.current = editing;
 
   useEffect(() => {
@@ -91,7 +94,7 @@ export function FilePreviewTab({
           setEditorText(data.content);
           if (data.encoding === "utf8") {
             const stored = readEditorDraft(workspace, path);
-            if (stored !== null && stored !== data.content) setDraftBanner(stored);
+            if (stored !== null && matchEditorLineEndings(stored, data.content) !== data.content) setDraftBanner(stored);
             else if (stored !== null) clearEditorDraft(workspace, path);
           }
         }
@@ -173,12 +176,13 @@ export function FilePreviewTab({
     setSaving(true);
     setError("");
     try {
-      const content = editorText;
+      const content = matchEditorLineEndings(editorText, result.content);
       const expectedMtimeMs = overrideMtimeMs === undefined ? result.mtimeMs : overrideMtimeMs ?? undefined;
       const data = await unwrap(api.fsWrite(workspace, path, content, expectedMtimeMs));
       setResult((prev) =>
         prev && prev.kind === "text" ? { ...prev, content, size: data.size, mtimeMs: data.mtimeMs } : prev,
       );
+      setEditorText(content);
       clearEditorDraft(workspace, path);
       setDraftBanner(null);
       setConflict(null);

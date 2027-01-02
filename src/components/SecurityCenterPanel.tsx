@@ -56,7 +56,10 @@ export function SecurityCenterPanel({
   onToast,
   onRefreshSnapshot,
 }: SecurityCenterPanelProps) {
-  const approvalValue = ompSnapshot?.entries.find((entry) => entry.id === "tools.approval")?.value;
+  const snapshotReady = !!ompSnapshot;
+  const approvalEntry = ompSnapshot?.entries.find((entry) => entry.id === "tools.approval");
+  const approvalProjectOverride = approvalEntry?.provenance === "project";
+  const approvalValue = approvalEntry?.hasGlobal ? approvalEntry.globalValue : null;
   const rawApproval = useMemo<Record<string, unknown>>(
     () => (isRecord(approvalValue) ? approvalValue : {}),
     [approvalValue],
@@ -85,7 +88,7 @@ export function SecurityCenterPanel({
   };
 
   const saveApproval = async () => {
-    if (approvalSaving || !approvalDirty) return;
+    if (!snapshotReady || approvalSaving || !approvalDirty) return;
     setApprovalSaving(true);
     try {
       let nextRecord = { ...rawApproval } as ToolApprovalRecord;
@@ -102,7 +105,9 @@ export function SecurityCenterPanel({
     }
   };
 
-  const folderValue = ompSnapshot?.entries.find((entry) => entry.id === "tools.restrictedFolders")?.value;
+  const folderEntry = ompSnapshot?.entries.find((entry) => entry.id === "tools.restrictedFolders");
+  const foldersProjectOverride = folderEntry?.provenance === "project";
+  const folderValue = folderEntry?.hasGlobal ? folderEntry.globalValue : null;
   const baselineFolders = useMemo(
     () => normalizeRestrictedFolders(Array.isArray(folderValue) ? folderValue : []),
     [folderValue],
@@ -123,7 +128,7 @@ export function SecurityCenterPanel({
   const folderDirty = JSON.stringify(folderDraft) !== baselineFoldersJson;
 
   const addFolder = async () => {
-    if (folderBusy || folderSaving) return;
+    if (!snapshotReady || folderBusy || folderSaving) return;
     setFolderBusy(true);
     try {
       const picked = await unwrap(api.pickDirectory());
@@ -145,12 +150,13 @@ export function SecurityCenterPanel({
   };
 
   const removeFolder = (index: number) => {
+    if (!snapshotReady || folderSaving) return;
     setFolderDraft((prev) => prev.filter((_, itemIndex) => itemIndex !== index));
     setFolderError("");
   };
 
   const saveFolders = async () => {
-    if (folderSaving) return;
+    if (!snapshotReady || folderSaving) return;
     const validation = validateRestrictedFolders(folderDraft);
     if (validation) {
       setFolderError(t(validation));
@@ -242,6 +248,11 @@ export function SecurityCenterPanel({
         <div className="settings-desc">
           {t("为常用工具设置 allow / prompt / deny；选择“默认”会移除对应的 tools.approval 键。")}
         </div>
+        {approvalProjectOverride && (
+          <div className="settings-desc security-project-note" data-security-project-override="approval">
+            {t("当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。")}
+          </div>
+        )}
         <div className="security-tool-rows">
           {approvalRows.map((tool) => (
             <div className="settings-row security-tool-row" key={tool}>
@@ -253,7 +264,7 @@ export function SecurityCenterPanel({
                 data-tool-approval-row={tool}
                 aria-label={tool}
                 value={approvalDrafts[tool] ?? displayPolicy(rawApproval[tool])}
-                disabled={approvalSaving}
+                disabled={approvalSaving || !snapshotReady}
                 onChange={(event) => choosePolicy(tool, event.target.value as ToolPolicyChoice)}
               >
                 {TOOL_POLICY_OPTIONS.map((option) => (
@@ -270,7 +281,7 @@ export function SecurityCenterPanel({
             type="button"
             className="primary-btn"
             data-tool-approval-save
-            disabled={!approvalDirty || approvalSaving}
+            disabled={!snapshotReady || !approvalDirty || approvalSaving}
             onClick={() => void saveApproval()}
           >
             <Save size={14} /> {approvalSaving ? t("处理中…") : t("保存")}
@@ -283,6 +294,11 @@ export function SecurityCenterPanel({
         <div className="settings-desc">
           {t("这些文件夹内的每次读/写/命令都需要显式批准，不受审批模式与已记住授权影响")}
         </div>
+        {foldersProjectOverride && (
+          <div className="settings-desc security-project-note" data-security-project-override="restricted-folders">
+            {t("当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。")}
+          </div>
+        )}
         {folderDraft.length === 0 ? (
           <div className="settings-desc security-empty">{t("尚未添加受限文件夹")}</div>
         ) : (
@@ -294,7 +310,7 @@ export function SecurityCenterPanel({
                 className="ghost-btn"
                 data-restricted-remove={index}
                 aria-label={`${t("删除")} ${folder}`}
-                disabled={folderSaving}
+                disabled={!snapshotReady || folderSaving}
                 onClick={() => removeFolder(index)}
               >
                 <Trash2 size={14} /> {t("删除")}
@@ -312,7 +328,7 @@ export function SecurityCenterPanel({
             type="button"
             className="ghost-btn"
             data-restricted-add
-            disabled={folderBusy || folderSaving}
+            disabled={!snapshotReady || folderBusy || folderSaving}
             onClick={() => void addFolder()}
           >
             <FolderPlus size={14} /> {folderBusy ? t("处理中…") : t("添加文件夹…")}
@@ -321,7 +337,7 @@ export function SecurityCenterPanel({
             type="button"
             className="primary-btn"
             data-restricted-save
-            disabled={!folderDirty || folderSaving}
+            disabled={!snapshotReady || !folderDirty || folderSaving}
             onClick={() => void saveFolders()}
           >
             <Save size={14} /> {folderSaving ? t("处理中…") : t("保存")}

@@ -130,6 +130,25 @@ test("cloneDestination resolves inside baseDir and rejects escapes", () => {
   }
 });
 
+test("discardClonedWorkspace removes only direct child git clones", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "ompbuddy-clone-discard-"));
+  const repo = path.join(base, "repo");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "file.txt"), "x");
+  try {
+    assert.throws(() => main.discardClonedWorkspace(base, path.join(base, "..", "repo")), /无效的目标目录/);
+    const plain = path.join(base, "plain");
+    fs.mkdirSync(plain);
+    assert.throws(() => main.discardClonedWorkspace(base, plain), /无效的目标目录/);
+    assert.equal(fs.existsSync(plain), true);
+    main.discardClonedWorkspace(base, repo);
+    assert.equal(fs.existsSync(repo), false);
+    main.discardClonedWorkspace(base, repo);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("sanitizeCloneError strips URL userinfo and keeps the last 400 characters", () => {
   const url = "https://user:secret@example.com/org/repo.git";
   const message = `fatal: Authentication failed for '${url}'`;

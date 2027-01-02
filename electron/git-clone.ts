@@ -1,3 +1,6 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 export type CloneUrlReason =
   | "请输入 Git 仓库地址"
   | "仓库地址过长（最多 2048 个字符）"
@@ -105,6 +108,27 @@ export function cloneDestination(baseDir: string, name: string): string {
   const target = prefix + clean;
   if (target.length > prefix.length && target.startsWith(prefix)) return target;
   throw invalid();
+}
+
+/** Remove a freshly cloned directory after the user cancels its trust prompt. */
+export function discardClonedWorkspace(baseDir: string, folder: string): void {
+  const base = typeof baseDir === "string" ? baseDir.trim() : "";
+  const rawTarget = typeof folder === "string" ? folder.trim() : "";
+  const invalid = () => new Error(INVALID_DESTINATION_REASON);
+  if (!base || !rawTarget || !path.isAbsolute(base) || !path.isAbsolute(rawTarget)) throw invalid();
+  const resolvedBase = path.resolve(base);
+  const target = path.resolve(rawTarget);
+  const parent = path.dirname(target);
+  const sameParent =
+    process.platform === "win32"
+      ? parent.toLowerCase() === resolvedBase.toLowerCase()
+      : parent === resolvedBase;
+  if (!sameParent || target === resolvedBase) throw invalid();
+  if (!fs.existsSync(target)) return;
+  const stat = fs.lstatSync(target);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw invalid();
+  if (!fs.existsSync(path.join(target, ".git"))) throw invalid();
+  fs.rmSync(target, { recursive: true, force: true });
 }
 
 export function sanitizeCloneError(message: string, url = ""): string {

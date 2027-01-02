@@ -393,31 +393,53 @@ export function resolveShortcuts(
   shortcuts: Record<string, string> | undefined | null,
   platform: ShortcutPlatform = runtimePlatform(),
 ): Record<ShortcutActionId, string> {
+  const defaults: Partial<Record<ShortcutActionId, ShortcutBinding>> = {};
+  const effective: Partial<Record<ShortcutActionId, ShortcutBinding>> = {};
   const resolved = {} as Record<ShortcutActionId, string>;
-  const parsed: Partial<Record<ShortcutActionId, ShortcutBinding>> = {};
   for (const action of SHORTCUT_ACTIONS) {
     const binding = parseBinding(action.default);
-    if (binding) parsed[action.id] = binding;
+    if (binding) {
+      defaults[action.id] = binding;
+      effective[action.id] = binding;
+    }
     resolved[action.id] = action.default;
   }
   if (!shortcuts || typeof shortcuts !== "object" || Array.isArray(shortcuts)) return resolved;
+  const accepted = new Set<ShortcutActionId>();
   for (const action of SHORTCUT_ACTIONS) {
     const raw = shortcuts[action.id];
     if (typeof raw !== "string") continue;
     const binding = parseBinding(raw);
     if (!binding || !validateBinding(binding)) continue;
-    let conflict = false;
-    for (const other of SHORTCUT_ACTIONS) {
-      if (other.id === action.id || other.scope !== action.scope) continue;
-      const otherBinding = parsed[other.id];
-      if (otherBinding && bindingEquals(binding, otherBinding, platform)) {
-        conflict = true;
-        break;
-      }
-    }
-    if (conflict) continue;
-    parsed[action.id] = binding;
+    effective[action.id] = binding;
+    accepted.add(action.id);
     resolved[action.id] = formatBindingText(binding);
+  }
+  // Resolve collisions against effective bindings so a key freed by another override can be reclaimed;
+  // later registry actions yield first, then repeat because yielding restores a default that may collide.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let index = SHORTCUT_ACTIONS.length - 1; index >= 0; index -= 1) {
+      const action = SHORTCUT_ACTIONS[index];
+      if (!accepted.has(action.id)) continue;
+      const binding = effective[action.id];
+      if (!binding) continue;
+      let conflict = false;
+      for (const other of SHORTCUT_ACTIONS) {
+        if (other.id === action.id || other.scope !== action.scope) continue;
+        const otherBinding = effective[other.id];
+        if (otherBinding && bindingEquals(binding, otherBinding, platform)) {
+          conflict = true;
+          break;
+        }
+      }
+      if (!conflict) continue;
+      accepted.delete(action.id);
+      effective[action.id] = defaults[action.id];
+      resolved[action.id] = action.default;
+      changed = true;
+    }
   }
   return resolved;
 }

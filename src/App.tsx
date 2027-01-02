@@ -164,6 +164,7 @@ interface GroupDialogState {
 interface PendingTrustState {
   workspace: string;
   isNew: boolean;
+  discardOnCancel?: boolean;
   onConfirmed?: () => void;
 }
 
@@ -2868,16 +2869,16 @@ export default function App() {
   );
 
   const queuePrompt = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, images: ImageContentInput[] = []): Promise<boolean> => {
       const seq = switchSeqRef.current;
       const cur = currentRef.current;
       const ws = cur.workspace || activeWorkspaceRef.current;
-      if (!ws || !text.trim()) return false;
+      if (!ws || (!text.trim() && images.length === 0)) return false;
       const ready = await ensureKernel(ws);
       if (!ready || seq !== switchSeqRef.current) return false;
       const mode = normalizeRunningSendMode(settingsRef.current?.runningSendMode);
       try {
-        await cmd(ws, queuedSendCommand(mode, text));
+        await cmd(ws, queuedSendCommand(mode, text, images));
         if (seq !== switchSeqRef.current) return false;
         setInput("");
         return true;
@@ -3379,6 +3380,7 @@ export default function App() {
       setPendingTrust({
         workspace: res.folder,
         isNew: true,
+        discardOnCancel: true,
         onConfirmed: () => handleSelectNewTaskWorkspace(res.folder),
       });
       pushToast("success", t("已克隆并添加工作区"));
@@ -4074,6 +4076,13 @@ export default function App() {
         const saved = await unwrap(api.removeWorkspace(pending.workspace));
         setSettings(saved);
         settingsRef.current = saved;
+        if (pending.discardOnCancel) {
+          try {
+            await unwrap(api.discardClonedWorkspace(pending.workspace));
+          } catch (err) {
+            pushToast("error", errorText(err), t("操作失败"));
+          }
+        }
       }
       setPendingTrust(null);
     } catch (err) {

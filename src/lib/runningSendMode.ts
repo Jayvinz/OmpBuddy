@@ -1,3 +1,4 @@
+import type { ImageContentInput } from "../types";
 import { t } from "./i18n";
 
 export type RunningSendMode = "follow_up" | "steer";
@@ -11,8 +12,13 @@ export function normalizeRunningSendMode(value: unknown): RunningSendMode {
 export function queuedSendCommand(
   mode: RunningSendMode | string | undefined,
   text: string,
-): { type: "steer" | "follow_up"; message: string } {
-  return { type: normalizeRunningSendMode(mode) === "steer" ? "steer" : "follow_up", message: text };
+  images: ImageContentInput[] = [],
+): { type: "steer" | "follow_up"; message: string; images?: ImageContentInput[] } {
+  return {
+    type: normalizeRunningSendMode(mode) === "steer" ? "steer" : "follow_up",
+    message: text,
+    ...(images.length > 0 ? { images } : {}),
+  };
 }
 
 export function queuedSendLabel(mode: RunningSendMode | string | undefined): string {

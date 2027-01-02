@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   runtimeBusy: () => ipcRenderer.invoke("ompbuddy:runtime:busy"),
   desktopStatus: () => ipcRenderer.invoke("ompbuddy:desktop:status"),
   shortcutsStatus: () => ipcRenderer.invoke("ompbuddy:shortcuts:status"),
+  setShortcutCapture: (active: boolean) => ipcRenderer.invoke("ompbuddy:shortcuts:set-capturing", active),
   ompAuthLoginProviders: (workspace: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login-providers", workspace),
   ompAuthLogin: (workspace: string, providerId: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login", workspace, providerId),
   ompAuthLogoutAccounts: (workspace: string, providerId: string) =>
@@ -162,6 +163,7 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   removeWorkspace: (folder: string) => ipcRenderer.invoke("ompbuddy:workspaces:remove", folder),
   createWorkspace: (name: string) => ipcRenderer.invoke("ompbuddy:workspaces:create", name),
   cloneWorkspace: (url: string) => ipcRenderer.invoke("ompbuddy:workspaces:clone", url),
+  discardClonedWorkspace: (folder: string) => ipcRenderer.invoke("ompbuddy:workspaces:discard-clone", folder),
   setWorkspaceTrust: (workspace: string, trust: string) =>
     ipcRenderer.invoke("ompbuddy:workspaces:set-trust", workspace, trust),
   generateTaskDir: () => ipcRenderer.invoke("ompbuddy:workspaces:generate-task-dir"),

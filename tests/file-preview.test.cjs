@@ -21,7 +21,7 @@ function loadFilePreview() {
   return module.exports;
 }
 
-const { previewKindFor, workspacePathForOpen, formatBytes } = loadFilePreview();
+const { previewKindFor, workspacePathForOpen, formatBytes, matchEditorLineEndings } = loadFilePreview();
 
 function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `ompbuddy-${prefix}-`));
@@ -46,6 +46,14 @@ test("previewKindFor maps markdown/html only for text results", () => {
   assert.equal(previewKindFor("note.md", { kind: "too-large", size: 9, limit: 2, mtimeMs: 1 }), "too-large");
   assert.equal(previewKindFor("pic.png", { kind: "image", dataUrl: "data:", mime: "image/png", size: 1, mtimeMs: 1 }), "image");
   assert.equal(previewKindFor("note.html", { kind: "too-large", size: 9, limit: 2, mtimeMs: 1 }), "too-large");
+});
+
+test("matchEditorLineEndings preserves CRLF and LF files", () => {
+  assert.equal(matchEditorLineEndings("a\nb\n", "a\r\nb\r\n"), "a\r\nb\r\n");
+  assert.equal(matchEditorLineEndings("a\r\nb\r\n", "a\r\nb\r\n"), "a\r\nb\r\n");
+  assert.equal(matchEditorLineEndings("a\r\nb\r\n", "a\nb\n"), "a\nb\n");
+  assert.equal(matchEditorLineEndings("a\nb\n", "a\nb\n"), "a\nb\n");
+  assert.equal(matchEditorLineEndings("no-newline", "a\r\n"), "no-newline");
 });
 
 test("previewKindFor maps media results and falls back to media", () => {

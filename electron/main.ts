@@ -37,7 +37,7 @@ import {
   type GitDirtyAction,
   type WorktreeCleanupCriteria,
 } from "./git";
-import { cloneDestination, parseCloneUrl, repoNameFromUrl } from "./git-clone";
+import { cloneDestination, discardClonedWorkspace, parseCloneUrl, repoNameFromUrl } from "./git-clone";
 import { PtyManager } from "./terminal";
 import { revealWorkspaceItem, startWorkspaceWatch, stopAllWorkspaceWatches, stopWorkspaceWatch } from "./workspace-fs";
 import { handleMediaRequest, registerMediaToken } from "./workspace-media";
@@ -270,6 +270,7 @@ let desktop: DesktopController | null = null;
 let globalShortcuts: GlobalShortcutController | null = null;
 let isQuitting = false;
 let promptingClose = false;
+let shortcutCaptureActive = false;
 
 function appBusy(): boolean {
   return kernelBusyKeys.size > 0 || automationService?.hasActiveRuns() === true;
@@ -453,6 +454,7 @@ function capabilityDeps(workspace?: string) {
     ompRoot: store.ompRoot,
     env: settings.env,
     paths: kernelPaths(),
+    untrusted: isRestricted(settings, cwd),
   });
 }
 
@@ -1412,6 +1414,13 @@ function registerIpc(): void {
     return ok(globalShortcuts ? globalShortcuts.status() : { toggleWindow: { registered: false } });
   });
 
+  ipcMain.handle("ompbuddy:shortcuts:set-capturing", (event, active: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    shortcutCaptureActive = active === true;
+    setupApplicationMenu();
+    return ok(null);
+  });
+
   ipcMain.handle("ompbuddy:omp-auth:login-providers", async (_event, workspace: string) => {
     try {
       const data = await currentKernel(workspace).send({ type: "get_login_providers" }, 60_000);
@@ -1898,6 +1907,23 @@ function registerIpc(): void {
       workspaceCloneQueue = task.catch(() => undefined);
       const result = await task;
       return ok(result);
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle("ompbuddy:workspaces:discard-clone", (event, rawFolder: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof rawFolder !== "string" || !path.isAbsolute(rawFolder)) return fail(t("无效的目标目录"));
+      const folder = path.resolve(rawFolder);
+      if (store.get().workspaces.some((ws) => sameWorkspacePath(ws, folder))) return fail(t("无效的目标目录"));
+      const key = kernelKey(folder);
+      if (kernels.get(key)?.isAlive || kernelStarts.has(key) || (activeCli && !activeCli.isExited && kernelKey(activeCli.workspace) === key)) {
+        return fail(t("任务运行中，无法恢复文件"));
+      }
+      discardClonedWorkspace(APP_PATHS.workspaceRoot, folder);
+      return ok(null);
     } catch (err) {
       return fail(err);
     }
@@ -2441,7 +2467,10 @@ function registerIpc(): void {
       if (!isValidSessionId(rawSessionId)) return fail(t("无效的会话 ID"));
       if (!isValidBackupId(rawId)) return fail(t("无效的备份 ID"));
       const workspace = path.resolve(rawWorkspace);
-      if (kernelBusyKeys.has(kernelKey(workspace))) return fail(t("任务运行中，无法恢复文件"));
+      const key = kernelKey(workspace);
+      if (kernelBusyKeys.has(key) || (activeCli && !activeCli.isExited && kernelKey(activeCli.workspace) === key)) {
+        return fail(t("任务运行中，无法恢复文件"));
+      }
       const result = restoreBackup(workspace, store.ompRoot, rawSessionId, rawId);
       mainWindow?.webContents.send("ompbuddy:fs:changed", { workspace });
       return ok(result);
@@ -3042,7 +3071,8 @@ function registerAutomationIpc(): void {
 }
 
 function setupApplicationMenu(): void {
-  if (process.platform !== "darwin") {
+  // While recording a shortcut, drop the native menu so Cmd+W/Cmd+Q reach the renderer keydown capture.
+  if (process.platform !== "darwin" || shortcutCaptureActive) {
     Menu.setApplicationMenu(null);
     return;
   }

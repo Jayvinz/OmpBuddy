@@ -46,9 +46,11 @@ function runHelper(options: OmpSettingsOptions, request: Record<string, unknown>
   return new Promise((resolve, reject) => {
     let child: ChildProcess;
     try {
+      const env = buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env });
+      if (options.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
       child = spawn(options.paths.bun, [HELPER_FILE], {
         cwd: options.untrusted ? options.agentDir : options.cwd,
-        env: buildKernelEnv({ ompRoot: options.ompRoot, agentDir: options.agentDir, env: options.env }),
+        env,
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true,
         ...detachedProcessOption,
@@ -89,7 +91,14 @@ function runHelper(options: OmpSettingsOptions, request: Record<string, unknown>
         }
       });
     });
-    child.stdin?.end(JSON.stringify(request));
+    child.stdin?.on("error", () => {
+      /* EPIPE after an early helper exit is handled by close/error listeners */
+    });
+    try {
+      child.stdin?.end(JSON.stringify(request));
+    } catch (err) {
+      finish(() => reject(new Error(t("无法启动授权 helper：{value}", { value: errorMessage(err) }))));
+    }
   });
 }
 

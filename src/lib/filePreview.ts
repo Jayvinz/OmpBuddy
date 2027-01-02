@@ -46,6 +46,13 @@ export function formatBytes(size: number): string {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
+/** Apply the original file's line-ending style to textarea output (DOM normalizes CRLF to LF). */
+export function matchEditorLineEndings(text: string, original: string): string {
+  if (original.includes("\r\n")) return text.replace(/\r?\n/g, "\r\n");
+  if (!original.includes("\r")) return text.replace(/\r\n?/g, "\n");
+  return text;
+}
+
 /** Build the target path handed to api.openPath from a workspace root and workspace-relative path. */
 export function workspacePathForOpen(workspace: string, rel: string): string {
   const value = String(rel ?? "");

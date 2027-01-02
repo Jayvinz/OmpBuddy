@@ -44,6 +44,15 @@ export function ShortcutsPanel({ shortcuts, platform, onChangeShortcuts, statusT
     void refreshStatus();
   }, [refreshStatus, statusTick]);
 
+  const capturing = capturingId !== null;
+  useEffect(() => {
+    if (!capturing) return;
+    void api.setShortcutCapture(true).catch(() => undefined);
+    return () => {
+      void api.setShortcutCapture(false).catch(() => undefined);
+    };
+  }, [capturing]);
+
   const resetAction = useCallback(
     (actionId: ShortcutActionId) => {
       if (!shortcuts || !(actionId in shortcuts)) return;

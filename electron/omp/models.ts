@@ -113,6 +113,7 @@ export interface OmpModelsOptions {
   agentDir: string;
   env?: Record<string, string>;
   paths: KernelPaths;
+  untrusted?: boolean;
 }
 
 const ANSI_PATTERN = /\u001b\[[0-9;]*m/g;
@@ -562,13 +563,19 @@ export async function runOmpModels(options: OmpModelsOptions, request: OmpModels
   }
 
   const env = buildKernelEnv({ ompRoot, agentDir, env: options.env });
+  if (options.untrusted) env.OMP_UNTRUSTED_PROJECT = "1";
   const args = [options.paths.cli, "models"];
   if (mode === "refresh") args.push("refresh");
   args.push("--json");
   if (request.kind === "all") args.push("--kind", "all");
 
   try {
-    const run = await runCli(args, { cwd: options.cwd, env, bun: options.paths.bun, timeoutMs });
+    const run = await runCli(args, {
+      cwd: options.untrusted ? agentDir : options.cwd,
+      env,
+      bun: options.paths.bun,
+      timeoutMs,
+    });
     const durationMs = Date.now() - startedAt;
     if (run.timedOut) {
       return baseResult({

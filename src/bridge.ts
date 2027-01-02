@@ -151,6 +151,7 @@ export interface OmpBuddyApi {
   runtimeBusy(): Promise<IpcResult<{ busy: boolean; count: number }>>;
   desktopStatus(): Promise<IpcResult<DesktopStatus>>;
   shortcutsStatus(): Promise<IpcResult<ShortcutStatus>>;
+  setShortcutCapture(active: boolean): Promise<IpcResult<null>>;
   ompAuthLoginProviders(workspace: string): Promise<IpcResult<{ providers: LoginProviderInfo[] }>>;
   ompAuthLogin(workspace: string, providerId: string): Promise<IpcResult<{ providerId: string; refreshedKernels?: number; deferredKernels?: number }>>;
   ompAuthLogoutAccounts(workspace: string, providerId: string): Promise<IpcResult<{ accounts: LogoutAccountInfo[] }>>;
@@ -265,6 +266,7 @@ export interface OmpBuddyApi {
   removeWorkspace(folder: string): Promise<IpcResult<Settings>>;
   createWorkspace(name: string): Promise<IpcResult<{ settings: Settings; folder: string }>>;
   cloneWorkspace(url: string): Promise<IpcResult<CloneWorkspaceResult>>;
+  discardClonedWorkspace(folder: string): Promise<IpcResult<null>>;
   setWorkspaceTrust(workspace: string, trust: WorkspaceTrust): Promise<IpcResult<{ settings: Settings }>>;
   generateTaskDir(): Promise<IpcResult<{ path: string }>>;
   discardTaskDir(target: string): Promise<IpcResult<null>>;

@@ -5,11 +5,24 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
 const test = require("node:test");
+const ts = require("typescript");
 
 const policy = require("../out/debug/electron/mcp-tool-policy.js");
 const caps = require("../out/debug/electron/capabilities.js");
 
 const ROOT = path.resolve(__dirname, "..");
+
+function loadRendererModule(rel) {
+  const source = fs.readFileSync(path.join(ROOT, rel), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const module = { exports: {} };
+  new Function("exports", "module", "require", outputText)(module.exports, module, (id) => {
+    throw new Error(`${rel} should not require runtime module ${id}`);
+  });
+  return module.exports;
+}
 
 function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), `ompbuddy-${prefix}-`));
@@ -75,6 +88,32 @@ test("toolCountWarning triggers only above the threshold and ignores unknown cou
   assert.equal(policy.toolCountWarning(null), false);
   assert.equal(policy.toolCountWarning(Number.NaN), false);
   assert.equal(policy.MCP_TOOL_WARN_THRESHOLD, 40);
+});
+
+test("summarizeMcpToolUsage counts only enabled tools and warns above the threshold", () => {
+  const { summarizeMcpToolUsage } = loadRendererModule("src/lib/mcpToolPolicy.ts");
+  assert.deepEqual(
+    summarizeMcpToolUsage([
+      { enabled: true, toolCount: 30, disabledToolCount: 5 },
+      { enabled: false, toolCount: 100 },
+    ]),
+    { enabledCount: 25, unknown: false, warning: false },
+  );
+  assert.deepEqual(summarizeMcpToolUsage([{ enabled: true, toolCount: 45, disabledToolCount: 4 }], 40), {
+    enabledCount: 41,
+    unknown: false,
+    warning: true,
+  });
+  assert.deepEqual(summarizeMcpToolUsage([{ enabled: true, toolCount: 45, disabledToolCount: 5 }], 40), {
+    enabledCount: 40,
+    unknown: false,
+    warning: false,
+  });
+  assert.deepEqual(summarizeMcpToolUsage([{ enabled: true }]), {
+    enabledCount: 0,
+    unknown: true,
+    warning: false,
+  });
 });
 
 test("setConnectorDisabledTools replaces only this connector's disabled names and refuses failed mints", async () => {

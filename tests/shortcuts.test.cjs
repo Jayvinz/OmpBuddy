@@ -195,6 +195,27 @@ test("resolveShortcuts merges defaults and drops unknown, invalid and conflictin
   assert.equal(collision.toggleSidebar, "Mod+B");
 });
 
+test("resolveShortcuts lets overrides reclaim and swap keys freed by other overrides", () => {
+  for (const [name, resolve] of [
+    ["renderer", (overrides) => shortcuts.resolveShortcuts(overrides, "win32")],
+    ["main", (overrides) => mainShortcuts.resolveShortcuts(overrides, "win32")],
+  ]) {
+    const reclaimed = resolve({
+      globalSearch: "Ctrl+B",
+      toggleSidebar: "Ctrl+J",
+    });
+    assert.equal(reclaimed.globalSearch, "Ctrl+B", `${name}: reclaimed globalSearch`);
+    assert.equal(reclaimed.toggleSidebar, "Ctrl+J", `${name}: override toggleSidebar`);
+
+    const swapped = resolve({
+      globalSearch: "Ctrl+B",
+      toggleSidebar: "Ctrl+K",
+    });
+    assert.equal(swapped.globalSearch, "Ctrl+B", `${name}: swapped globalSearch`);
+    assert.equal(swapped.toggleSidebar, "Ctrl+K", `${name}: swapped toggleSidebar`);
+  }
+});
+
 test("toStoredShortcuts keeps only non-default overrides", () => {
   assert.deepEqual(shortcuts.toStoredShortcuts(undefined, "win32"), {});
   assert.deepEqual(shortcuts.toStoredShortcuts({ globalSearch: "Ctrl+Shift+F" }, "win32"), {
