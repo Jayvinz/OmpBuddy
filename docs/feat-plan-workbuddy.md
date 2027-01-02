@@ -1,6 +1,6 @@
 # WorkBuddy 5.14.3 能力复刻 feat-plan 与自闭环实施循环（R1–R18）
 
-- 状态：进行中（R1–R4 merged，下一步 R5）
+- 状态：进行中（R1–R5 merged，下一步 R6）
 - 创建：2027-01-02
 - 分支：`Jayvinz/more-func`；每轮完成后提交并推送当前分支（`main` 工作树存在用户未提交改动时不直接合入 main，最终交付时统一说明）
 - 调研：`docs/research-workbuddy-features.md`
@@ -30,7 +30,7 @@
 | R2 | 编辑前自动备份 + 文件版本恢复 | P0 | merged | §3 R2 | `7bfcb33` | 实机 A–F 通过：write/edit 前后备份清单与副本、新文件 existed:false 恢复删除、历史版本列表/diff/恢复与预览刷新、运行中拒绝且按钮禁用、排除/超大跳过/会话清理标记已清理、设置清空全部；偏差：单会话上限校验 500 MiB 对齐 UI，扩展安装为 `.js`，实测用 omp 默认 sloppy edit 头 |
 | R3 | 会话归档 / 取消归档 | P0 | merged | §3 R3 | `3d3a206` | 实机 A–F 通过：右键归档/取消归档、主列表与分组计数隐藏、已归档视图与搜索、重启持久化、打开已归档并发送自动取消归档、运行中菜单禁用、批量归档跳过工作项 toast、永久删除清文件/meta 与空态 |
 | R4 | 应用内文件编辑 / 保存 / 重命名 | P0 | merged | §3 R4 + §5 第 7 条 | `970faa52` / `f7b80d96` | 实机 A–F 通过：编辑/原始-修改切换/Tab 缩进/Ctrl+S 保存、mtime 冲突覆盖与重新加载、标签切换 dirty 三键确认、草稿跨重载恢复/丢弃、树右键与预览重命名校验/重名/保存并重命名/放弃并重命名、文件+历史版本标签同步与目录展开保持、GB18030/二进制/超大禁用原因、IPC 越界/超限/冲突 code+data/重名/跨目录拒绝；偏差：冲突当前 mtime 放于 `data.currentMtimeMs`（遵循 §5 第 7 条），重名内联校验基于对话框打开时 fsList 快照且不调用 fsRename，关闭面板/切会话以 localStorage 草稿保留替代确认 |
-| R5 | 消息级回退 / 重放 | P1 | pending | §3 R5 | — | — |
+| R5 | 消息级回退 / 重放 | P1 | merged | §3 R5 | `2c74ff78` | 实机 A–D 通过：3 轮用户消息操作按钮与映射、确认取消保持历史、回退到 U2 后仅 U1/A1 且输入框写入聚焦与 leaf 上移、回退分支重发重复文本 U3 后重新生成仅作用于当前分支并生成 A3_PRIME、运行中全部按钮禁用与 spinner、从此消息分叉新会话历史到 U3 且原会话保留、慢回合/未知 entryId 的 session_busy/entry_not_found 错误码；偏差：实测 omp `get_branch_messages` 返回整棵会话树条目而非当前分支，新增 `get_entries` leaf 父链过滤避免重复文本误绑旧分支；无法映射消息隐藏操作；忙/未知错误码实机以原始 RPC 验证，UI 映射由单测覆盖 |
 | R6 | 个性化中心 | P1 | pending | §3 R6 | — | — |
 | R7 | 发送模式设置 | P1 | pending | §3 R7 | — | — |
 | R8 | 预览格式补齐 | P1 | pending | §3 R8 | — | — |
@@ -127,6 +127,10 @@
 | 2027-01-02 | R4 | Gate 3 | 工程师子代理完成实现；`npm run typecheck`、`npm test`（353 pass）、`npm run build:debug`、`npm run build:prod` 通过 | — |
 | 2027-01-02 | R4 | Gate 4 | 隔离 `OB_HOME` + CDP 实机：阶段 A–F 全过（编辑/Tab/原始-修改/Ctrl+S、冲突覆盖与重载、dirty 确认与草稿恢复/丢弃、树/预览重命名与保存/放弃流程、标签与历史版本同步、只读原因、IPC 越界/超限/冲突/重名/跨目录）；截图确认编辑态/冲突条/草稿条/重命名弹层 | — |
 | 2027-01-02 | R4 | Gate 5 | 自审修复：所有切换激活路径（树打开文件/新标签/单例标签/历史版本/图片）统一走 dirty 三键确认；复跑四项检查与实机 A–F 通过；提交 `970faa52` + `f7b80d96` | `970faa52` |
+| 2027-01-02 | R5 | Gate 3 | 开始实施消息级回退/重放（工程师子代理 EngineerR5） | — |
+| 2027-01-02 | R5 | Gate 3 | 工程师子代理完成实现；`npm run typecheck`、`npm test`（358 pass）、`npm run build:debug`、`npm run build:prod` 通过 | — |
+| 2027-01-02 | R5 | Gate 4 | 隔离 `OB_HOME` + mock SSE + CDP 实机：阶段 A–D 全过（操作按钮/确认文案、回退后历史/输入框/焦点/leaf、重复文本 U3 重新生成当前分支 A3_PRIME、运行中禁用、分叉新会话原会话保留、session_busy/entry_not_found 错误码）；截图确认操作区与分叉会话 | — |
+| 2027-01-02 | R5 | Gate 5 | 自审修复：实测 `get_branch_messages` 含废弃分支条目，新增 `filterBranchMessages` 按 `get_entries` leaf 父链过滤并补单测，实机重复文本 U3 场景验证不误绑旧分支；复跑四项检查（359 pass）与实机 A–D 通过；提交 `2c74ff78` | `2c74ff78` |
 
 ## 7. 中断恢复说明
 
