@@ -12,6 +12,8 @@
 
 用 `npm install ws qrcode @noble/ciphers && npm install -D @types/ws @types/qrcode`（本机 npm 代理已配置）。X25519/HMAC/HKDF 使用 Node `node:crypto`；Electron 37 的 BoringSSL 构建不含 `chacha20-poly1305`，ChaCha20-Poly1305 必须用纯 JS 的 `@noble/ciphers/chacha.js`（系统 Node 测试与 Electron 运行时一致）。
 
+官方默认中继地址 `wss://ompbdc.atoken.tech` 内置在 `electron/remote/protocol.ts` 的 `DEFAULT_REMOTE_RELAY_URL`。官方注册密钥不提交仓库：`scripts/build.mjs` 在构建时读取环境变量 `OB_OFFICIAL_REMOTE_REGISTRATION_KEY`（或 gitignored 的 `.env.official` 中同名键），生成 `out/<variant>/electron/remote/official-config.js`；未注入密钥时桌面端回退为手动填写。密钥只会在中继地址等于官方默认地址且用户未保存自定义密钥时发送，绝不会发送给自部署地址。
+
 ## 2. 新增/修改文件
 
 ```text
@@ -319,7 +321,7 @@ export interface RemoteUiResolvedPayload { workspace: string; requestId: string;
   - 挂载时 `api.remoteStatus()`；订阅 `api.onRemoteChanged(status)`；卸载取消。
   - 显示状态：已启用/未启用、中继连接状态（已连接/连接中/未连接）、最后错误。
   - 开关：调用 `remoteSetEnabled`，成功后更新 status。
-  - 中继地址输入框 + 保存按钮：默认显示官方地址 `wss://ompbdc.atoken.tech`，可填写自部署地址并保存；清空保存回退默认。注册密钥输入框（placeholder "已设置，留空保持不变" / 未设置） + 保存；调用 `remoteSetConfig`。注册密钥是部署方的服务端配置，不写进开源源码。
+  - 中继地址输入框 + 保存按钮：默认显示官方地址 `wss://ompbdc.atoken.tech`，可填写自部署地址并保存；清空保存回退默认。注册密钥输入框（placeholder "已设置，留空保持不变" / 未设置） + 保存；调用 `remoteSetConfig`。注册密钥优先级：dev 覆盖 > 用户保存的 `remote/registration-key` > 构建注入的官方密钥（仅官方 URL）；密钥是部署方配置，不提交源码，官方安装包通过构建时注入实现开箱即用。
   - 「配对新设备」按钮：调用 `remoteCreatePairing`，显示 QR（`<img src={pairing.qrDataUrl} alt="配对二维码" />`）、链接文本、复制按钮（`navigator.clipboard.writeText` 或现有 clipboard API）、倒计时（每秒刷新，过期隐藏/提示）；按钮禁用条件：未启用/无 relayUrl/connecting? 允许生成但提示先启用。
   - 设备列表：名称、deviceId 短码、配对时间、最近连接时间；每项「撤销」按钮（确认后调用 `remoteRevokeDevice`）。
   - 「重新生成配对信息」按钮（确认弹窗：将断开所有设备并更换房间）；调用 `remoteRegenerate`。

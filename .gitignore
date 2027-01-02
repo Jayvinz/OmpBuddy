@@ -4,6 +4,7 @@ out/
 release/
 .dev-data/
 .tmp-*.pid
+.env.official
 dist/
 dist-electron/
 *.log

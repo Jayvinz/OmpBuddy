@@ -86,7 +86,7 @@ flowchart LR
 }
 ```
 
-> 官方默认中继地址为 `wss://ompbdc.atoken.tech`；桌面端未配置自定义地址时使用该默认值，设置页可改为用户自部署地址（清空保存回退默认）。中继代码开源在 `relay/`，不含任何密钥；`RELAY_REGISTRATION_KEY` 由部署方在服务端配置，用于注册门禁而非消息加密。
+> 官方默认中继地址为 `wss://ompbdc.atoken.tech`；桌面端未配置自定义地址时使用该默认值，设置页可改为用户自部署地址（清空保存回退默认）。中继代码开源在 `relay/`，不含任何密钥；`RELAY_REGISTRATION_KEY` 由部署方在服务端配置，用于注册门禁而非消息加密。官方发布构建可在打包时通过 `OB_OFFICIAL_REMOTE_REGISTRATION_KEY`（或本地 `.env.official`）注入官方密钥实现开箱即用，密钥不提交仓库且只发送给官方中继。
 
 规则：
 - `expiresAt = 生成时刻 + 5 分钟`；一次性，配对成功即失效；重新生成配对码使旧码失效。

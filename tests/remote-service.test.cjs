@@ -272,6 +272,7 @@ function setupEnv(t, options = {}) {
     sessionsChangedThrottleMs: options.sessionsChangedThrottleMs ?? 0,
     pairingTtlMs: options.pairingTtlMs,
     now: options.now,
+    officialRegistrationKey: options.officialRegistrationKey ?? "",
   });
   service.start();
   const relay = relays[relays.length - 1];
@@ -921,21 +922,37 @@ test("remote store persists identity/devices atomically and keeps registration k
 });
 
 test("relay URL defaults to official endpoint, allows self-host override and falls back when cleared", async (t) => {
-  const env = setupEnv(t, { relayUrl: null });
+  const env = setupEnv(t, { relayUrl: null, officialRegistrationKey: "official-key" });
   assert.equal(env.service.getStatus().relayUrl, protocol.DEFAULT_REMOTE_RELAY_URL);
   assert.equal(env.relay.opts.url, protocol.DEFAULT_REMOTE_RELAY_URL);
+  assert.equal(env.relay.opts.registrationKey, "official-key");
+  assert.equal(env.service.getStatus().hasRegistrationKey, true);
   const { offer } = await createOffer(env);
   assert.equal(offer.relay, protocol.DEFAULT_REMOTE_RELAY_URL);
 
+  // Self-hosted relay must not receive the official registration key.
   env.settings.remoteRelayUrl = "wss://self-hosted.example.com";
   env.service.applySettings();
   assert.equal(env.service.getStatus().relayUrl, "wss://self-hosted.example.com");
   assert.equal(env.relay.opts.url, "wss://self-hosted.example.com");
+  assert.equal(env.relay.opts.registrationKey, undefined);
+  assert.equal(env.service.getStatus().hasRegistrationKey, false);
 
+  // A user-saved key overrides the built-in key for any relay.
+  env.service.setRegistrationKey("self-key");
+  env.service.applySettings();
+  assert.equal(env.relay.opts.registrationKey, "self-key");
+  assert.equal(env.service.getStatus().hasRegistrationKey, true);
+
+  // Clearing the saved key restores the official key only on the official URL.
+  env.service.setRegistrationKey("");
+  env.service.applySettings();
+  assert.equal(env.relay.opts.registrationKey, undefined);
   env.settings.remoteRelayUrl = "";
   env.service.applySettings();
   assert.equal(env.service.getStatus().relayUrl, protocol.DEFAULT_REMOTE_RELAY_URL);
   assert.equal(env.relay.opts.url, protocol.DEFAULT_REMOTE_RELAY_URL);
+  assert.equal(env.relay.opts.registrationKey, "official-key");
 });
 
 test("settings normalization keeps remote fields and normalizes relay URLs", () => {

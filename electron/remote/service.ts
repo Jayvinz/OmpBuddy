@@ -57,6 +57,20 @@ export interface RemoteServiceOptions {
   sessionsChangedThrottleMs?: number;
   pairingTtlMs?: number;
   pairFile?: string;
+  officialRegistrationKey?: string;
+}
+
+function loadOfficialRegistrationKey(): string | undefined {
+  try {
+    const file = path.join(__dirname, "official-config.js");
+    if (!fs.existsSync(file)) return undefined;
+    const mod = require(file) as { OFFICIAL_REMOTE_REGISTRATION_KEY?: unknown };
+    return typeof mod.OFFICIAL_REMOTE_REGISTRATION_KEY === "string" && mod.OFFICIAL_REMOTE_REGISTRATION_KEY.trim()
+      ? mod.OFFICIAL_REMOTE_REGISTRATION_KEY.trim()
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 interface DevOverride {
@@ -155,6 +169,7 @@ export class RemoteService {
   private readonly coalesceMs: number;
   private readonly throttleMs: number;
   private readonly pairingTtlMs: number;
+  private readonly officialRegistrationKey: string | undefined;
   private identity: RemoteIdentity;
   private devices: RemoteDeviceRecord[];
   private relayClient: RelayClient | null = null;
@@ -185,6 +200,9 @@ export class RemoteService {
     this.coalesceMs = options.coalesceMs ?? 50;
     this.throttleMs = options.sessionsChangedThrottleMs ?? 500;
     this.pairingTtlMs = options.pairingTtlMs ?? 5 * 60 * 1000;
+    const injectedKey =
+      options.officialRegistrationKey !== undefined ? options.officialRegistrationKey : loadOfficialRegistrationKey();
+    this.officialRegistrationKey = injectedKey?.trim() || undefined;
     this.remoteStore = new RemoteStore(deps.userDataDir);
     this.identity = this.remoteStore.loadIdentity();
     this.devices = this.remoteStore.loadDevices();
@@ -210,7 +228,7 @@ export class RemoteService {
       connected: this.relayState === "registered" && this.relayClient?.connected === true,
       connecting: this.relayState === "connecting",
       lastError: this.lastError,
-      hasRegistrationKey: this.effectiveRegistrationKey() !== undefined,
+      hasRegistrationKey: this.effectiveRegistrationKey(this.resolvedRelayUrl()) !== undefined,
       devices,
       pairing: this.offer
         ? { url: this.offer.url, expiresAt: this.offer.expiresAt, qrDataUrl: this.offer.qrDataUrl }
@@ -254,7 +272,7 @@ export class RemoteService {
   applySettings(): void {
     const enabled = this.isEnabled();
     const url = this.resolvedRelayUrl();
-    const registrationKey = this.effectiveRegistrationKey();
+    const registrationKey = this.effectiveRegistrationKey(url);
     if (enabled && url) {
       const configKey = `${url}\n${this.identity.room}\n${registrationKey ?? ""}`;
       if (!this.relayClient) {
@@ -1384,11 +1402,20 @@ export class RemoteService {
     return normalizeRelayUrl(this.deps.getSettings().remoteRelayUrl) || DEFAULT_REMOTE_RELAY_URL;
   }
 
-  private effectiveRegistrationKey(): string | undefined {
+  private effectiveRegistrationKey(relayUrl: string): string | undefined {
     if (this.devOverride && this.devOverride.registrationKey !== undefined) {
       return this.devOverride.registrationKey.trim() || undefined;
     }
-    return this.remoteStore.getRegistrationKey();
+    const saved = this.remoteStore.getRegistrationKey();
+    if (saved) {
+      if (relayUrl !== DEFAULT_REMOTE_RELAY_URL && this.officialRegistrationKey && saved === this.officialRegistrationKey) {
+        return undefined;
+      }
+      return saved;
+    }
+    // Only send the official key to the official relay; never leak it to a self-hosted endpoint.
+    if (relayUrl === DEFAULT_REMOTE_RELAY_URL) return this.officialRegistrationKey;
+    return undefined;
   }
 
   private desktopName(): string {
