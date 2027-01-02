@@ -15,11 +15,21 @@ import {
   X,
 } from "lucide-react";
 import { api, unwrap } from "../bridge";
-import { clampPanelWidth, createTabId, loadPanelState, savePanelState, tabLabel, type RightTab } from "../lib/rightPanel";
+import {
+  clampPanelWidth,
+  clearEditorDraft,
+  createTabId,
+  loadPanelState,
+  readEditorDraft,
+  savePanelState,
+  tabLabel,
+  writeEditorDraft,
+  type RightTab,
+} from "../lib/rightPanel";
 import type { ImagePreviewInput, Toast } from "../types";
 import { BrowserTab } from "./right-panel/BrowserTab";
 import { ChangesTab } from "./right-panel/ChangesTab";
-import { FilePreviewTab } from "./right-panel/FilePreviewTab";
+import { FilePreviewTab, type FileTabActions } from "./right-panel/FilePreviewTab";
 import { FileVersionsTab } from "./right-panel/FileVersionsTab";
 import { ImagePreviewTab } from "./right-panel/ImagePreviewTab";
 import { NewTabPage, type NewTabAction } from "./right-panel/NewTabPage";
@@ -74,6 +84,18 @@ function tabIcon(tab: RightTab) {
   }
 }
 
+type PendingTabAction =
+  | { kind: "activate"; tabId: string }
+  | { kind: "close"; tabId: string }
+  | { kind: "closeOthers"; tabId: string }
+  | { kind: "closeToRight"; tabId: string }
+  | { kind: "run"; run: () => void };
+
+interface PendingDirtyConfirm {
+  paths: string[];
+  action: PendingTabAction;
+}
+
 interface PanelWorkspaceProps {
   workspace: string;
   active: boolean;
@@ -117,6 +139,72 @@ function PanelWorkspace({
   activeTabIdRef.current = activeTabId;
   const prevSessionRef = useRef<string | null>(null);
   const handledImageRequestRef = useRef(0);
+  const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(() => new Set());
+  const dirtyPathsRef = useRef(dirtyPaths);
+  dirtyPathsRef.current = dirtyPaths;
+  const fileActionsRef = useRef(new Map<string, FileTabActions>());
+  const [treeRevision, setTreeRevision] = useState(0);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingDirtyConfirm | null>(null);
+
+  const handleDirtyChange = useCallback((filePath: string, dirty: boolean) => {
+    setDirtyPaths((prev) => {
+      if (dirty === prev.has(filePath)) return prev;
+      const next = new Set(prev);
+      if (dirty) next.add(filePath);
+      else next.delete(filePath);
+      return next;
+    });
+  }, []);
+
+  const registerFileActions = useCallback((filePath: string, actions: FileTabActions | null) => {
+    if (actions) fileActionsRef.current.set(filePath, actions);
+    else fileActionsRef.current.delete(filePath);
+  }, []);
+
+  const isFileDirty = useCallback((filePath: string) => dirtyPathsRef.current.has(filePath), []);
+
+  const saveFile = useCallback(async (filePath: string) => {
+    const actions = fileActionsRef.current.get(filePath);
+    if (!actions) return true;
+    return actions.save();
+  }, []);
+
+  const discardFile = useCallback((filePath: string) => {
+    fileActionsRef.current.get(filePath)?.discard();
+  }, []);
+
+  const runWithDirtyGuard = useCallback((run: () => void) => {
+    const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
+    if (activeTab && activeTab.kind === "file" && dirtyPathsRef.current.has(activeTab.path)) {
+      setPendingConfirm({ paths: [activeTab.path], action: { kind: "run", run } });
+      return;
+    }
+    run();
+  }, []);
+
+  const handlePathRenamed = useCallback(
+    (from: string, to: string) => {
+      setTabs((current) =>
+        current.map((tab) =>
+          (tab.kind === "file" || tab.kind === "versions") && tab.path === from ? { ...tab, path: to } : tab,
+        ),
+      );
+      setDirtyPaths((prev) => {
+        if (!prev.has(from)) return prev;
+        const next = new Set(prev);
+        next.delete(from);
+        next.add(to);
+        return next;
+      });
+      const oldDraft = readEditorDraft(workspace, from);
+      if (oldDraft !== null) {
+        writeEditorDraft(workspace, to, oldDraft);
+        clearEditorDraft(workspace, from);
+      }
+      setTreeRevision((value) => value + 1);
+    },
+    [workspace],
+  );
 
   useEffect(() => {
     savePanelState(workspace, tabs, activeTabId);
@@ -178,10 +266,15 @@ function PanelWorkspace({
   }, []);
 
   const activateTab = useCallback((id: string) => {
+    const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
+    if (activeTab && activeTab.kind === "file" && activeTab.id !== id && dirtyPathsRef.current.has(activeTab.path)) {
+      setPendingConfirm({ paths: [activeTab.path], action: { kind: "activate", tabId: id } });
+      return;
+    }
     setActiveTabId(id);
   }, []);
 
-  const closeTab = useCallback(
+  const performCloseTab = useCallback(
     (id: string) => {
       const tab = tabsRef.current.find((item) => item.id === id);
       if (!tab) return;
@@ -207,31 +300,58 @@ function PanelWorkspace({
     [workspace, onClose],
   );
 
-  const openResource = useCallback(
-    (tab: RightTab) => {
-      const current = tabsRef.current;
-      const activeId = activeTabIdRef.current;
-      const activeTab = current.find((item) => item.id === activeId);
-      if (activeTab?.kind === "newTab") {
-        setTabs(current.map((item) => (item.id === activeTab.id ? tab : item)));
-        setActiveTabId(tab.id);
+  const closeTab = useCallback(
+    (id: string) => {
+      const tab = tabsRef.current.find((item) => item.id === id);
+      if (!tab) return;
+      if (tab.kind === "file" && dirtyPathsRef.current.has(tab.path)) {
+        setPendingConfirm({ paths: [tab.path], action: { kind: "close", tabId: id } });
         return;
       }
-      setTabs([...current, tab]);
-      setActiveTabId(tab.id);
+      performCloseTab(id);
     },
-    [],
+    [performCloseTab],
   );
+
+  const performOpenResource = useCallback((tab: RightTab) => {
+    const current = tabsRef.current;
+    const activeId = activeTabIdRef.current;
+    const activeTab = current.find((item) => item.id === activeId);
+    if (activeTab?.kind === "newTab") {
+      setTabs(current.map((item) => (item.id === activeTab.id ? tab : item)));
+      setActiveTabId(tab.id);
+      return;
+    }
+    setTabs([...current, tab]);
+    setActiveTabId(tab.id);
+  }, []);
+
+  const openResource = useCallback(
+    (tab: RightTab) => {
+      runWithDirtyGuard(() => performOpenResource(tab));
+    },
+    [performOpenResource, runWithDirtyGuard],
+  );
+
+  const openNewTab = useCallback(() => {
+    runWithDirtyGuard(() => {
+      const id = createTabId();
+      setTabs((current) => [...current, { id, kind: "newTab" }]);
+      setActiveTabId(id);
+    });
+  }, [runWithDirtyGuard]);
 
   const openSingleton = useCallback(
     (kind: "files" | "changes") => {
       const existing = tabsRef.current.find((tab) => tab.kind === kind);
       if (existing) {
-        const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
-        if (activeTab?.kind === "newTab") {
-          setTabs(tabsRef.current.filter((tab) => tab.id !== activeTab.id));
-        }
-        setActiveTabId(existing.id);
+        runWithDirtyGuard(() => {
+          const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
+          if (activeTab?.kind === "newTab") {
+            setTabs(tabsRef.current.filter((tab) => tab.id !== activeTab.id));
+          }
+          setActiveTabId(existing.id);
+        });
         return;
       }
       openResource(
@@ -240,19 +360,19 @@ function PanelWorkspace({
           : { id: createTabId(), kind: "changes" },
       );
     },
-    [openResource],
+    [openResource, runWithDirtyGuard],
   );
 
   const openFile = useCallback(
     (path: string) => {
       const existing = tabsRef.current.find((tab) => tab.kind === "file" && tab.path === path);
       if (existing) {
-        setActiveTabId(existing.id);
+        activateTab(existing.id);
         return;
       }
       openResource({ id: createTabId(), kind: "file", path });
     },
-    [openResource],
+    [activateTab, openResource],
   );
 
   const openImage = useCallback(
@@ -277,7 +397,7 @@ function PanelWorkspace({
             ),
           );
         }
-        setActiveTabId(existing.id);
+        activateTab(existing.id);
         return;
       }
       openResource({
@@ -288,7 +408,7 @@ function PanelWorkspace({
         ...(image.path ? { path: image.path } : {}),
       });
     },
-    [openResource],
+    [activateTab, openResource],
   );
 
   useEffect(() => {
@@ -309,11 +429,13 @@ function PanelWorkspace({
     (versionsPath: string) => {
       const existing = tabsRef.current.find((tab) => tab.kind === "versions" && tab.path === versionsPath);
       if (existing) {
-        const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
-        if (activeTab?.kind === "newTab") {
-          setTabs(tabsRef.current.filter((tab) => tab.id !== activeTab.id));
-        }
-        setActiveTabId(existing.id);
+        runWithDirtyGuard(() => {
+          const activeTab = tabsRef.current.find((tab) => tab.id === activeTabIdRef.current);
+          if (activeTab?.kind === "newTab") {
+            setTabs(tabsRef.current.filter((tab) => tab.id !== activeTab.id));
+          }
+          setActiveTabId(existing.id);
+        });
         return;
       }
       const current = tabsRef.current;
@@ -328,7 +450,7 @@ function PanelWorkspace({
       setTabs([...current, tab]);
       setActiveTabId(tab.id);
     },
-    [],
+    [runWithDirtyGuard],
   );
 
   const handledVersionsRequestRef = useRef<number | null>(null);
@@ -407,7 +529,7 @@ function PanelWorkspace({
     return () => window.removeEventListener("click", close);
   }, [contextTabId]);
 
-  const closeOthers = (id: string) => {
+  const performCloseOthers = (id: string) => {
     const kept = tabsRef.current.filter((tab) => tab.id === id);
     for (const tab of tabsRef.current) {
       if (tab.id === id) continue;
@@ -420,7 +542,7 @@ function PanelWorkspace({
     setActiveTabId(id);
   };
 
-  const closeToRight = (id: string) => {
+  const performCloseToRight = (id: string) => {
     const index = tabsRef.current.findIndex((tab) => tab.id === id);
     if (index < 0) return;
     const removed = tabsRef.current.slice(index + 1);
@@ -434,6 +556,64 @@ function PanelWorkspace({
       setActiveTabId(id);
     }
     setTabs(tabsRef.current.slice(0, index + 1));
+  };
+
+  const dirtyPathsIn = (tabsToCheck: RightTab[]) =>
+    tabsToCheck
+      .filter((tab): tab is Extract<RightTab, { kind: "file" }> => tab.kind === "file" && dirtyPathsRef.current.has(tab.path))
+      .map((tab) => tab.path);
+
+  const closeOthers = (id: string) => {
+    const dirty = dirtyPathsIn(tabsRef.current.filter((tab) => tab.id !== id));
+    if (dirty.length > 0) {
+      setPendingConfirm({ paths: dirty, action: { kind: "closeOthers", tabId: id } });
+      return;
+    }
+    performCloseOthers(id);
+  };
+
+  const closeToRight = (id: string) => {
+    const index = tabsRef.current.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const dirty = dirtyPathsIn(tabsRef.current.slice(index + 1));
+    if (dirty.length > 0) {
+      setPendingConfirm({ paths: dirty, action: { kind: "closeToRight", tabId: id } });
+      return;
+    }
+    performCloseToRight(id);
+  };
+
+  const runPendingAction = (action: PendingTabAction) => {
+    if (action.kind === "activate") setActiveTabId(action.tabId);
+    else if (action.kind === "close") performCloseTab(action.tabId);
+    else if (action.kind === "closeOthers") performCloseOthers(action.tabId);
+    else if (action.kind === "closeToRight") performCloseToRight(action.tabId);
+    else action.run();
+  };
+
+  const handleConfirmSave = async () => {
+    if (!pendingConfirm) return;
+    const { paths, action } = pendingConfirm;
+    for (const filePath of paths) {
+      const actions = fileActionsRef.current.get(filePath);
+      if (actions) {
+        const saved = await actions.save();
+        if (!saved) {
+          setPendingConfirm(null);
+          return;
+        }
+      }
+    }
+    setPendingConfirm(null);
+    runPendingAction(action);
+  };
+
+  const handleConfirmDiscard = () => {
+    if (!pendingConfirm) return;
+    const { paths, action } = pendingConfirm;
+    for (const filePath of paths) fileActionsRef.current.get(filePath)?.discard();
+    setPendingConfirm(null);
+    runPendingAction(action);
   };
 
   const renderPane = (tab: RightTab) => {
@@ -453,9 +633,13 @@ function PanelWorkspace({
           <WorkspaceFilesTab
             workspace={workspace}
             active={isActive}
-            fsRevision={fsRevision}
+            fsRevision={fsRevision + treeRevision}
             onOpenFile={openFile}
             onToast={onToast}
+            onPathRenamed={handlePathRenamed}
+            isFileDirty={isFileDirty}
+            onSaveFile={saveFile}
+            onDiscardFile={discardFile}
           />
         );
       case "changes":
@@ -476,6 +660,9 @@ function PanelWorkspace({
             fsRevision={fsRevision}
             onOpenVersions={openVersions}
             onToast={onToast}
+            onDirtyChange={handleDirtyChange}
+            onRegisterActions={registerFileActions}
+            onPathRenamed={handlePathRenamed}
           />
         );
       case "versions":
@@ -589,11 +776,7 @@ function PanelWorkspace({
             type="button"
             className="rp-icon-btn"
             title={t("新标签页")}
-            onClick={() => {
-              const id = createTabId();
-              setTabs((current) => [...current, { id, kind: "newTab" }]);
-              setActiveTabId(id);
-            }}
+            onClick={openNewTab}
           >
             <Plus size={16} />
           </button>
@@ -640,6 +823,25 @@ function PanelWorkspace({
             }}
           >
             {t("关闭右侧标签页")}</button>
+        </div>
+      )}
+      {pendingConfirm && (
+        <div className="rp-confirm-overlay" role="dialog" aria-modal="true" aria-label={t("未保存的修改")}>
+          <div className="rp-confirm-dialog">
+            <div className="rp-confirm-title">{t("未保存的修改")}</div>
+            <div className="rp-confirm-message">{t("有未保存的修改，是否保存？")}</div>
+            <div className="rp-confirm-actions">
+              <button type="button" className="rp-btn-primary rp-confirm-save" onClick={() => void handleConfirmSave()}>
+                {t("保存")}
+              </button>
+              <button type="button" className="rp-btn rp-confirm-discard" onClick={handleConfirmDiscard}>
+                {t("放弃")}
+              </button>
+              <button type="button" className="rp-btn rp-confirm-cancel" onClick={() => setPendingConfirm(null)}>
+                {t("取消")}
+              </button>
+            </div>
+          </div>
         </div>
       )}
       <div className="rp-panes">

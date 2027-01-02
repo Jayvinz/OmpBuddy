@@ -53,7 +53,13 @@ import {
 import { ensureOmpBuddyExtensions } from "./omp/extensions";
 import { t, resolveLanguage, setMainLanguage } from "./i18n";
 import { checkForUpdates, downloadReleaseFile, parseReleaseDownload } from "./update";
-import { listWorkspaceDir, readWorkspaceFile } from "./workspace-fs-core";
+import {
+  listWorkspaceDir,
+  MAX_TEXT_BYTES,
+  readWorkspaceFile,
+  renameWorkspacePath,
+  writeWorkspaceFile,
+} from "./workspace-fs-core";
 import { invalidateMentionSearchCache, searchMentionFiles } from "./mention-search";
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { ensureVendorWorkspaceLinks } from "./omp/vendorLinks";
@@ -239,7 +245,9 @@ function isMainSender(event: { sender: Electron.WebContents }): boolean {
   return !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
 }
 
-type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
+type IpcResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: string; data?: Record<string, unknown> };
 
 const SAFE_OPEN_EXTENSIONS: Record<string, true> = {
   ".html": true,
@@ -257,10 +265,14 @@ const SAFE_OPEN_EXTENSIONS: Record<string, true> = {
 };
 
 const ok = <T>(data: T): IpcResult<T> => ({ ok: true, data });
-const fail = (err: unknown): IpcResult<never> => ({
-  ok: false,
-  error: err instanceof Error ? err.message : String(err),
-});
+const fail = (err: unknown): IpcResult<never> => {
+  const error = err instanceof Error ? err.message : String(err);
+  if (err && typeof err === "object" && "code" in err && typeof err.code === "string" && err.code) {
+    const data = "data" in err && err.data && typeof err.data === "object" ? (err.data as Record<string, unknown>) : undefined;
+    return { ok: false, error, code: err.code, ...(data ? { data } : {}) };
+  }
+  return { ok: false, error };
+};
 
 function worktreeRootDir(): string {
   return APP_PATHS.worktreesDir;
@@ -2048,6 +2060,32 @@ function registerIpc(): void {
     if (!isMainSender(event)) return fail("unauthorized");
     try {
       return ok(readWorkspaceFile(String(workspace ?? ""), String(relPath ?? "")));
+    } catch (err) {
+      return fail(err);
+    }
+  });
+
+  ipcMain.handle(
+    "ompbuddy:fs:write",
+    (event, workspace: string, relPath: string, content: unknown, expectedMtimeMs?: unknown) => {
+      if (!isMainSender(event)) return fail("unauthorized");
+      try {
+        if (typeof content !== "string") return fail(t("文件内容格式不正确"));
+        if (Buffer.byteLength(content, "utf8") > MAX_TEXT_BYTES) return fail(t("文件过大，无法保存"));
+        const expected =
+          typeof expectedMtimeMs === "number" && Number.isFinite(expectedMtimeMs) ? expectedMtimeMs : undefined;
+        return ok(writeWorkspaceFile(String(workspace ?? ""), String(relPath ?? ""), content, expected));
+      } catch (err) {
+        return fail(err);
+      }
+    },
+  );
+
+  ipcMain.handle("ompbuddy:fs:rename", (event, workspace: string, fromRel: unknown, toRel: unknown) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    try {
+      if (typeof fromRel !== "string" || typeof toRel !== "string") return fail(t("非法路径"));
+      return ok(renameWorkspacePath(String(workspace ?? ""), fromRel, toRel));
     } catch (err) {
       return fail(err);
     }

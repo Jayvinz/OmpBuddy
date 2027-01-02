@@ -96,6 +96,10 @@ contextBridge.exposeInMainWorld("ompbuddy", {
   searchMentionFiles: (workspace: string, query: string, limit?: number) =>
     ipcRenderer.invoke("ompbuddy:fs:search-mention", workspace, query, limit),
   fsRead: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:read", workspace, relPath),
+  fsWrite: (workspace: string, relPath: string, content: string, expectedMtimeMs?: number) =>
+    ipcRenderer.invoke("ompbuddy:fs:write", workspace, relPath, content, expectedMtimeMs),
+  fsRename: (workspace: string, fromRel: string, toRel: string) =>
+    ipcRenderer.invoke("ompbuddy:fs:rename", workspace, fromRel, toRel),
   fsReveal: (workspace: string, relPath: string) => ipcRenderer.invoke("ompbuddy:fs:reveal", workspace, relPath),
   fsWatchStart: (workspace: string) => ipcRenderer.invoke("ompbuddy:fs:watch-start", workspace),
   fsWatchStop: (workspace: string) => ipcRenderer.invoke("ompbuddy:fs:watch-stop", workspace),

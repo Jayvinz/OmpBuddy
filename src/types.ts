@@ -241,10 +241,19 @@ export interface FsMentionSearchResult {
 }
 
 export type FsReadResult =
-  | { kind: "text"; content: string; language: string; size: number }
-  | { kind: "image"; dataUrl: string; mime: string; size: number }
-  | { kind: "binary"; size: number }
-  | { kind: "too-large"; size: number; limit: number };
+  | { kind: "text"; content: string; language: string; size: number; encoding: "utf8" | "gb18030"; mtimeMs: number }
+  | { kind: "image"; dataUrl: string; mime: string; size: number; mtimeMs: number }
+  | { kind: "binary"; size: number; mtimeMs: number }
+  | { kind: "too-large"; size: number; limit: number; mtimeMs: number };
+
+export interface FsWriteResult {
+  mtimeMs: number;
+  size: number;
+}
+
+export interface FsRenameResult {
+  path: string;
+}
 
 export interface BackupEntry {
   id: string;

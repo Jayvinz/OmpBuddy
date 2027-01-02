@@ -30,6 +30,8 @@ import type {
   CliStopResult,
   EditCommand,
   FsListResult,
+  FsRenameResult,
+  FsWriteResult,
   FsMentionSearchResult,
   FsReadResult,
   GitChangesInfo,
@@ -83,7 +85,9 @@ import type {
   WorkspaceTrust,
 } from "./types";
 
-export type IpcResult<T> = { ok: true; data: T } | { ok: false; error: string };
+export type IpcResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string; code?: string; data?: Record<string, unknown> };
 
 export interface FramePayload {
   workspace: string;
@@ -189,6 +193,8 @@ export interface OmpBuddyApi {
   fsList(workspace: string, relPath: string): Promise<IpcResult<FsListResult>>;
   searchMentionFiles(workspace: string, query: string, limit?: number): Promise<IpcResult<FsMentionSearchResult>>;
   fsRead(workspace: string, relPath: string): Promise<IpcResult<FsReadResult>>;
+  fsWrite(workspace: string, relPath: string, content: string, expectedMtimeMs?: number): Promise<IpcResult<FsWriteResult>>;
+  fsRename(workspace: string, fromRel: string, toRel: string): Promise<IpcResult<FsRenameResult>>;
   fsReveal(workspace: string, relPath: string): Promise<IpcResult<null>>;
   fsWatchStart(workspace: string): Promise<IpcResult<boolean>>;
   fsWatchStop(workspace: string): Promise<IpcResult<null>>;
@@ -297,6 +303,11 @@ export const api: OmpBuddyApi = window.ompbuddy;
 
 export async function unwrap<T>(promise: Promise<IpcResult<T>>): Promise<T> {
   const result = await promise;
-  if (!result.ok) throw new Error(result.error);
+  if (!result.ok) {
+    const error = new Error(result.error) as Error & { code?: string; data?: Record<string, unknown> };
+    if (result.code) error.code = result.code;
+    if (result.data) error.data = result.data;
+    throw error;
+  }
   return result.data;
 }

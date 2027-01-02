@@ -451,6 +451,16 @@ const messages: Messages = {
   "单会话备份上限必须是正整数且不超过 500 MiB": "Per-session backup limit must be a positive integer no more than 500 MiB",
   "排除规则必须是非空字符串数组，且不超过 100 条": "Exclude patterns must be an array of non-empty strings with at most 100 entries",
   "无效的归档状态": "Invalid archive state",
+  "目标已存在": "Target already exists",
+  "文件已被其他程序修改": "The file was modified by another program",
+  "文件内容格式不正确": "Invalid file content format",
+  "文件过大，无法保存": "File is too large to save",
+  "符号链接文件无法写入": "Cannot write to a symbolic link",
+  "符号链接文件无法重命名": "Cannot rename a symbolic link",
+  "不支持跨目录重命名": "Renaming across directories is not supported",
+  "名称包含非法字符": "Name contains invalid characters",
+  "名称不能为 . 或 ..": "Name cannot be . or ..",
+  "名称是系统保留名，无法使用": "Name is a reserved system name and cannot be used",
 };
 
 export default messages;

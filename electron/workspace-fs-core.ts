@@ -24,11 +24,39 @@ export interface FsListResult {
   truncated: boolean;
 }
 
+export type TextEncoding = "utf8" | "gb18030";
+
 export type FsReadResult =
-  | { kind: "text"; content: string; language: string; size: number }
-  | { kind: "image"; dataUrl: string; mime: string; size: number }
-  | { kind: "binary"; size: number }
-  | { kind: "too-large"; size: number; limit: number };
+  | { kind: "text"; content: string; language: string; size: number; encoding: TextEncoding; mtimeMs: number }
+  | { kind: "image"; dataUrl: string; mime: string; size: number; mtimeMs: number }
+  | { kind: "binary"; size: number; mtimeMs: number }
+  | { kind: "too-large"; size: number; limit: number; mtimeMs: number };
+
+export interface FsWriteResult {
+  mtimeMs: number;
+  size: number;
+}
+
+export interface FsRenameResult {
+  path: string;
+}
+
+export function isEditableReadResult(result: FsReadResult | null | undefined): boolean {
+  return !!result && result.kind === "text" && result.encoding === "utf8";
+}
+
+const WINDOWS_RESERVED_NAME = /^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i;
+
+/** Returns a user-facing error message when the name is invalid, or null when it is a valid file name. */
+export function validateRenameName(name: string): string | null {
+  const value = typeof name === "string" ? name : "";
+  if (!value || !value.trim()) return t("名称不能为空");
+  if (value.length > 255) return t("名称不能超过 255 个字符");
+  if (/[\\/:*?"<>|]/.test(value)) return t("名称包含非法字符");
+  if (value === "." || value === "..") return t("名称不能为 . 或 ..");
+  if (WINDOWS_RESERVED_NAME.test(value.split(".")[0])) return t("名称是系统保留名，无法使用");
+  return null;
+}
 
 const IMAGE_MIME: Record<string, string> = {
   ".png": "image/png",
@@ -174,11 +202,7 @@ export function isBinaryBuffer(buffer: Buffer): boolean {
   return true;
 }
 
-/**
- * Decode text as UTF-8 first, then GB18030 for legacy Chinese files. Returns null when the bytes look
- * binary (invalid in both encodings or too many control characters).
- */
-export function decodeTextBuffer(buffer: Buffer): string | null {
+function decodeTextWithEncoding(buffer: Buffer): { text: string; encoding: TextEncoding } | null {
   if (buffer.subarray(0, Math.min(buffer.length, 8192)).includes(0)) return null;
   for (const encoding of ["utf-8", "gb18030"] as const) {
     try {
@@ -190,12 +214,22 @@ export function decodeTextBuffer(buffer: Buffer): string | null {
         if (code === 0) return null;
         if (code < 9 || (code > 13 && code < 32 && code !== 27)) control += 1;
       }
-      if (sample.length === 0 || control / sample.length < 0.05) return text;
+      if (sample.length === 0 || control / sample.length < 0.05) {
+        return { text, encoding: encoding === "utf-8" ? "utf8" : "gb18030" };
+      }
     } catch {
       /* try next encoding */
     }
   }
   return null;
+}
+
+/**
+ * Decode text as UTF-8 first, then GB18030 for legacy Chinese files. Returns null when the bytes look
+ * binary (invalid in both encodings or too many control characters).
+ */
+export function decodeTextBuffer(buffer: Buffer): string | null {
+  return decodeTextWithEncoding(buffer)?.text ?? null;
 }
 
 export function languageForExt(ext: string): string {
@@ -212,16 +246,141 @@ export function readWorkspaceFile(workspace: string, rel: string): FsReadResult 
   assertRealPathInside(root, target);
   const stat = fs.statSync(target);
   if (!stat.isFile()) throw new Error(t("不是文件"));
+  const mtimeMs = Math.round(stat.mtimeMs);
   const ext = path.extname(target).toLowerCase();
   const mime = imageMimeForExt(ext);
   if (mime) {
-    if (stat.size > MAX_IMAGE_BYTES) return { kind: "too-large", size: stat.size, limit: MAX_IMAGE_BYTES };
+    if (stat.size > MAX_IMAGE_BYTES) return { kind: "too-large", size: stat.size, limit: MAX_IMAGE_BYTES, mtimeMs };
     const buffer = fs.readFileSync(target);
-    return { kind: "image", dataUrl: `data:${mime};base64,${buffer.toString("base64")}`, mime, size: stat.size };
+    return { kind: "image", dataUrl: `data:${mime};base64,${buffer.toString("base64")}`, mime, size: stat.size, mtimeMs };
   }
-  if (stat.size > MAX_TEXT_BYTES) return { kind: "too-large", size: stat.size, limit: MAX_TEXT_BYTES };
+  if (stat.size > MAX_TEXT_BYTES) return { kind: "too-large", size: stat.size, limit: MAX_TEXT_BYTES, mtimeMs };
   const buffer = fs.readFileSync(target);
-  const text = decodeTextBuffer(buffer);
-  if (text === null) return { kind: "binary", size: stat.size };
-  return { kind: "text", content: text, language: languageForExt(ext), size: stat.size };
+  const decoded = decodeTextWithEncoding(buffer);
+  if (decoded === null) return { kind: "binary", size: stat.size, mtimeMs };
+  return {
+    kind: "text",
+    content: decoded.text,
+    language: languageForExt(ext),
+    size: stat.size,
+    encoding: decoded.encoding,
+    mtimeMs,
+  };
+}
+
+function ensureParentInside(root: string, parent: string): void {
+  let existing = parent;
+  while (!fs.existsSync(existing)) {
+    const next = path.dirname(existing);
+    if (next === existing) break;
+    existing = next;
+  }
+  assertRealPathInside(root, existing);
+  fs.mkdirSync(parent, { recursive: true });
+  assertRealPathInside(root, parent);
+}
+
+export function writeWorkspaceFile(
+  workspace: string,
+  rel: string,
+  content: string,
+  expectedMtimeMs?: number,
+): FsWriteResult {
+  const root = path.resolve(workspace);
+  const target = resolveWorkspacePath(root, rel);
+  if (typeof content !== "string") throw new Error(t("文件内容格式不正确"));
+  const buffer = Buffer.from(content, "utf8");
+  if (buffer.byteLength > MAX_TEXT_BYTES) throw new Error(t("文件过大，无法保存"));
+  ensureParentInside(root, path.dirname(target));
+  let existing: fs.Stats | null = null;
+  try {
+    const stat = fs.lstatSync(target);
+    if (stat.isSymbolicLink()) throw new Error(t("符号链接文件无法写入"));
+    if (!stat.isFile()) throw new Error(t("不是文件"));
+    assertRealPathInside(root, target);
+    existing = stat;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  if (expectedMtimeMs !== undefined) {
+    if (!existing) throw new Error(t("文件不存在"));
+    const currentMtimeMs = Math.round(existing.mtimeMs);
+    if (currentMtimeMs !== expectedMtimeMs) {
+      const err = new Error(t("文件已被其他程序修改")) as Error & {
+        code?: string;
+        currentMtimeMs?: number;
+        data?: Record<string, unknown>;
+      };
+      err.code = "mtime-conflict";
+      err.currentMtimeMs = currentMtimeMs;
+      err.data = { currentMtimeMs };
+      throw err;
+    }
+  }
+  const tmp = `${target}.ompbuddy-tmp-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const preservedMode = existing ? existing.mode & 0o777 : undefined;
+    fs.writeFileSync(tmp, buffer, preservedMode !== undefined ? { mode: preservedMode } : undefined);
+    if (preservedMode !== undefined) {
+      try {
+        fs.chmodSync(tmp, preservedMode);
+      } catch {
+        /* best effort on platforms without chmod */
+      }
+    }
+    try {
+      fs.renameSync(tmp, target);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (process.platform === "win32" && (code === "EEXIST" || code === "EPERM" || code === "EACCES")) {
+        fs.rmSync(target, { force: true });
+        fs.renameSync(tmp, target);
+      } else {
+        throw err;
+      }
+    }
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      /* ignore cleanup failure */
+    }
+    throw err;
+  }
+  const stat = fs.statSync(target);
+  return { mtimeMs: Math.round(stat.mtimeMs), size: stat.size };
+}
+
+export function renameWorkspacePath(workspace: string, fromRel: string, toRel: string): FsRenameResult {
+  const root = path.resolve(workspace);
+  const from = resolveWorkspacePath(root, fromRel);
+  const to = resolveWorkspacePath(root, toRel);
+  let fromStat: fs.Stats;
+  try {
+    fromStat = fs.lstatSync(from);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") throw new Error(t("文件不存在"));
+    throw err;
+  }
+  if (fromStat.isSymbolicLink()) throw new Error(t("符号链接文件无法重命名"));
+  if (!fromStat.isFile()) throw new Error(t("不是文件"));
+  assertRealPathInside(root, from);
+  if (path.dirname(from) !== path.dirname(to)) throw new Error(t("不支持跨目录重命名"));
+  const name = path.basename(to);
+  const invalid = validateRenameName(name);
+  if (invalid) throw new Error(invalid);
+  assertRealPathInside(root, path.dirname(to));
+  let targetExists = false;
+  try {
+    fs.lstatSync(to);
+    targetExists = true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+  }
+  if (targetExists) {
+    const caseOnly = process.platform === "win32" && from.toLowerCase() === to.toLowerCase() && from !== to;
+    if (!caseOnly) throw new Error(t("目标已存在"));
+  }
+  fs.renameSync(from, to);
+  return { path: path.relative(root, to).replace(/\\/g, "/") };
 }
