@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { RESERVED_KERNEL_ENV } from "./omp/kernel";
 import { isAppLanguage, t, type AppLanguage, type MessageKey } from "./i18n";
 import { normalizeTheme, type ThemeId } from "./theme";
+import type { CloseBehavior } from "./desktop";
 import {
   isWorkspaceTrust,
   sameWorkspacePath,
@@ -199,6 +200,14 @@ export interface OmpBuddySettings {
   fontSize?: FontSizeLevel;
   /** Compact spacing and fewer decorations. */
   compactMode?: boolean;
+  /** Window close behavior: quit the app or keep running in the tray. */
+  closeBehavior?: CloseBehavior;
+  /** Launch OmpBuddy when signing in to the OS. */
+  autoLaunch?: boolean;
+  /** Keep the system awake while tasks are running. */
+  preventSleepWhileRunning?: boolean;
+  /** Desktop notification preferences. */
+  notifications?: { enabled?: boolean };
   providers: CustomProvider[];
   env: Record<string, string>;
   /** Optional top-level models.yml keys; only written when explicitly set. */
@@ -563,6 +572,7 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
         ? Number(fallbackBudget)
         : undefined;
   const backup = normalizeBackupSettings(src.backup);
+  const notificationsInput = isPlainObject(src.notifications) ? src.notifications : undefined;
   return {
     version: 1,
     language,
@@ -581,6 +591,10 @@ export function normalizeSettings(input: Partial<OmpBuddySettings> | undefined):
     runningSendMode: src.runningSendMode === "steer" ? "steer" : "follow_up",
     fontSize: normalizeFontSizeValue(src.fontSize),
     compactMode: src.compactMode === true,
+    closeBehavior: src.closeBehavior === "tray" ? "tray" : "quit",
+    autoLaunch: src.autoLaunch === true,
+    preventSleepWhileRunning: src.preventSleepWhileRunning === true,
+    notifications: { enabled: notificationsInput?.enabled !== false },
     providers,
     env,
     ...(Object.keys(providerIcons).length > 0 ? { providerIcons } : {}),
@@ -621,6 +635,20 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
   }
   if (src.compactMode !== undefined && typeof src.compactMode !== "boolean") {
     errors.push(t("简洁模式无效"));
+  }
+  if (src.closeBehavior !== undefined && src.closeBehavior !== "quit" && src.closeBehavior !== "tray") {
+    errors.push(t("关闭窗口行为无效"));
+  }
+  if (src.autoLaunch !== undefined && typeof src.autoLaunch !== "boolean") {
+    errors.push(t("开机自启设置无效"));
+  }
+  if (src.preventSleepWhileRunning !== undefined && typeof src.preventSleepWhileRunning !== "boolean") {
+    errors.push(t("运行任务时防止休眠设置无效"));
+  }
+  if (src.notifications !== undefined) {
+    if (!isPlainObject(src.notifications) || (src.notifications.enabled !== undefined && typeof src.notifications.enabled !== "boolean")) {
+      errors.push(t("桌面通知设置无效"));
+    }
   }
   if (src.workspaceTrust !== undefined && src.workspaceTrust !== null) {
     if (!isPlainObject(src.workspaceTrust)) {

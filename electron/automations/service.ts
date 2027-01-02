@@ -129,6 +129,11 @@ export class AutomationService {
     );
   }
 
+  /** Read-only: true while any scheduled or manual run is queued/running/waiting. */
+  hasActiveRuns(): boolean {
+    return this.store.runs.some((run) => !isTerminalRunStatus(run.status));
+  }
+
   private reconcile(): void {
     const now = Date.now();
     let changed = false;

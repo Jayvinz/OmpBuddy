@@ -470,6 +470,19 @@ const messages: Messages = {
   "不支持的文件类型": "Unsupported file type",
   "界面字号无效": "Invalid font size",
   "简洁模式无效": "Invalid compact mode",
+  "显示主窗口": "Show main window",
+  "隐藏主窗口": "Hide main window",
+  "新建任务": "New task",
+  "退出 OmpBuddy": "Quit OmpBuddy",
+  "任务正在运行": "Task in progress",
+  "有任务正在运行。最小化到后台运行可继续执行任务，退出应用将停止当前任务。": "A task is running. Minimize to background to keep it running, or quit and stop the task.",
+  "最小化到后台运行": "Minimize to background",
+  "退出并停止任务": "Quit and stop task",
+  "取消": "Cancel",
+  "关闭窗口行为无效": "Invalid close-window behavior",
+  "开机自启设置无效": "Invalid auto-launch setting",
+  "运行任务时防止休眠设置无效": "Invalid prevent-sleep setting",
+  "桌面通知设置无效": "Invalid desktop notification setting",
 };
 
 export default messages;

@@ -1828,6 +1828,16 @@ export default function App() {
     [cancelPendingUiForWorkspace, clearAllPresentation, markDisposing, persistSessionStatus, resetSubagents, running, stopCli],
   );
 
+  const startNewTaskRef = useRef(startNewTask);
+  useEffect(() => {
+    startNewTaskRef.current = startNewTask;
+  }, [startNewTask]);
+  useEffect(() => {
+    return api.onTrayNewTask(() => {
+      void startNewTaskRef.current(activeWorkspaceRef.current || settingsRef.current?.defaultWorkspace || "");
+    });
+  }, []);
+
   const openSession = useCallback(
     async (info: SessionInfo) => {
       const seq = ++switchSeqRef.current;

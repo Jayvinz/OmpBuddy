@@ -807,6 +807,17 @@ export interface LogoutAccountInfo {
 
 export type ApprovalMode = "yolo" | "write" | "always-ask" | "always-ask-cached";
 
+export type CloseBehavior = "quit" | "tray";
+
+export interface DesktopStatus {
+  trayAvailable: boolean;
+  trayVisible: boolean;
+  autoLaunch: boolean;
+  autoLaunchEffective: boolean;
+  preventSleepActive: boolean;
+  closeBehavior: CloseBehavior;
+}
+
 export type ThemeId = "light" | "dark" | "system" | "bamboo-mist" | "warm-paper" | "sea-salt" | "deep-sea";
 
 export interface SetupState {
@@ -840,6 +851,14 @@ export interface Settings {
   fontSize?: 1 | 2 | 3 | 4 | 5 | 6;
   /** Compact spacing and fewer decorations. */
   compactMode?: boolean;
+  /** Window close behavior: quit the app or keep running in the tray. */
+  closeBehavior?: CloseBehavior;
+  /** Launch OmpBuddy when signing in to the OS. */
+  autoLaunch?: boolean;
+  /** Keep the system awake while tasks are running. */
+  preventSleepWhileRunning?: boolean;
+  /** Desktop notification preferences. */
+  notifications?: { enabled?: boolean };
   providers: CustomProvider[];
   env: Record<string, string>;
   providerIcons?: Record<string, string>;

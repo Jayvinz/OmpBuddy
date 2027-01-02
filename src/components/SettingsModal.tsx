@@ -9,6 +9,7 @@ import {
   Layers,
   ListChecks,
   MessageSquare,
+  Monitor,
   Palette,
   Server,
   Settings2,
@@ -37,6 +38,7 @@ import type {
 } from "../types";
 import { Logo } from "./Logo";
 import { AppearancePanel } from "./AppearancePanel";
+import { DesktopSettingsPanel } from "./DesktopSettingsPanel";
 import type { ThemeMode } from "../lib/themes";
 import type { FontSizeLevel } from "../lib/appearanceScale";
 import { OMP_TABS, OmpSettingsPanel, type OmpTab } from "./OmpSettingsPanel";
@@ -63,12 +65,30 @@ function settingsDifferOnlyByWorkspaceTrust(previous: Settings, next: Settings):
 }
 
 function settingsDifferOnlyByAppearance(previous: Settings, next: Settings): boolean {
-  const { theme: _prevTheme, fontSize: _prevFontSize, compactMode: _prevCompact, ...prevRest } = previous;
-  const { theme: _nextTheme, fontSize: _nextFontSize, compactMode: _nextCompact, ...nextRest } = next;
+  const {
+    theme: _prevTheme,
+    fontSize: _prevFontSize,
+    compactMode: _prevCompact,
+    closeBehavior: _prevCloseBehavior,
+    autoLaunch: _prevAutoLaunch,
+    preventSleepWhileRunning: _prevPreventSleep,
+    notifications: _prevNotifications,
+    ...prevRest
+  } = previous;
+  const {
+    theme: _nextTheme,
+    fontSize: _nextFontSize,
+    compactMode: _nextCompact,
+    closeBehavior: _nextCloseBehavior,
+    autoLaunch: _nextAutoLaunch,
+    preventSleepWhileRunning: _nextPreventSleep,
+    notifications: _nextNotifications,
+    ...nextRest
+  } = next;
   return JSON.stringify(prevRest) === JSON.stringify(nextRest);
 }
 
-const BASE_SECTIONS = ["appearance", "general", "models", "personalization", "permissions", "data", "about"] as const;
+const BASE_SECTIONS = ["appearance", "general", "desktop", "models", "personalization", "permissions", "data", "about"] as const;
 
 export type SettingsSection = (typeof BASE_SECTIONS)[number] | `omp:${OmpTab}`;
 
@@ -128,6 +148,7 @@ const APPROVAL_COPY: Record<ApprovalMode, { label: string; description: string }
 const SECTION_LIST: Array<{ id: SettingsSection; label: string; icon: ReactNode }> = [
   { id: "appearance", label: t("外观"), icon: <Palette size={15} /> },
   { id: "general", label: t("通用"), icon: <Settings2 size={15} /> },
+  { id: "desktop", label: t("桌面与通知"), icon: <Monitor size={15} /> },
   { id: "models", label: t("模型与密钥"), icon: <Cpu size={15} /> },
   { id: "personalization", label: t("个性化"), icon: <Sparkles size={15} /> },
   { id: "permissions", label: t("工具与权限"), icon: <ShieldCheck size={15} /> },
@@ -225,6 +246,10 @@ export function SettingsModal({
               workspaceTrust: settings.workspaceTrust,
               fontSize: settings.fontSize,
               compactMode: settings.compactMode,
+              closeBehavior: settings.closeBehavior,
+              autoLaunch: settings.autoLaunch,
+              preventSleepWhileRunning: settings.preventSleepWhileRunning,
+              notifications: settings.notifications,
             }
           : prev,
       );
@@ -572,6 +597,8 @@ export function SettingsModal({
                 onSelectFontSize={onSelectFontSize}
                 onToggleCompact={onToggleCompact}
               />
+            ) : section === "desktop" ? (
+              <DesktopSettingsPanel settings={settings ?? draft} onSave={onSave} onToast={onToast} />
             ) : section === "personalization" ? (
               <PersonalizationPanel
                 ompSnapshot={ompSnapshot}
@@ -1025,7 +1052,7 @@ export function SettingsModal({
             )}
           </div>
 
-          {section !== "about" && section !== "appearance" && section !== "personalization" && (
+          {section !== "about" && section !== "appearance" && section !== "personalization" && section !== "desktop" && (
             <div className="settings-foot">
               {ompPendingCount > 0 && <span className="settings-foot-note">{t("omp 设置：{count} 项待保存", { count: ompPendingCount })}</span>}
               {section === "models" && (dirty || ompPendingCount > 0) && (

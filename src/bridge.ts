@@ -18,6 +18,7 @@ import type {
   SaveCapabilityInput,
   ToggleCapabilityInput,
   DiagnosticsReport,
+  DesktopStatus,
   BrowserFindResultEvent,
   BrowserNoticeEvent,
   BrowserOpenTabEvent,
@@ -136,6 +137,7 @@ export interface OmpBuddyApi {
   modelsExportFile(payload: { filename?: string; content?: string }): Promise<IpcResult<{ saved: boolean; filePath?: string }>>;
   modelsSecurityInfo(): Promise<IpcResult<{ safeStorageAvailable: boolean; settingsFile: string; agentDir: string }>>;
   runtimeBusy(): Promise<IpcResult<{ busy: boolean; count: number }>>;
+  desktopStatus(): Promise<IpcResult<DesktopStatus>>;
   ompAuthLoginProviders(workspace: string): Promise<IpcResult<{ providers: LoginProviderInfo[] }>>;
   ompAuthLogin(workspace: string, providerId: string): Promise<IpcResult<{ providerId: string; refreshedKernels?: number; deferredKernels?: number }>>;
   ompAuthLogoutAccounts(workspace: string, providerId: string): Promise<IpcResult<{ accounts: LogoutAccountInfo[] }>>;
@@ -298,6 +300,7 @@ export interface OmpBuddyApi {
   cancelAutomationRun(runId: string): Promise<IpcResult<{ run: AutomationRun }>>;
   automationUiResponse(runId: string, response: Record<string, unknown>): Promise<IpcResult<{ ok: true }>>;
   onAutomationsChanged(callback: () => void): () => void;
+  onTrayNewTask(callback: () => void): () => void;
   onUpdateDownloadProgress(callback: (payload: UpdateDownloadProgress) => void): () => void;
 }
 

@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     ipcRenderer.invoke("ompbuddy:models:export-file", payload),
   modelsSecurityInfo: () => ipcRenderer.invoke("ompbuddy:models:security-info"),
   runtimeBusy: () => ipcRenderer.invoke("ompbuddy:runtime:busy"),
+  desktopStatus: () => ipcRenderer.invoke("ompbuddy:desktop:status"),
   ompAuthLoginProviders: (workspace: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login-providers", workspace),
   ompAuthLogin: (workspace: string, providerId: string) => ipcRenderer.invoke("ompbuddy:omp-auth:login", workspace, providerId),
   ompAuthLogoutAccounts: (workspace: string, providerId: string) =>
@@ -297,6 +298,11 @@ contextBridge.exposeInMainWorld("ompbuddy", {
     const listener = () => callback();
     ipcRenderer.on("ompbuddy:automations:changed", listener);
     return () => ipcRenderer.removeListener("ompbuddy:automations:changed", listener);
+  },
+  onTrayNewTask: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("ompbuddy:tray:new-task", listener);
+    return () => ipcRenderer.removeListener("ompbuddy:tray:new-task", listener);
   },
   onUpdateDownloadProgress: (callback: (payload: { received: number; total: number }) => void) => {
     const listener = (_event: IpcRendererEvent, payload: { received: number; total: number }) => callback(payload);

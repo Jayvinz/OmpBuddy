@@ -73,6 +73,7 @@ import { invalidateMentionSearchCache, searchMentionFiles } from "./mention-sear
 import { OmpKernel, type KernelPaths } from "./omp/kernel";
 import { ensureVendorWorkspaceLinks } from "./omp/vendorLinks";
 import { AutomationService } from "./automations";
+import { createDesktopController, resolveWindowCloseAction, type DesktopController, type DesktopStatus } from "./desktop";
 import { OmpCli } from "./omp/cli";
 import {
   applyOmpSettings,
@@ -239,6 +240,30 @@ let rendererReloadEpoch = 0;
 const updateDownloads = new Map<number, AbortController>();
 let screenshotService: ScreenshotService | null = null;
 let automationService: AutomationService | null = null;
+let desktop: DesktopController | null = null;
+let isQuitting = false;
+let promptingClose = false;
+
+function appBusy(): boolean {
+  return kernelBusyKeys.size > 0 || automationService?.hasActiveRuns() === true;
+}
+
+function syncPowerSaveState(): void {
+  desktop?.syncPowerSave();
+}
+
+function desktopStatusSnapshot(): DesktopStatus {
+  if (desktop) return desktop.status();
+  const s = store.get();
+  return {
+    trayAvailable: false,
+    trayVisible: false,
+    autoLaunch: s.autoLaunch === true,
+    autoLaunchEffective: false,
+    preventSleepActive: false,
+    closeBehavior: s.closeBehavior === "tray" ? "tray" : "quit",
+  };
+}
 
 function terminalManager(): PtyManager {
   if (!ptyManager) {
@@ -861,9 +886,12 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   kernel.on("frame", (frame: unknown) => {
     if (kernels.get(key) !== kernel) return;
     if (isRecordValue(frame)) {
-      if (frame.type === "agent_start") kernelBusyKeys.add(key);
-      else if (frame.type === "agent_end" || frame.type === "prompt_result" || frame.type === "session_settled") {
+      if (frame.type === "agent_start") {
+        kernelBusyKeys.add(key);
+        syncPowerSaveState();
+      } else if (frame.type === "agent_end" || frame.type === "prompt_result" || frame.type === "session_settled") {
         kernelBusyKeys.delete(key);
+        syncPowerSaveState();
         if (kernelPendingSyncKeys.has(key)) {
           kernelPendingSyncKeys.delete(key);
           kernel.kill();
@@ -876,6 +904,7 @@ async function ensureKernel(workspace: string): Promise<OmpKernel> {
   kernel.on("exit", (code: number | null, signal: string | null) => {
     if (kernels.get(key) === kernel) kernels.delete(key);
     kernelBusyKeys.delete(key);
+    syncPowerSaveState();
     kernelPendingSyncKeys.delete(key);
     mainWindow?.webContents.send("ompbuddy:kernel-exit", { workspace: resolved, code, signal });
   });
@@ -1085,6 +1114,11 @@ function registerIpc(): void {
         pendingModelRollback = { settings: JSON.parse(JSON.stringify(before)) as OmpBuddySettings };
       }
       if (before.approvalMode !== next.approvalMode || providersChanged || envChanged) await disposeKernel();
+      if (desktop) {
+        if (before.closeBehavior !== next.closeBehavior) desktop.syncTray();
+        if (before.autoLaunch !== next.autoLaunch) desktop.syncAutoLaunch();
+        if (before.preventSleepWhileRunning !== next.preventSleepWhileRunning) desktop.syncPowerSave();
+      }
       return ok(next);
     } catch (err) {
       return fail(err);
@@ -1317,6 +1351,11 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("ompbuddy:runtime:busy", () => ok({ busy: kernelBusyKeys.size > 0, count: kernelBusyKeys.size }));
+
+  ipcMain.handle("ompbuddy:desktop:status", (event) => {
+    if (!isMainSender(event)) return fail("unauthorized");
+    return ok(desktopStatusSnapshot());
+  });
 
   ipcMain.handle("ompbuddy:omp-auth:login-providers", async (_event, workspace: string) => {
     try {
@@ -2600,6 +2639,7 @@ function registerIpc(): void {
 
   ipcMain.handle("ompbuddy:window-control", (event, action: "minimize" | "toggle-maximize" | "close" | "quit") => {
     if (action === "quit") {
+      isQuitting = true;
       app.quit();
       return ok(null);
     }
@@ -2876,7 +2916,64 @@ function createWindow(): void {
     rendererReloadEpoch += 1;
     if (activeCli && !activeCli.isExited) void activeCli.stop();
   });
+  mainWindow.on("close", (event) => {
+    const win = mainWindow;
+    if (!win || win.isDestroyed()) return;
+    const closeBehavior = store.get().closeBehavior === "tray" ? "tray" : "quit";
+    const action = resolveWindowCloseAction({ quitting: isQuitting, busy: appBusy(), closeBehavior });
+    if (action === "allow") return;
+    event.preventDefault();
+    if (action === "hide") {
+      if (desktop?.ensureTray()) {
+        win.hide();
+        desktop.syncTray();
+      } else {
+        win.minimize();
+      }
+      return;
+    }
+    if (promptingClose) return;
+    promptingClose = true;
+    console.log("[ompbuddy] close-prompt busy=true");
+    void dialog
+      .showMessageBox(win, {
+        type: "question",
+        title: t("任务正在运行"),
+        message: t("任务正在运行"),
+        detail: t("有任务正在运行。最小化到后台运行可继续执行任务，退出应用将停止当前任务。"),
+        buttons: [t("最小化到后台运行"), t("退出并停止任务"), t("取消")],
+        defaultId: 0,
+        cancelId: 2,
+        noLink: true,
+      })
+      .then(({ response }) => {
+        if (response === 0) {
+          console.log("[ompbuddy] close-prompt choice=background");
+          if (win.isDestroyed()) return;
+          if (desktop?.ensureTray()) {
+            win.hide();
+            desktop.syncTray();
+          } else {
+            win.minimize();
+          }
+        } else if (response === 1) {
+          console.log("[ompbuddy] close-prompt choice=quit");
+          isQuitting = true;
+          app.quit();
+        } else {
+          console.log("[ompbuddy] close-prompt choice=cancel");
+        }
+      })
+      .catch((err) => {
+        console.warn(`[ompbuddy] close-prompt failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        promptingClose = false;
+      });
+  });
   mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("show", () => desktop?.syncTray());
+  mainWindow.on("hide", () => desktop?.syncTray());
   mainWindow.on("closed", () => {
     mainWindow = null;
     screenshotService?.cancel();
@@ -2904,10 +3001,11 @@ if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    if (!mainWindow.isVisible()) mainWindow.show();
+    mainWindow.focus();
+    desktop?.syncTray();
   });
 
   app.whenReady().then(async () => {
@@ -2925,6 +3023,18 @@ if (!gotLock) {
     const startupLanguage = resolveLanguage(store.get().language, app.getLocale());
     setMainLanguage(startupLanguage);
     if (!store.get().language) store.save({ language: startupLanguage });
+    desktop = createDesktopController({
+      getWindow: () => mainWindow,
+      isQuitting: () => isQuitting,
+      isBusy: appBusy,
+      getSettings: () => store.get(),
+      setQuitting: () => {
+        isQuitting = true;
+      },
+      onNewTask: (win) => win.webContents.send("ompbuddy:tray:new-task"),
+      sourceRoot: SOURCE_ROOT,
+      appIconPath,
+    });
     applyWindowAppearance(normalizeTheme(store.get().theme));
     nativeTheme.on("updated", () => {
       if (themeSource(currentTheme) !== "system") return;
@@ -2967,10 +3077,25 @@ if (!gotLock) {
       kernelFactory: (workspace) => buildKernel(workspace),
       getDefaultModel: (workspace) => getNativeDefaultModel(workspace),
       statusStore: { set: (sessionId, status, reason) => statusStore.set(sessionId, status, reason) },
-      onChange: () => mainWindow?.webContents.send("ompbuddy:automations:changed"),
+      onChange: () => {
+        desktop?.syncPowerSave();
+        mainWindow?.webContents.send("ompbuddy:automations:changed");
+      },
       notify: (notification) => {
-        if (!Notification.isSupported()) return;
-        if (mainWindow && mainWindow.isFocused()) return;
+        desktop?.syncPowerSave();
+        if (store.get().notifications?.enabled === false) {
+          console.log("[ompbuddy] notification suppressed disabled");
+          return;
+        }
+        if (!Notification.isSupported()) {
+          console.log("[ompbuddy] notification skipped unsupported");
+          return;
+        }
+        if (mainWindow && mainWindow.isFocused()) {
+          console.log("[ompbuddy] notification skipped focused");
+          return;
+        }
+        console.log("[ompbuddy] notification shown");
         const popup = new Notification({ title: notification.title, body: notification.body });
         popup.on("click", () => {
           if (!mainWindow) return;
@@ -2995,13 +3120,23 @@ if (!gotLock) {
     registerIpc();
     createWindow();
     automationService?.start();
+    desktop?.syncPowerSave();
+    if (store.get().closeBehavior === "tray") desktop?.syncTray();
     stopCapabilitiesWatcher = startCapabilitiesWatcher(capabilityDeps(), () => {
       invalidateCapabilitiesCache();
       mainWindow?.webContents.send("ompbuddy:capabilities:changed");
     });
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow();
+        return;
+      }
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      if (!mainWindow.isVisible()) mainWindow.show();
+      mainWindow.focus();
+      desktop?.syncTray();
     });
   });
 
@@ -3011,6 +3146,7 @@ if (!gotLock) {
   });
 
   app.on("before-quit", () => {
+    isQuitting = true;
     for (const session of terminalLogins.values()) session.stop();
     terminalLogins.clear();
     screenshotService?.dispose();
@@ -3022,5 +3158,10 @@ if (!gotLock) {
     ptyManager?.disposeAll();
     stopAllWorkspaceWatches();
     killAllKernelsSync();
+  });
+
+  app.on("will-quit", () => {
+    desktop?.dispose();
+    desktop = null;
   });
 }
