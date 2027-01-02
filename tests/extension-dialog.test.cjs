@@ -233,6 +233,31 @@ test("ask and empty select dialogs move focus inside and handle window Escape", 
   outside.remove();
 });
 
+test("confirm and input dialogs keep initial focus and restore outside focus", () => {
+  const outside = document.createElement("input");
+  document.body.appendChild(outside);
+  const cases = [
+    ["confirm-focus", "confirm", ".dialog-actions .primary-btn"],
+    ["input-focus", "input", ".dialog-input"],
+  ];
+  for (const [id, method, selector] of cases) {
+    outside.focus();
+    const view = mount(
+      React.createElement(ExtensionDialog, {
+        workspace: "ws",
+        request: requestFrom({ id, method, title: "Title", message: "Message" }),
+        onDone: () => {},
+        onToast: () => {},
+        respond: async () => {},
+      }),
+    );
+    assert.equal(document.activeElement, view.container.querySelector(selector));
+    view.unmount();
+    assert.equal(document.activeElement, outside);
+  }
+  outside.remove();
+});
+
 test("select dialog marks only markable rows, supports keyboard focus/Esc and plan actions", async () => {
   bridgeState.openPathCalls = [];
   bridgeState.clipboardCalls = [];

@@ -147,6 +147,16 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
   }, [method, request.id, selectOptions.length]);
 
   useEffect(() => {
+    if (method === "select" || method === "ask" || isFormRequest) return;
+    const card = cardRef.current;
+    if (!card || card.contains(document.activeElement)) return;
+    const target = card.querySelector<HTMLElement>(
+      method === "input" || method === "editor" ? ".dialog-input, .dialog-editor" : ".dialog-actions .primary-btn",
+    );
+    target?.focus();
+  }, [method, request.id, isFormRequest]);
+
+  useEffect(() => {
     if (isFormRequest) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || submitting) return;
@@ -348,7 +358,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
             <button type="button" className="ghost-btn" onClick={() => void send({ confirmed: false })} disabled={submitting}>
               {t("取消")}
             </button>
-            <button type="button" className="primary-btn" onClick={() => void send({ confirmed: true })} disabled={submitting} autoFocus>
+            <button type="button" className="primary-btn" onClick={() => void send({ confirmed: true })} disabled={submitting}>
               {t("确认")}
             </button>
           </div>
@@ -377,7 +387,6 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           {editor ? (
             <textarea
               className="dialog-editor"
-              autoFocus
               value={text}
               disabled={submitting}
               aria-label={title}
@@ -386,7 +395,6 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           ) : (
             <input
               className="dialog-input"
-              autoFocus
               type={request.secret ? "password" : "text"}
               value={text}
               disabled={submitting}
@@ -565,7 +573,7 @@ export function ExtensionDialog({ workspace, request, onDone, onToast, respond }
           {t("。已取消该请求。")}
         </div>
         <div className="dialog-actions">
-          <button type="button" className="primary-btn" onClick={cancel} disabled={submitting} autoFocus>
+          <button type="button" className="primary-btn" onClick={cancel} disabled={submitting}>
             {t("取消请求")}
           </button>
         </div>
