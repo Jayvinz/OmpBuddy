@@ -81,6 +81,8 @@ test("writeWorkspaceFile rejects mtime conflicts, oversized content and escapes"
   const dir = tempDir("edit-write-errors");
   const file = path.join(dir, "note.md");
   fs.writeFileSync(file, "one\n");
+  const past = new Date(Date.now() - 5000);
+  fs.utimesSync(file, past, past);
   const before = fsCore.readWorkspaceFile(dir, "note.md");
   fs.writeFileSync(file, "external change\n");
   const currentMtimeMs = Math.round(fs.statSync(file).mtimeMs);
