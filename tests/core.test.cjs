@@ -212,6 +212,11 @@ test("normalizeProvider keeps native models.yml fields and renderModelsYml emits
   assert.deepEqual(gateway.models[0].cost, { input: 0.1, output: 0.2 });
   assert.equal(gateway.models[0].imageCountBudget, 4);
   // Optional fields stay undefined so omp/catalog defaults remain inherited.
+  const explicitMode = normalizeSettings({
+    providers: [{ id: "gw2", baseUrl: "https://gw2.test/v1", credentialMode: "env", models: [] }],
+  });
+  assert.equal(explicitMode.providers[0].credentialMode, "env");
+  assert.doesNotMatch(renderModelsYml(explicitMode), /credentialMode/);
   const plain = normalizeSettings({
     providers: [{ id: "p", baseUrl: "https://x.test/v1", models: [{ id: "m" }] }],
   });
@@ -526,6 +531,7 @@ test("SettingsStore recovers from backup when settings.json is corrupted", () =>
   assert.deepEqual(reloaded.get().workspaces, [ws]);
   assert.match(reloaded.recoveryWarning ?? "", /备份/);
   assert.equal(fs.readdirSync(dir).some((name) => name.startsWith("settings.json.corrupt-")), true);
+  assert.equal(JSON.parse(fs.readFileSync(store.file, "utf8")).defaultModel, "custom/model");
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -873,6 +879,46 @@ test("buildKernelEnv isolates omp state from host env and reserved user override
     assert.equal(env.PI_CODING_AGENT_DIR, "/app/omp/agent");
     assert.equal(env.PI_NO_PTY, "1");
     assert.equal(env.HOST_NEUTRAL_KEY, "keep");
+    assert.equal(env.CUSTOM_KEY, "ok");
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+});
+
+test("buildKernelEnv strips host third-party provider credentials and CLI markers", () => {
+  const keys = [
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDECODE",
+    "CLAUDE_CODE_PLUGIN_DIRS",
+    "OPENAI_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OLLAMA_API_KEY",
+    "OLLAMA_HOST",
+  ];
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  for (const key of keys) process.env[key] = "host-secret";
+  try {
+    const env = buildKernelEnv({
+      ompRoot: "/app/omp",
+      agentDir: "/app/omp/agent",
+      env: {
+        OPENAI_API_KEY: "app-managed-key",
+        CUSTOM_KEY: "ok",
+      },
+    });
+    for (const forbidden of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE", "CLAUDE_CODE_PLUGIN_DIRS", "GEMINI_API_KEY", "GOOGLE_API_KEY", "OLLAMA_API_KEY"]) {
+      assert.equal(env[forbidden], undefined, `${forbidden} leaked`);
+    }
+    // Local engine endpoint (OLLAMA_HOST/BASE_URL) is user config, not a credential; keep it for discovery.
+    assert.equal(env.OLLAMA_HOST, "host-secret");
+    assert.equal(env.DEEPSEEK_API_KEY, undefined);
+    assert.equal(env.OPENAI_API_KEY, "app-managed-key");
     assert.equal(env.CUSTOM_KEY, "ok");
   } finally {
     for (const [key, value] of Object.entries(saved)) {

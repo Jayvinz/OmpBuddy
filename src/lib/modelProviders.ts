@@ -12,42 +12,50 @@ import { t } from "./i18n";
 
 export type CredentialMode = "key" | "env" | "command" | "none" | "oauth";
 
-export function credentialModeOf(provider: Pick<CustomProvider, "apiKey" | "auth"> | undefined): CredentialMode {
+export function credentialModeOf(
+  provider: Pick<CustomProvider, "apiKey" | "auth" | "credentialMode"> | undefined,
+): CredentialMode {
   if (provider?.auth === "none") return "none";
   if (provider?.auth === "oauth") return "oauth";
   const key = provider?.apiKey?.trim() ?? "";
-  if (key.startsWith("!")) return "command";
-  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) return "env";
-  return "key";
+  const inferred: CredentialMode = key.startsWith("!")
+    ? "command"
+    : /^[A-Za-z_][A-Za-z0-9_]*$/.test(key)
+      ? "env"
+      : "key";
+  const explicit = provider?.credentialMode;
+  if (explicit === "key" || explicit === "env" || explicit === "command") {
+    // A mode the user picked explicitly wins over content sniffing, so an empty env var name
+    // (or a literal key that happens to look like an env var name) does not bounce the radio.
+    return explicit;
+  }
+  return inferred;
 }
 
-export function applyCredentialMode(provider: CustomProvider, mode: CredentialMode): CustomProvider {
+/**
+ * Switch a provider's credential mode while remembering the raw value of every mode
+ * that was visited (so switching key -> env -> key restores the typed key).
+ * Returns a new provider where `auth` and `apiKey` are removed (not set to undefined)
+ * whenever the target mode does not use them; spread-merging a result with `undefined`
+ * fields would otherwise keep the stale value.
+ */
+export function switchCredentialMode(
+  provider: CustomProvider,
+  target: CredentialMode,
+  cache: Partial<Record<CredentialMode, string>>,
+): { provider: CustomProvider; cache: Partial<Record<CredentialMode, string>> } {
   const current = credentialModeOf(provider);
-  if (current === mode) return provider;
-  const next: CustomProvider = { ...provider };
-  // Keep the raw value in memory by stashing previous value on the env/command mode when appropriate.
-  if (mode === "none") {
-    next.auth = "none";
-    delete next.apiKey;
-  } else if (mode === "oauth") {
-    next.auth = "oauth";
-    delete next.apiKey;
+  const nextCache: Partial<Record<CredentialMode, string>> = { ...cache, [current]: provider.apiKey ?? "" };
+  if (current === target) return { provider, cache: nextCache };
+  const next: CustomProvider = { ...provider, credentialMode: target };
+  if (target === "key" || target === "env" || target === "command") {
+    next.apiKey = nextCache[target] ?? (target === "command" ? "!" : "");
+    delete next.auth;
   } else {
-    if (next.auth === "none" || next.auth === "oauth") delete next.auth;
-    const existing = provider.apiKey?.trim() ?? "";
-    if (mode === "env" && current === "key") {
-      next.apiKey = "";
-    } else if (mode === "key" && current === "env") {
-      next.apiKey = "";
-    } else if (mode === "command" && current !== "command") {
-      next.apiKey = "!";
-    } else if (mode === "env" && current === "command") {
-      next.apiKey = "";
-    } else {
-      next.apiKey = existing;
-    }
+    delete next.apiKey;
+    next.auth = target;
   }
-  return next;
+  return { provider: next, cache: nextCache };
 }
 
 export function isEnvVarName(value: string | undefined): boolean {

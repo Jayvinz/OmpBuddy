@@ -566,6 +566,8 @@ export interface CustomProvider {
   baseUrl?: string;
   apiKey?: string;
   auth?: "apiKey" | "none" | "oauth";
+  /** OmpBuddy-only record of the credential mode the user picked; never written to models.yml. */
+  credentialMode?: "key" | "env" | "command" | "none" | "oauth";
   authHeader?: boolean;
   headers?: Record<string, string>;
   discovery?: ProviderDiscovery;
@@ -749,6 +751,8 @@ export interface SetupState {
   skippedVersion?: number;
   forced: boolean;
   suppressed: boolean;
+  autoShowDate?: string;
+  autoShowStreak?: number;
   updatedAt?: string;
 }
 

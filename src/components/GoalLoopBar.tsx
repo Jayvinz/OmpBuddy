@@ -11,6 +11,7 @@ import {
   loopStateMeta,
 } from "../lib/goalLoop";
 import { t } from "../lib/i18n";
+import { confirmDialog } from "../lib/confirm";
 
 interface GoalLoopBarProps {
   goal: GoalModeState | null;
@@ -39,7 +40,15 @@ export function GoalLoopBar({
 
   const runGoalOp = async (op: "pause" | "resume" | "drop") => {
     if (busyOp || !ready) return;
-    if (op === "drop" && !window.confirm(t("确定放弃当前目标吗？"))) return;
+    if (op === "drop") {
+      const ok = await confirmDialog({
+        title: t("放弃目标"),
+        message: t("确定放弃当前目标吗？"),
+        confirmLabel: t("放弃"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setBusyOp(op);
     try {
       await onGoalOp(op);

@@ -182,12 +182,15 @@ export function observeTerminalTheme(
   };
 }
 
+const TERMINAL_FONT_FALLBACK =
+  'Consolas, "Cascadia Mono", "Segoe UI Symbol", "Segoe UI Emoji", "DejaVu Sans Mono", "Powerline Symbols", "Symbols Nerd Font", monospace';
+
 export function terminalFontFamily(): string {
   if (typeof document === "undefined" || typeof getComputedStyle !== "function") {
-    return "Consolas, monospace";
+    return TERMINAL_FONT_FALLBACK;
   }
   return (
     getComputedStyle(document.documentElement).getPropertyValue("--wb-font-code-family").trim() ||
-    "Consolas, monospace"
+    TERMINAL_FONT_FALLBACK
   );
 }

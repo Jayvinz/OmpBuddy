@@ -74,11 +74,17 @@
   align-items: flex-end;
   gap: 2px;
   overflow-x: auto;
-  scrollbar-width: none;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
 }
 
 .rp-tabs::-webkit-scrollbar {
-  display: none;
+  height: 4px;
+}
+
+.rp-tabs::-webkit-scrollbar-thumb {
+  background: var(--wb-border-subtle);
+  border-radius: 2px;
 }
 
 .rp-tab {

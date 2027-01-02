@@ -67,6 +67,7 @@ export function sameWorkspacePath(a: string | undefined, b: string | undefined):
   return !!a && !!b && workspacePathKey(a) === workspacePathKey(b);
 }
 export const PROVIDER_AUTH_MODES = ["apiKey", "none", "oauth"] as const;
+export const PROVIDER_CREDENTIAL_MODES = ["key", "env", "command", "none", "oauth"] as const;
 export const DISCOVERY_TYPES = [
   "ollama",
   "llama.cpp",
@@ -140,6 +141,8 @@ export interface CustomProvider {
   baseUrl?: string;
   apiKey?: string;
   auth?: "apiKey" | "none" | "oauth";
+  /** OmpBuddy-only record of the credential mode the user picked; never written to models.yml. */
+  credentialMode?: "key" | "env" | "command" | "none" | "oauth";
   authHeader?: boolean;
   headers?: Record<string, string>;
   discovery?: ProviderDiscovery;
@@ -393,9 +396,14 @@ function normalizeProvider(rawProvider: CustomProvider): CustomProvider | null {
   const type = normalizeOptionalString(provider.type);
   const baseUrl = normalizeOptionalString(provider.baseUrl);
   const apiKey = normalizeOptionalString(provider.apiKey);
-  const auth = (PROVIDER_AUTH_MODES as readonly string[]).includes(String(provider.auth))
+  let auth = (PROVIDER_AUTH_MODES as readonly string[]).includes(String(provider.auth))
     ? (provider.auth as CustomProvider["auth"])
     : undefined;
+  const credentialMode = (PROVIDER_CREDENTIAL_MODES as readonly string[]).includes(String(provider.credentialMode))
+    ? (provider.credentialMode as CustomProvider["credentialMode"])
+    : undefined;
+  if (credentialMode === "none" || credentialMode === "oauth") auth = credentialMode;
+  else if (credentialMode && (auth === "none" || auth === "oauth")) auth = undefined;
   const models = (Array.isArray(provider.models) ? provider.models : [])
     .map((model) => normalizeModel(model))
     .filter((model): model is CustomModelConfig => !!model);
@@ -409,6 +417,7 @@ function normalizeProvider(rawProvider: CustomProvider): CustomProvider | null {
   if (baseUrl) out.baseUrl = baseUrl;
   if (apiKey) out.apiKey = apiKey;
   if (auth) out.auth = auth;
+  if (credentialMode) out.credentialMode = credentialMode;
   if (typeof provider.authHeader === "boolean") out.authHeader = provider.authHeader;
   if (typeof provider.disableStrictTools === "boolean") out.disableStrictTools = provider.disableStrictTools;
   const headers = normalizeHeaders(provider.headers);
@@ -688,7 +697,7 @@ export function validateSettingsInputDetailed(input: Partial<OmpBuddySettings> |
     });
     if (models.length > 0) {
       if (!baseUrl) errors.push(t("{name}：定义自定义模型时需要 Base URL", { name: name }));
-      const auth = String(raw.auth ?? "apiKey").trim();
+      const auth = String(raw.auth ?? (raw.credentialMode === "none" || raw.credentialMode === "oauth" ? raw.credentialMode : "apiKey")).trim();
       if (!raw.apiKey && auth !== "none" && auth !== "oauth") {
         errors.push(t("{name}：定义自定义模型时需要 apiKey，或设置 auth 为 none / oauth", { name: name }));
       }
@@ -765,6 +774,7 @@ const PROVIDER_KNOWN_KEYS: Record<string, true> = {
   baseUrl: true,
   apiKey: true,
   auth: true,
+  credentialMode: true,
   authHeader: true,
   headers: true,
   discovery: true,
@@ -989,7 +999,13 @@ export class SettingsStore {
       this.recoveryWarningSpec = preserved
         ? { key: "settings.json 无法读取，已从备份恢复；原文件已保留为 {name}", params: { name: path.basename(preserved) } }
         : { key: "settings.json 无法读取，已从 settings.json.bak 恢复" };
-      return this.migrateLegacyApi(this.withDefaults(this.migrateLanguage(backup.settings, backup.hasLanguageKey)));
+      const recovered = this.migrateLegacyApi(this.withDefaults(this.migrateLanguage(backup.settings, backup.hasLanguageKey)));
+      try {
+        writeFileAtomicSync(this.file, `${JSON.stringify(recovered, null, 2)}\n`);
+      } catch {
+        /* recovery still returns valid in-memory settings; next save retries the write */
+      }
+      return recovered;
     }
     if (fs.existsSync(this.file)) {
       const preserved = this.preserveCorrupt(this.file);

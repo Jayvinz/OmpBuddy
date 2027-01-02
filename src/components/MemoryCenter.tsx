@@ -5,6 +5,7 @@ import { OmpSettingsPanel } from "./OmpSettingsPanel";
 import { ompT } from "../lib/ompI18n";
 import { getLanguage, t } from "../lib/i18n";
 import { formatDateTime } from "../lib/locale";
+import { confirmDialog } from "../lib/confirm";
 
 const MEMORY_BACKEND_EXCLUDE = new Set(["memory.backend"]);
 
@@ -76,11 +77,14 @@ export function MemoryCenter({
       return;
     }
     if (busy) return;
-    if (
-      verb === "clear" &&
-      !window.confirm(t("确定清空当前项目的记忆数据吗？local 会删除 memory 文件与整理状态，此操作不可撤销。"))
-    ) {
-      return;
+    if (verb === "clear") {
+      const ok = await confirmDialog({
+        title: t("清空记忆"),
+        message: t("确定清空当前项目的记忆数据吗？local 会删除 memory 文件与整理状态，此操作不可撤销。"),
+        confirmLabel: t("清空"),
+        danger: true,
+      });
+      if (!ok) return;
     }
     setBusy(verb);
     try {
@@ -146,6 +150,15 @@ export function MemoryCenter({
               </select>
             </div>
             <div className="settings-desc">{BACKEND_COPY[backend]?.description ?? ompT(entry.description)}</div>
+            {backend === "local" && (() => {
+              const autolearn = snapshot?.entries.find((item) => item.id === "autolearn.enabled");
+              const enabled = autolearn ? (autolearn.effective ?? autolearn.value) === true : false;
+              return enabled ? null : (
+                <div className="omp-warning">
+                  {t("local 后端下模型写入长期记忆依赖 learn 工具：请在下方「高级记忆设置」开启 autolearn.enabled，保存后新会话即可让模型记住经验（写入 learned.md）。")}
+                </div>
+              );
+            })()}
             {entry.provenance === "project" && (
               <div className="omp-warning">{t("当前生效值来自项目配置；此处保存的是全局值，可能不会覆盖项目配置。")}</div>
             )}

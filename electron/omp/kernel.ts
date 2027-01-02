@@ -42,6 +42,36 @@ export const RESERVED_KERNEL_ENV: Record<string, true> = {
   ELECTRON_RUN_AS_NODE: true,
 };
 
+// Host-side third-party AI credentials/CLI markers that must not leak into the kernel.
+// OmpBuddy injects its own settings.env after this filter, so app-managed keys still work.
+const HOST_THIRD_PARTY_ENV_PREFIXES = [
+  "ANTHROPIC_",
+  "CLAUDE",
+  "OPENAI_",
+  "GEMINI_",
+  "GOOGLE_API_KEY",
+  "GOOGLE_GENERATIVE_AI",
+  "DEEPSEEK_",
+  "XAI_",
+  "GROQ_",
+  "MISTRAL_",
+  "OPENROUTER_",
+  "AZURE_OPENAI_",
+  "CEREBRAS_",
+  "TOGETHER_",
+  "FIREWORKS_",
+  "COHERE_",
+  "PERPLEXITY_",
+  "DASHSCOPE_",
+  "MOONSHOT_",
+  "KIMI_",
+  "MINIMAX_",
+  "HUGGINGFACE_",
+  "HF_TOKEN",
+  "OLLAMA_API_KEY",
+  "VERTEX_",
+];
+
 function buildIsolatedOmpEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -50,6 +80,7 @@ function buildIsolatedOmpEnv(config: KernelEnvConfig): NodeJS.ProcessEnv {
     // Strip host OB_* (OmpBuddy control), PI_* and OMP_* (host omp profile) so none leak into the kernel.
     if (upper.startsWith("OB_") || upper.startsWith("PI_") || upper.startsWith("OMP_")) continue;
     if (upper === "ELECTRON_RUN_AS_NODE" || upper === "NODE_OPTIONS") continue;
+    if (HOST_THIRD_PARTY_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) continue;
     env[key] = value;
   }
   for (const [key, value] of Object.entries(config.env ?? {})) {

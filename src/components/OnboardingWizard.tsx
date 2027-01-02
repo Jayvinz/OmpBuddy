@@ -60,6 +60,7 @@ export interface OnboardingWizardProps {
   onOpenSettings: (section: SettingsSection) => void;
   onComplete: () => Promise<void>;
   onSkip: (skipAll: boolean) => Promise<void>;
+  hidden?: boolean;
 }
 
 export function OnboardingWizard({
@@ -74,6 +75,7 @@ export function OnboardingWizard({
   onOpenSettings,
   onComplete,
   onSkip,
+  hidden = false,
 }: OnboardingWizardProps) {
   const [step, setStep] = useState<OnboardingStep>(initialStep);
   const [providerQuery, setProviderQuery] = useState("");
@@ -136,6 +138,7 @@ export function OnboardingWizard({
   useEffect(() => { loadCatalog(); }, [loadCatalog]);
 
   useEffect(() => {
+    if (hidden) return;
     headRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !loginTarget && !isImeComposing(event)) {
@@ -146,7 +149,7 @@ export function OnboardingWizard({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [loginTarget]);
+  }, [hidden, loginTarget]);
 
   useEffect(() => {
     if (step !== 3) return;
@@ -227,6 +230,7 @@ export function OnboardingWizard({
 
   const recommended = providerList.filter((p) => p.group === "recommended").slice(0, 3);
   const others = providerList.filter((p) => !recommended.includes(p));
+  const customGatewayMatch = !providerQuery.trim() || /网关|自定义|gateway|custom|openai|兼容/i.test(providerQuery.trim());
   const selectedMeta = catalog?.providers.find((p) => p.id === selectedProvider) ?? null;
   const loginInfo = loginProviders.find((p) => p.id === selectedProvider);
   const canProceedFromStep2 = !selectedMeta
@@ -265,7 +269,7 @@ export function OnboardingWizard({
       : t("设定默认模型");
 
   return (
-    <div className="onb-layer">
+    <div className={`onb-layer${hidden ? " is-hidden" : ""}`} aria-hidden={hidden || undefined}>
       <section className="onb-card" role="dialog" aria-modal="false" aria-label={t("欢迎使用 OmpBuddy")}>
         <header className="onb-head">
           <div className="onb-head-main">
@@ -293,7 +297,7 @@ export function OnboardingWizard({
         <div className="onb-stepbar">
           <div className="onb-step-top">
             <span className="onb-step-count">{stepTitle}</span>
-            <span className="onb-step-hint">{t("不锁死界面，可随时跳过或关闭")}</span>
+            <span className="onb-step-hint">{t("可随时跳过或关闭")}</span>
           </div>
           <div className="onb-steps" aria-label={t("设置向导")}>
             {STEP_LABELS.map((label, index) => {
@@ -368,9 +372,23 @@ export function OnboardingWizard({
                   </div>
                 </>
               )}
+              {customGatewayMatch && (
+                <>
+                  <div className="onb-sec-title"><span>{t("自定义网关")}</span></div>
+                  <div className="onb-other-row">
+                    <span className="onb-avatar is-sm is-neutral"><Terminal size={13} /></span>
+                    <span className="onb-list-row-main">
+                      <span className="onb-list-row-title">{t("接入公司或自建 OpenAI 兼容网关")}</span>
+                    </span>
+                    <button type="button" className="mdl-btn mdl-btn-outline" onClick={() => onOpenSettings("models")}>
+                      {t("前往自定义网关")} <ChevronRight size={12} />
+                    </button>
+                  </div>
+                </>
+              )}
               <div className="onb-sec-title"><span>{t("全部服务商与接入方式")}</span><span>{t("内置服务商 · 本地引擎 · 其它")}</span></div>
               <div className="onb-list">
-                {others.length === 0 && <div className="mdl-empty">{t("没有找到匹配「{query}」的服务商").replace("{query}", providerQuery)}</div>}
+                {others.length === 0 && !customGatewayMatch && <div className="mdl-empty">{t("没有找到匹配「{query}」的服务商").replace("{query}", providerQuery)}</div>}
                 {others.map((p) => (
                   <button
                     key={p.id}
@@ -388,16 +406,6 @@ export function OnboardingWizard({
                     <ChevronRight size={13} />
                   </button>
                 ))}
-              </div>
-              <div className="onb-sec-title"><span>{t("自定义网关")}</span></div>
-              <div className="onb-other-row">
-                <span className="onb-avatar is-sm is-neutral"><Terminal size={13} /></span>
-                <span className="onb-list-row-main">
-                  <span className="onb-list-row-title">{t("接入公司或自建 OpenAI 兼容网关")}</span>
-                </span>
-                <button type="button" className="mdl-btn mdl-btn-outline" onClick={() => onOpenSettings("models")}>
-                  {t("前往自定义网关")} <ChevronRight size={12} />
-                </button>
               </div>
             </>
           )}

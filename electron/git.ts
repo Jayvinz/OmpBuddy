@@ -353,6 +353,46 @@ export async function checkoutGitBranch(
   return getGitInfo(cwd, worktreeRoot);
 }
 
+/** Create a branch from `baseRef` (default: current HEAD); optionally check it out. */
+export async function createGitBranch(
+  workspace: string,
+  rawName: string,
+  baseRef?: string,
+  checkout = true,
+  worktreeRoot?: string,
+): Promise<GitInfo> {
+  const cwd = path.resolve(workspace);
+  const name = String(rawName ?? "").trim();
+  if (!name || name.startsWith("-") || /\s/.test(name)) throw new Error(t("无效的分支名称"));
+  try {
+    await runGit(cwd, ["check-ref-format", "--branch", name]);
+  } catch {
+    throw new Error(t("无效的分支名称"));
+  }
+  const info = await getGitInfo(cwd, worktreeRoot);
+  if (!info.isGit || !info.repoRoot) throw new Error(t("当前分组不是 Git 仓库"));
+  if (info.branches.some((b) => b.type === "local" && b.name === name)) {
+    throw new Error(t("本地已存在同名分支 {localName}，请直接选择本地分支", { localName: name }));
+  }
+  const base = String(baseRef ?? "").trim();
+  if (!checkout || base) {
+    try {
+      await runGit(info.repoRoot, ["rev-parse", "--verify", "--quiet", `${base || "HEAD"}^{commit}`]);
+    } catch {
+      throw new Error(t("无法创建分支：仓库还没有提交或基础分支不存在"));
+    }
+  }
+  const args = checkout
+    ? base
+      ? ["checkout", "-b", name, base]
+      : ["checkout", "-b", name]
+    : base
+      ? ["branch", name, base]
+      : ["branch", name];
+  await runGit(info.repoRoot, args, GIT_CLEANUP_TIMEOUT_MS);
+  return getGitInfo(cwd, worktreeRoot);
+}
+
 function slugifyBranch(value: string): string {
   return (
     value

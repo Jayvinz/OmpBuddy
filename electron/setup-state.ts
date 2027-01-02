@@ -13,6 +13,10 @@ export interface SetupState {
   forced: boolean;
   /** True when `OB_SKIP_SETUP` suppresses automatic display (does not block manual reset). */
   suppressed: boolean;
+  /** Local calendar date (YYYY-MM-DD) of the last automatic wizard popup. */
+  autoShowDate?: string;
+  /** Consecutive days the wizard was auto-shown and left unresolved. */
+  autoShowStreak?: number;
   updatedAt?: string;
 }
 
@@ -43,12 +47,20 @@ function normalizeSetupState(raw: unknown, suppressed: boolean): SetupState | nu
   const skipped = Number.isSafeInteger(record.skippedVersion) && Number(record.skippedVersion) >= 0
     ? Number(record.skippedVersion)
     : undefined;
+  const autoShowDate = typeof record.autoShowDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(record.autoShowDate)
+    ? record.autoShowDate
+    : undefined;
+  const autoShowStreak = Number.isSafeInteger(record.autoShowStreak) && Number(record.autoShowStreak) >= 0
+    ? Number(record.autoShowStreak)
+    : undefined;
   return {
     version: 1,
     completedVersion: completed,
     ...(skipped !== undefined ? { skippedVersion: skipped } : {}),
     forced: record.forced === true,
     suppressed,
+    ...(autoShowDate !== undefined ? { autoShowDate } : {}),
+    ...(autoShowStreak !== undefined ? { autoShowStreak } : {}),
     ...(typeof record.updatedAt === "string" ? { updatedAt: record.updatedAt } : {}),
   };
 }
@@ -79,6 +91,52 @@ export interface SetupStatePatch {
   forced?: boolean;
   /** Explicitly remove a previous skip marker (used by manual reopen). */
   clearSkipped?: boolean;
+  autoShowDate?: string;
+  autoShowStreak?: number;
+  clearAutoShow?: boolean;
+}
+
+export function localDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function isNextCalendarDay(prev: string, today: string): boolean {
+  const prevDate = new Date(`${prev}T00:00:00`);
+  const todayDate = new Date(`${today}T00:00:00`);
+  if (Number.isNaN(prevDate.getTime()) || Number.isNaN(todayDate.getTime())) return false;
+  return Math.round((todayDate.getTime() - prevDate.getTime()) / 86_400_000) === 1;
+}
+
+/** Closing the wizard ("later"): clears a manual forced flag; legacy forced states get today stamped. */
+export function closeSetupWizard(
+  userDataDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date(),
+): SetupState {
+  const current = readSetupState(userDataDir, env);
+  if (current.forced && !current.autoShowDate) {
+    return writeSetupState(userDataDir, { autoShowDate: localDateKey(now) }, env);
+  }
+  return writeSetupState(userDataDir, {}, env);
+}
+
+/** Records one automatic wizard popup: at most once per local day, streak grows on consecutive days. */
+export function recordSetupAutoShow(
+  userDataDir: string,
+  env: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date(),
+): SetupState {
+  const current = readSetupState(userDataDir, env);
+  const today = localDateKey(now);
+  if (current.autoShowDate === today) return current;
+  const streak =
+    current.autoShowDate && isNextCalendarDay(current.autoShowDate, today)
+      ? (current.autoShowStreak ?? 0) + 1
+      : 1;
+  return writeSetupState(userDataDir, { autoShowDate: today, autoShowStreak: streak }, env);
 }
 
 export function writeSetupState(
@@ -98,6 +156,12 @@ export function writeSetupState(
     // Completion or explicit reset supersedes an older skip marker.
   } else if (patch.skippedVersion !== undefined) next.skippedVersion = patch.skippedVersion;
   else if (current.skippedVersion !== undefined) next.skippedVersion = current.skippedVersion;
+  if (!patch.clearAutoShow) {
+    const autoShowDate = patch.autoShowDate ?? current.autoShowDate;
+    const autoShowStreak = patch.autoShowStreak ?? current.autoShowStreak;
+    if (autoShowDate !== undefined) next.autoShowDate = autoShowDate;
+    if (autoShowStreak !== undefined) next.autoShowStreak = autoShowStreak;
+  }
   writeFileAtomicSync(setupStateFile(userDataDir), `${JSON.stringify(next, null, 2)}\n`);
   return next;
 }

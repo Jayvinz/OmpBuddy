@@ -103,6 +103,7 @@ export interface OmpBuddyApi {
   setupGetState(): Promise<IpcResult<SetupState>>;
   setupMarkComplete(): Promise<IpcResult<SetupState>>;
   setupMarkSkipped(skipAll?: boolean): Promise<IpcResult<SetupState>>;
+  setupRecordAutoShow(): Promise<IpcResult<SetupState>>;
   setupReset(): Promise<IpcResult<SetupState>>;
   runOmpModels(request: OmpModelsRunRequest): Promise<IpcResult<OmpModelsRunResult>>;
   ompProvidersCatalog(refresh?: boolean): Promise<IpcResult<ProviderCatalogResult>>;
@@ -169,6 +170,7 @@ export interface OmpBuddyApi {
     branchType: "local" | "remote",
     action?: GitDirtyAction,
   ): Promise<IpcResult<GitInfo>>;
+  gitCreateBranch(workspace: string, branchName: string, baseRef?: string, checkout?: boolean): Promise<IpcResult<GitInfo>>;
   gitCreateWorktree(workspace: string, baseRef: string): Promise<IpcResult<WorktreeCreateResult>>;
   gitRemoveWorktree(workspace: string, worktreePath: string, branch: string): Promise<IpcResult<null>>;
   gitPreviewWorktreeCleanup(
